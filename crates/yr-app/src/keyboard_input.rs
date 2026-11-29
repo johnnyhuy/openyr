@@ -63,16 +63,29 @@ impl App {
         }
         self.held_keys.insert(code);
         if self.menu.visible() {
-            let setup_space = code == KeyCode::Space
-                && self.menu.front
+            let setup_value = self.menu.front
                 && self.menu.page == yr_app::menu::Page::Skirmish
                 && (self.menu.setup.popup.is_some()
                     || self.menu.setup.focus.is_some_and(|field| {
-                        !field.slider() && !matches!(field, yr_app::menu::setup::Field::Name(_))
+                        !matches!(field, yr_app::menu::setup::Field::Name(_))
                     }));
-            // Desktop chords must not activate menu choices; name text still routes below.
+            let setup_key = setup_value
+                && match code {
+                    KeyCode::Space => {
+                        self.menu.setup.popup.is_some()
+                            || self.menu.setup.focus.is_some_and(|field| !field.slider())
+                    }
+                    KeyCode::ArrowLeft
+                    | KeyCode::ArrowRight
+                    | KeyCode::ArrowUp
+                    | KeyCode::ArrowDown
+                    | KeyCode::Home
+                    | KeyCode::End => true,
+                    _ => false,
+                };
+            // Desktop chords cannot activate or adjust values; name text still routes below.
             if (self.alt_key || self.super_key)
-                && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_space)
+                && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_key)
             {
                 self.suppressed_keys.insert(code);
                 return;

@@ -1296,6 +1296,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and shared-compositor captures preserve full Session bytes, queued orders
       and selection at three sizes (`docs/window-input.md`). Physical Mac/Retina
       delivery and original-game calibration remain open.
+- [x] Keep desktop-modified arrows, Home and End outside Skirmish value
+      adjustments (#450). Credits, starting units, choice fields and open
+      dropdown highlights survive Alt/Option and Command/Super chords and
+      stale repeats. Plain-key recovery, name editing, full Session bytes and
+      pending orders are checked at three sizes (`docs/window-input.md`).
+      Physical Mac delivery and original-game modifier calibration remain open.
 - [x] Stop held camera keys when Alt/Option or Command/Super arrives later
       (#393). Clear active keyboard ownership immediately, retain suppression
       after modifier release, and require key-up or fresh input. Ordinary
