@@ -1,6 +1,22 @@
 use super::*;
 use yr_app::menu::Button;
 
+// Explicit configuration must not silently skip retail flow assertions.
+fn retail_directory() -> PathBuf {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        path
+    } else {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default())
+            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
+    }
+}
+
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -83,8 +99,7 @@ fn finish_load(app: &mut App) {
 
 #[test]
 fn retail_long_save_name_edits_preserve_the_complete_filename_and_match() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         return;
     }
@@ -129,8 +144,7 @@ fn retail_long_save_name_edits_preserve_the_complete_filename_and_match() {
 
 #[test]
 fn retail_saved_load_success_is_visible_only_after_committing_the_match() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         return;
     }
@@ -239,8 +253,7 @@ fn retail_saved_load_success_is_visible_only_after_committing_the_match() {
 
 #[test]
 fn retail_quicksave_clears_modal_input_on_success_and_failure() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         return;
     }
@@ -370,8 +383,7 @@ fn retail_quicksave_clears_modal_input_on_success_and_failure() {
 
 #[test]
 fn retail_pause_recovery_scrolling_keeps_the_match_and_routes_inputs() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         return;
     }
@@ -691,8 +703,7 @@ fn delete_slots_rejects_stale_symlink_directory_and_outside_targets() {
 
 #[test]
 fn retail_delete_saved_matches_keeps_live_state_and_supports_front_menus() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         eprintln!("skip: retail install not present");
         return;
@@ -809,8 +820,7 @@ fn retail_delete_saved_matches_keeps_live_state_and_supports_front_menus() {
 
 #[test]
 fn retail_menu_pause_save_overwrite_async_load_cancel_restart_and_results() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         eprintln!("skip: retail install not present");
         return;
@@ -1037,8 +1047,7 @@ fn name_shortcuts_replace_clear_bound_and_reset_in_save_and_both_player_fields()
 
 #[test]
 fn retail_name_shortcut_save_preserves_complete_match_bytes() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         return;
     }
@@ -1108,8 +1117,7 @@ fn confirmation_scrolling_preserves_button_navigation_and_decline() {
 
 #[test]
 fn retail_confirmation_targets_preserve_save_load_delete_and_match_bytes() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         return;
     }
@@ -1194,8 +1202,7 @@ mod preferences_storage;
 
 #[test]
 fn retail_match_completion_frames_the_owned_yard_on_start_and_restore() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
         return;
     }

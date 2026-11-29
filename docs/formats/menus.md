@@ -273,6 +273,13 @@ load, restart and result actions. `OPENYR_MENU_PROOF=<directory>` exports each
 state outside the repository. Won/Lost menu captures set the outcome in a test
 fixture; ordinary headless skirmishes still verify the actual match outcome.
 
+The nine retail checks in `menu_flow/tests.rs` prefer `OPENYR_GAMEDIR`
+(#446), matching frontend retail configuration. An explicitly absent directory
+fails before setup; when unset, the standard home installation retains its
+optional skip behavior. These checks cover actual retail save reconstruction,
+complete Session/file bytes and modal recovery. They do not establish original
+menu timing or physical Mac/Retina input.
+
 ## Selected Save-file identity
 
 Choosing an existing Save slot retains its actual listed path, rather than
