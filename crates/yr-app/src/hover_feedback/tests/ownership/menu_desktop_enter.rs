@@ -282,3 +282,213 @@ fn desktop_menu_enter_keeps_command_name_editing_and_plain_setup_acceptance() {
         }
     }
 }
+
+#[test]
+fn desktop_menu_space_keeps_setup_choices_unchanged_until_plain_activation() {
+    use yr_app::menu::setup::{Field, Setup};
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for field in Setup::fields()
+            .into_iter()
+            .filter(|f| !f.slider() && !matches!(f, Field::Name(_)))
+        {
+            for modifiers in desktop_chords() {
+                let (mut app, own, _) = scene(size);
+                app.menu.front = true;
+                app.menu.set(Page::Skirmish);
+                app.menu.setup.focus = Some(field);
+                app.pending.push(Command::Stop { id: own });
+                let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+                let config = app.menu.setup.config.clone();
+                app.modifiers_changed(modifiers);
+                event(
+                    &mut app,
+                    KeyCode::Space,
+                    ElementState::Pressed,
+                    false,
+                    Some(" "),
+                );
+                assert_eq!(app.menu.setup.config, config, "{field:?} {modifiers:?}");
+                assert!(app.menu.setup.popup.is_none(), "{field:?} {modifiers:?}");
+                assert_eq!(app.menu.setup.focus, Some(field));
+                assert!(app.suppressed_keys.contains(&KeyCode::Space));
+                app.modifiers_changed(ModifiersState::empty());
+                event(
+                    &mut app,
+                    KeyCode::Space,
+                    ElementState::Pressed,
+                    true,
+                    Some(" "),
+                );
+                assert_eq!(app.menu.setup.config, config);
+                assert!(app.menu.setup.popup.is_none());
+                event(
+                    &mut app,
+                    KeyCode::Space,
+                    ElementState::Released,
+                    false,
+                    None,
+                );
+                event(
+                    &mut app,
+                    KeyCode::Space,
+                    ElementState::Pressed,
+                    false,
+                    Some(" "),
+                );
+                if field == Field::ShortGame {
+                    assert_ne!(app.menu.setup.config.short_game, config.short_game);
+                } else {
+                    assert_eq!(app.menu.setup.popup.unwrap().field, field);
+                }
+                assert_eq!(app.pending, [Command::Stop { id: own }]);
+                assert_eq!(app.selected, BTreeSet::from([own]));
+                assert_eq!(
+                    yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                    saved
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn desktop_menu_space_popup_compositor_regression() {
+    use yr_app::menu::setup::Field;
+    let mut accepted = 0;
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for modifiers in desktop_chords() {
+            let (mut app, own, _) = scene(size);
+            app.menu.front = true;
+            app.menu.set(Page::Skirmish);
+            app.menu.setup.press(Field::Country(0), 287);
+            app.menu.setup.popup_move(1);
+            let selected = app.menu.setup.popup.unwrap().selected;
+            let config = app.menu.setup.config.clone();
+            let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            app.pending.push(Command::Stop { id: own });
+            let proof = modifiers == ModifiersState::SUPER;
+            let prefix = format!("command-space-{}x{}", size.0, size.1);
+            if proof {
+                capture(&app, &format!("{prefix}-00-before"));
+            }
+            app.modifiers_changed(modifiers);
+            event(
+                &mut app,
+                KeyCode::Space,
+                ElementState::Pressed,
+                false,
+                Some(" "),
+            );
+            if proof {
+                capture(&app, &format!("{prefix}-01-chord"));
+            }
+            let preserved = app.menu.setup.popup.is_some_and(|p| p.selected == selected)
+                && app.menu.setup.config == config;
+            accepted += usize::from(!preserved);
+            println!("{size:?} {modifiers:?}: desktop Space preserves open choice = {preserved}");
+            app.modifiers_changed(ModifiersState::empty());
+            event(
+                &mut app,
+                KeyCode::Space,
+                ElementState::Pressed,
+                true,
+                Some(" "),
+            );
+            if preserved {
+                assert_eq!(app.menu.setup.popup.unwrap().selected, selected);
+                assert_eq!(app.menu.setup.config, config);
+                if proof {
+                    capture(&app, &format!("{prefix}-02-repeat"));
+                }
+                // A fresh deliberate press also recovers without relying on key-up delivery.
+                event(
+                    &mut app,
+                    KeyCode::Space,
+                    ElementState::Pressed,
+                    false,
+                    Some(" "),
+                );
+                assert!(app.menu.setup.popup.is_none());
+                assert_eq!(app.menu.setup.value(Field::Country(0)), selected as i64);
+                assert_ne!(app.menu.setup.config, config);
+                if proof {
+                    capture(&app, &format!("{prefix}-03-plain"));
+                }
+            }
+            assert_eq!(app.pending, [Command::Stop { id: own }]);
+            assert_eq!(app.selected, BTreeSet::from([own]));
+            assert_eq!(
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                saved
+            );
+        }
+    }
+    assert_eq!(accepted, 0, "desktop Space must not accept setup choices");
+}
+
+#[test]
+fn desktop_menu_space_preserves_option_text_and_command_name_shortcuts() {
+    use yr_app::menu::setup::Field;
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for setup in [false, true] {
+            let (mut app, _, _) = scene(size);
+            app.menu.front = setup;
+            app.menu
+                .set(if setup { Page::Skirmish } else { Page::Save });
+            if setup {
+                app.menu.setup.focus = Some(Field::Name(0));
+                app.menu.setup.config.players[0].name = "Commander".into();
+            } else {
+                app.menu.name = "Commander".into();
+            }
+            app.modifiers_changed(ModifiersState::ALT);
+            event(
+                &mut app,
+                KeyCode::Space,
+                ElementState::Pressed,
+                false,
+                Some("\u{00a0}"),
+            );
+            let name = |app: &App| {
+                if setup {
+                    app.menu.setup.config.players[0].name.clone()
+                } else {
+                    app.menu.name.clone()
+                }
+            };
+            assert_eq!(name(&app), "Commander\u{00a0}");
+            app.modifiers_changed(ModifiersState::SUPER);
+            event(
+                &mut app,
+                KeyCode::Space,
+                ElementState::Pressed,
+                false,
+                Some(" "),
+            );
+            assert_eq!(name(&app), "Commander\u{00a0}");
+            event(
+                &mut app,
+                KeyCode::KeyA,
+                ElementState::Pressed,
+                false,
+                Some("a"),
+            );
+            app.modifiers_changed(ModifiersState::empty());
+            event(
+                &mut app,
+                KeyCode::KeyZ,
+                ElementState::Pressed,
+                false,
+                Some("Zed"),
+            );
+            event(
+                &mut app,
+                KeyCode::Space,
+                ElementState::Pressed,
+                false,
+                Some(" "),
+            );
+            assert_eq!(name(&app), "Zed ");
+        }
+    }
+}
