@@ -1280,6 +1280,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       replacement and Option text retain their routes. Authored native-handler
       and shared-compositor checks preserve complete Session bytes and queued
       orders (`docs/window-input.md`). Physical Mac delivery remains open.
+- [x] Keep desktop-modified Space outside Skirmish activation (#443):
+      Alt/Option and Command/Super cannot open/accept dropdowns or toggle Short
+      Game. Stale repeats stay suppressed; fresh plain Space, Option-produced
+      name text and Command+A replacement retain their routes. Native handlers
+      and shared-compositor captures preserve full Session bytes, queued orders
+      and selection at three sizes (`docs/window-input.md`). Physical Mac/Retina
+      delivery and original-game calibration remain open.
 - [x] Stop held camera keys when Alt/Option or Command/Super arrives later
       (#393). Clear active keyboard ownership immediately, retain suppression
       after modifier release, and require key-up or fresh input. Ordinary

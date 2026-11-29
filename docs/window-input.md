@@ -331,3 +331,24 @@ Command+A replacement in both name editors retain their plain-input routes.
 desktop_menu_enter -- --nocapture` exports authored compositor frames and state
 receipts. These captures use fallback menu art, not retail/original pixels or
 physical macOS input. Retail runtime checks remain separate.
+
+## Desktop-modified Skirmish Space
+
+Space opens Skirmish dropdowns, accepts an open choice and toggles Short Game.
+Alt/Option or Command/Super with Space now stays outside those activation routes
+(#443), sharing the Enter guard and its held-repeat suppression. Releasing only
+the modifier cannot activate a control from an old repeat. Key-up or a fresh
+deliberate plain Space restores ordinary activation. Spaces and Option-produced
+text still reach Save and player-name editors; Command+A name replacement also
+retains its route.
+
+Native-handler regressions cover all ten non-text choice fields, twelve
+desktop-modifier combinations and three framebuffer sizes. Separate open-country
+checks reproduce 36 unintended acceptances before the fix, then preserve the
+popup, selected choice, configuration, queued orders, selection and complete
+Session bytes. Shared-compositor captures show the retained popup after a chord
+and stale repeat, followed by plain acceptance. Set
+`OPENYR_WORLD_FEEDBACK_PROOF=<directory>` with `cargo test -p yr-app --bin openyr
+desktop_menu_space -- --nocapture` to export these authored frames and state
+receipts. This is native shortcut policy; physical Mac shortcut delivery,
+Retina input and original-game calibration remain open under #96/#97.
