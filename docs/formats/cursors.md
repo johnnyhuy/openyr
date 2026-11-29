@@ -100,6 +100,10 @@ bad headers/dimensions/counts, truncated payloads, bad palettes, clipping,
 non-finite coordinates, pointer ownership, stable clocks, invalid routes,
 weapon/ownership filtering, focus reset and cancellation.
 
+The retail cursor test uses `OPENYR_GAMEDIR` when configured (#452).
+A missing configured directory fails the test. With the variable unset, a
+missing standard home installation skips the test.
+
 The full #98 requirement remains open for original hotspot/cadence and
 state mapping comparisons, minimap miniatures, range distinctions and
 future menu/modality integration. Pointer ownership and coordinate behavior
