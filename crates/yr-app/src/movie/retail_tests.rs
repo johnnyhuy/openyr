@@ -2,12 +2,23 @@ use super::*;
 use std::io::Read;
 #[test]
 fn retail_video_planes_match_optional_independent_oracle_and_export_rgb_frames() {
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
-        eprintln!("skip: retail install not present");
-        return;
-    }
+    let dir = if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = std::path::PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        path
+    } else {
+        let path = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        if !path.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        path
+    };
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
     let bytes = fs.read("RA2TS_L.BIK").unwrap().to_vec();
     let shell = crate::frontend::Art::load(&fs);

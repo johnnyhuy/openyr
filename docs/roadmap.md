@@ -880,6 +880,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       modal recovery, restart/results and owned-yard framing. Explicit missing
       directories fail; the unconfigured home fallback stays optional. Complete
       Session/file assertions remain intact (`docs/formats/menus.md`).
+- [x] Run the menu movie retail test against `OPENYR_GAMEDIR` (#448, #96).
+      The test decodes all 431 frames, checks the stored frame fingerprints
+      and exercises the playback worker. A missing explicit directory fails
+      and the optional home fallback remains available (`docs/formats/bink.md`).
 - [ ] Native menu and match flow (#96): original-style main menu, skirmish
       setup/map preview, saved matches, pause/resume, save/load, restart,
       options and quit. Add Won/Lost screens, loading/error feedback and
