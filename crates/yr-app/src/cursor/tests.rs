@@ -55,12 +55,23 @@ fn lifecycle_edges_clipping_and_tick_clock_are_bounded() {
 #[test]
 fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
     use std::path::PathBuf;
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
-        eprintln!("skip: retail install not present");
-        return;
-    }
+    let dir = if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        path
+    } else {
+        let path = PathBuf::from(std::env::var("HOME").unwrap_or_default())
+            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        if !path.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        path
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let palette = Palette::parse(fs.read("MOUSEPAL.PAL").unwrap()).unwrap();
     let yr = fs.read("MOUSE.SHA").unwrap();
@@ -124,6 +135,11 @@ fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
     )
     .is_none());
     assert!(Art::decode(yr, &[0; 767]).is_none());
+    println!(
+        "Checked {} cursor frames, {} RA2 prefix frames and all supported hotspot-relative phases.",
+        source.frames.len(),
+        old.frames.len()
+    );
     if let Some(path) = std::env::var_os("OPENYR_CURSOR_PROOF") {
         let path = PathBuf::from(path);
         std::fs::create_dir_all(&path).unwrap();

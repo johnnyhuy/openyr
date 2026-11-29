@@ -582,6 +582,10 @@ Johnny on 2026-10-31.
       Synthetic Sim checks cover 70 target/selection/mode cases and unchanged
       save bytes/hash (`docs/formats/cursors.md`). Retail/physical Mac checks
       and original modifier calibration remain open.
+- [x] Run cursor source-pixel and hotspot-relative drawing checks against
+      `OPENYR_GAMEDIR` (#452, #98). All 517 cached frames, the 450-frame RA2
+      prefix and every supported cursor phase are checked
+      (`docs/formats/cursors.md`).
 - [ ] Contextual animated game cursor parity (#98): observed retail frames,
       palettes and hotspots for selection, movement, attack, harvesting,
       placement and other supported commands. Match actual command validation,
