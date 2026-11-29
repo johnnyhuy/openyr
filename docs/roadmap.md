@@ -875,6 +875,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       An absent explicit directory fails; the unconfigured home fallback keeps
       its existing skip behavior. The #164 marker exclusion and timing/physical
       limits remain unchanged (`docs/formats/front-menu.md`).
+- [x] Run nine menu-flow retail checks against `OPENYR_GAMEDIR` (#446,
+      #96, #97), covering actual save/load, overwrite/delete confirmation,
+      modal recovery, restart/results and owned-yard framing. Explicit missing
+      directories fail; the unconfigured home fallback stays optional. Complete
+      Session/file assertions remain intact (`docs/formats/menus.md`).
 - [ ] Native menu and match flow (#96): original-style main menu, skirmish
       setup/map preview, saved matches, pause/resume, save/load, restart,
       options and quit. Add Won/Lost screens, loading/error feedback and
