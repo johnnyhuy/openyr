@@ -34,6 +34,10 @@ The retail test can repeat this comparison with `OPENYR_BINK_ORACLE` pointing
 to independently decoded planar YUV420 data. `OPENYR_BINK_RGB_ORACLE` adds an
 RGBA comparison from the same input.
 
+The retail movie test reads `OPENYR_GAMEDIR` when set (#448). A missing
+configured directory fails the test. With the variable unset, the test uses
+the standard home installation and skips when that directory is absent.
+
 ## Display conversion and scheduling
 
 The decoder's generic RGB mode leaves limited-range black/white levels
