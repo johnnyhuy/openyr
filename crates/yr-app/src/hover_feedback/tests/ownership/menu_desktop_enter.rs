@@ -26,6 +26,183 @@ fn event(app: &mut App, code: KeyCode, state: ElementState, repeat: bool, text: 
 }
 
 #[test]
+fn desktop_menu_adjustment_preserves_values_and_plain_keys_recover() {
+    use yr_app::menu::setup::{Field, Setup};
+    let keys = [
+        (KeyCode::ArrowLeft, -1),
+        (KeyCode::ArrowDown, -1),
+        (KeyCode::ArrowRight, 1),
+        (KeyCode::ArrowUp, 1),
+        (KeyCode::Home, i32::MIN),
+        (KeyCode::End, i32::MAX),
+    ];
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for modifiers in desktop_chords() {
+            let (mut app, own, _) = scene(size);
+            app.menu.front = true;
+            app.menu.set(Page::Skirmish);
+            app.pending.push(Command::Stop { id: own });
+            let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            for field in Setup::fields()
+                .into_iter()
+                .filter(|f| !matches!(f, Field::Name(_)))
+            {
+                for (code, delta) in keys {
+                    let mut setup = Setup {
+                        starts: [true; 8],
+                        focus: Some(field),
+                        ..Setup::default()
+                    };
+                    let (min, max, _) = setup.range(field);
+                    setup.set(field, if delta < 0 { max } else { min });
+                    app.menu.setup = setup.clone();
+                    app.modifiers_changed(modifiers);
+                    event(&mut app, code, ElementState::Pressed, false, None);
+                    assert_eq!(
+                        app.menu.setup.config, setup.config,
+                        "{field:?} {code:?} {modifiers:?}"
+                    );
+                    assert_eq!(app.menu.setup.options, setup.options);
+                    assert_eq!(app.menu.setup.touched, setup.touched);
+                    assert_eq!(app.menu.setup.focus, Some(field));
+                    assert!(app.menu.setup.popup.is_none());
+                    assert!(app.suppressed_keys.contains(&code));
+                    app.modifiers_changed(ModifiersState::empty());
+                    event(&mut app, code, ElementState::Pressed, true, None);
+                    assert_eq!(app.menu.setup.config, setup.config);
+                    assert_eq!(app.menu.setup.options, setup.options);
+                    assert_eq!(app.menu.setup.touched, setup.touched);
+                    // Exercise both key-up recovery and recovery without a delivered release.
+                    if delta < 0 {
+                        event(&mut app, code, ElementState::Released, false, None);
+                    }
+                    event(&mut app, code, ElementState::Pressed, false, None);
+                    setup.adjust(field, delta);
+                    assert_eq!(app.menu.setup.config, setup.config);
+                    assert_eq!(app.menu.setup.options, setup.options);
+                    assert_eq!(app.menu.setup.touched, setup.touched);
+                    assert_eq!(app.pending, [Command::Stop { id: own }]);
+                    assert_eq!(app.selected, BTreeSet::from([own]));
+                    assert_eq!(
+                        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                        saved
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn desktop_menu_adjustment_popup_compositor_regression() {
+    use yr_app::menu::setup::Field;
+    let mut moved = 0;
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for modifiers in desktop_chords() {
+            for (code, direction) in [
+                (KeyCode::ArrowLeft, -1),
+                (KeyCode::ArrowUp, -1),
+                (KeyCode::ArrowRight, 1),
+                (KeyCode::ArrowDown, 1),
+            ] {
+                let (mut app, own, _) = scene(size);
+                app.menu.front = true;
+                app.menu.set(Page::Skirmish);
+                app.menu.setup.press(Field::Country(0), 287);
+                app.menu.setup.popup_move(3);
+                app.pending.push(Command::Stop { id: own });
+                let selected = app.menu.setup.popup.unwrap().selected;
+                let config = app.menu.setup.config.clone();
+                let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+                let proof = modifiers == ModifiersState::SUPER && code == KeyCode::ArrowDown;
+                let prefix = format!("command-arrow-{}x{}", size.0, size.1);
+                if proof {
+                    capture(&app, &format!("{prefix}-00-before"));
+                }
+                app.modifiers_changed(modifiers);
+                event(&mut app, code, ElementState::Pressed, false, None);
+                if proof {
+                    capture(&app, &format!("{prefix}-01-chord"));
+                }
+                let preserved = app.menu.setup.popup.unwrap().selected == selected;
+                moved += usize::from(!preserved);
+                if proof {
+                    println!("{size:?}: Command+Down preserves country choice = {preserved}");
+                }
+                app.modifiers_changed(ModifiersState::empty());
+                event(&mut app, code, ElementState::Pressed, true, None);
+                if preserved {
+                    assert_eq!(app.menu.setup.popup.unwrap().selected, selected);
+                    if proof {
+                        capture(&app, &format!("{prefix}-02-repeat"));
+                    }
+                    event(&mut app, code, ElementState::Released, false, None);
+                    event(&mut app, code, ElementState::Pressed, false, None);
+                    assert_eq!(
+                        app.menu.setup.popup.unwrap().selected,
+                        (selected as i32 + direction) as usize
+                    );
+                    if proof {
+                        capture(&app, &format!("{prefix}-03-plain"));
+                    }
+                }
+                assert_eq!(app.menu.setup.config, config);
+                assert_eq!(app.pending, [Command::Stop { id: own }]);
+                assert_eq!(app.selected, BTreeSet::from([own]));
+                assert_eq!(
+                    yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                    saved
+                );
+            }
+        }
+    }
+    assert_eq!(moved, 0, "desktop arrows must not move setup choices");
+}
+
+#[test]
+fn desktop_menu_adjustment_keeps_control_shift_and_plain_navigation() {
+    use yr_app::menu::setup::Field;
+    for modifiers in [
+        ModifiersState::empty(),
+        ModifiersState::CONTROL,
+        ModifiersState::SHIFT,
+        ModifiersState::CONTROL | ModifiersState::SHIFT,
+    ] {
+        let (mut app, _, _) = scene((800, 600));
+        app.menu.front = true;
+        app.menu.set(Page::Skirmish);
+        app.menu.setup.focus = Some(Field::Credits);
+        app.modifiers_changed(modifiers);
+        for (code, expected) in [
+            (KeyCode::ArrowLeft, 9900),
+            (KeyCode::Home, 5000),
+            (KeyCode::ArrowRight, 5100),
+            (KeyCode::End, 10000),
+        ] {
+            event(&mut app, code, ElementState::Pressed, false, None);
+            assert_eq!(app.menu.setup.value(Field::Credits), expected);
+        }
+        app.menu.setup.press(Field::Country(0), 287);
+        event(
+            &mut app,
+            KeyCode::ArrowDown,
+            ElementState::Pressed,
+            false,
+            None,
+        );
+        assert_eq!(app.menu.setup.popup.unwrap().selected, 1);
+        event(
+            &mut app,
+            KeyCode::ArrowUp,
+            ElementState::Pressed,
+            false,
+            None,
+        );
+        assert_eq!(app.menu.setup.popup.unwrap().selected, 0);
+    }
+}
+
+#[test]
 fn desktop_menu_enter_preserves_confirmed_save_files_and_plain_enter_still_commits() {
     let dir = PreferenceDirectory::new();
     for size in [(640, 480), (800, 600), (1280, 800)] {

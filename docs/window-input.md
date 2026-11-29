@@ -352,3 +352,23 @@ and stale repeat, followed by plain acceptance. Set
 desktop_menu_space -- --nocapture` to export these authored frames and state
 receipts. This is native shortcut policy; physical Mac shortcut delivery,
 Retina input and original-game calibration remain open under #96/#97.
+
+## Desktop-modified Skirmish adjustments
+
+Alt/Option or Command/Super with arrows, Home or End cannot change a focused
+Skirmish value or move an open dropdown highlight (#450). This covers credits,
+starting units and all choice fields. Rejected presses use the same repeat
+suppression as Enter and Space. Releasing only the modifier does not turn a
+held repeat into an adjustment; key-up or a fresh plain press restores the
+ordinary action. Name editors retain Option-produced text and Command+A.
+
+On the original handler, Alt+Left reduced credits from 10,000 to 9,900 and
+desktop arrows moved the country highlight in all 144 popup cases. Native
+regressions cover twelve non-text fields, six adjustment keys, twelve desktop
+modifier combinations and three sizes. Popup captures retain the highlight
+after the chord and stale repeat, then show a fresh plain arrow moving it.
+Complete Session bytes, queued orders and selection remain unchanged.
+Set `OPENYR_WORLD_FEEDBACK_PROOF=<directory>` with `cargo test -p yr-app
+--bin openyr desktop_menu_adjustment -- --nocapture` to export the authored
+shared-compositor frames. These checks establish native shortcut policy;
+physical Mac/Retina delivery and original-game calibration remain open.
