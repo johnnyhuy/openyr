@@ -28,6 +28,25 @@ const PANEL: [u8; 4] = [24, 26, 32, 255];
 const TEXT: [u8; 4] = [232, 236, 240, 255];
 const GOLD: [u8; 4] = [255, 220, 96, 255];
 
+/// Use configured retail test data, or an optional standard home install.
+#[cfg(test)]
+fn retail_directory() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
+    let path =
+        PathBuf::from(std::env::var_os("HOME")?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    path.is_dir().then_some(path)
+}
+
 impl Category {
     pub const ALL: [Self; 4] = [
         Self::Structures,

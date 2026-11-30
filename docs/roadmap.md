@@ -560,6 +560,11 @@ Johnny on 2026-10-31.
       suppress world hover, edge and wheel actions. Compact retail compositor
       proof covers rows 1/2/3. Original art/timing and physical input calibration
       remain open (`docs/formats/sidebar.md`).
+- [x] Run native sidebar retail checks against `OPENYR_GAMEDIR` (#462).
+      Allied/Soviet controls, production clocks, radar, power and font pixels
+      use the configured data and reject invalid explicit directories or
+      missing required assets. The standard home install remains optional;
+      original sidebar calibration stays in #86.
 - [ ] Complete original sidebar behavior and command bar (#86), including
       radar calibration/shroud, power-meter calibration, repair/sell fidelity, text calibration,
       button transitions,

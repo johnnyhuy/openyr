@@ -95,12 +95,10 @@ mod retail_tests {
 
     #[test]
     fn retail_text_pixels_metrics_and_wide_tooltips_match_game_font() {
-        let dir = PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = crate::sidebar::retail_directory() else {
             eprintln!("skip: retail install not present");
             return;
-        }
+        };
         let fs = yr_assets::AssetFs::open(&dir).unwrap();
         let raw = fs.read("GAME.FNT").unwrap();
         let font = UnicodeFont::parse(raw).unwrap();
