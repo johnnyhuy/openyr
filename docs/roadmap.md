@@ -373,10 +373,11 @@ Johnny on 2026-10-31.
       rather than falling back or skipping. The standard home install remains
       optional. Source-pixel checks retain the provisional animation policies;
       original cadence and depth calibration remain in #6.
-- [x] Use the configured install in sprite and voxel unit checks (#466).
-      Infantry death selection, pose and cache checks, and the optional voxel
-      projection probe share the renderer integration suite's lookup. An
-      invalid override fails even when the standard install is available.
+- [x] Use the configured install in sprite and voxel unit checks (#466, #486).
+      Infantry death selection, unit and building cache checks, voxel frame
+      playback and attachment poses, and the optional projection probe share
+      the renderer integration suite's lookup. An invalid override fails even
+      when the standard install is available.
 - [x] Use the configured install in all 11 effects unit checks (#478).
       Source-frame and cache checks run with `OPENYR_GAMEDIR`. An invalid
       override fails. The default home install is optional.
