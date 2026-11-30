@@ -179,6 +179,22 @@ impl App {
 }
 
 #[cfg(test)]
+fn retail_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
+    let path =
+        PathBuf::from(std::env::var_os("HOME")?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    path.is_dir().then_some(path)
+}
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

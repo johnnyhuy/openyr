@@ -1306,6 +1306,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Run retail camera and edge cursor checks against `OPENYR_GAMEDIR`
       (#458, #97). Retail pan, zoom, bounds, gesture guards and scroll feedback
       are checked alongside exact match save bytes (`docs/camera-input.md`).
+- [x] Run retail hover and current-target checks against `OPENYR_GAMEDIR`
+      (#464, #97). Selection, attack and service previews agree with native
+      clicks, and current target feedback follows the match state across
+      selection and lifecycle changes (`docs/order-feedback.md`).
 - [ ] Complete world interaction and desktop UX (#97): consistent selection,
       supported control groups/hotkeys, hover/target/order feedback, bounded
       camera movement and configurable edge scrolling. Clear held input on
