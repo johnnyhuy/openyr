@@ -1,12 +1,12 @@
 use super::*;
-use std::path::PathBuf;
+use crate::retail_directory;
 use yr_sim::{Command, OWNER_PLAYER};
 
 #[test]
 fn retail_damage_smoke_has_global_and_per_emitter_caps_without_duplicate_tick_emission() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let dir = dir.to_str().unwrap();
@@ -63,9 +63,9 @@ fn retail_damage_smoke_has_global_and_per_emitter_caps_without_duplicate_tick_em
 
 #[test]
 fn retail_building_impacts_and_destruction_retain_their_foundation() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
@@ -163,9 +163,9 @@ fn retail_building_impacts_and_destruction_retain_their_foundation() {
 
 #[test]
 fn retail_infantry_deaths_use_lethal_weapon_after_saved_flight_and_shooter_loss() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
@@ -342,9 +342,9 @@ fn retail_infantry_deaths_use_lethal_weapon_after_saved_flight_and_shooter_loss(
 
 #[test]
 fn retail_impacts_use_the_fired_weapon_after_shooter_death_and_restore() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
@@ -445,9 +445,9 @@ fn retail_impacts_use_the_fired_weapon_after_shooter_death_and_restore() {
 
 #[test]
 fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let dir = dir.to_str().unwrap();
@@ -549,9 +549,9 @@ fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
 
 #[test]
 fn retail_line_trail_history_is_bounded_and_expires_without_draws() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
@@ -614,9 +614,9 @@ fn retail_line_trail_history_is_bounded_and_expires_without_draws() {
 
 #[test]
 fn retail_projectile_trailer_history_is_bounded_and_ignores_missing_provenance() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = yr_assets::AssetFs::open(&dir).unwrap();

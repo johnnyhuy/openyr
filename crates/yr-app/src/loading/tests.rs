@@ -1,6 +1,6 @@
 use super::*;
-use crate::frontend::retail_directory;
 use crate::menu::{LoadStatus, Page};
+use crate::retail_directory;
 
 fn state() -> State {
     State {
