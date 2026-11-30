@@ -733,6 +733,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       percent instead of full volume. Retail gains, an offline EB1 mix and
       the configured retail directory checks cover it
       (`docs/formats/audio.md`).
+- [x] Preserve EVA announcement order across audio frame boundaries (#472).
+      The next queued line starts on the following frame even when a new cue
+      arrives between callbacks or offline ticks.
 - [x] Diagnose and recover from live audio device interruptions (#60).
       Backend kind/message diagnostics distinguish active-stream notices
       from device loss. A separate audio worker retries transient failures

@@ -161,7 +161,11 @@ The mixer converts mono/stereo PCM to the output rate using linear
 interpolation. Music runs at 18 percent, voices/EVA at 80 percent and
 weapon/death effects at 50 percent, multiplied by the definition's volume.
 Responses replace earlier responses; EVA lines play serially with at most
-eight waiting. At most 32 voices and 64 device commands are retained.
+eight waiting. When a line finishes, the mixer reserves its voice for the
+oldest waiting announcement before accepting new submissions. That line
+starts on the next output frame, even if a new cue arrives between device
+callbacks or offline render ticks (#472). At most 32 voices and 64 device
+commands are retained.
 Repeated EVA notifications have cooldowns to avoid a line for every casualty.
 The callback receives decoded PCM only; archive reads and decoding stay on
 the app thread. This is a first playback pass, without spatial attenuation,
