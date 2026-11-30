@@ -47,6 +47,13 @@ fn tokens(value: &str) -> impl Iterator<Item = &str> {
         .filter(|s| !s.is_empty())
 }
 
+fn playable(pcm: &Pcm) -> bool {
+    matches!(pcm.channels, 1 | 2)
+        && (1..=192_000).contains(&pcm.sample_rate)
+        && !pcm.samples.is_empty()
+        && pcm.samples.len().is_multiple_of(usize::from(pcm.channels))
+}
+
 impl SoundBank {
     pub fn new(fs: AssetFs, map: &str, side: Side) -> Self {
         let mut rules = read_ini(&fs, "RULESMD.INI");
@@ -115,15 +122,7 @@ impl SoundBank {
         if let Some(hit) = self.cache.get(&key) {
             return hit.clone();
         }
-        let decoded = self
-            .decode(name)
-            .filter(|p| {
-                matches!(p.channels, 1 | 2)
-                    && (1..=192_000).contains(&p.sample_rate)
-                    && !p.samples.is_empty()
-                    && p.samples.len().is_multiple_of(usize::from(p.channels))
-            })
-            .map(Arc::new);
+        let decoded = self.decode(name).map(Arc::new);
         self.cache.insert(key, decoded.clone());
         decoded
     }
@@ -141,7 +140,7 @@ impl SoundBank {
                 } else {
                     AudFile::decode(data)
                 };
-                if let Ok(pcm) = decoded {
+                if let Some(pcm) = decoded.ok().filter(playable) {
                     return Some(pcm);
                 }
             }
@@ -161,7 +160,7 @@ impl SoundBank {
             let Some(bag) = data.get(bank.bag_range.clone()) else {
                 continue;
             };
-            if let Ok(pcm) = entry.decode(bag) {
+            if let Some(pcm) = entry.decode(bag).ok().filter(playable) {
                 return Some(pcm);
             }
         }
@@ -410,14 +409,14 @@ mod tests {
         out
     }
 
-    fn bank_archive(name: &str, sample: i16) -> Vec<u8> {
+    fn bank_archive(name: &str, sample: i16, rate: u32) -> Vec<u8> {
         let mut idx = b"GABA".to_vec();
         idx.extend(2u32.to_le_bytes());
         idx.extend(1u32.to_le_bytes());
         let mut stem = [0; 16];
         stem[..name.len()].copy_from_slice(name.as_bytes());
         idx.extend(stem);
-        for field in [0u32, 2, 22050, 6, 0] {
+        for field in [0u32, 2, rate, 6, 0] {
             idx.extend(field.to_le_bytes());
         }
         mix(&[
@@ -431,11 +430,11 @@ mod tests {
         let fs = AssetFs::from_files(vec![
             (
                 "LANGMD.MIX".into(),
-                mix(&[("AUDIOMD.MIX", bank_archive("shared", 200))]),
+                mix(&[("AUDIOMD.MIX", bank_archive("shared", 200, 22050))]),
             ),
             (
                 "LANGUAGE.MIX".into(),
-                mix(&[("AUDIO.MIX", bank_archive("legacy", 100))]),
+                mix(&[("AUDIO.MIX", bank_archive("legacy", 100, 22050))]),
             ),
             // This loose index must not be paired with the archive's bag.
             ("AUDIO.IDX".into(), b"corrupt loose override".to_vec()),
@@ -444,6 +443,38 @@ mod tests {
         assert_eq!(bank.sample("shared").unwrap().samples, [200]);
         assert_eq!(bank.sample("legacy").unwrap().samples, [100]);
         assert!(bank.sample("absent").is_none());
+    }
+
+    #[test]
+    fn sample_uses_the_first_playable_source_and_caches_it() {
+        for (wav_rate, samples, yr_rate, expected) in [
+            (192_000, vec![300], 22_050, 300),
+            (192_001, vec![300], 22_050, 200),
+            (22_050, vec![], 22_050, 200),
+            (192_001, vec![300], 0, 100),
+        ] {
+            let wav = encode_wav(&Pcm {
+                sample_rate: wav_rate,
+                channels: 1,
+                samples,
+            })
+            .unwrap();
+            let fs = AssetFs::from_files(vec![
+                ("shared.WAV".into(), wav),
+                (
+                    "LANGMD.MIX".into(),
+                    mix(&[("AUDIOMD.MIX", bank_archive("shared", 200, yr_rate))]),
+                ),
+                (
+                    "LANGUAGE.MIX".into(),
+                    mix(&[("AUDIO.MIX", bank_archive("shared", 100, 22_050))]),
+                ),
+            ]);
+            let mut bank = SoundBank::new(fs, "map", Side::Allied);
+            let pcm = bank.sample("shared").expect("playable copy");
+            assert_eq!(pcm.samples, [expected]);
+            assert!(Arc::ptr_eq(&pcm, &bank.sample("SHARED").unwrap()));
+        }
     }
 
     #[test]
@@ -467,7 +498,7 @@ mod tests {
                 ("missing.WAV".into(), malformed),
                 (
                     "LANGMD.MIX".into(),
-                    mix(&[("AUDIOMD.MIX", bank_archive("shared", 200))]),
+                    mix(&[("AUDIOMD.MIX", bank_archive("shared", 200, 22050))]),
                 ),
             ]);
             let mut bank = SoundBank::new(fs, "map", Side::Allied);
