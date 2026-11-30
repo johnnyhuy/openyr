@@ -1,5 +1,31 @@
 use super::*;
 
+pub(super) fn retail_assets() -> Option<yr_assets::AssetFs> {
+    let dir = if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let dir = PathBuf::from(path);
+        assert!(
+            dir.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            dir.display()
+        );
+        dir
+    } else {
+        let dir = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|home| home.join("Games/RA2YR/prefix/drive_c/Westwood/RA2"));
+        let Some(dir) = dir.filter(|dir| dir.is_dir()) else {
+            eprintln!("skip: retail install not present");
+            return None;
+        };
+        dir
+    };
+    Some(
+        yr_assets::AssetFs::open(&dir).unwrap_or_else(|error| {
+            panic!("could not open retail data at {}: {error}", dir.display())
+        }),
+    )
+}
+
 #[test]
 fn long_save_names_keep_the_edited_suffix_visible() {
     fn check(art: &Art) {
@@ -39,11 +65,9 @@ fn long_save_names_keep_the_edited_suffix_visible() {
         }
     }
     check(&Art::default());
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if dir.is_dir() {
-        let art = Art::load(&yr_assets::AssetFs::open(&dir).unwrap());
-        assert!(art.font.is_some());
+    if let Some(fs) = retail_assets() {
+        let art = Art::load(&fs);
+        assert!(art.font.is_some(), "retail GAME.FNT did not load");
         check(&art);
     }
 }
@@ -130,15 +154,11 @@ fn slot_listing_stays_bounded_and_never_follows_symlinks() {
 #[test]
 fn retail_dialog_and_control_pixels_use_the_scoped_source_palettes() {
     use yr_formats::{mix_id, MixArchive, Palette, ShpFile};
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
-        eprintln!("skip: retail install not present");
+    let Some(fs) = retail_assets() else {
         return;
-    }
-    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    };
     let art = Art::load(&fs);
-    let archive = MixArchive::parse(fs.read("SIDEC01.MIX").unwrap()).unwrap();
+    let archive = MixArchive::parse(fs.read("SIDEC01.MIX").expect("missing SIDEC01.MIX")).unwrap();
     let ui = Palette::parse(archive.get_by_id(mix_id("UIBKGD.PAL")).unwrap()).unwrap();
     let side = Palette::parse(archive.get_by_id(mix_id("SIDEBAR.PAL")).unwrap()).unwrap();
     assert_eq!(art.backgrounds.len(), 3);
@@ -252,11 +272,11 @@ fn selected_save_name_replacement_filtering_and_navigation_keep_filename_rules()
 
 #[test]
 fn save_name_selection_is_visible_only_inside_the_editor_at_three_sizes() {
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    let retail = dir
-        .is_dir()
-        .then(|| Art::load(&yr_assets::AssetFs::open(&dir).unwrap()));
+    let retail = retail_assets().map(|fs| {
+        let art = Art::load(&fs);
+        assert!(art.font.is_some(), "retail GAME.FNT did not load");
+        art
+    });
     for art in std::iter::once(Art::default()).chain(retail) {
         let mut state = State::default();
         state.set(Page::Save);

@@ -132,13 +132,10 @@ fn confirmation_targets_wrap_inside_both_skins_with_fallback_and_retail_fonts() 
         &crate::menu::Art::default(),
         &crate::frontend::Art::default(),
     );
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if dir.is_dir() {
-        let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    if let Some(fs) = crate::menu::tests::retail_assets() {
         let pause = crate::menu::Art::load(&fs);
         let front = crate::frontend::Art::load(&fs);
-        assert!(pause.font.is_some());
+        assert!(pause.font.is_some(), "retail GAME.FNT did not load");
         check(&pause, &front);
     }
 }

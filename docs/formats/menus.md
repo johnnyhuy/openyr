@@ -47,6 +47,12 @@ SHP indices and their scoped palettes. A rendered pause frame also checks
 uncovered eagle pixels and the control bevel. This proves source-pixel fidelity,
 not complete original screen parity.
 
+The scoped palette and font-backed compositor checks use `OPENYR_GAMEDIR`
+when set (#467). They cover the pause frame, save-name suffix and selection,
+confirmation filenames in both skins, and complete scrollable diagnostics.
+An invalid configured directory or missing required source data fails the check.
+The standard home install remains optional when the variable is unset.
+
 [DeeZeL's pause-menu asset guide](https://generals.projectperfectmod.com/newpausemenu/)
 identifies the three background names and resolution families. A
 [Cupshadow mod recording thumbnail](https://odysee.com/@Cupshadow:f/red-alert-2-flipped-missions-allied-10:4)

@@ -35,13 +35,10 @@ fn pause_compositor_paints_a_complete_line_beyond_the_old_character_cap() {
 
 #[test]
 fn pause_wrap_scroll_and_resize_preserve_the_complete_diagnostic() {
-    let mut art = Art::default();
-    check(&art);
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if dir.is_dir() {
-        art = Art::load(&yr_assets::AssetFs::open(&dir).unwrap());
-        assert!(art.font.is_some());
+    check(&Art::default());
+    if let Some(fs) = crate::menu::tests::retail_assets() {
+        let art = Art::load(&fs);
+        assert!(art.font.is_some(), "retail GAME.FNT did not load");
         check(&art);
     }
 
