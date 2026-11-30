@@ -181,8 +181,8 @@ Back/Escape requests cancellation; the
 worker checks that request before each stage. An immediate retry captures its
 map and setup and waits for that worker to stop. Cancelling again removes the
 queued retry. Stale progress and results cannot replace the active screen.
-Starting a match drops the movie,
-preview and front art, and clears held modifiers (#115). Return-to-menu drops
+Starting a match drops the movie, preview and front art, clears Shift/Control
+and suppresses keys held through the transition (#115, #490). Return-to-menu drops
 the match, queued input and old
 presentation. Abort requires an explicit discard choice. Won/Lost screens
 also offer Main Menu. Front loading failures keep the front context and a

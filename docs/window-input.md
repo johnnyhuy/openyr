@@ -280,9 +280,9 @@ and documented Ctrl/Shift world bindings retain their existing routes.
 
 Rejected presses keep held-key/repeat suppression, so releasing Alt alone does
 not turn a continuing repeat into a plain shortcut. A release or fresh deliberate
-press restores the plain binding. Focus loss, menu transitions, completed loads
-and the native folder dialog clear the tracked Alt state alongside other
-modifiers. Selection, existing gestures, queued commands, simulation and save
+press restores the plain binding. Focus loss and the native folder dialog clear
+the tracked Alt state alongside other modifiers. Selection, existing gestures,
+queued commands, simulation and save
 encoding are unchanged. This is native desktop input policy; original-game
 modifier behavior and physical Mac/Option delivery remain unverified in #97.
 
@@ -313,6 +313,13 @@ keyboard handler before menu dispatch. Rejected Enter presses retain repeat
 suppression; releasing the desktop modifier alone cannot turn a held repeat into
 activation.
 A key release or fresh deliberate plain Enter restores the ordinary action.
+
+Alt/Option and Command/Super remain tracked across in-app menu and match
+transitions (#490). A window close can open Abort while a desktop modifier
+is still held. Modified Enter remains blocked, and returning to the match
+still guards world shortcuts until the modifier update. Focus loss clears
+desktop modifiers. Held-key repeat suppression and gesture cleanup still
+apply across transitions.
 
 Other menu keys and text retain their existing routes, including Option-produced
 characters and spaces in Save names. Simulation, saved-match encoding, pointer

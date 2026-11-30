@@ -128,7 +128,11 @@ fn movie_failure_recovery_drops_queued_retry_and_clears_input() {
     assert_eq!(app.menu.page, message);
     assert!(app.left_down.is_none() && app.right_down.is_none());
     assert!(!app.right_panning && !app.radar_drag);
-    assert!(app.keys.is_empty() && !app.shift && !app.control && !app.super_key);
+    assert!(app.keys.is_empty() && !app.shift && !app.control);
+    assert!(
+        app.super_key,
+        "menu recovery retains the held desktop modifier"
+    );
     app.pointer_moved((100.0, 120.0));
     app.pointer_button(ElementState::Released, MouseButton::Left);
     app.pointer_button(ElementState::Released, MouseButton::Right);

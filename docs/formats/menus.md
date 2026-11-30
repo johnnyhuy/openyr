@@ -81,8 +81,9 @@ The noncombat shell and `ra2ts_l.bik` main-menu movie now have their own
 ## Match flow
 
 Escape cancels repair, sell, placement or attack-move first. Otherwise it opens
-Pause. Opening a modal clears held keys, modifiers and pointer gestures while
-preserving selection. Map orders, camera scrolling and world hotkeys do not
+Pause. Opening a modal clears held input actions, Shift/Control and pointer
+gestures while preserving selection. Alt/Option and Command/Super remain
+tracked while held (#490). Map orders, camera scrolling and world hotkeys do not
 receive modal input. Left press/release must hit the same enabled control;
 focus loss clears the pending press. Tab selects controls. On Load, arrows
 select slots and scroll the list. Save accepts a bounded filename component.
@@ -123,8 +124,8 @@ it. The Save field uses the same blue selection fill as a selected Skirmish
 name. Other Control/Command text shortcuts cannot insert their shortcut letters
 or erase the selection. Clipboard copy/cut/paste are not implemented here.
 Ordinary Unicode text, filename filtering and existing length limits remain.
-Tab, page/slot changes, mouse interaction and focus loss clear Save selection;
-focus loss and menu/match transitions also clear the tracked Command modifier.
+Tab, page/slot changes, mouse interaction and focus loss clear Save selection.
+Focus loss also clears the tracked Command modifier.
 Skirmish navigation clears name selection before moving to another field.
 
 Handler checks cover both modifier families and both player rows, replacement,

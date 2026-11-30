@@ -321,6 +321,55 @@ fn desktop_menu_enter_keeps_navigation_inert_and_option_text_usable() {
 }
 
 #[test]
+fn desktop_modifier_held_across_abort_and_resume_still_blocks_actions() {
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for modifiers in [ModifiersState::ALT, ModifiersState::SUPER] {
+            for enter in [KeyCode::Enter, KeyCode::NumpadEnter] {
+                let (mut app, own, _) = scene(size);
+                app.pending.push(Command::Stop { id: own });
+                let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+
+                app.modifiers_changed(modifiers);
+                // CloseRequested opens Abort without a modifier-state change.
+                app.open_menu(Page::Abort);
+                event(&mut app, enter, ElementState::Pressed, false, Some("\r"));
+                assert!(!app.quit_requested, "{size:?} {modifiers:?} {enter:?}");
+                assert_eq!(app.menu.page, Page::Abort);
+                event(&mut app, enter, ElementState::Released, false, None);
+
+                press_key(&mut app, KeyCode::Escape);
+                assert_eq!(app.menu.page, Page::Closed);
+                event(&mut app, KeyCode::KeyA, ElementState::Pressed, false, None);
+                assert!(
+                    !app.attack_move,
+                    "the held desktop modifier still guards world input"
+                );
+                app.modifiers_changed(ModifiersState::empty());
+                event(&mut app, KeyCode::KeyA, ElementState::Pressed, true, None);
+                assert!(
+                    !app.attack_move,
+                    "release of the modifier cannot activate a repeat"
+                );
+                event(&mut app, KeyCode::KeyA, ElementState::Released, false, None);
+                press_key(&mut app, KeyCode::KeyA);
+                assert!(app.attack_move, "a fresh plain key recovers");
+
+                app.open_menu(Page::Abort);
+                press_key(&mut app, enter);
+                assert!(app.quit_requested, "a fresh plain Enter still quits");
+                assert_eq!(app.pending, [Command::Stop { id: own }]);
+                assert_eq!(app.selected, BTreeSet::from([own]));
+                assert_eq!(
+                    yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                    saved
+                );
+            }
+        }
+    }
+    println!("Alt and Command survive Abort and Resume at three sizes. Modified Enter and world shortcuts remain blocked. Plain input recovers, with exact save bytes preserved.");
+}
+
+#[test]
 fn desktop_menu_enter_command_delete_compositor_regression() {
     let dir = PreferenceDirectory::new();
     let mut deleted = 0;
