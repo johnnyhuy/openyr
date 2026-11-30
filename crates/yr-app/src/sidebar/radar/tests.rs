@@ -75,12 +75,6 @@ fn letterboxing_targets_only_painted_cells() {
     }
 }
 
-fn corpus() -> Option<PathBuf> {
-    let dir =
-        PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    dir.is_dir().then_some(dir)
-}
-
 fn capture(session: &Session, name: &str) {
     if let Some(dir) = std::env::var_os("OPENYR_RADAR_DUMP") {
         std::fs::create_dir_all(&dir).unwrap();
@@ -113,7 +107,7 @@ fn save(session: &Session, name: &str) {
 
 #[test]
 fn retail_radar_frames_rules_power_live_map_and_save_roundtrip() {
-    let Some(dir) = corpus() else {
+    let Some(dir) = sidebar::retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
     };

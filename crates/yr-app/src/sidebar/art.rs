@@ -133,15 +133,10 @@ mod tests {
 
     #[test]
     fn retail_soviet_controls_use_source_dimensions_and_bounded_hits() {
-        let dir = std::env::var_os("OPENYR_GAMEDIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                    .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-            });
-        if !dir.is_dir() {
+        let Some(dir) = sidebar::retail_directory() else {
+            eprintln!("skip: retail install not present");
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let mut config = crate::match_config::MatchConfig::default();
         config.players[0].country = crate::match_config::Country::Russia;
@@ -190,12 +185,10 @@ mod tests {
 
     #[test]
     fn retail_sidebar_matches_source_pixels_and_all_clock_phases() {
-        let dir = PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = sidebar::retail_directory() else {
             eprintln!("skip: retail install not present");
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let archive = MixArchive::parse(fs.read("SIDEC01.MIX").unwrap()).unwrap();
         let source = |name: &str| ShpFile::parse(archive.get_by_id(mix_id(name)).unwrap()).unwrap();
