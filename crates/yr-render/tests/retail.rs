@@ -1,6 +1,7 @@
 //! Retail terrain-grid test: build a sim TerrainGrid from a real
 //! temperate map and check passability on known cells.
-//! Skips when `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` is absent.
+//! Uses `OPENYR_GAMEDIR` when set; otherwise skips when the standard
+//! `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` install is absent.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -9,8 +10,17 @@ use yr_formats::{IniFile, MapFile, MixArchive, TileSetIndex, TmpFile};
 use yr_sim::terrain::{Ground, Loco, TerrainGrid};
 
 fn install_dir() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let dir = PathBuf::from(path);
+        assert!(
+            dir.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            dir.display()
+        );
+        return Some(dir);
+    }
     let dir =
-        PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        PathBuf::from(std::env::var_os("HOME")?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
     dir.is_dir().then_some(dir)
 }
 
