@@ -1,5 +1,11 @@
 # Tactical order feedback
 
+The three retail hover and current-target checks use `OPENYR_GAMEDIR`
+when set (#464). An invalid directory or missing required data fails the
+checks. With the variable unset, a missing standard home install skips them.
+The checks cover selection, attack and service previews alongside the
+indicators for current attack targets.
+
 World clicks briefly acknowledge move, attack-move and attack orders with a
 message and a destination marker. Messages count the commands produced by the
 same resolver that chooses the contextual cursor. Mixed selections count only

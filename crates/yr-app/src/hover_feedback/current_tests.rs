@@ -12,11 +12,10 @@ fn inactive_scenes_have_no_current_attack_targets() {
 
 #[test]
 fn retail_current_targets_follow_sim_selection_and_lifecycle_without_changing_saves() {
-    let directory = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !directory.is_dir() {
+    let Some(directory) = retail_directory() else {
+        eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let mut app = new_app(directory.to_string_lossy().into(), "EB1.MMX".into(), 1);
     app.session = Some(app.load_session().unwrap());
     app.session.as_mut().unwrap().sim.set_ai(None);
