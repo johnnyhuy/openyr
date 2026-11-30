@@ -1,14 +1,6 @@
 use super::*;
+use crate::menu_flow::retail_directory;
 use yr_app::menu::{Button, Layout};
-fn retail_directory() -> PathBuf {
-    std::env::var_os("OPENYR_GAMEDIR").map_or_else(
-        || {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        },
-        PathBuf::from,
-    )
-}
 fn click(app: &mut App, button: Button) {
     let i = app
         .menu
@@ -92,6 +84,7 @@ fn retail_main_menu_cancel_and_immediate_retry_enters_the_requested_match() {
     use yr_app::menu::LoadStage;
     let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let mut app = new_app(directory.to_string_lossy().into(), "EB1.MMX".into(), 1);
@@ -149,6 +142,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     use yr_app::{menu::setup::Field, session::StartOptions};
     let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let temp = std::env::temp_dir().join(format!("openyr-setup-options-{}", std::process::id()));
@@ -335,10 +329,16 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
 fn retail_front_recovery_messages_wrap_scroll_and_return_through_actual_handlers() {
     let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
     app.enter_front();
+    assert_eq!(
+        app.menu.page,
+        Page::Main,
+        "retail front menu did not initialize"
+    );
     for (name, text) in [
         ("recovery-short", "Unable to load this match.".into()),
         (
@@ -397,6 +397,7 @@ fn retail_front_recovery_messages_wrap_scroll_and_return_through_actual_handlers
 fn retail_battle_map_chooser_previews_cancels_and_commits_the_selected_map() {
     let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let mut app = new_app(directory.to_string_lossy().into(), "EB1.MMX".into(), 1);
@@ -542,6 +543,7 @@ fn retail_battle_map_chooser_previews_cancels_and_commits_the_selected_map() {
 fn retail_front_menu_restores_the_saved_map_instead_of_the_default() {
     let dir = retail_directory();
     if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let temp = std::env::temp_dir().join(format!("openyr-saved-map-{}", std::process::id()));
@@ -874,6 +876,7 @@ fn initial_camera_center_excludes_the_sidebar_and_accounts_for_zoom() {
 fn retail_skirmish_heading_tracks_dialog_refreshes() {
     let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let mut app = new_app(directory.to_string_lossy().into(), "XMP29U2.MAP".into(), 1);
@@ -988,6 +991,7 @@ fn retail_participant_controls_reach_loading_match_and_restart() {
     };
     let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let mut app = new_app(directory.to_string_lossy().into(), "EB1.MMX".into(), 1);

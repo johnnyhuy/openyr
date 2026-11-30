@@ -4,22 +4,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use yr_app::menu::Button;
 
-// Explicit configuration must not silently skip retail flow assertions.
-fn retail_directory() -> PathBuf {
-    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
-        let path = PathBuf::from(path);
-        assert!(
-            path.is_dir(),
-            "OPENYR_GAMEDIR is not a directory: {}",
-            path.display()
-        );
-        path
-    } else {
-        PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-    }
-}
-
 const SCRATCH_ATTEMPTS: usize = 32;
 
 #[derive(Debug)]
