@@ -12,7 +12,7 @@ mod tests;
 mod warning_tests;
 
 #[cfg(test)]
-fn retail_directory() -> std::path::PathBuf {
+pub(crate) fn retail_directory() -> std::path::PathBuf {
     if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
         let path = std::path::PathBuf::from(path);
         assert!(

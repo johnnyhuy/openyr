@@ -915,6 +915,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       data (#476, #96, #174). The 26 stored warning phase fingerprints, two
       wrap comparisons and recovery font/layout checks run with the supplied
       install (`docs/formats/front-menu.md`).
+- [x] Fail loading-screen retail checks for invalid configured installs
+      (#480, #96). The supplied data must exercise the country artwork,
+      selected previews and public-reference glyph masks. The home fallback
+      stays optional (`docs/formats/loading-screen.md`).
 - [x] Run nine menu-flow retail checks against `OPENYR_GAMEDIR` (#446,
       #96, #97), covering actual save/load, overwrite/delete confirmation,
       modal recovery, restart/results and owned-yard framing. Explicit missing
