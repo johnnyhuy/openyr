@@ -1,15 +1,30 @@
 //! Retail install tests: resolve real files through the engine-order
-//! cascade. Skips when `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` is absent.
+//! cascade. Uses `OPENYR_GAMEDIR` or the optional standard home install.
 
 use std::path::PathBuf;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, ShpFile, TmpFile};
 
-fn install() -> Option<AssetFs> {
+/// Retail install from the configured directory, or the local home copy.
+/// An explicit path must never turn a missing install into a pass.
+fn retail_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
     let dir =
         PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    dir.is_dir()
-        .then(|| AssetFs::open(&dir).expect("install opens"))
+    dir.is_dir().then_some(dir)
+}
+
+fn install() -> Option<AssetFs> {
+    let dir = retail_directory()?;
+    Some(AssetFs::open(&dir).expect("install opens"))
 }
 
 #[test]

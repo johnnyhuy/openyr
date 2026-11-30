@@ -112,6 +112,10 @@ Johnny on 2026-10-31.
       valid TS/RA2 geometry, CLI output preservation and terrain-loader errors
       are checked (`docs/formats/tmp.md`). Simulation/save formats stay intact.
 - [x] `mix-dump scan`: recursive census + corpus-wide parser check
+- [x] Run the format, asset, simulation and app retail integration suites
+      against `OPENYR_GAMEDIR` (#460). Missing required data fails the check.
+      The standard home install remains optional when the variable is unset
+      (`docs/architecture.md`).
 - [x] Fail the corpus check when the census contains parser errors (#111,
       #113), including malformed CSF files. Print the census and first 40
       diagnostics before failing; intentionally closed output pipes still

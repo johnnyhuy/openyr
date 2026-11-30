@@ -1,19 +1,34 @@
 //! Retail duel: two Rhino tanks (HTNK) fight with rules-derived data;
 //! the kill must take exactly the rules-predicted number of shots.
-//! Skips when the retail install is absent.
+//! Uses `OPENYR_GAMEDIR` or the optional standard home install.
 use std::path::PathBuf;
 use yr_rules::Rules;
 use yr_sim::combat::WeaponSpec;
 use yr_sim::{Command, Event, Fix, Sim};
 
+/// Retail install from the configured directory, or the local home copy.
+/// An explicit path must never turn a missing install into a pass.
+fn retail_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
+    let dir =
+        PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    dir.is_dir().then_some(dir)
+}
+
 #[test]
 fn rhino_duel_matches_rules_prediction() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let fs = yr_assets::AssetFs::open(&dir).expect("install opens");
     let ini = |n: &str| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
     let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
@@ -71,11 +86,10 @@ fn rhino_duel_matches_rules_prediction() {
 
 #[test]
 fn retail_rules_distinguish_cannon_flight_from_invisible_infantry_hits() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
     let ini = |n| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).unwrap()));
     let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));

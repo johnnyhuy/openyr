@@ -1,5 +1,10 @@
 # Basic skirmish opponent
 
+The skirmish and rules-derived duel integration tests read the retail files
+from `OPENYR_GAMEDIR` when set. Run them with
+`cargo test -p yr-app -p yr-sim --test retail --locked`. A missing required
+asset fails the check. See the [test configuration](architecture.md#testing-strategy).
+
 The default two-start session now uses `yr-sim::ai::SkirmishAi` instead of the
 sandbox's five free-spawn waves. Both players retain pre-built Allied bases;
 the computer also starts with three guards and a barracks. This is a prototype

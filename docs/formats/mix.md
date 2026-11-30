@@ -1,5 +1,9 @@
 # MIX archives (Westwood)
 
+Set `OPENYR_GAMEDIR` to run `cargo test -p yr-formats --test retail --locked`
+against a supplied installation. The selected corpus must contain the required
+top-level and nested archives. See the [test configuration](../architecture.md#testing-strategy).
+
 Evidence-based spec for the `.mix` container used by RA2/YR. Sources: XCC-format
 documentation (Olaf van der Spek), EA's bundled XCC reader in
 `CNC_TS_and_RA2_Mission_Editor`, and **our own hexdump/parse of the retail files**
