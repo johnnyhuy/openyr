@@ -921,14 +921,13 @@ pub(crate) fn voxel_facing(octant: u8) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retail_support::install_dir;
 
     #[test]
     fn retail_electrocution_requires_a_human_victim_and_explicit_lethal_selector() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         let source = bank.rules.weapons.get("ElectricBolt").unwrap().source_id();
         for kind in ["E1", "GGI", "SHK"] {
@@ -972,11 +971,9 @@ mod tests {
 
     #[test]
     fn retail_virus_deaths_use_general_art_for_human_lethal_hits() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         for weapon in ["Virusgun", "VirusgunE"] {
             let source = bank.rules.weapons.get(weapon).unwrap().source_id();
@@ -1030,11 +1027,9 @@ mod tests {
 
     #[test]
     fn retail_head_pop_uses_general_art_for_human_lethal_hits() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         for weapon in ["PsiWave", "SuperPsiWave", "CRSuperMindBlast"] {
             let source = bank.rules.weapons.get(weapon).expect(weapon).source_id();
@@ -1088,11 +1083,9 @@ mod tests {
 
     #[test]
     fn retail_explosion_deaths_use_general_art_for_human_lethal_hits() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         for weapon in ["105mm", "120mm", "120mmx", "SonicZap"] {
             let source = bank.rules.weapons.get(weapon).expect(weapon).source_id();
@@ -1156,11 +1149,9 @@ mod tests {
 
     #[test]
     fn retail_burn_deaths_use_general_art_for_human_lethal_hits() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         for weapon in ["PsychicJab", "PsychicJabE", "MirageGun", "MirageGunE"] {
             let source = bank.rules.weapons.get(weapon).expect(weapon).source_id();
@@ -1224,11 +1215,9 @@ mod tests {
 
     #[test]
     fn retail_brute_smash_uses_general_art_for_human_lethal_hits() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         for weapon in ["Punch", "PunchE", "Smash", "TRexInfBite"] {
             let source = bank.rules.weapons.get(weapon).expect(weapon).source_id();
@@ -1297,11 +1286,9 @@ mod tests {
 
     #[test]
     fn retail_mutate_deaths_use_general_art_for_human_victims() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         // No retail weapon section carries the Mutate warheads; only the
         // Genetic Mutator superweapon uses them, and it is not simulated.
@@ -1373,11 +1360,9 @@ mod tests {
 
     #[test]
     fn retail_nuke_melt_requires_a_human_victim_and_explicit_lethal_selector() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         for weapon in ["RadBeamWeapon", "RadEruptionWeapon", "DiskLaser"] {
             let source = bank.rules.weapons.get(weapon).expect(weapon).source_id();
@@ -1413,13 +1398,9 @@ mod tests {
 
     #[test]
     fn retail_voxel_cache_uses_resolved_poses_and_stays_bounded() {
-        let Some(home) = std::env::var_os("HOME") else {
+        let Some(dir) = install_dir() else {
             return;
         };
-        let dir = std::path::PathBuf::from(home).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
-            return;
-        }
         let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
         let remap = [220, 30, 30];
         let idle = InfantryAnimation::default();

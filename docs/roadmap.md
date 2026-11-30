@@ -373,6 +373,10 @@ Johnny on 2026-10-31.
       rather than falling back or skipping. The standard home install remains
       optional. Source-pixel checks retain the provisional animation policies;
       original cadence and depth calibration remain in #6.
+- [x] Use the configured install in sprite and voxel unit checks (#466).
+      Infantry death selection, pose and cache checks, and the optional voxel
+      projection probe share the renderer integration suite's lookup. An
+      invalid override fails even when the standard install is available.
 - [x] Building active/production overlays and damaged variants from retail
       art, refinery/war-factory bibs below live objects, unioned ground
       shadows and foundation-based adjacent-structure ordering (#6).

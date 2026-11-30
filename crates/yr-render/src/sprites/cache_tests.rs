@@ -442,15 +442,9 @@ fn unit_cache_pressure_preserves_frames_shadows_remaps_and_missing_art_bounds() 
 
 #[test]
 fn retail_unit_byte_pressure_rebuilds_infantry_and_voxel_poses_exactly() {
-    let dir = std::env::var_os("OPENYR_GAMEDIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        });
-    if !dir.is_dir() {
+    let Some(dir) = crate::retail_support::install_dir() else {
         return;
-    }
+    };
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
     let actions = [
         InfantryAnimation::default(),
