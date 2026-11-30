@@ -141,6 +141,12 @@ the same coordinates; there is no invisible shell-sidebar hit target.
 
 ## Verification and remaining limits
 
+The three retail loading compositor checks use the frontend test directory
+lookup (#480). A missing path or a regular file configured through
+`OPENYR_GAMEDIR` fails before asset loading. An existing directory must
+supply the art required by the checks. With the variable unset, an absent
+home install still skips.
+
 Set `OPENYR_GAMEDIR` to a supplied install and `OPENYR_LOADING_PROOF` to an
 external directory, then run `cargo test -p yr-app loading -- --test-threads=1`.
 The retail test exports session, terrain and artwork-stage captures for EB1

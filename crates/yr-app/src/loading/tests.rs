@@ -1,4 +1,5 @@
 use super::*;
+use crate::frontend::retail_directory;
 use crate::menu::{LoadStatus, Page};
 
 fn state() -> State {
@@ -151,14 +152,9 @@ fn loading_cancel_hit_matches_the_visible_control_on_front_and_pause_surfaces() 
 
 #[test]
 fn retail_loading_preserves_the_stock_country_map_and_uses_the_selected_preview() {
-    let directory = std::env::var_os("OPENYR_GAMEDIR").map_or_else(
-        || {
-            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        },
-        std::path::PathBuf::from,
-    );
+    let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = AssetFs::open(&directory).unwrap();
@@ -213,18 +209,18 @@ fn hash(frame: &[u8], rect: (i32, i32, i32, i32)) -> u64 {
 
 #[test]
 fn retail_country_choices_preserve_each_source_map_and_selected_bar_color() {
-    let directory = std::env::var_os("OPENYR_GAMEDIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        });
+    let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = AssetFs::open(&directory).unwrap();
     let art = Art::load(&fs);
-    assert_eq!(art.backgrounds.len(), 9);
+    assert_eq!(
+        art.backgrounds.len(),
+        9,
+        "retail country artwork should load"
+    );
     let rules =
         yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
     assert_eq!(
@@ -331,13 +327,9 @@ fn unresolved_saved_identity_does_not_show_the_previous_country_or_names() {
 
 #[test]
 fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
-    let directory = std::env::var_os("OPENYR_GAMEDIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        });
+    let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = AssetFs::open(&directory).unwrap();
@@ -345,7 +337,7 @@ fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
     // The published reference uses Yuri. Exercise the shared layout without
     // exposing an unsupported Yuri gameplay country in the setup menu.
     let background = decode_background(
-        fs.read("LS800YURI.SHP").unwrap(),
+        fs.read("LS800YURI.SHP").expect("missing LS800YURI.SHP"),
         fs.read("MPYLS.PAL").unwrap(),
     )
     .unwrap();
