@@ -131,8 +131,9 @@ Observed in the retail INIs and archives:
   `DieSound` is resolved from the last known type after a `Died` event.
 - `soundmd.ini` has whitespace-separated sample stems in `Sounds`, sometimes
   prefixed with `$` for voices. `GISelect` lists `$igisea` through `$igisef`.
-  `Volume=85` becomes 0.85 gain. The application cycles sample variants using
-  its own counter, leaving the simulation RNG untouched.
+  `Volume=85` becomes 0.85 gain. The application cycles sample variants
+  in list order, skipping missing or undecodable samples. Each event resumes
+  after the variant that played. This leaves the simulation RNG untouched.
 - `soundmd.ini` documents `Volume=` as a percentage in the range 0..100 and
   opens with a `[Defaults]` section whose `Volume=80` applies to every event
   that does not declare its own. The typed `yr_rules::SoundData` owns that

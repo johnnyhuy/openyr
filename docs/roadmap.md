@@ -744,6 +744,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep playable audio when a loose sample or an earlier bank entry
       falls outside the playback limits (#482). Lookup continues through
       the paired YR and RA2 banks in their existing order.
+- [x] Cycle through playable sound variants when an event lists missing or
+      undecodable samples (#494).
 - [x] Preserve EVA announcement order across audio frame boundaries (#472).
       The next queued line starts on the following frame even when a new cue
       arrives between callbacks or offline ticks.
