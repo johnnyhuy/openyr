@@ -910,6 +910,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       modal recovery, restart/results and owned-yard framing. Explicit missing
       directories fail; the unconfigured home fallback stays optional. Complete
       Session/file assertions remain intact (`docs/formats/menus.md`).
+- [x] Isolate menu-flow test scratch directories under concurrent execution
+      (#470, #96). Exclusive creation and bounded retries preserve existing
+      fixtures and give cleanup ownership only to the successful creator
+      (`docs/formats/menus.md`).
 - [x] Run the menu movie retail test against `OPENYR_GAMEDIR` (#448, #96).
       The test decodes all 431 frames, checks the stored frame fingerprints
       and exercises the playback worker. A missing explicit directory fails

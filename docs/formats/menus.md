@@ -286,6 +286,11 @@ optional skip behavior. These checks cover actual retail save reconstruction,
 complete Session/file bytes and modal recovery. They do not establish original
 menu timing or physical Mac/Retina input.
 
+Menu-flow test fixtures use process-local serials and exclusive directory
+creation (#470). They retry occupied names up to 32 times and remove only
+directories they created. The collision tests exercise preexisting and
+concurrent owners and verify that retry exhaustion preserves every candidate.
+
 ## Selected Save-file identity
 
 Choosing an existing Save slot retains its actual listed path, rather than
