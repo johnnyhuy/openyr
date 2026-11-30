@@ -1,22 +1,6 @@
 use super::*;
 use crate::menu::{Button, Effect, Layout, Page, State};
 
-// Explicit retail configuration must never turn a missing install into a pass.
-fn retail_directory() -> std::path::PathBuf {
-    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
-        let path = std::path::PathBuf::from(path);
-        assert!(
-            path.is_dir(),
-            "OPENYR_GAMEDIR is not a directory: {}",
-            path.display()
-        );
-        path
-    } else {
-        std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-    }
-}
-
 #[test]
 fn retail_chooser_backdrop_matches_original_unobstructed_pixels() {
     let directory = retail_directory();

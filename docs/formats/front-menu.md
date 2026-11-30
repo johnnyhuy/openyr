@@ -325,6 +325,12 @@ directory is opened through AssetFs; invalid archives or missing required art
 fail the existing assertions. Without an override, an absent home installation
 still skips, allowing asset-free CI.
 
+The warning and recovery compositor tests share the same lookup (#476).
+The warning test checks 26 saved phase fingerprints and repeats phase 89
+in two later laps. The recovery test checks measured retail glyph widths,
+scrolling, composition bounds and Back hit boxes. The phase comparisons
+retain the static evidence for #174. Playback clock calibration remains open.
+
 ```sh
 OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-app --lib frontend::tests::retail --locked -- --nocapture
 ```

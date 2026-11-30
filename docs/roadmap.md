@@ -908,6 +908,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       An absent explicit directory fails; the unconfigured home fallback keeps
       its existing skip behavior. The #164 marker exclusion and timing/physical
       limits remain unchanged (`docs/formats/front-menu.md`).
+- [x] Run the warning and recovery compositor checks against configured retail
+      data (#476, #96, #174). The 26 stored warning phase fingerprints, two
+      wrap comparisons and recovery font/layout checks run with the supplied
+      install (`docs/formats/front-menu.md`).
 - [x] Run nine menu-flow retail checks against `OPENYR_GAMEDIR` (#446,
       #96, #97), covering actual save/load, overwrite/delete confirmation,
       modal recovery, restart/results and owned-yard framing. Explicit missing

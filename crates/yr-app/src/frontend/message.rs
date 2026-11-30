@@ -135,15 +135,15 @@ mod tests {
 
     #[test]
     fn retail_recovery_messages_use_font_width_and_stay_inside_the_panel() {
-        let directory = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        let directory = crate::frontend::retail_directory();
         if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
             return;
         }
         let fs = yr_assets::AssetFs::open(&directory).unwrap();
         let art = Art::load(&fs);
         let face = Typeface(art.font.as_ref());
-        assert!(face.0.is_some());
+        assert!(face.0.is_some(), "retail GAME.FNT did not load");
         let narrow = "i".repeat(180);
         assert_eq!(lines(face, &narrow).collect::<Vec<_>>(), [narrow.as_str()]);
         let token = "W界é😀".repeat(500);
