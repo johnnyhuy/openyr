@@ -174,23 +174,31 @@ impl App {
             if !y.is_finite() || y == 0.0 {
                 return;
             }
-            let position = |menu: &yr_app::menu::State| match menu.page {
-                Page::ChooseMap => Some(menu.maps.top),
-                Page::Save | Page::Load | Page::Delete => Some(menu.scroll),
-                Page::Message { .. } | Page::Confirm(_) => Some(menu.message_scroll),
+            let scroll = |menu: &yr_app::menu::State| match menu.page {
+                Page::ChooseMap => Some((menu.maps.top, Some(menu.maps.last_top()))),
+                Page::Save | Page::Load | Page::Delete => {
+                    Some((menu.scroll, Some(menu.last_saved_list_top())))
+                }
+                Page::Message { .. } | Page::Confirm(_) => Some((menu.message_scroll, None)),
                 _ => None,
             };
-            let Some(before) = position(&self.menu) else {
+            let Some((before, last_list_top)) = scroll(&self.menu) else {
                 self.menu.wheel_remainder = 0.0;
                 return;
             };
             let sum = self.menu.wheel_remainder - y.clamp(-128.0, 128.0);
+            // An outward fraction at either list end must not delay reversal.
+            let sum = last_list_top.map_or(sum, |last| {
+                sum.clamp(-(before as f64), last as f64 - before as f64)
+            });
             let whole = sum.trunc() as i32;
             self.menu.wheel_remainder = sum.fract();
             if whole != 0 {
                 self.menu_scroll(whole);
                 // Do not carry overscroll into the next reversal at a list end.
-                if before.checked_add_signed(whole as isize) != position(&self.menu) {
+                if before.checked_add_signed(whole as isize)
+                    != scroll(&self.menu).map(|(after, _)| after)
+                {
                     self.menu.wheel_remainder = 0.0;
                 }
             }

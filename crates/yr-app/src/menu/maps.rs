@@ -71,9 +71,7 @@ impl MapList {
             .iter()
             .position(|m| m.asset.eq_ignore_ascii_case(asset))
             .unwrap_or(0);
-        self.top = self
-            .selected
-            .min(self.entries.len().saturating_sub(VISIBLE));
+        self.top = self.selected.min(self.last_top());
         self.ready = None;
         self.error = None;
         self.list_focus = true;
@@ -101,10 +99,11 @@ impl MapList {
             .clamp(0, self.entries.len().saturating_sub(1) as i64);
         self.select(index as usize)
     }
+    pub fn last_top(&self) -> usize {
+        self.entries.len().saturating_sub(VISIBLE)
+    }
     pub fn scroll(&mut self, delta: i32) {
-        self.top = (self.top as i64 + i64::from(delta))
-            .clamp(0, self.entries.len().saturating_sub(VISIBLE) as i64)
-            as usize;
+        self.top = (self.top as i64 + i64::from(delta)).clamp(0, self.last_top() as i64) as usize;
     }
     pub fn row_at(&self, (x, y): (i32, i32)) -> Option<usize> {
         if !(338..515).contains(&x) || !(128..470).contains(&y) {
@@ -116,7 +115,7 @@ impl MapList {
     pub fn thumb(&self) -> (i32, i32) {
         // The measured 800x600 retail scrollbar has a 299px track and a
         // fixed 41px thumb. Its ends are separate 2px PCX caps.
-        let range = self.entries.len().saturating_sub(VISIBLE);
+        let range = self.last_top();
         let offset = (self.top * 258).checked_div(range).unwrap_or(0);
         (150 + offset as i32, 41)
     }
@@ -124,7 +123,7 @@ impl MapList {
     pub fn drag_to(&mut self, y: i32) {
         if let Some((anchor, top)) = self.drag {
             let (_, height) = self.thumb();
-            let range = self.entries.len().saturating_sub(VISIBLE) as i64;
+            let range = self.last_top() as i64;
             let delta = (i64::from(y) - i64::from(anchor)) * range / i64::from(299 - height).max(1);
             self.top = (top as i64 + delta).clamp(0, range) as usize;
         }

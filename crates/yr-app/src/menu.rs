@@ -642,13 +642,16 @@ impl State {
             self.scroll = index - 9;
         }
     }
+    pub fn last_saved_list_top(&self) -> usize {
+        self.slots.len().saturating_sub(10)
+    }
     pub fn scroll_by(&mut self, delta: i32) {
         if self.page == Page::ChooseMap {
             self.maps.scroll(delta);
             return;
         }
-        self.scroll = (self.scroll as i32 + delta)
-            .clamp(0, self.slots.len().saturating_sub(10) as i32) as usize;
+        self.scroll =
+            (self.scroll as i32 + delta).clamp(0, self.last_saved_list_top() as i32) as usize;
     }
 }
 
