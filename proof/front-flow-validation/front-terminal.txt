@@ -1,0 +1,22 @@
+Script started on 2026-11-30 16:25:49+00:00 [COMMAND="bash .tmp/check-front-flow.sh" <not executed on terminal>]
+Before the fix, the missing configured path produced a false pass.
+OPENYR_GAMEDIR=/workspace/openyr-front-flow-20261130-1623/.tmp/absent-install cargo test -p yr-app --bin openyr --locked front_flow::tests::retail_ -- --nocapture --test-threads=1
+32:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 251 filtered out; finished in 0.00s
+OPENYR_GAMEDIR=/workspace/openyr-front-flow-20261130-1623/.tmp/absent-install cargo test -p yr-app --bin openyr --locked front_flow::tests::retail_ -- --nocapture --test-threads=1
+66:test result: FAILED. 0 passed; 9 failed; 0 ignored; 0 measured; 251 filtered out; finished in 0.00s
+All nine checks reported the invalid directory.
+OPENYR_GAMEDIR=/workspace/openyr-front-flow-20261130-1623/.tmp/not-a-directory cargo test -p yr-app --bin openyr --locked front_flow::tests::retail_ -- --nocapture --test-threads=1
+65:test result: FAILED. 0 passed; 9 failed; 0 ignored; 0 measured; 251 filtered out; finished in 0.00s
+All nine checks reported the invalid directory.
+OPENYR_GAMEDIR=/workspace/openyr-front-flow-20261130-1623/.tmp/empty-install cargo test -p yr-app --bin openyr --locked front_flow::tests::retail_front_recovery_messages -- --nocapture
+19:assertion `left == right` failed: retail front menu did not initialize
+20:  left: Message { text: "Menu movie RA2TS_L.BIK is missing", back: Main }
+30:test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 259 filtered out; finished in 0.00s
+OPENYR_GAMEDIR=/workspace/game-data/RA2 cargo test -p yr-app --bin openyr --locked front_flow::tests::retail_front_recovery_messages -- --nocapture
+15:test front_flow::tests::retail_front_recovery_messages_wrap_scroll_and_return_through_actual_handlers ... ok
+17:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 259 filtered out; finished in 1.44s
+env -u OPENYR_GAMEDIR cargo test -p yr-app --bin openyr --locked front_flow::tests::retail_ -- --nocapture --test-threads=1
+33:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 251 filtered out; finished in 0.00s
+All nine checks reported absent optional retail data.
+
+Script done on 2026-11-30 16:25:55+00:00 [COMMAND_EXIT_CODE="0"]
