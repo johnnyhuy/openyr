@@ -218,8 +218,16 @@ with spatial audio and pitch variation under #17.
 The retail checks read `OPENYR_GAMEDIR` when it is set and report a missing
 explicit path instead of skipping. They assert the resolved retail gains for
 `GrizzlyTankAttack` (0.8 from the default), `RhinoTankAttack` (0.75),
-`GISelect` (0.85) and `GIAttack` (0.65). An offline EB1 mix at tick 2400
-shows the difference in the shared mixer WAV.
+`GISelect` (0.85) and `GIAttack` (0.65). An offline EB1 mix shows the
+difference in the shared mixer WAV: the cue log and the rendered frames stay
+byte identical, while the isolated windows of default-volume events scale by
+0.8 and the events with their own volume stay at 1.0.
+
+```sh
+OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-app --test audio --locked -- --nocapture
+OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-rules --test retail --locked -- --nocapture
+cargo run --release -- <gamedir> EB1.MMX --frames <dir> 300 600 --ticks 700
+```
 
 ## Device interruptions and recovery (#60)
 
