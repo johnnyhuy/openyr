@@ -80,11 +80,6 @@ impl Mixer {
     /// One stereo output frame, with linear sample-rate conversion. A mono
     /// source feeds both speakers; music loops and EVA lines play serially.
     pub fn next_frame(&mut self) -> [f32; 2] {
-        if !self.voices.iter().any(|v| v.sound.bus == Bus::Eva) {
-            if let Some(eva) = self.eva.pop_front() {
-                self.play(eva);
-            }
-        }
         let mut out = [0.0; 2];
         for v in &mut self.voices {
             let pcm = &v.sound.pcm;
@@ -117,6 +112,13 @@ impl Mixer {
             v.phase += u64::from(pcm.sample_rate);
             if v.sound.bus == Bus::Music {
                 v.phase %= end;
+            } else if v.sound.bus == Bus::Eva && v.phase >= end {
+                if let Some(queued) = self.eva.pop_front() {
+                    *v = Voice {
+                        sound: queued,
+                        phase: 0,
+                    };
+                }
             }
         }
         self.voices.retain(|v| {
@@ -191,6 +193,21 @@ mod tests {
             assert!(m.next_frame()[0] > 0.0);
         }
         assert_eq!(m.next_frame(), [0.0; 2]);
+    }
+
+    #[test]
+    fn eva_keeps_submission_order_when_a_line_arrives_between_frames() {
+        let mut mixer = Mixer::new(1);
+        let line = |value| sound(Bus::Eva, 1, 1, vec![value]);
+        let output = |value: i16| [f32::from(value) / 32768.0 * 0.8; 2];
+
+        mixer.play(line(1000));
+        mixer.play(line(2000));
+        assert_eq!(mixer.next_frame(), output(1000));
+        mixer.play(line(3000));
+        assert_eq!(mixer.next_frame(), output(2000), "oldest queued line");
+        assert_eq!(mixer.next_frame(), output(3000), "new arrival");
+        assert_eq!(mixer.next_frame(), [0.0; 2]);
     }
 
     #[test]
