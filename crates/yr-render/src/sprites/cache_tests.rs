@@ -1,4 +1,5 @@
 use super::*;
+use crate::retail_support::install_dir;
 
 fn sheet(frames: u16) -> Vec<u8> {
     let count = frames * 2;
@@ -256,11 +257,9 @@ fn oversized_building_working_set_keeps_base_and_retries_optional_art() {
 
 #[test]
 fn retail_building_cache_churn_preserves_complete_layer_pixels() {
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
     let states = [
         BuildingAnimation {
@@ -442,7 +441,7 @@ fn unit_cache_pressure_preserves_frames_shadows_remaps_and_missing_art_bounds() 
 
 #[test]
 fn retail_unit_byte_pressure_rebuilds_infantry_and_voxel_poses_exactly() {
-    let Some(dir) = crate::retail_support::install_dir() else {
+    let Some(dir) = install_dir() else {
         return;
     };
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();

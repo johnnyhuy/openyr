@@ -410,6 +410,7 @@ fn raster(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retail_support::install_dir;
     use yr_formats::vxl::{Voxel, VxlLimb};
     const IDENTITY: Transform = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
 
@@ -535,13 +536,9 @@ mod tests {
 
     #[test]
     fn retail_black_hawk_rotors_animate_around_a_fixed_fuselage() {
-        let Some(home) = std::env::var_os("HOME") else {
+        let Some(dir) = install_dir() else {
             return;
         };
-        let dir = std::path::PathBuf::from(home).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
-            return;
-        }
         let mut fs = AssetFs::open(&dir).unwrap();
         fs.set_theater(yr_assets::Theater::Temperate);
         let model = VoxelModel::load(&fs, "SHAD").unwrap();
@@ -754,12 +751,9 @@ mod tests {
 
     #[test]
     fn retail_poses_preserve_grizzly_attachments_and_robo_source_units() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
-            eprintln!("skip: retail install not present");
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let model = VoxelModel::load(&fs, "MTNK").unwrap();
         assert_eq!(model.parts.len(), 3);
