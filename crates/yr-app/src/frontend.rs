@@ -11,6 +11,22 @@ mod tests;
 #[cfg(test)]
 mod warning_tests;
 
+#[cfg(test)]
+fn retail_directory() -> std::path::PathBuf {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = std::path::PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        path
+    } else {
+        std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
+            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
+    }
+}
+
 pub struct Preview {
     pub width: u32,
     pub height: u32,

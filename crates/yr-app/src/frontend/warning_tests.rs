@@ -3,14 +3,14 @@ use crate::menu::{Page, State};
 
 #[test]
 fn retail_warning_frames_match_original_capture_well_and_wrap() {
-    let directory = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let directory = retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = yr_assets::AssetFs::open(&directory).unwrap();
     let art = Art::load(&fs);
-    assert_eq!(art.warning.len(), 91);
+    assert_eq!(art.warning.len(), 91, "retail warning sheet did not load");
     let state = State {
         front: true,
         page: Page::Main,
