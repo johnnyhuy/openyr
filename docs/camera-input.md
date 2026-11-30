@@ -47,6 +47,9 @@ native policies pending controlled original-game observation in #97/#98.
 Asset-free tests cover equal one-second movement at 30/60/144 Hz, zooms
 0.25/1/1.25/4, diagonal speed, delayed frames, oversized viewports, raster bounds,
 sidebar exclusion, invalid pointer coordinates and preference compatibility.
+The two retail camera tests read `OPENYR_GAMEDIR` when set (#458).
+An explicit missing directory fails the checks. When unset, both checks use
+the standard home install and skip if it is absent.
 The retail EB1 test drives the shared redraw/zoom/menu handlers, checks focus,
 modal and gesture guards, and compares complete match save bytes before/after.
 `OPENYR_CAMERA_INPUT_PROOF=<external-dir> cargo test -p yr-app --bin openyr
