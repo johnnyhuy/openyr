@@ -316,6 +316,16 @@ impl SoundData {
         out.defaults = load_sound_defaults(sound);
         out
     }
+
+    /// Effective `Volume=` percentage for a sound event. The event's own
+    /// value wins; `[Defaults]` supplies the value for every event that
+    /// does not declare one. `None` means neither declares a volume.
+    pub fn volume(&self, id: &str) -> Option<i64> {
+        self.events
+            .get(id)
+            .and_then(|event| event.volume)
+            .or(self.defaults.volume)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1245,5 +1255,17 @@ VShift=10
         assert_eq!(s.defaults.limit, Some(5));
         assert_eq!(s.defaults.event_type, ["NORMAL", "SCREEN", "UNSHROUD"]);
         assert_eq!(s.defaults.priority.as_deref(), Some("NORMAL"));
+    }
+
+    #[test]
+    fn sound_volume_prefers_the_event_then_the_defaults() {
+        let s = SoundData::load(&IniFile::parse(SOUND));
+        assert_eq!(s.volume("GISelect"), Some(85));
+        // An event without its own volume takes the `[Defaults]` value.
+        assert_eq!(s.volume("GhostSound"), Some(80));
+        // An unknown event has no event volume but still inherits the default.
+        assert_eq!(s.volume("AbsentSound"), Some(80));
+        let without = SoundData::load(&IniFile::parse("[Select]\nSounds=a\n"));
+        assert_eq!(without.volume("Select"), None);
     }
 }

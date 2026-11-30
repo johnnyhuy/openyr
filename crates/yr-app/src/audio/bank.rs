@@ -24,6 +24,8 @@ pub struct SoundBank {
     fs: AssetFs,
     pub rules: IniFile,
     sounds: IniFile,
+    /// Typed sound data owns the `[Defaults]` volume policy.
+    sound_data: yr_rules::SoundData,
     eva: IniFile,
     eva_side: Side,
     themes: IniFile,
@@ -88,8 +90,11 @@ impl SoundBank {
                 entries,
             });
         }
+        let sounds = read_ini(&fs, "SOUNDMD.INI");
+        let sound_data = yr_rules::SoundData::load(&sounds);
         Self {
-            sounds: read_ini(&fs, "SOUNDMD.INI"),
+            sounds,
+            sound_data,
             eva: read_ini(&fs, "EVAMD.INI"),
             eva_side: side,
             themes: read_ini(&fs, "THEMEMD.INI"),
@@ -190,12 +195,13 @@ impl SoundBank {
             let samples: Vec<String> = tokens(section.get("Sounds")?)
                 .map(|s| s.trim_start_matches('$').to_string())
                 .collect();
-            let gain = section
-                .get("Volume")
-                .and_then(yr_rules::Decimal::parse)
-                .map_or(1.0, |d| {
-                    d.units().clamp(0, 100_000_000) as f32 / 100_000_000.0
-                });
+            // Retail `Volume=` is a percentage in the range 0..100.
+            // `[Defaults]` supplies the value for every event that does
+            // not declare its own.
+            let gain = self
+                .sound_data
+                .volume(event)
+                .map_or(1.0, |percent| (percent.clamp(0, 100) as f32) / 100.0);
             (samples, gain)
         };
         if samples.is_empty() {
@@ -277,7 +283,9 @@ mod tests {
         let fs = AssetFs::from_files(vec![
             (
                 "SOUNDMD.INI".into(),
-                b"[Select]\nSounds=$a, $b missing\nVolume=85\n".to_vec(),
+                b"[Defaults]\nVolume=80\n\n[Select]\nSounds=$a, $b missing\nVolume=85\n\n\
+                  [Quiet]\nSounds=a\n"
+                    .to_vec(),
             ),
             ("EVAMD.INI".into(), b"[EVA_UnitReady]\nAllied=a\n".to_vec()),
             ("a.wav".into(), wav.clone()),
@@ -290,6 +298,8 @@ mod tests {
         assert_eq!(bank.cue("Select", Bus::Response).unwrap().sample, "b");
         assert_eq!(bank.cue("Select", Bus::Response).unwrap().sample, "a");
         assert!(Arc::ptr_eq(&a.playback.pcm, &bank.sample("A").unwrap()));
+        // An event without its own volume uses the retail default.
+        assert_eq!(bank.cue("Quiet", Bus::Effect).unwrap().playback.gain, 0.8);
         assert!(bank.cue("absent", Bus::Effect).is_none());
         assert!(bank.sample("missing").is_none());
         assert_eq!(bank.cue("EVA_UnitReady", Bus::Eva).unwrap().sample, "a");
@@ -471,8 +481,7 @@ mod tests {
     }
     #[test]
     fn retail_menu_uses_the_declared_intro_theme_even_when_not_in_the_normal_playlist() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        let dir = crate::audio::retail_directory();
         if !dir.is_dir() {
             return;
         }

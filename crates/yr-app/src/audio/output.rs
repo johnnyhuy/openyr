@@ -503,8 +503,12 @@ mod tests {
     #[test]
     #[ignore = "opens the native output device and plays the retail theme"]
     fn native_output_recovers_and_preserves_mute() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        let dir = crate::audio::retail_directory();
+        assert!(
+            dir.is_dir(),
+            "retail install not present: {}",
+            dir.display()
+        );
         let mut bank = super::super::SoundBank::new(
             yr_assets::AssetFs::open(&dir).unwrap(),
             "EB1.MMX",

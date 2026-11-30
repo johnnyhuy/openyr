@@ -6,7 +6,18 @@ use yr_app::audio::{AudioScene, SoundBank};
 use yr_assets::AssetFs;
 use yr_sim::{Command, Event, OWNER_PLAYER};
 
+/// Retail install from the configured directory, or the local home copy.
+/// An explicit path must never turn a missing install into a pass.
 fn retail() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
     let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
         .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
     dir.is_dir().then_some(dir)
@@ -50,6 +61,41 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
         );
     }
     assert!(bank.sample("openyr_missing_sample").is_none());
+}
+
+#[test]
+fn retail_default_volume_applies_to_events_without_their_own() {
+    let Some(dir) = retail() else { return };
+    let mut bank = SoundBank::new(
+        AssetFs::open(&dir).unwrap(),
+        "EB1.MMX",
+        yr_app::match_config::Side::Allied,
+    );
+    // The retail file documents `Volume=` as a percentage in 0..100 and
+    // sets `[Defaults] Volume=80` for every event without its own value.
+    assert_eq!(
+        bank.cue("GrizzlyTankAttack", Bus::Effect)
+            .unwrap()
+            .playback
+            .gain,
+        0.8
+    );
+    assert_eq!(
+        bank.cue("RhinoTankAttack", Bus::Effect)
+            .unwrap()
+            .playback
+            .gain,
+        0.75
+    );
+    assert_eq!(
+        bank.cue("GISelect", Bus::Response).unwrap().playback.gain,
+        0.85
+    );
+    assert_eq!(
+        bank.cue("GIAttack", Bus::Effect).unwrap().playback.gain,
+        0.65
+    );
+    println!("retail volumes: GrizzlyTankAttack 0.8, RhinoTankAttack 0.75, GISelect 0.85");
 }
 
 #[test]

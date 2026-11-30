@@ -1,28 +1,37 @@
 //! Load the retail rules through the VFS and check known answers. Skips when
-//! `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` is absent.
+//! the retail install is absent.
 
 use std::path::PathBuf;
 use yr_assets::AssetFs;
 use yr_formats::IniFile;
 use yr_rules::{Armor, Decimal, Rules, Severity, SoundData, TechnoKind};
 
-fn retail() -> Option<Rules> {
+/// Retail install from the configured directory, or the local home copy.
+/// An explicit path must never turn a missing install into a pass.
+fn retail_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
     let dir =
         PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
-        return None;
-    }
+    dir.is_dir().then_some(dir)
+}
+
+fn retail() -> Option<Rules> {
+    let dir = retail_directory()?;
     let fs = AssetFs::open(&dir).expect("install opens");
     let ini = |n: &str| IniFile::parse(&String::from_utf8_lossy(fs.read(n).expect(n)));
     Some(Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI")))
 }
 
 fn retail_sound() -> Option<SoundData> {
-    let dir =
-        PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
-        return None;
-    }
+    let dir = retail_directory()?;
     let fs = AssetFs::open(&dir).expect("install opens");
     let ini = IniFile::parse(&String::from_utf8_lossy(
         fs.read("SOUNDMD.INI").expect("SOUNDMD.INI"),
@@ -211,6 +220,15 @@ fn sound_data_matches_retail() {
     assert_eq!(s.defaults.range, Decimal::parse("10"));
     assert_eq!(s.defaults.priority.as_deref(), Some("NORMAL"));
     assert_eq!(s.defaults.event_type, ["NORMAL", "SCREEN", "UNSHROUD"]);
+    // An event without its own volume takes the default.
+    assert_eq!(s.events.get("GrizzlyTankAttack").unwrap().volume, None);
+    assert_eq!(s.volume("GrizzlyTankAttack"), Some(80));
+    assert_eq!(s.volume("PowerPlantDie"), Some(80));
+    // An event with its own volume keeps it.
+    assert_eq!(s.volume("RhinoTankAttack"), Some(75));
+    assert_eq!(s.volume("GISelect"), Some(85));
+    let without_volume = s.events.iter().filter(|e| e.volume.is_none()).count();
+    assert_eq!(without_volume, 166, "retail events without a volume");
 }
 
 #[test]
