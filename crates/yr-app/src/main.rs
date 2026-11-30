@@ -141,6 +141,7 @@ struct App {
     attack_move: bool,
     shift: bool,
     control: bool,
+    // Desktop chords stay active across in-app menu and match transitions.
     super_key: bool,
     alt_key: bool,
     cursor: (f64, f64),
