@@ -759,5 +759,22 @@ impl App {
     }
 }
 
+// Explicit configuration must not silently skip retail flow assertions.
+#[cfg(test)]
+pub(super) fn retail_directory() -> PathBuf {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        path
+    } else {
+        PathBuf::from(std::env::var("HOME").unwrap_or_default())
+            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
+    }
+}
+
 #[cfg(test)]
 mod tests;

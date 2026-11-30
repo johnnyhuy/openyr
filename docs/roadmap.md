@@ -922,6 +922,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#480, #96). The supplied data must exercise the country artwork,
       selected previews and public-reference glyph masks. The home fallback
       stays optional (`docs/formats/loading-screen.md`).
+- [x] Fail front-menu flow checks for invalid configured installs (#484, #96).
+      All nine handler checks require a directory when configured. The recovery
+      check requires successful retail startup before testing diagnostics
+      (`docs/formats/front-menu.md`).
 - [x] Run nine menu-flow retail checks against `OPENYR_GAMEDIR` (#446,
       #96, #97), covering actual save/load, overwrite/delete confirmation,
       modal recovery, restart/results and owned-yard framing. Explicit missing

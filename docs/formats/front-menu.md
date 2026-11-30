@@ -193,8 +193,11 @@ The first Tab on Main Menu selects Single Player, and the first Shift+Tab
 selects Exit. Further navigation skips disabled actions. Single Player uses
 the same first-focus rule. These are native keyboard navigation choices.
 
-Front-flow tests accept `OPENYR_GAMEDIR` for a supplied retail install, falling
-back to the standard macOS folder. Set `OPENYR_FRONT_PROOF` to an external
+Front-flow tests accept `OPENYR_GAMEDIR` for a supplied retail install (#484).
+An explicit path must be a directory. With the variable unset, the tests skip
+if the standard macOS folder is absent. Recovery checks require successful
+retail front-menu startup before replacing the page with test diagnostics.
+Set `OPENYR_FRONT_PROOF` to an external
 directory to capture the menu, preview, loading stages and resulting match.
 The cancel/retry regression drives the shared mouse and keyboard handlers,
 checks the requested credits after start, and verifies that the sprite bank
