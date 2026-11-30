@@ -363,6 +363,12 @@ Johnny on 2026-10-31.
       Presentation clocks observe movement and shots at sim ticks;
       malformed sequences fall back to standing art. Playback cadence
       is provisional pending the Wine comparison (`docs/formats/shp.md`).
+- [x] Honour configured retail installs in renderer integration checks (#455).
+      `OPENYR_GAMEDIR` selects the data for infantry action/death, building
+      layers, standing sprites and terrain; invalid explicit directories fail
+      rather than falling back or skipping. The standard home install remains
+      optional. Source-pixel checks retain the provisional animation policies;
+      original cadence and depth calibration remain in #6.
 - [x] Building active/production overlays and damaged variants from retail
       art, refinery/war-factory bibs below live objects, unioned ground
       shadows and foundation-based adjacent-structure ordering (#6).

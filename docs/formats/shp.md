@@ -119,6 +119,13 @@ pixel and every non-remap body colour against the independent SHP
 canvases for both types, all facings, and every walk/fire/idle phase.
 `OPENYR_ANIMATION_DUMP=<external-dir>` exports those sprites as PNGs.
 
+The `yr-render` retail integration suite uses `OPENYR_GAMEDIR` when set and
+fails if that explicit directory is absent. Without the variable it uses the
+optional `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` install. This applies to
+the infantry action/death and building-layer source-canvas comparisons as
+well as terrain and standing sprites. Run them with
+`OPENYR_GAMEDIR=<install> cargo test -p yr-render --test retail`.
+
 The live window and `--frames` share the following prototype policy:
 
 - Two simulation ticks per animation frame at 15 ticks/s. This cadence
