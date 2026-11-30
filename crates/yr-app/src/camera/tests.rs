@@ -104,13 +104,31 @@ fn edge_zones_reject_sidebar_outside_letterboxing_and_invalid_points() {
     assert_eq!(edge_direction((0.0, 0.0), (12, 800)), (0.0, 0.0));
 }
 
+fn retail_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
+    let path = PathBuf::from(std::env::var("HOME").unwrap_or_default())
+        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    if path.is_dir() {
+        Some(path)
+    } else {
+        eprintln!("skip: retail install not present");
+        None
+    }
+}
+
 #[test]
 fn retail_camera_handlers_preserve_match_state_and_guard_gestures() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         return;
-    }
+    };
     let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
     app.session = Some(app.load_session().unwrap());
     app.map = Some(yr_render::render_map_background(&app.gamedir, &app.map_name, 1).unwrap());
@@ -281,11 +299,9 @@ fn scroll_directions_follow_bounds_for_every_zoom_and_viewport() {
 
 #[test]
 fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         return;
-    }
+    };
     let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
     app.session = Some(app.load_session().unwrap());
     app.map = Some(yr_render::render_map_background(&app.gamedir, &app.map_name, 1).unwrap());

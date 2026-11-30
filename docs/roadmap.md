@@ -1294,6 +1294,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Repeat/focus recovery and protected-file/Session checks preserve ordinary
       bindings (`docs/window-input.md`). Physical Mac/Option and original
       modifier calibration remain open.
+- [x] Run retail camera and edge cursor checks against `OPENYR_GAMEDIR`
+      (#458, #97). Retail pan, zoom, bounds, gesture guards and scroll feedback
+      are checked alongside exact match save bytes (`docs/camera-input.md`).
 - [ ] Complete world interaction and desktop UX (#97): consistent selection,
       supported control groups/hotkeys, hover/target/order feedback, bounded
       camera movement and configurable edge scrolling. Clear held input on
