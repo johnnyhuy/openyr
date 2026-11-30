@@ -1,0 +1,171 @@
+Script started on 2026-11-30 04:28:25+00:00 [COMMAND="bash .tmp/check-retail.sh" <not executed on terminal>]
++ export OPENYR_GAMEDIR=/workspace/game-data/RA2
++ OPENYR_GAMEDIR=/workspace/game-data/RA2
++ cargo test -p yr-formats -p yr-assets -p yr-sim -p yr-app --test retail --locked -- --nocapture --test-threads=1
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-retail-corpus-20261130-04/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-retail-corpus-20261130-04/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-retail-corpus-20261130-04/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-retail-corpus-20261130-04/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-retail-corpus-20261130-04/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-retail-corpus-20261130-04/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.95s
+     Running tests/retail.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/acc52164d5325e12/out/retail-acc52164d5325e12)
+
+running 9 tests
+test eb1_ai_builds_scouts_attacks_and_resolves ... EB1 AI playthrough: Lost after 2805 ticks, groups 3
+ok
+test eb1_ai_rebuilds_its_destroyed_factory ... EB1 AI rebuilt GAWEAP at tick 1291
+ok
+test eb1_harvester_delivers_to_retail_refinery_with_working_animation ... EB1 refinery: tick 654, harvester 155, delivered 500, credits 10500
+EB1 refinery: tick 1399, harvester 155, delivered 500, credits 11000
+EB1 refinery: first unloading at tick 623
+ok
+test eb1_saved_match_resumes_to_the_same_win ... EB1 save/resume: five checkpoints, identical hashes through tick 3000, Won
+ok
+test eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structures ... ok
+test eb1_sidebar_slots_produce_units ... MTNK: Grizzly Battle Tank ($700, 29.4s)
+FV: IFV ($600, 25.2s)
+SREF: Prism Tank ($1200, 50.4s)
+CMIN: Chrono Miner ($1400, 58.8s)
+E1: GI ($200, 8.4s)
+GGI: Guardian GI ($400, 16.8s)
+GAPOWR: Power Plant ($800, 33.6s)
+GAREFN: Allied Ore Refinery ($2000, 84s)
+GAPILE: Allied Barracks ($500, 21s)
+GADEPT: Allied Repair Depot ($800, 33.6s)
+GATECH: Allied Battle Lab ($2000, 84s)
+GAWEAP: Allied War Factory ($2000, 84s)
+NASAM: Patriot Missile ($1000, 42s)
+GACSPH: Chrono Sphere ($2500, 105s)
+GAWEAT: Weather Controller ($5000, 210s)
+ATESLA: Prism Tower ($1500, 63s)
+GASPYSAT: SpySat Uplink ($1500, 63s)
+GAGAP: Gap Generator ($1000, 42s)
+GAPILL: Pill Box ($500, 21s)
+GAOREP: Ore Purifier ($2500, 105s)
+AMRADR: Air Force Command Headquarters ($1000, 42s)
+GAROBO: Robot Control Center ($600, 25.2s)
+EB1 produced-army playthrough: Won after 3966 ticks
+ok
+test eb1_sidebar_tabs_preserve_orders_and_ready_placement ... Structures: GAPOWR, GAREFN, GAPILE, GADEPT, GATECH, GAWEAP, GAOREP, AMRADR, GAROBO
+Defences: NASAM, GACSPH, GAWEAT, ATESLA, GASPYSAT, GAGAP, GAPILL
+Infantry: E1, GGI
+Vehicles: MTNK, FV, SREF, CMIN
+ok
+test eb1_skirmish_setup_and_scripted_win ... Recoverable missing setup error: Skirmish setup requires the defined Vehicle type AMCV
+Recoverable owner setup error: Skirmish setup requires AMCV to allow Americans
+Recoverable art setup error: Skirmish setup requires AMCV art OPENYR_MISSING_START_ART.SHP
+Recoverable harvester setup error: Skirmish setup requires CMIN Harvester=yes
+Americans starting force: {"AMCV": 1, "CMIN": 1, "E1": 4, "MTNK": 4}
+Configured UnitCount=0: both generated forces retained
+Configured UnitCount=6: both generated forces retained
+Configured UnitCount=12: both generated forces retained
+EB1 session: 10 player units, 5 player buildings, 5 enemy buildings -> Won
+ok
+test eb1_structures_build_place_and_work ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.78s
+
+     Running tests/retail.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-assets/5e7ca1d1cbcefb8c/out/retail-5e7ca1d1cbcefb8c)
+
+running 6 tests
+test building_art_resolves_per_theater ... ok
+test nested_archives_mount_in_engine_order ... ok
+test patch_rules_shadow_original ... ok
+test theater_object_art_and_unit_palettes_resolve ... ok
+test theater_selects_terrain ... ok
+test tileset_index_resolves_a_real_map ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests/retail.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-formats/f75e54844541766c/out/retail-f75e54844541766c)
+
+running 15 tests
+test all_retail_maps_parse_and_align ... ok
+test audio_containers_decode ... ok
+test building_shp_decodes_every_frame ... ok
+test cameo_shp_is_60x48 ... ok
+test classic_header_archives_use_crc_ids ... ok
+test encrypted_archives_parse ... ra2.mix: 21 files, true encrypted
+ra2md.mix: 25 files, true encrypted
+language.mix: 6 files, true encrypted
+expandmd01.mix: 33 files, true encrypted
+maps01.mix: 18 files, true encrypted
+multi.mix: 97 files, true encrypted
+wdt.mix: 126 files, true encrypted
+ok
+test game_font_matches_every_retail_unicode_glyph ... ok
+test langmd_checksum_trailer_matches_body ... ok
+test langmd_mix_csf_known_answer ... ok
+test pcx_both_flavours_decode ... ok
+test rulesmd_ini_is_reachable ... rulesmd.ini in expandmd01.mix: 1477 sections, 743215 bytes
+ok
+test terrain_tmp_known_answers ... ok
+test theme_mix_is_classic_with_wav_themes ... ok
+test vehicle_vxl_and_hva_pair_up ... ok
+test yuri_side_archive_is_fully_named_and_decodes ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.10s
+
+     Running tests/retail.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-sim/23136292093d092b/out/retail-23136292093d092b)
+
+running 2 tests
+test retail_rules_distinguish_cannon_flight_from_invisible_infantry_hits ... Retail MTNK/105mm: launch 1, arrival 7, raw speed 160, delivered damage 16
+Retail HTNK/120mm: launch 1, arrival 7, raw speed 160, delivered damage 22
+Retail E1/M60: launch 1, arrival 1, raw speed 0, delivered damage 15
+ok
+test rhino_duel_matches_rules_prediction ... HTNK duel with 120mm: 90 dmg/shot, 5 shots as predicted
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+
+Script done on 2026-11-30 04:29:02+00:00 [COMMAND_EXIT_CODE="0"]
+Script started on 2026-11-30 04:29:34+00:00 [COMMAND="bash .tmp/check-retail-config.sh" <not executed on terminal>]
++ export OPENYR_GAMEDIR=/workspace/openyr-retail-corpus-20261130-04/.tmp/absent-install
++ OPENYR_GAMEDIR=/workspace/openyr-retail-corpus-20261130-04/.tmp/absent-install
++ run_suites
+++ rg -c 'OPENYR_GAMEDIR is not a directory' .tmp/missing.log
++ test 32 = 32
++ rg 'test result:' .tmp/missing.log
+66:test result: FAILED. 0 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+108:test result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+195:test result: FAILED. 0 passed; 15 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+217:test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++ export OPENYR_GAMEDIR=/workspace/openyr-retail-corpus-20261130-04/.tmp/empty-install
++ OPENYR_GAMEDIR=/workspace/openyr-retail-corpus-20261130-04/.tmp/empty-install
++ run_suites
+++ rg -c 'FAILED\. 0 passed;' .tmp/incomplete.log
++ test 4 = 4
+++ rg -c skip: .tmp/incomplete.log
+++ true
++ test '' = ''
++ rg 'test result:|required retail archive .*theme.mix|RULESMD.INI|EB1.MMX' .tmp/incomplete.log
++ head -25
+called `Result::unwrap()` on an `Err` value: "EB1.MMX: No such file or directory (os error 2)"
+test result: FAILED. 0 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+required retail archive /workspace/openyr-retail-corpus-20261130-04/.tmp/empty-install/theme.mix: No such file or directory (os error 2)
+test result: FAILED. 0 passed; 15 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+RULESMD.INI
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++ unset OPENYR_GAMEDIR
++ run_suites
+++ rg -c 'skip: retail' .tmp/unconfigured.log
++ test 32 = 32
++ rg 'test result:' .tmp/unconfigured.log
+34:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+52:test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+88:test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+98:test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Script done on 2026-11-30 04:29:34+00:00 [COMMAND_EXIT_CODE="0"]
