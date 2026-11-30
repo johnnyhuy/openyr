@@ -228,6 +228,65 @@ fn menu_wheel_accumulates_pixel_and_fractional_line_motion() {
 }
 
 #[test]
+fn menu_list_wheel_reverses_immediately_after_fractional_overscroll() {
+    for page in [Page::ChooseMap, Page::Save, Page::Load, Page::Delete] {
+        for at_start in [true, false] {
+            for approach in [false, true] {
+                let mut app = chooser();
+                app.menu.set(page.clone());
+                let is_chooser = page == Page::ChooseMap;
+                let last = if is_chooser { 22 } else { 30 };
+                app.menu.slots = (0..40)
+                    .map(|i| yr_app::menu::Slot {
+                        name: format!("Match {i}"),
+                        path: PathBuf::from(format!("Match {i}.oyrsave")),
+                    })
+                    .collect();
+                app.menu.select_slot(2);
+                let selected = (app.menu.selected, app.menu.save_slot_path.clone());
+                let endpoint = if at_start { 0 } else { last };
+                let inward = if at_start { 1 } else { -1 };
+                let start = (endpoint as i32 + inward * i32::from(approach)) as usize;
+                if is_chooser {
+                    app.menu.maps.top = start;
+                } else {
+                    app.menu.scroll = start;
+                }
+                let current = |app: &App| {
+                    if is_chooser {
+                        app.menu.maps.top
+                    } else {
+                        app.menu.scroll
+                    }
+                };
+                let proof = is_chooser && at_start && !approach;
+                app.pointer_moved((500.0, 300.0));
+                let outward_pixels = if approach { 75.0 } else { 25.0 };
+                app.pointer_wheel(MouseScrollDelta::PixelDelta(
+                    winit::dpi::PhysicalPosition::new(0.0, outward_pixels * f64::from(inward)),
+                ));
+                assert_eq!(current(&app), endpoint);
+                if proof {
+                    menu_wheel_proof(&app, "endpoint-before-reversal");
+                }
+                app.pointer_wheel(MouseScrollDelta::LineDelta(0.0, -inward as f32));
+                if proof {
+                    menu_wheel_proof(&app, "endpoint-after-reversal");
+                }
+                assert_eq!(
+                    current(&app),
+                    (endpoint as i32 + inward) as usize,
+                    "{page:?}, at_start={at_start}, approach={approach}"
+                );
+                assert_eq!(app.menu.selected, selected.0);
+                assert_eq!(app.menu.save_slot_path, selected.1);
+            }
+        }
+    }
+    println!("Both endpoints reverse immediately after fractional overscroll in the map and three saved-match lists.");
+}
+
+#[test]
 fn menu_wheel_discards_partial_gestures_on_input_and_page_changes() {
     for reset in 0..6 {
         let mut app = chooser();

@@ -1214,6 +1214,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and discard partial gestures across page/input/focus changes. Dispatch
       and fallback compositor checks preserve selection and selected Save paths
       (`docs/window-input.md`). Retail and physical Mac checks remain open.
+- [x] Reverse menu list scrolling immediately at either endpoint (#492,
+      #96, #97). Clamp fractional outward motion in the map chooser and
+      saved-match lists. Handler checks preserve selection and exact paths
+      (`docs/window-input.md`).
 - [x] Preserve the selected Save file's actual identity (#265, #96): unchanged
       listed paths survive truncated/lossy labels and overwrite decline. Effective
       edits create a new-name request; stale, unlisted or out-of-folder selected

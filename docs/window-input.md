@@ -125,7 +125,10 @@ whole rows (#268, #96, #97). One line is one row; 50 pixel units are one row,
 matching the existing native sidebar conversion. Fractional rows carry between
 wheel events, and multi-row events retain their magnitude. Each event is bounded
 to 128 rows; zero and non-finite deltas are inert. Clamped whole-row overscroll
-is discarded so it cannot delay the next reversal.
+is discarded so it cannot delay the next reversal. The map chooser and
+saved-match lists also clamp fractional motion at either endpoint (#492).
+A trackpad gesture can reverse immediately after reaching the first or last
+row, including when its final outward movement was less than a row.
 
 Page transitions, pointer/focus/surface invalidation, keyboard input and a new
 menu pointer press discard the partial gesture. Scrolling does not change a
