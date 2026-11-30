@@ -153,6 +153,11 @@ Observed in the retail INIs and archives:
   `AUDIO.IDX` resolves to `LANGMD.MIX/AUDIOMD.MIX` (2,285 entries), while
   `LANGUAGE.MIX/AUDIO.MIX` has 1,153 more. The VFS winner is searched first,
   then the YR and RA2 archive banks. Loose WAV/AUD samples take precedence.
+  OpenYR accepts the first candidate with at least one complete frame,
+  mono or stereo channels, a whole number of frames and a sample rate from
+  1 to 192,000 Hz. If a candidate decodes outside those playback limits,
+  lookup continues. The cache stores the first playable copy or a miss
+  after all candidates fail (#482).
 - `thememd.ini` lists `BrainFreeze` as the first normal theme, with
   `Sound=BrainFre`. Its stereo IMA WAV is in `THEMEMD.MIX`. The app loops
   the first normal theme whose PCM decodes, skipping menu/loading themes.

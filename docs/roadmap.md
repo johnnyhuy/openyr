@@ -736,6 +736,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       percent instead of full volume. Retail gains, an offline EB1 mix and
       the configured retail directory checks cover it
       (`docs/formats/audio.md`).
+- [x] Keep playable audio when a loose sample or an earlier bank entry
+      falls outside the playback limits (#482). Lookup continues through
+      the paired YR and RA2 banks in their existing order.
 - [x] Preserve EVA announcement order across audio frame boundaries (#472).
       The next queued line starts on the following frame even when a new cue
       arrives between callbacks or offline ticks.
