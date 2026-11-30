@@ -1,5 +1,5 @@
 use super::*;
-use std::path::PathBuf;
+use crate::retail_support::install_dir;
 
 fn smoke_fixture(count: u16) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -258,11 +258,9 @@ fn smoke_particle_pixels_clocks_and_animation_cache_names_stay_independent() {
 
 #[test]
 fn retail_damage_smoke_matches_all_twenty_particle_source_canvases() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let rules = IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
     let particle = rules.section("SmallGreySmoke").unwrap();
@@ -430,11 +428,9 @@ fn finite_effect_loops_preserve_prefix_tail_and_total_traversals() {
 
 #[test]
 fn retail_electro_loop_frames_match_source_and_expire_after_the_tail() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -486,11 +482,9 @@ fn retail_electro_loop_frames_match_source_and_expire_after_the_tail() {
 
 #[test]
 fn retail_virus_death_frames_match_source_and_expire() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -532,11 +526,9 @@ fn retail_virus_death_frames_match_source_and_expire() {
 
 #[test]
 fn retail_mutate_death_frames_match_source_and_expire() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -581,11 +573,9 @@ fn retail_mutate_death_frames_match_source_and_expire() {
 
 #[test]
 fn retail_head_pop_frames_match_source_and_expire() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -630,11 +620,9 @@ fn retail_head_pop_frames_match_source_and_expire() {
 
 #[test]
 fn retail_nuke_melt_frames_match_source_and_expire() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -722,11 +710,9 @@ fn flaming_collapse_layout_rejects_invalid_or_overflowing_ranges() {
 
 #[test]
 fn retail_flaming_collapse_matches_every_source_frame_and_excludes_running_groups() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let mut art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -773,11 +759,9 @@ fn retail_flaming_collapse_matches_every_source_frame_and_excludes_running_group
 
 #[test]
 fn retail_infantry_explosion_frames_match_source_alpha_and_expire() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -831,11 +815,9 @@ fn retail_infantry_explosion_frames_match_source_alpha_and_expire() {
 
 #[test]
 fn retail_brute_smash_frames_match_source_and_expire() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -888,11 +870,9 @@ fn retail_brute_smash_frames_match_source_and_expire() {
 
 #[test]
 fn retail_effect_frames_match_anim_palette_and_cache_stays_bounded() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let palette = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
@@ -961,11 +941,9 @@ fn retail_effect_frames_match_anim_palette_and_cache_stays_bounded() {
 
 #[test]
 fn retail_smoke_trailer_all_canvases_match_with_translucency() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let pal = Palette::parse(fs.read("ANIM.PAL").unwrap()).unwrap();
     // Unit-rate overrides let the existing decoder expose every canvas,

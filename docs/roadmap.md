@@ -377,6 +377,9 @@ Johnny on 2026-10-31.
       Infantry death selection, pose and cache checks, and the optional voxel
       projection probe share the renderer integration suite's lookup. An
       invalid override fails even when the standard install is available.
+- [x] Use the configured install in all 11 effects unit checks (#478).
+      Source-frame and cache checks run with `OPENYR_GAMEDIR`. An invalid
+      override fails. The default home install is optional.
 - [x] Building active/production overlays and damaged variants from retail
       art, refinery/war-factory bibs below live objects, unioned ground
       shadows and foundation-based adjacent-structure ordering (#6).
