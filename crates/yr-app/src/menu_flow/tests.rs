@@ -1,4 +1,7 @@
 use super::*;
+use std::io;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use yr_app::menu::Button;
 
 // Explicit configuration must not silently skip retail flow assertions.
@@ -17,19 +20,30 @@ fn retail_directory() -> PathBuf {
     }
 }
 
+const SCRATCH_ATTEMPTS: usize = 32;
+
+#[derive(Debug)]
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "openyr-menu-flow-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self::claim(&std::env::temp_dir(), &NEXT).expect("create menu-flow scratch directory")
+    }
+
+    fn claim(root: &Path, next: &AtomicU64) -> io::Result<Self> {
+        for _ in 0..SCRATCH_ATTEMPTS {
+            let serial = next.fetch_add(1, Ordering::Relaxed);
+            let path = root.join(format!("openyr-menu-flow-{}-{serial}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "no unused menu-flow scratch directory after 32 attempts",
+        ))
     }
 }
 impl Drop for Scratch {
@@ -37,6 +51,52 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[test]
+fn scratch_collision_preserves_existing_and_parallel_owners() {
+    let root = Scratch::new();
+    let claim = || Scratch::claim(&root.0, &AtomicU64::new(0)).unwrap();
+    let existing = claim();
+    let sentinel = existing.0.join("keep");
+    std::fs::write(&sentinel, b"existing fixture").unwrap();
+    std::thread::scope(|scope| {
+        let a = scope.spawn(claim);
+        let b = scope.spawn(claim);
+        let (a, b) = (a.join().unwrap(), b.join().unwrap());
+        assert_ne!(a.0, b.0);
+        let other = b.0.join("keep");
+        std::fs::write(&other, b"parallel fixture").unwrap();
+        let released = a.0.clone();
+        drop(a);
+        assert!(!released.exists());
+        assert_eq!(std::fs::read(other).unwrap(), b"parallel fixture");
+    });
+    assert_eq!(std::fs::read(&sentinel).unwrap(), b"existing fixture");
+    assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 1);
+    println!(
+        "Concurrent claims skipped an occupied candidate and cleaned up their own directories."
+    );
+}
+
+#[test]
+fn scratch_retries_stop_at_the_candidate_limit() {
+    let root = Scratch::new();
+    let next = AtomicU64::new(0);
+    let occupied: Vec<_> = (0..SCRATCH_ATTEMPTS)
+        .map(|_| Scratch::claim(&root.0, &next).unwrap())
+        .collect();
+    let retry = AtomicU64::new(0);
+    let error = Scratch::claim(&root.0, &retry).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(retry.load(Ordering::Relaxed), SCRATCH_ATTEMPTS as u64);
+    assert!(occupied.iter().all(|dir| dir.0.is_dir()));
+    assert_eq!(
+        std::fs::read_dir(&root.0).unwrap().count(),
+        SCRATCH_ATTEMPTS
+    );
+    println!("All 32 occupied candidates remained intact after retries stopped.");
+}
+
 fn click(app: &mut App, button: Button) {
     let index = app
         .menu
