@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn retail_recovery_messages_use_font_width_and_stay_inside_the_panel() {
-        let directory = crate::frontend::retail_directory();
+        let directory = crate::retail_directory();
         if !directory.is_dir() {
             eprintln!("skip: retail install not present");
             return;

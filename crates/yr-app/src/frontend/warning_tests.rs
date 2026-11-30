@@ -1,5 +1,6 @@
 use super::*;
 use crate::menu::{Page, State};
+use crate::retail_directory;
 
 #[test]
 fn retail_warning_frames_match_original_capture_well_and_wrap() {

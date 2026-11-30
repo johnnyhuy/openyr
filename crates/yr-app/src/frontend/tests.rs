@@ -1,5 +1,6 @@
 use super::*;
 use crate::menu::{Button, Effect, Layout, Page, State};
+use crate::retail_directory;
 
 #[test]
 fn retail_chooser_backdrop_matches_original_unobstructed_pixels() {

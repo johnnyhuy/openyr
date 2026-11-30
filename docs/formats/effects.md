@@ -625,6 +625,11 @@ cargo test -p yr-sim flight_segments -- --nocapture
 
 ## Verification
 
+Seven app effect tests use the shared app test install lookup (#488).
+`OPENYR_GAMEDIR` selects the retail install and an invalid override fails
+before any effect checks run. Missing required assets also fail. The default
+home install remains optional when the variable is unset.
+
 Synthetic tests reject oversized canvases/counts, invalid ranges/rates,
 overflowing starts, invalid transparency and path-like image names. They
 check one-shot expiry at extreme ticks, supported CLI scales and alpha
