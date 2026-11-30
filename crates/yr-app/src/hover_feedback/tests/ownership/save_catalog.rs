@@ -2,6 +2,67 @@ use super::*;
 use yr_app::menu::Intent;
 
 #[test]
+fn quicksave_refresh_requires_a_new_saved_match_selection() {
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        let (mut app, _, _) = scene(size);
+        let directory = PreferenceDirectory::new();
+        let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let quicksave = directory.0.join("quicksave.oyrsave");
+        app.save_path = quicksave.clone();
+        for index in 0..11 {
+            std::fs::write(directory.0.join(format!("slot-{index:02}.oyrsave")), &saved).unwrap();
+        }
+
+        press_key(&mut app, KeyCode::Escape);
+        assert_eq!(app.menu.page, Page::Pause);
+        press_key(&mut app, KeyCode::Tab);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.page, Page::Load);
+        press_key(&mut app, KeyCode::End);
+        assert_eq!(app.menu.selected, Some(10));
+        assert_eq!(app.menu.scroll, 1);
+        assert_eq!(app.menu.slots[10].name, "slot-10");
+        press_key(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Escape);
+        assert_eq!(app.menu.page, Page::Closed);
+
+        press_key(&mut app, KeyCode::F5);
+        assert!(matches!(app.menu.page, Page::Message { .. }));
+        assert_eq!(std::fs::read(&quicksave).unwrap(), saved);
+        press_key(&mut app, KeyCode::Escape);
+        press_key(&mut app, KeyCode::Tab);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.page, Page::Load);
+        assert_eq!(app.menu.slots.len(), 12);
+        assert_eq!(app.menu.slots[0].path, quicksave);
+        press_key(&mut app, KeyCode::Enter);
+        if size == (640, 480) {
+            proof(&app, "quicksave-catalog-after-enter");
+        }
+        assert_eq!(app.menu.page, Page::Load, "Load requires a fresh selection");
+        assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+        press_key(&mut app, KeyCode::Home);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.page, Page::Confirm(Intent::Load(quicksave)));
+        if size == (640, 480) {
+            proof(&app, "quicksave-catalog-after-selection");
+        }
+        for index in 0..11 {
+            assert_eq!(
+                std::fs::read(directory.0.join(format!("slot-{index:02}.oyrsave"))).unwrap(),
+                saved
+            );
+        }
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        assert!(app.pending.is_empty());
+    }
+    println!("F5 refresh resets the selection and scroll at three sizes. An explicit selection confirms the new quicksave and preserves all save bytes.");
+}
+
+#[test]
 fn save_catalog_keeps_a_new_named_save_reachable_after_sixty_four_slots() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         let (mut app, _, _) = scene(size);
