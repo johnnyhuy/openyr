@@ -1,6 +1,7 @@
 //! Retail skirmish setup: EB1.MMX becomes a running session with a
 //! player base, starting force, enemy base and rules credits; scripted
-//! destruction drives it to a win. Skips without the retail install.
+//! destruction drives it to a win. Uses `OPENYR_GAMEDIR` or the optional
+//! standard home install.
 
 use std::path::PathBuf;
 use yr_app::session::{setup, Outcome};
@@ -9,14 +10,29 @@ use yr_formats::{IniFile, MapFile};
 use yr_rules::Rules;
 use yr_sim::Command;
 
+/// Retail install from the configured directory, or the local home copy.
+/// An explicit path must never turn a missing install into a pass.
+fn retail_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
+    let dir =
+        PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    dir.is_dir().then_some(dir)
+}
+
 #[test]
 fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let mut session = yr_app::session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
     let refinery = session
         .sim
@@ -109,12 +125,10 @@ fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
 
 #[test]
 fn eb1_skirmish_setup_and_scripted_win() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let mut fs = AssetFs::open(&dir).expect("install opens");
     let map =
         MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).expect("EB1 parses");
@@ -313,12 +327,10 @@ fn eb1_skirmish_setup_and_scripted_win() {
 /// the match resolves (Won or Lost) without a crash.
 #[test]
 fn eb1_ai_builds_scouts_attacks_and_resolves() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let mut fs = AssetFs::open(&dir).expect("install opens");
     let map =
         MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).expect("EB1 parses");
@@ -412,12 +424,10 @@ fn eb1_ai_builds_scouts_attacks_and_resolves() {
 /// and barracks, and queued builds roll out of them on schedule.
 #[test]
 fn eb1_sidebar_slots_produce_units() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let mut fs = AssetFs::open(&dir).expect("install opens");
     let map =
         MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).expect("EB1 parses");
@@ -575,12 +585,10 @@ fn eb1_sidebar_slots_produce_units() {
 }
 
 fn eb1_session(seed: u64) -> Option<yr_app::session::Session> {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return None;
-    }
+    };
     let mut fs = AssetFs::open(&dir).expect("install opens");
     let map =
         MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).expect("EB1 parses");

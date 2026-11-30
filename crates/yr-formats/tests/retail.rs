@@ -1,8 +1,8 @@
 //! Retail corpus tests: parse the real Yuri's Revenge archives from the local
 //! testbed and check invariants that only hold if the parse is correct.
 //!
-//! Corpus: `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` (user-supplied, never
-//! committed). All tests skip when the corpus is absent.
+//! Set `OPENYR_GAMEDIR` to the user-supplied corpus. With the variable unset,
+//! the standard home installation is optional.
 
 use std::fs;
 use std::path::PathBuf;
@@ -12,16 +12,29 @@ use yr_formats::{
     TmpFile, VxlFile,
 };
 
-fn corpus() -> Option<PathBuf> {
+/// Retail install from the configured directory, or the local home copy.
+/// An explicit path must never turn a missing install into a pass.
+fn retail_directory() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return Some(path);
+    }
     let dir =
         PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
     dir.is_dir().then_some(dir)
 }
 
 fn read(name: &str) -> Option<Vec<u8>> {
-    let dir = corpus()?;
-    let p = dir.join(name);
-    p.is_file().then(|| fs::read(&p).ok()).flatten()
+    let path = retail_directory()?.join(name);
+    Some(
+        fs::read(&path)
+            .unwrap_or_else(|err| panic!("required retail archive {}: {err}", path.display())),
+    )
 }
 
 /// Read `top` then descend through nested archives by filename or `0x` ID.
@@ -361,7 +374,7 @@ fn all_retail_maps_parse_and_align() {
     // three coordinate systems (iso tiles, [Terrain] keys, overlay grid,
     // placed objects) must agree on the (x, y) convention. See
     // docs/formats/map.md for the probe evidence behind these invariants.
-    let Some(dir) = corpus() else {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail corpus not present");
         return;
     };
@@ -373,7 +386,9 @@ fn all_retail_maps_parse_and_align() {
         "maps01.mix",
         "maps02.mix",
     ] {
-        let data = fs::read(dir.join(top)).expect("archive readable");
+        let path = dir.join(top);
+        let data = fs::read(&path)
+            .unwrap_or_else(|err| panic!("required retail archive {}: {err}", path.display()));
         let mix = MixArchive::parse(&data).expect("archive parses");
         for e in mix.entries() {
             let text = String::from_utf8_lossy(mix.get_by_id(e.id).unwrap());

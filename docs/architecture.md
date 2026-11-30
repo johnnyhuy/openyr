@@ -82,6 +82,12 @@ copying YRpp/Phobos/XCC source into this repo. Format evidence lives in
    (`langmd.mix`, `theme.mix` plaintext; `ra2md.mix`, `expandmd01.mix` encrypted).
    Known-answer tests: `RA2MD.CSF` hash must match its index ID, header sizes must
    match file sizes exactly, CSF counts must round-trip.
+   Set `OPENYR_GAMEDIR` to the directory containing your retail MIX archives
+   to run the format, asset, simulation and app integration suites, for example
+   with `OPENYR_GAMEDIR=/path/to/RA2 cargo test --workspace --locked`.
+   An invalid directory or missing required asset fails the relevant check.
+   With the variable unset, these suites skip if the standard home install
+   at `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` is absent.
 2. **Property/edge tests**: truncated files, empty archives, odd name lengths for
    the hash function.
 3. **Parity tooling** (later), via `parity-digest` compares sim state hashes against
