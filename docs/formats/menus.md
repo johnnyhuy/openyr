@@ -101,6 +101,12 @@ failed save retains its previous quicksave target. Dismissing the result cannot
 reactivate a mode or turn an earlier button release into a new order. This is
 native modal-isolation behavior, not a claim about original-game shortcuts.
 
+A successful save clears the saved-match selection and resets list scrolling
+after refreshing the catalog (#474). A previous row can move when the quicksave
+first appears in the sorted list. Returning from the success message requires
+choosing a row before Load can open a confirmation. The new quicksave is
+immediately available and existing files and the active match are preserved.
+
 The Save name editor keeps the end of the name and its caret visible (#243).
 When the complete name fits the measured field width, its display is unchanged.
 Otherwise a two-dot prefix marks hidden leading characters and the visible suffix

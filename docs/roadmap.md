@@ -917,6 +917,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#470, #96). Exclusive creation and bounded retries preserve existing
       fixtures and give cleanup ownership only to the successful creator
       (`docs/formats/menus.md`).
+- [x] Clear stale saved-match selection after a successful save (#474, #96).
+      The refreshed list starts at the top and Load requires a deliberate
+      selection before opening confirmation. F5 checks at three sizes verify
+      the exact target and preserve saved bytes (`docs/formats/menus.md`).
 - [x] Run the menu movie retail test against `OPENYR_GAMEDIR` (#448, #96).
       The test decodes all 431 frames, checks the stored frame fingerprints
       and exercises the playback worker. A missing explicit directory fails

@@ -574,6 +574,8 @@ impl App {
                 if let Ok(slots) = yr_app::menu::slots(self.save_directory()) {
                     self.menu.slots = slots;
                 }
+                self.menu.selected = None;
+                self.menu.scroll = 0;
                 self.menu.message("Match saved".into(), Page::Pause);
             }
             Err(e) => self.menu.message(e, Page::Save),
