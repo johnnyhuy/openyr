@@ -1,6 +1,7 @@
 //! Previous per-voxel formulas retained as an independent pixel oracle.
 
 use super::*;
+use crate::retail_support::install_dir;
 
 fn project([x, y, z]: [f32; 3], facing: u16) -> [f32; 3] {
     let ang = f32::from((facing % 256 + 32) % 256) * (std::f32::consts::TAU / 256.0);
@@ -247,11 +248,9 @@ fn shared_voxel_setup_preserves_authored_pose_pixels_and_unlit_fallbacks() {
 
 #[test]
 fn shared_voxel_setup_preserves_retail_model_pixels() {
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = install_dir() else {
         return;
-    }
+    };
     let fs = AssetFs::open(&dir).unwrap();
     let palette = Palette::parse(fs.read("UNITTEM.PAL").unwrap()).unwrap();
     let mut checked = 0;
@@ -265,10 +264,8 @@ fn shared_voxel_setup_preserves_retail_model_pixels() {
 #[ignore = "optional optimized voxel projection timing probe"]
 fn voxel_setup_scaling_probe() {
     use std::{hint::black_box, time::Instant};
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
     let mut models = vec![("authored", authored_model())];
-    if dir.is_dir() {
+    if let Some(dir) = install_dir() {
         let fs = AssetFs::open(&dir).unwrap();
         for id in ["MTNK", "CMIN", "SHAD"] {
             models.push((id, VoxelModel::load(&fs, id).unwrap()));

@@ -18,6 +18,9 @@ mod projectiles;
 pub use projectiles::{LineTrail, ProjectileTrailer};
 #[cfg(test)]
 mod map_facing_tests;
+#[cfg(test)]
+#[path = "../tests/retail_support/mod.rs"]
+mod retail_support;
 pub mod sprites;
 mod voxels;
 

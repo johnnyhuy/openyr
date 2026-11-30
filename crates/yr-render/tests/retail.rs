@@ -3,26 +3,13 @@
 //! Uses `OPENYR_GAMEDIR` when set; otherwise skips when the standard
 //! `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` install is absent.
 
+mod retail_support;
+
+use retail_support::install_dir;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, MixArchive, TileSetIndex, TmpFile};
 use yr_sim::terrain::{Ground, Loco, TerrainGrid};
-
-fn install_dir() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
-        let dir = PathBuf::from(path);
-        assert!(
-            dir.is_dir(),
-            "OPENYR_GAMEDIR is not a directory: {}",
-            dir.display()
-        );
-        return Some(dir);
-    }
-    let dir =
-        PathBuf::from(std::env::var_os("HOME")?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    dir.is_dir().then_some(dir)
-}
 
 #[test]
 fn temperate_map_builds_a_sane_terrain_grid() {
