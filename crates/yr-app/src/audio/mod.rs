@@ -397,3 +397,20 @@ impl Recorder {
 
 #[cfg(test)]
 mod tests;
+
+/// Retail install from the configured directory, or the local home copy.
+/// An explicit path must never turn a missing install into a pass.
+#[cfg(test)]
+pub(crate) fn retail_directory() -> std::path::PathBuf {
+    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
+        let path = std::path::PathBuf::from(path);
+        assert!(
+            path.is_dir(),
+            "OPENYR_GAMEDIR is not a directory: {}",
+            path.display()
+        );
+        return path;
+    }
+    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
+        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
+}

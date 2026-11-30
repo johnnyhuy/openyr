@@ -707,6 +707,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       production captures retain effects, CSF fallback and exact Session/save
       bytes. Physical output and original timing remain uncalibrated
       (`docs/formats/audio.md`).
+- [x] Apply the retail default sound volume (#454): `soundmd.ini` documents
+      `Volume=` as a percentage and sets `[Defaults] Volume=80` for every
+      event without its own. The typed sound data owns that policy, so the
+      166 of 819 registered retail events that declare no volume play at 80
+      percent instead of full volume. Retail gains, an offline EB1 mix and
+      the configured retail directory checks cover it
+      (`docs/formats/audio.md`).
 - [x] Diagnose and recover from live audio device interruptions (#60).
       Backend kind/message diagnostics distinguish active-stream notices
       from device loss. A separate audio worker retries transient failures

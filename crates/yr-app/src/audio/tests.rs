@@ -31,8 +31,7 @@ impl Drop for CaptureDir {
 
 #[test]
 fn retail_eva_uses_player_side_for_fresh_and_disk_restored_matches() {
-    let install = PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let install = super::retail_directory();
     if !install.is_dir() {
         eprintln!("retail EVA check skipped: game install absent");
         return;

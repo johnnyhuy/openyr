@@ -133,6 +133,13 @@ Observed in the retail INIs and archives:
   prefixed with `$` for voices. `GISelect` lists `$igisea` through `$igisef`.
   `Volume=85` becomes 0.85 gain. The application cycles sample variants using
   its own counter, leaving the simulation RNG untouched.
+- `soundmd.ini` documents `Volume=` as a percentage in the range 0..100 and
+  opens with a `[Defaults]` section whose `Volume=80` applies to every event
+  that does not declare its own. The typed `yr_rules::SoundData` owns that
+  policy; the application resolves an event's volume from the event first and
+  the default second. 166 of the 819 registered retail sound events declare
+  no volume, including `GrizzlyTankAttack`, `PlaceBuilding` and
+  `PowerPlantDie`.
 - `evamd.ini` maps event names directly to side-specific samples. The local
   player country selects `Allied` or `Russian` (the retail key for Soviet
   speech), including after disk save reconstruction (#398). Allied
@@ -186,6 +193,33 @@ external directory and run `cargo test -p yr-app --lib retail_eva_uses_player_si
 saves. Each run exclusively claims a new child directory. These are offline
 shared-mixer captures, not physical CoreAudio output or original-game timing
 observations. Retail audio must stay outside Git.
+
+## Default sound volume
+
+The retail `soundmd.ini` header documents `Volume=` as a percentage in the
+range 0..100 and states that its `[Defaults]` section holds the defaults for
+all events. That section sets `Volume=80`. The application previously read
+only an event's own `Volume=` key, so the 166 of 819 registered retail sound
+events that declare none played at full volume instead of 80 percent. The
+affected events that a normal match reaches are `GrizzlyTankAttack` (the
+105mm report), `PlaceBuilding` and `PowerPlantDie`.
+
+`yr_rules::SoundData::volume` resolves the value: the event's own volume
+first, the `[Defaults]` volume second. `yr-app::audio::SoundBank` multiplies
+that percentage into the cue gain, so the offline mix and the device stream
+change together. Events that declare a volume keep it, and an event with no
+volume and no default keeps full gain.
+
+The remaining `[Defaults]` keys are not applied yet: `Limit`, `Range`,
+`MinVolume`, `Type` and `Priority` describe voice limiting, spatial
+attenuation, delivery type and mixing priority. Those stay fidelity work
+with spatial audio and pitch variation under #17.
+
+The retail checks read `OPENYR_GAMEDIR` when it is set and report a missing
+explicit path instead of skipping. They assert the resolved retail gains for
+`GrizzlyTankAttack` (0.8 from the default), `RhinoTankAttack` (0.75),
+`GISelect` (0.85) and `GIAttack` (0.65). An offline EB1 mix at tick 2400
+shows the difference in the shared mixer WAV.
 
 ## Device interruptions and recovery (#60)
 
