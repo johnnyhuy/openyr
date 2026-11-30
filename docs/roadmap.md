@@ -910,6 +910,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The test decodes all 431 frames, checks the stored frame fingerprints
       and exercises the playback worker. A missing explicit directory fails
       and the optional home fallback remains available (`docs/formats/bink.md`).
+- [x] Run five menu compositor checks against `OPENYR_GAMEDIR` (#467, #96).
+      Source palette and font-backed checks cover pause, save names,
+      confirmations and scrolling diagnostics. Invalid configured installs fail
+      and the optional home fallback remains available (`docs/formats/menus.md`).
 - [ ] Native menu and match flow (#96): original-style main menu, skirmish
       setup/map preview, saved matches, pause/resume, save/load, restart,
       options and quit. Add Won/Lost screens, loading/error feedback and
