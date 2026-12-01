@@ -347,17 +347,21 @@ impl App {
     }
 
     fn cancel_pointer_action(&mut self) {
-        self.camera.follow = None;
+        self.cancel_world_pointer_action();
         self.sidebar_view.clear_wheel();
         self.sidebar_view.clear_press();
         self.menu.wheel_remainder = 0.0;
-        self.camera.edge_armed = false;
         self.menu.maps.drag = None;
         self.menu.setup.drag = None;
         self.menu.setup.popup = None;
         self.menu.pressed = None;
         self.menu.press_phase = None;
         self.menu.activation = None;
+    }
+
+    fn cancel_world_pointer_action(&mut self) {
+        self.camera.follow = None;
+        self.camera.edge_armed = false;
         self.left_down = None;
         self.right_down = None;
         self.right_panning = false;

@@ -186,7 +186,7 @@ impl App {
         }
         let keyboard = self.keyboard_pan();
         let direction = if keyboard != (0.0, 0.0) {
-            self.cancel_pointer_action();
+            self.cancel_world_pointer_action();
             keyboard
         } else if let Some((direction, blocked)) = self.edge_scroll(size) {
             self.camera.follow = None;

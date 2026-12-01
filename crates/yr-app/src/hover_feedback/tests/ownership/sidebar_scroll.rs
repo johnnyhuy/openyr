@@ -1,4 +1,5 @@
 use super::*;
+use winit::dpi::PhysicalPosition;
 
 fn fixture(size: (u32, u32)) -> App {
     let (mut app, own, _) = scene(size);
@@ -119,6 +120,90 @@ fn sidebar_scroll_hold_delays_repeats_and_never_catches_up_or_switches_arrows() 
         );
     }
     println!("Three layouts retain exact initial/350ms/80ms boundaries, one-row delayed redraws, origin-only leave/reentry and visible pressed feedback; Session bytes, selection, camera and prior commands remain exact.");
+}
+
+#[test]
+fn sidebar_scroll_hold_survives_active_keyboard_pan() {
+    for size in [(640, 302), (800, 352), (1280, 480)] {
+        let mut app = fixture(size);
+        let before = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let pending = app.pending.clone();
+        let selected = app.selected.clone();
+        app.view.cam_x = 300.0;
+        key(&mut app, KeyCode::ArrowRight, ElementState::Pressed);
+        let now = Instant::now();
+        app.update_camera(now, size);
+        let initial_x = app.view.cam_x;
+
+        app.pointer_moved(arrow(size, true));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(row(&app), 1);
+        assert!(app.sidebar_view.pointer_pressed());
+        capture(&app, "01-pressed-during-pan");
+
+        app.update_camera(now + Duration::from_millis(16), size);
+        assert!(app.view.cam_x > initial_x);
+        assert!(app.sidebar_view.pointer_pressed(), "{size:?} after redraw");
+        app.keyboard_input(
+            PhysicalKey::Code(KeyCode::ArrowRight),
+            ElementState::Pressed,
+            None,
+            true,
+            false,
+        );
+        assert!(
+            app.sidebar_view.pointer_pressed(),
+            "{size:?} after key repeat"
+        );
+        app.repeat_sidebar_scroll(now + Duration::from_millis(400));
+        app.update_camera(now + Duration::from_millis(400), size);
+        assert_eq!(row(&app), 2);
+        capture(&app, "02-repeated-during-pan");
+
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        app.repeat_sidebar_scroll(now + Duration::from_secs(2));
+        assert_eq!(row(&app), 2);
+        assert!(!app.sidebar_view.pointer_pressed());
+        capture(&app, "03-released-during-pan");
+
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(row(&app), 3);
+        key(&mut app, KeyCode::ArrowLeft, ElementState::Pressed);
+        assert!(
+            !app.sidebar_view.pointer_pressed(),
+            "{size:?} after fresh key"
+        );
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        key(&mut app, KeyCode::ArrowLeft, ElementState::Released);
+
+        let half_row = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 25.0));
+        app.pointer_wheel(half_row);
+        assert_eq!(row(&app), 3);
+        app.update_camera(now + Duration::from_millis(416), size);
+        app.pointer_wheel(half_row);
+        assert_eq!(row(&app), 2, "{size:?} after two half rows");
+
+        let category = sidebar::Category::Defences;
+        let (x, y) = sidebar::tab_origin(size.0, category);
+        app.pointer_moved((f64::from(x + 10), f64::from(y + 10)));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.update_camera(now + Duration::from_millis(432), size);
+        assert_eq!(app.sidebar_view.category, category);
+        assert!(
+            app.sidebar_view.pointer_pressed(),
+            "{size:?} after tab redraw"
+        );
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(!app.sidebar_view.pointer_pressed());
+
+        assert_eq!(app.selected, selected);
+        assert_eq!(app.pending, pending);
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            before
+        );
+    }
+    println!("Three layouts retain the sidebar scroll hold while the keyboard pans and repeats. Release and a fresh camera arrow stop the hold, with selection, pending orders and save bytes preserved.");
 }
 
 #[test]
