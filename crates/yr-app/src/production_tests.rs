@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn retail_sidebar_holds_resumes_cancels_and_restores_paid_work() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }

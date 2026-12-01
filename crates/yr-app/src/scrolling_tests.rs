@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn retail_sidebar_scroll_hold_repeats_through_the_native_compositor() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }
@@ -49,8 +48,7 @@ fn retail_sidebar_scroll_hold_repeats_through_the_native_compositor() {
 
 #[test]
 fn retail_sidebar_scrolling_reaches_every_slot_and_routes_production_without_zoom() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }

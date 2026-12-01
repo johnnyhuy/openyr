@@ -28,8 +28,7 @@ fn production_feedback_maps_commands_and_expires() {
 
 #[test]
 fn retail_sidebar_clicks_acknowledge_queue_hold_resume_and_cancel() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }
