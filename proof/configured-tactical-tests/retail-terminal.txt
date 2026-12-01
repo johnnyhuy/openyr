@@ -1,0 +1,92 @@
+Script started on 2026-12-01 18:26:51+00:00 [COMMAND="bash .tmp/tactical-checks.sh .tmp/retail-proof" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261201-1824/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.06s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+OpenYR: native main menu ready; match not started
+Retail EB1 team assignment/recall/addition, repeat/modal/focus guards, selection orders, camera zooms, replacement isolation and full save invariance passed.
+test control_groups::tests::retail_team_keys_preserve_match_state_and_drive_selection_orders_and_camera ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 267 filtered out; finished in 4.28s
+
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+retail input: left select/move/attack, Shift toggle, Ctrl+Shift attack-move, right cancel and drag suppression passed; full-health/repair/sale ownership share cursor validation
+test input_tests::retail_pointer_tests::retail_left_orders_right_cancels_drag_does_not_order_and_service_cursors_share_validation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 267 filtered out; finished in 4.66s
+
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+EB1 tactical orders: resolver-identical commands; move/attack-move/attack/blocked feedback; Stop/Harvest ownership and repeat/focus/modal guards; nine zoom/layout marker checks; full save bytes and subsequent sim hash preserved
+test order_feedback::tests::retail_tactical_orders_have_visible_feedback_without_changing_saved_state ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 267 filtered out; finished in 3.69s
+
+.tmp/retail-proof/cursor/native-attack-move-tick-1.png
+.tmp/retail-proof/cursor/native-attack-tick-1.png
+.tmp/retail-proof/cursor/native-move-tick-1.png
+.tmp/retail-proof/cursor/native-no-repair-tick-1.png
+.tmp/retail-proof/cursor/native-no-sell-tick-1.png
+.tmp/retail-proof/cursor/native-repair-tick-1.png
+.tmp/retail-proof/cursor/native-select-tick-1.png
+.tmp/retail-proof/cursor/native-sell-tick-1.png
+.tmp/retail-proof/cursor/native-unfocused-tick-1.png
+.tmp/retail-proof/groups/01-assigned-tick1.png
+.tmp/retail-proof/groups/01-assigned-tick1.txt
+.tmp/retail-proof/groups/02-recalled-centered-tick1.png
+.tmp/retail-proof/groups/02-recalled-centered-tick1.txt
+.tmp/retail-proof/groups/03-additive-tick1.png
+.tmp/retail-proof/groups/03-additive-tick1.txt
+.tmp/retail-proof/groups/04-survivors-empty-tick2.png
+.tmp/retail-proof/groups/04-survivors-empty-tick2.txt
+.tmp/retail-proof/orders/01-selected-tick1.json
+.tmp/retail-proof/orders/01-selected-tick1.png
+.tmp/retail-proof/orders/02-move-tick1.json
+.tmp/retail-proof/orders/02-move-tick1.png
+.tmp/retail-proof/orders/03-attack-move-tick1.json
+.tmp/retail-proof/orders/03-attack-move-tick1.png
+.tmp/retail-proof/orders/04-attack-tick1.json
+.tmp/retail-proof/orders/04-attack-tick1.png
+.tmp/retail-proof/orders/05-unavailable-tick1.json
+.tmp/retail-proof/orders/05-unavailable-tick1.png
+.tmp/retail-proof/orders/06-stop-tick1.json
+.tmp/retail-proof/orders/06-stop-tick1.png
+.tmp/retail-proof/orders/07-harvest-tick1.json
+.tmp/retail-proof/orders/07-harvest-tick1.png
+.tmp/retail-proof/orders/08-expired-tick1.json
+.tmp/retail-proof/orders/08-expired-tick1.png
+
+Script done on 2026-12-01 18:27:07+00:00 [COMMAND_EXIT_CODE="0"]
