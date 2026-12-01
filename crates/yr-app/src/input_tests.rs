@@ -104,8 +104,7 @@ mod retail_pointer_tests {
 
     #[test]
     fn retail_left_orders_right_cancels_drag_does_not_order_and_service_cursors_share_validation() {
-        let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        let dir = crate::menu_flow::retail_directory();
         if !dir.is_dir() {
             eprintln!("skip: retail install not present");
             return;

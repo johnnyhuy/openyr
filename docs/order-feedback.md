@@ -49,7 +49,9 @@ and physical macOS/Retina input remain under #97/#98 and related UI issues.
 No original code or additional artwork is used by this slice.
 
 `order_feedback::tests` drives the shared click/release and keyboard handlers on
-retail EB1. It checks resolver-identical commands, mixed ownership/stale ids,
+retail EB1. It uses `OPENYR_GAMEDIR` when set, and fails for an invalid
+explicit path (#528). With the variable unset, the standard home install is
+optional. The test checks resolver-identical commands, mixed ownership/stale ids,
 unavailable actions, repeat/focus/modal guards, stale-release cancellation,
 expiry and lifecycle cleanup. Nine zoom/layout combinations check marker
 dimensions and height-aware projection. A controlled moving target checks

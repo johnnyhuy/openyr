@@ -36,6 +36,8 @@ additive recall, ownership/death pruning, empty teams and double-press timing.
 The retail application test drives the shared handler and compositor on EB1,
 checks command eligibility and full save-byte invariance, guards OS repeat,
 modal input and focus loss, and checks centering at zoom 0.25, 1 and 4.
+`OPENYR_GAMEDIR` selects the retail install (#528). An invalid explicit path
+fails the test. With the variable unset, the standard home install is optional.
 `OPENYR_GROUP_PROOF=<external-dir>` exports those frames and their tick,
 selection, feedback and state hash. No game art is committed. These captures
 exercise the same handlers and compositor as the window; physical macOS

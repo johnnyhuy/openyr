@@ -50,8 +50,7 @@ fn notice_expiry_and_inactive_keyboard_input_do_not_submit_commands() {
 
 #[test]
 fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }
