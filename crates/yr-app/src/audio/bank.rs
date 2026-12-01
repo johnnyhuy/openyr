@@ -206,12 +206,12 @@ impl SoundBank {
         if samples.is_empty() {
             return None;
         }
-        let choice = self.choices.entry(event.to_ascii_uppercase()).or_default();
-        let start = *choice % samples.len();
-        *choice = choice.wrapping_add(1);
-        for i in 0..samples.len() {
-            let sample = &samples[(start + i) % samples.len()];
+        let key = event.to_ascii_uppercase();
+        let start = self.choices.get(&key).copied().unwrap_or(0) % samples.len();
+        for index in (start..samples.len()).chain(0..start) {
+            let sample = &samples[index];
             if let Some(pcm) = self.sample(sample) {
+                self.choices.insert(key, index + 1);
                 return Some(Cue {
                     event: event.into(),
                     sample: sample.clone(),
@@ -282,13 +282,14 @@ mod tests {
         let fs = AssetFs::from_files(vec![
             (
                 "SOUNDMD.INI".into(),
-                b"[Defaults]\nVolume=80\n\n[Select]\nSounds=$a, $b missing\nVolume=85\n\n\
+                b"[Defaults]\nVolume=80\n\n[Select]\nSounds=missing $a, invalid $b missing\nVolume=85\n\n\
                   [Quiet]\nSounds=a\n"
                     .to_vec(),
             ),
             ("EVAMD.INI".into(), b"[EVA_UnitReady]\nAllied=a\n".to_vec()),
             ("a.wav".into(), wav.clone()),
             ("b.wav".into(), wav),
+            ("invalid.wav".into(), vec![0]),
         ]);
         let mut bank = SoundBank::new(fs, "map", Side::Allied);
         let a = bank.cue("Select", Bus::Response).unwrap();
@@ -296,6 +297,7 @@ mod tests {
         assert_eq!(a.playback.gain, 0.85);
         assert_eq!(bank.cue("Select", Bus::Response).unwrap().sample, "b");
         assert_eq!(bank.cue("Select", Bus::Response).unwrap().sample, "a");
+        assert_eq!(bank.cue("Select", Bus::Response).unwrap().sample, "b");
         assert!(Arc::ptr_eq(&a.playback.pcm, &bank.sample("A").unwrap()));
         // An event without its own volume uses the retail default.
         assert_eq!(bank.cue("Quiet", Bus::Effect).unwrap().playback.gain, 0.8);
