@@ -1,0 +1,38 @@
+{
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "22c4de83615955c7bd58edba2a02ba5dea3626f5",
+      "tree": "5135219adb92cd7da10bc9c5737df5643a703d3a"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261201-0426/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261201-0426/.tmp/loading-cursor-build/target-wucu3tk8",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "0d44161593966689d809a7b99f0638c1efb09d4435e1da141f5220bf6ee145f0",
+    "bytes": 14360632
+  },
+  "platform": "Linux Xorg live Winit window with XTest input",
+  "cursor_test": "valid loading cache, invalid loose cursor presented to the match",
+  "seconds_into_recording": 0.267,
+  "nonblack_software_cursor_pixels": 172,
+  "cursor_override_diagnostics": 2,
+  "image": "02-battle-loading-cursor.png",
+  "size": 108208,
+  "sha256": "104a6b8cce5563c607e8c94f6b8f16a34aadc78651ebbc5ecc4f9ac2a4a104f1"
+}
