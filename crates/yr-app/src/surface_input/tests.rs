@@ -421,6 +421,64 @@ fn menu_wheel_preserves_slots_and_scrolls_dialogs_by_complete_rows() {
     }
 }
 
+#[test]
+fn dialog_wheel_reverses_immediately_at_both_text_edges() {
+    use winit::dpi::PhysicalPosition;
+
+    for front in [false, true] {
+        for (name, page) in [
+            (
+                "message",
+                Page::Message {
+                    text: (1..=100)
+                        .map(|i| format!("Diagnostic line {i:03}\n"))
+                        .collect(),
+                    back: Box::new(Page::Pause),
+                },
+            ),
+            (
+                "confirmation",
+                Page::Confirm(yr_app::menu::Intent::Load(PathBuf::from("W".repeat(5000)))),
+            ),
+        ] {
+            let mut app = chooser();
+            app.menu.front = front;
+            app.menu.set(page.clone());
+            app.pointer_moved((500.0, 300.0));
+            let focus = app.menu.focus;
+            let skin = if front { "front" } else { "pause" };
+            let wheel = |app: &mut App, y| {
+                app.pointer_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, y)));
+            };
+
+            wheel(&mut app, 37.5);
+            menu_wheel_proof(&app, &format!("{skin}-{name}-top-outward"));
+            wheel(&mut app, -50.0);
+            assert_eq!(app.menu.message_scroll, 1, "{skin} {name} top reversal");
+            menu_wheel_proof(&app, &format!("{skin}-{name}-top-reversed"));
+
+            app.menu_scroll(i32::MAX);
+            let last = app.menu.message_scroll;
+            assert!(last > 1);
+            wheel(&mut app, -37.5);
+            menu_wheel_proof(&app, &format!("{skin}-{name}-bottom-outward"));
+            wheel(&mut app, 50.0);
+            assert_eq!(
+                app.menu.message_scroll,
+                last - 1,
+                "{skin} {name} bottom reversal"
+            );
+            menu_wheel_proof(&app, &format!("{skin}-{name}-bottom-reversed"));
+            assert_eq!(app.menu.page, page);
+            assert_eq!(app.menu.focus, focus);
+            println!(
+                "{skin} {name}: top 0 to 1 and bottom {last} to {} on the first reversed row",
+                last - 1
+            );
+        }
+    }
+}
+
 fn menu_wheel_proof(app: &App, name: &str) {
     let Some(directory) = std::env::var_os("OPENYR_MENU_WHEEL_PROOF") else {
         return;
@@ -437,8 +495,8 @@ fn menu_wheel_proof(app: &App, name: &str) {
     std::fs::write(
         directory.join(format!("{name}.txt")),
         format!(
-            "page={:?}\ntop={}\nremainder={}\nselected={}\nno Session or retail data\n",
-            app.menu.page, app.menu.maps.top, app.menu.wheel_remainder, app.menu.maps.selected,
+            "page={:?}\ntop={}\nmessage_scroll={}\nremainder={}\nselected={}\nno Session or retail data\n",
+            app.menu.page, app.menu.maps.top, app.menu.message_scroll, app.menu.wheel_remainder, app.menu.maps.selected,
         ),
     )
     .unwrap();

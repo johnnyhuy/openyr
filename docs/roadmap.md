@@ -990,6 +990,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
       and exact match bytes (`docs/formats/loading-screen.md`).
+- [x] Discard fractional wheel overscroll at dialog text edges (#535, #96,
+      #97). The front and pause skins use their actual wrapped text range,
+      so the first full reversed event moves a row at either boundary
+      (`docs/window-input.md`, `docs/formats/menus.md`).
 - [ ] Native menu and match flow (#96): original-style main menu, skirmish
       setup/map preview, saved matches, pause/resume, save/load, restart,
       options and quit. Add Won/Lost screens, loading/error feedback and

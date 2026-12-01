@@ -73,20 +73,34 @@ impl Region {
     }
 }
 
-/// Pause recovery messages use identical geometry for scrolling and painting.
-pub fn scroll_message(art: &Art, state: &mut State, size: (u32, u32), delta: i32) -> bool {
+fn message_bounds(art: &Art, state: &State, size: (u32, u32)) -> Option<(usize, usize)> {
     if state.front {
-        return false;
+        return None;
     }
     let Page::Message { text, .. } = &state.page else {
-        return false;
+        return None;
     };
     let region = Region::pause(Layout::new(size.0, size.1));
     let (first, rows, count) =
         region.viewport(Typeface(art.font.as_ref()), text, state.message_scroll);
-    state.message_scroll = first
-        .saturating_add_signed(delta as isize)
-        .min(count.saturating_sub(rows));
+    Some((first, count.saturating_sub(rows)))
+}
+
+/// Current and last text rows in the pause skin, measured with the draw font.
+pub fn dialog_scroll_bounds(art: &Art, state: &State, size: (u32, u32)) -> Option<(usize, usize)> {
+    if state.front {
+        return None;
+    }
+    message_bounds(art, state, size)
+        .or_else(|| super::confirmation::scroll_bounds(art.font.as_ref(), state, size))
+}
+
+/// Pause recovery messages use identical geometry for scrolling and painting.
+pub fn scroll_message(art: &Art, state: &mut State, size: (u32, u32), delta: i32) -> bool {
+    let Some((first, last)) = message_bounds(art, state, size) else {
+        return false;
+    };
+    state.message_scroll = first.saturating_add_signed(delta as isize).min(last);
     true
 }
 
