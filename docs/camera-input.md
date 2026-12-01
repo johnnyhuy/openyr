@@ -123,9 +123,12 @@ time-based redraw path.
 Input ownership and redraw use the same net direction. Opposing arrows with
 zero net direction allow world gestures. Releasing the last effective arrow
 allows a fresh press immediately. The sidebar and menus keep their existing
-routes; keyboard panning does not disable production or menu navigation. This
-is native interaction policy pending original-game comparison, not pointer
-confinement or a change to camera speed, bounds, simulation or save formats.
+routes; keyboard panning does not disable production or menu navigation.
+Pressing a new camera arrow still cancels an existing pointer gesture.
+During an active pan, redraws clear world gestures while leaving sidebar
+presses and partial wheel input intact (#514). Operating-system repeats
+of an already-held arrow also preserve sidebar input. Original-game
+comparison of this native input policy remains open.
 
 Asset-independent handlers cover 60 arrow/layout/command-mode combinations,
 new left-click/box and right-click/pan sequences before any redraw, opposing

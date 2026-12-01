@@ -312,6 +312,10 @@ retail chrome is unchanged when the category fits. These repeat/pressed policies
 are native choices. Arrow styling, placement and timing still need original-game
 comparison under #86.
 
+During an already-active keyboard pan, redraws and key-repeat events preserve
+the held scroll arrow, held tab and fractional sidebar wheel input (#514). A
+fresh camera-arrow press still cancels the gesture.
+
 Wheel input over the panel scrolls its category and never changes map zoom,
 including over credits, radar, gutters and a non-overflowing category. One
 vertical line moves one row. Trackpad deltas accumulate at 50 vertical pixel-delta units

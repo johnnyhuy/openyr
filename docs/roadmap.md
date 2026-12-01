@@ -576,6 +576,10 @@ Johnny on 2026-10-31.
       suppress world hover, edge and wheel actions. Compact retail compositor
       proof covers rows 1/2/3. Original art/timing and physical input calibration
       remain open (`docs/formats/sidebar.md`).
+- [x] Keep sidebar presses and fractional wheel input during an active
+      keyboard pan (#514, #86, #97). Scroll holds repeat across camera
+      redraws and OS key repeats. Release and a fresh camera-arrow press
+      still cancel the hold (`docs/camera-input.md`, `docs/formats/sidebar.md`).
 - [x] Run native sidebar retail checks against `OPENYR_GAMEDIR` (#462).
       Allied/Soviet controls, production clocks, radar, power and font pixels
       use the configured data and reject invalid explicit directories or

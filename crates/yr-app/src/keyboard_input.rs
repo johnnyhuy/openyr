@@ -121,9 +121,11 @@ impl App {
             return;
         }
         self.groups.interrupt();
-        self.keys.insert(code);
+        let newly_held = self.keys.insert(code);
         match code {
-            KeyCode::ArrowLeft | KeyCode::ArrowRight | KeyCode::ArrowUp | KeyCode::ArrowDown => {
+            KeyCode::ArrowLeft | KeyCode::ArrowRight | KeyCode::ArrowUp | KeyCode::ArrowDown
+                if newly_held =>
+            {
                 // Releases can arrive before the redraw that pans the camera.
                 self.cancel_pointer_action();
             }
