@@ -1318,14 +1318,16 @@ impl App {
         if let Some(session) = &self.session {
             sidebar::draw(frame, fw, fh, session, self.sidebar_view, self.placing);
             sidebar::draw_controls(frame, fw, fh, session, self.service_mode);
-            let corners = [
-                map.px_to_cell(self.view.cam_x, self.view.cam_y),
-                map.px_to_cell(
-                    self.view.cam_x + (fw - SIDEBAR_W) as f32 / self.view.zoom,
-                    self.view.cam_y + fh as f32 / self.view.zoom,
-                ),
-            ];
-            session.radar.draw_viewport(frame, fw, fh, corners);
+            if fw > SIDEBAR_W && fh > 0 {
+                let corners = [
+                    map.px_to_cell(self.view.cam_x, self.view.cam_y),
+                    map.px_to_cell(
+                        self.view.cam_x + (fw - SIDEBAR_W) as f32 / self.view.zoom,
+                        self.view.cam_y + fh as f32 / self.view.zoom,
+                    ),
+                ];
+                session.radar.draw_viewport(frame, fw, fh, corners);
+            }
             sidebar::draw_tooltip(frame, fw, fh, session, self.sidebar_view, self.cursor);
             if let Some(message) = self
                 .order_feedback

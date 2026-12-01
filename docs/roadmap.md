@@ -1365,6 +1365,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#464, #97). Selection, attack and service previews agree with native
       clicks, and current target feedback follows the match state across
       selection and lifecycle changes (`docs/order-feedback.md`).
+- [x] Avoid match redraw overflow below the sidebar width (#500, #97, #86).
+      The powered radar still renders where it fits. Its camera outline
+      appears only with a nonempty world viewport. Retail EB1 resize
+      checks preserve exact saved-match bytes (`docs/formats/radar.md`).
 - [ ] Complete world interaction and desktop UX (#97): consistent selection,
       supported control groups/hotkeys, hover/target/order feedback, bounded
       camera movement and configurable edge scrolling. Clear held input on

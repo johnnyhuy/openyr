@@ -80,8 +80,11 @@ cells retain flat centering. The pure flat helper and initial whole-map
 centering remain available for their existing callers.
 
 A white rectangle shows the current world viewport. It uses the same
-flat world/cell projection for its camera-plane corners and clips to the active map
-image. Input samples the same source cell as the painted destination pixel,
+flat world/cell projection for its camera-plane corners and clips to the active
+map image. A forced framebuffer no wider than the 168-pixel sidebar still
+draws the radar where it fits and omits the world outline (#500). Expanding
+the window restores the outline as soon as it has world pixels. Input samples
+the same source cell as the painted destination pixel,
 so letterboxing, border pixels, empty cells and transitions accept no
 orders or navigation. Selected units receive normal `Command::Move` or
 `Command::AttackMove` orders; UI input never edits sim positions.

@@ -219,3 +219,82 @@ fn retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions() {
         );
     }
 }
+
+#[test]
+fn retail_radar_outline_requires_a_nonempty_world_viewport() {
+    let directory = crate::menu_flow::retail_directory();
+    if !directory.is_dir() {
+        return;
+    }
+    let mut app = new_app(directory.to_string_lossy().into(), "EB1.MMX".into(), 1);
+    let mut session = app.load_session().unwrap();
+    session.sim.set_ai(None);
+    let slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "AMRADR")
+        .unwrap();
+    let grid = session.sim.terrain().unwrap();
+    let site = (0..grid.height())
+        .flat_map(|y| (0..grid.width()).map(move |x| grid.cell_at_local(x, y)))
+        .find(|&cell| session.can_place(slot, cell))
+        .unwrap();
+    session.step(&[session.produce(slot).unwrap()]);
+    while session.ready_structure().is_none() {
+        assert!(session.sim.tick() < 2000);
+        session.step(&[]);
+    }
+    session.step(&[session.place(slot, site).unwrap()]);
+    for _ in 0..64 {
+        session.step(&[]);
+    }
+    assert!(session.radar.ready());
+    let saved = yr_app::snapshot::encode(&session).unwrap();
+    let proof = std::env::var_os("OPENYR_NARROW_VIEWPORT_PROOF").map(PathBuf::from);
+    if let Some(dir) = &proof {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("active-radar.oyrsave"), &saved).unwrap();
+    }
+    app.map = Some(yr_render::render_map_background(&app.gamedir, &app.map_name, 1).unwrap());
+    app.session = Some(session);
+    app.center_match_view();
+    let now = Instant::now();
+    let mut normal = None;
+    for width in [640, SIDEBAR_W - 1, SIDEBAR_W, 1, SIDEBAR_W + 1, 640] {
+        let height = 480;
+        app.resize_window((width, height), 1.0).unwrap();
+        assert_eq!(app.camera_size(), (width, height));
+        println!("Compositing {width}x{height} with powered radar");
+        let mut frame = vec![0; (width * height * 4) as usize];
+        app.compose_at(&mut frame, width, height, now);
+        let session = app.session.as_ref().unwrap();
+        if width > 1 {
+            let mut plain = vec![0; frame.len()];
+            sidebar::draw(&mut plain, width, height, session, app.sidebar_view, None);
+            let x = width.saturating_sub(SIDEBAR_W);
+            let matches_radar = (50..154).all(|y| {
+                let start = ((y * width + x + 14) * 4) as usize;
+                let end = start + 140 * 4;
+                frame[start..end] == plain[start..end]
+            });
+            assert_eq!(matches_radar, width <= SIDEBAR_W, "width {width}");
+        }
+        if let Some(dir) = &proof {
+            std::fs::write(
+                dir.join(format!("frame-{width}x{height}.png")),
+                yr_render::png::encode_rgba(width, height, &frame),
+            )
+            .unwrap();
+        }
+        if width == 640 {
+            if let Some(expected) = &normal {
+                assert_eq!(&frame, expected, "restored composition differs");
+            } else {
+                normal = Some(frame);
+            }
+        }
+        assert_eq!(yr_app::snapshot::encode(session).unwrap(), saved);
+        assert!(app.pending.is_empty());
+    }
+    println!("Radar outline omitted at zero world width, restored at positive widths. Exact save bytes preserved.");
+}
