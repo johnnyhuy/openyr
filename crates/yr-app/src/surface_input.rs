@@ -182,33 +182,32 @@ impl App {
             if !y.is_finite() || y == 0.0 {
                 return;
             }
-            let scroll = |menu: &yr_app::menu::State| match menu.page {
-                Page::ChooseMap => Some((menu.maps.top, Some(menu.maps.last_top()))),
+            let scroll = match self.menu.page {
+                Page::ChooseMap => Some((self.menu.maps.top, self.menu.maps.last_top())),
                 Page::Save | Page::Load | Page::Delete => {
-                    Some((menu.scroll, Some(menu.last_saved_list_top())))
+                    Some((self.menu.scroll, self.menu.last_saved_list_top()))
                 }
-                Page::Message { .. } | Page::Confirm(_) => Some((menu.message_scroll, None)),
+                Page::Message { .. } | Page::Confirm(_) => {
+                    let size = self.camera_size();
+                    if self.menu.front {
+                        yr_app::frontend::dialog_scroll_bounds(&self.front_art, &self.menu, size)
+                    } else {
+                        yr_app::menu::dialog_scroll_bounds(&self.menu_art, &self.menu, size)
+                    }
+                }
                 _ => None,
             };
-            let Some((before, last_list_top)) = scroll(&self.menu) else {
+            let Some((before, last)) = scroll else {
                 self.menu.wheel_remainder = 0.0;
                 return;
             };
             let sum = self.menu.wheel_remainder - y.clamp(-128.0, 128.0);
-            // An outward fraction at either list end must not delay reversal.
-            let sum = last_list_top.map_or(sum, |last| {
-                sum.clamp(-(before as f64), last as f64 - before as f64)
-            });
+            // An outward fraction at either scroll boundary must not delay reversal.
+            let sum = sum.clamp(-(before as f64), last as f64 - before as f64);
             let whole = sum.trunc() as i32;
             self.menu.wheel_remainder = sum.fract();
             if whole != 0 {
                 self.menu_scroll(whole);
-                // Do not carry overscroll into the next reversal at a list end.
-                if before.checked_add_signed(whole as isize)
-                    != scroll(&self.menu).map(|(after, _)| after)
-                {
-                    self.menu.wheel_remainder = 0.0;
-                }
             }
         } else {
             self.match_wheel(delta, self.camera_size());

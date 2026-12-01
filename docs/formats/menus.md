@@ -237,6 +237,8 @@ longer apply to recovery diagnostics.
 Up/Down, Page Up/Down, Home/End and the wheel scroll overflowing messages.
 Input and drawing use the same active pause-canvas dimensions and font metrics;
 resize clamps the visible offset. The footer reports the visible line range.
+Both menu skins discard fractional wheel motion outside the wrapped-text
+range in recovery messages and confirmations (#535).
 Back/Escape keep the existing recovery destination and menus keep the match
 paused. Named-save targets, simulation snapshots and save formats are unchanged.
 `OPENYR_RECOVERY_PROOF=<directory>` exports first/last pages at three sizes from

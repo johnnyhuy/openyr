@@ -25,20 +25,34 @@ pub(super) fn viewport(face: Typeface<'_>, text: &str, requested: usize) -> (usi
     (requested.min(count.saturating_sub(rows)), rows, count)
 }
 
-/// Front recovery messages use the same layout for input and composition.
-/// Return false so callers can retain their other menu scrolling behavior.
-pub fn scroll_message(art: &Art, state: &mut State, delta: i32) -> bool {
+fn message_bounds(art: &Art, state: &State) -> Option<(usize, usize)> {
     if !state.front {
-        return false;
+        return None;
     }
     let Page::Message { text, .. } = &state.page else {
-        return false;
+        return None;
     };
     let face = Typeface(art.font.as_ref());
     let (first, rows, count) = viewport(face, text, state.message_scroll);
-    state.message_scroll = first
-        .saturating_add_signed(delta as isize)
-        .min(count.saturating_sub(rows));
+    Some((first, count.saturating_sub(rows)))
+}
+
+/// Current and last text rows in the front skin, measured with the draw font.
+pub fn dialog_scroll_bounds(art: &Art, state: &State, size: (u32, u32)) -> Option<(usize, usize)> {
+    if !state.front {
+        return None;
+    }
+    message_bounds(art, state)
+        .or_else(|| crate::menu::confirmation::scroll_bounds(art.font.as_ref(), state, size))
+}
+
+/// Front recovery messages use the same layout for input and composition.
+/// Return false so callers can retain their other menu scrolling behavior.
+pub fn scroll_message(art: &Art, state: &mut State, delta: i32) -> bool {
+    let Some((first, last)) = message_bounds(art, state) else {
+        return false;
+    };
+    state.message_scroll = first.saturating_add_signed(delta as isize).min(last);
     true
 }
 

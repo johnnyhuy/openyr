@@ -89,6 +89,20 @@ pub(crate) fn status(face: Typeface<'_>, layout: Layout, intent: &Intent, scroll
     }
 }
 
+pub(crate) fn scroll_bounds(
+    font: Option<&UnicodeFont>,
+    state: &State,
+    size: (u32, u32),
+) -> Option<(usize, usize)> {
+    let Page::Confirm(intent) = &state.page else {
+        return None;
+    };
+    let layout = Layout::for_state(state, size.0, size.1);
+    let (first, rows, count) =
+        viewport(Typeface(font), &name(intent), layout, state.message_scroll);
+    Some((first, count.saturating_sub(rows)))
+}
+
 /// Confirmation scrolling uses the same font and authored region as drawing.
 pub(crate) fn scroll(
     font: Option<&UnicodeFont>,
@@ -96,15 +110,10 @@ pub(crate) fn scroll(
     size: (u32, u32),
     delta: i32,
 ) -> bool {
-    let Page::Confirm(intent) = &state.page else {
+    let Some((first, last)) = scroll_bounds(font, state, size) else {
         return false;
     };
-    let layout = Layout::for_state(state, size.0, size.1);
-    let (first, rows, count) =
-        viewport(Typeface(font), &name(intent), layout, state.message_scroll);
-    state.message_scroll = first
-        .saturating_add_signed(delta as isize)
-        .min(count.saturating_sub(rows));
+    state.message_scroll = first.saturating_add_signed(delta as isize).min(last);
     true
 }
 

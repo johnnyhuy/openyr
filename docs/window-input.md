@@ -127,6 +127,8 @@ wheel events, and multi-row events retain their magnitude. Each event is bounded
 to 128 rows; zero and non-finite deltas are inert. Clamped whole-row overscroll
 is discarded so it cannot delay the next reversal. The map chooser and
 saved-match lists also clamp fractional motion at either endpoint (#492).
+A recovery message or confirmation clamps fractions to its measured
+wrapped-text range in the active skin (#535).
 A trackpad gesture can reverse immediately after reaching the first or last
 row, including when its final outward movement was less than a row.
 A held map chooser scrollbar thumb owns scrolling until release or
