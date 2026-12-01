@@ -158,9 +158,9 @@ impl BuildOrder {
 }
 
 /// Shared queue edits for tick application and pending UI intent previews.
-/// Returns the exact refund; previews never apply it to live credits.
-pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> i64 {
-    use crate::Command;
+/// A cancellation reports the paid amount so the caller can refund it.
+pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> Option<crate::Event> {
+    use crate::{Command, Event};
     match command {
         Command::Produce {
             factory,
@@ -188,9 +188,12 @@ pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> i64
             if let Some(order) = queue
                 .iter_mut()
                 .find(|o| o.factory == factory)
-                .filter(|o| o.kind == kind && !o.done())
+                .filter(|o| o.kind == kind && !o.done() && o.held != held)
             {
                 order.held = held;
+                if held {
+                    return Some(Event::ProductionHeld);
+                }
             }
         }
         Command::CancelProduce { factory, kind } => {
@@ -203,12 +206,14 @@ pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> i64
                     .iter()
                     .rposition(|o| o.factory == factory && o.kind == kind)
             }) {
-                return queue.remove(i).paid;
+                return Some(Event::ProductionCancelled {
+                    refund: queue.remove(i).paid,
+                });
             }
         }
         _ => {}
     }
-    0
+    None
 }
 
 #[cfg(test)]

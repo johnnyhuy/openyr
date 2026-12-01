@@ -215,6 +215,16 @@ stays quiet. A later stall can trigger the warning again after its existing
 60-tick cooldown. Held orders, missing factories, completed structures
 and the computer's spending do not trigger the player's warning.
 
+## Production queue controls (#530)
+
+The retail `EVAMD.INI` assigns `EVA_OnHold` to `ceva056` (Allied) and
+`csof056` (Soviet). For `EVA_Canceled` it assigns `ceva051` and `csof051`.
+OpenYR submits the hold line when an unfinished order enters hold and the
+cancel line when the queue removes an order, even if it has spent no credits.
+Resuming work, repeating a hold and cancelling an absent order stay quiet.
+Two accepted edits on one tick submit their lines in command order to the
+existing EVA speech queue.
+
 ## Default sound volume
 
 The retail `soundmd.ini` header documents `Volume=` as a percentage in the
