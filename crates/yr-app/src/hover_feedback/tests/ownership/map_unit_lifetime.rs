@@ -105,6 +105,9 @@ fn fixture() -> Fixture {
     fs::create_dir_all(&path).unwrap();
     let mut pal = [0u8; 768];
     pal[3..6].copy_from_slice(&[8, 10, 8]);
+    for i in 16..=31 {
+        pal[i * 3] = 63 - 3 * (i - 16) as u8;
+    }
     for i in 40..=48 {
         pal[i * 3..i * 3 + 3].copy_from_slice(&[
             10 + (i - 40) as u8 * 5,

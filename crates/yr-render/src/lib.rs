@@ -616,22 +616,17 @@ pub fn building_shp_candidates(image: &str, theater: Theater) -> Vec<String> {
 }
 
 /// Palette colour of `index`, with the house remap range (16..=31)
-/// shaded from `remap` when given.
+/// tinted by `remap` at the source entry's brightness.
 pub(crate) fn remap_rgba(pal: &Palette, index: u8, remap: Option<[u8; 3]>) -> [u8; 4] {
+    let source = pal.rgba(index);
     match (remap, index) {
         (Some(base), 16..=31) => {
-            // Use a muted gold for the retail Yellow team's sprite markings.
-            // The authored RGB still identifies the colour in menus and radar.
-            let base = match base {
-                [252, 255, 16] => [210, 190, 62],
-                _ => base,
-            };
-            // The softer 60-100% ramp retains all sixteen ordered shades.
-            let level = 90 + 4 * u16::from(index - 16);
-            let c = |v: u8| ((u16::from(v) * level + 75) / 150) as u8;
+            // Retail unit palettes put the brightest red at 16 and the darkest at 31.
+            let level = u16::from(source[0].max(source[1]).max(source[2]));
+            let c = |v: u8| ((u16::from(v) * level + 127) / 255) as u8;
             [c(base[0]), c(base[1]), c(base[2]), 255]
         }
-        _ => pal.rgba(index),
+        _ => source,
     }
 }
 
@@ -807,23 +802,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn retail_gold_uses_a_muted_sprite_ramp() {
-        let rules = IniFile::parse("[Colors]\nGold=43,239,255");
-        let gold = named_color(&rules, "Gold");
-        let palette = Palette::parse(&[17; 768]).unwrap();
-        assert_eq!(gold, [252, 255, 16]);
-
-        let shades: Vec<_> = (16..=31)
-            .map(|index| remap_rgba(&palette, index, Some(gold)))
-            .collect();
-        assert_eq!(shades[0], [126, 114, 37, 255]);
-        assert_eq!(shades[15], [210, 190, 62, 255]);
-        for pair in shades.windows(2) {
-            for channel in 0..3 {
-                assert!(pair[0][channel] < pair[1][channel]);
-            }
-        }
-
+    fn house_tint_uses_the_source_palette_shades() {
+        let mut palette = Palette::parse(&[17; 768]).unwrap();
+        palette.entries[16] = (63, 0, 0);
+        palette.entries[23] = (0, 0, 41);
+        palette.entries[31] = (0, 8, 0);
+        let gold = [252, 255, 16];
+        let blue = [34, 111, 212];
+        assert_eq!(remap_rgba(&palette, 16, Some(gold)), [252, 255, 16, 255]);
+        assert_eq!(remap_rgba(&palette, 23, Some(gold)), [164, 166, 10, 255]);
+        assert_eq!(remap_rgba(&palette, 31, Some(gold)), [32, 32, 2, 255]);
+        assert_eq!(remap_rgba(&palette, 16, Some(blue)), [34, 111, 212, 255]);
+        assert_eq!(remap_rgba(&palette, 31, Some(blue)), [4, 14, 27, 255]);
         assert_eq!(remap_rgba(&palette, 31, None), palette.rgba(31));
         assert_eq!(remap_rgba(&palette, 32, Some(gold)), palette.rgba(32));
     }
