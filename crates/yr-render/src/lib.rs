@@ -620,7 +620,12 @@ pub fn building_shp_candidates(image: &str, theater: Theater) -> Vec<String> {
 pub(crate) fn remap_rgba(pal: &Palette, index: u8, remap: Option<[u8; 3]>) -> [u8; 4] {
     match (remap, index) {
         (Some(base), 16..=31) => {
-            // Keep the authored house hue without overbright clipped highlights.
+            // Use a muted gold for the retail Yellow team's sprite markings.
+            // The authored RGB still identifies the colour in menus and radar.
+            let base = match base {
+                [252, 255, 16] => [210, 190, 62],
+                _ => base,
+            };
             // The softer 60-100% ramp retains all sixteen ordered shades.
             let level = 90 + 4 * u16::from(index - 16);
             let c = |v: u8| ((u16::from(v) * level + 75) / 150) as u8;
@@ -800,6 +805,28 @@ pub fn build_terrain(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retail_gold_uses_a_muted_sprite_ramp() {
+        let rules = IniFile::parse("[Colors]\nGold=43,239,255");
+        let gold = named_color(&rules, "Gold");
+        let palette = Palette::parse(&[17; 768]).unwrap();
+        assert_eq!(gold, [252, 255, 16]);
+
+        let shades: Vec<_> = (16..=31)
+            .map(|index| remap_rgba(&palette, index, Some(gold)))
+            .collect();
+        assert_eq!(shades[0], [126, 114, 37, 255]);
+        assert_eq!(shades[15], [210, 190, 62, 255]);
+        for pair in shades.windows(2) {
+            for channel in 0..3 {
+                assert!(pair[0][channel] < pair[1][channel]);
+            }
+        }
+
+        assert_eq!(remap_rgba(&palette, 31, None), palette.rgba(31));
+        assert_eq!(remap_rgba(&palette, 32, Some(gold)), palette.rgba(32));
+    }
 
     #[test]
     fn cell_px_round_trip() {

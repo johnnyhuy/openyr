@@ -334,6 +334,9 @@ Johnny on 2026-10-31.
       edges without whole-frame blur. Authored house/facing/depth/anchor checks
       cover map/live agreement and shadow isolation; original/retail calibration
       remains open (`docs/formats/vxl.md`).
+- [x] Soften the retail Yellow team's gold sprite ramp (#524). The shared
+      remap keeps sixteen shades for buildings, infantry and voxels. Menu
+      swatches and radar use the authored colour.
 - [x] Animate pre-placed neutral building idle layers (#341, #6): omit
       reconstructable SHP structures from match backgrounds and reuse live
       body/bib/active layers, original map-house colors and existing foundation/
