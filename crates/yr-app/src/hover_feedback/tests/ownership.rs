@@ -218,6 +218,89 @@ fn point_cell(app: &mut App, cell: (f32, f32), size: (u32, u32)) {
 }
 
 #[test]
+fn returning_box_selection_to_its_origin_does_not_issue_a_click_order() {
+    for (size, offset) in [
+        ((640, 480), (70.0, 50.0)),
+        ((800, 600), (-7.0, 0.0)),
+        ((1280, 800), (0.0, -7.0)),
+    ] {
+        let (mut app, own, enemy) = scene(size);
+        let before = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let earlier = Command::Stop { id: own };
+        app.pending.push(earlier);
+        let proof = size == (640, 480) && std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").is_some();
+        if proof {
+            app.map.as_mut().unwrap().rgba = [30, 40, 30, 255]
+                .into_iter()
+                .cycle()
+                .take(1600 * 1200 * 4)
+                .collect();
+        }
+
+        point_at(&mut app, enemy, size);
+        let (x, y) = app.cursor;
+        assert_eq!(app.cursor_kind(size), Kind::Attack);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved((x + offset.0, y + offset.1));
+        if proof {
+            capture(&app, "01-box-expanded");
+        }
+        app.pointer_moved((x, y));
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.selected, [own].into());
+        assert_eq!(app.pending, [earlier], "{size:?} after collapsed box");
+        if proof {
+            capture(&app, "02-collapsed-box-released");
+        }
+
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved((x + offset.0, y + offset.1));
+        app.invalidate_pointer();
+        app.pointer_moved((x, y));
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.pending, [earlier]);
+
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved((x + 6.0, y - 6.0));
+        app.pointer_moved((x, y));
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(
+            app.pending,
+            [
+                earlier,
+                Command::Attack {
+                    id: own,
+                    target: enemy
+                }
+            ],
+            "{size:?} after a fresh click with threshold jitter"
+        );
+        if proof {
+            capture(&app, "03-fresh-click-order");
+        }
+
+        // A collapsed rectangle can expand again before release.
+        app.selected.clear();
+        point_at(&mut app, own, size);
+        let (x, y) = app.cursor;
+        let start = (x - 30.0, y - 20.0);
+        app.pointer_moved(start);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved((x + 30.0, y + 20.0));
+        app.pointer_moved(start);
+        app.pointer_moved((x + 30.0, y + 20.0));
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(app.selected.contains(&own));
+        assert_eq!(app.pending.len(), 2);
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            before
+        );
+    }
+    println!("In three layouts a collapsed box queues no attack. Jitter within the click threshold can still attack, and a re-expanded box selects the owned unit. Exact saved match bytes match.");
+}
+
+#[test]
 fn world_feedback_ownership_covers_real_actions_modes_and_saved_session() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         for arrow in [

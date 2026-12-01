@@ -174,6 +174,13 @@ inside that viewport. A drag over UI controls cannot paint across them or
 select unit ground anchors hidden behind them. Dragging back into the world
 continues the same gesture, and additive selection retains its existing policy.
 
+Moving more than six framebuffer pixels along either axis turns a held
+left press into a box gesture for the rest of that press (#518). Returning
+inside the threshold hides the rectangle. Releasing a collapsed box
+preserves the current selection and queues no order. Moving outside the
+threshold again restores the rectangle and allows box selection on release.
+Fresh clicks can still tolerate up to six pixels of jitter on each axis.
+
 The shared picker keeps owner filtering and height-aware projection, applies
 camera/zoom before testing visibility, and only returns IDs. It does not mutate
 the simulation, snapshots or command queue. Invalid/non-finite extents and

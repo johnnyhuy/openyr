@@ -3,6 +3,10 @@ use super::{set_px, View, SIDEBAR_W};
 use yr_render::RenderedMap;
 use yr_sim::{Sim, OWNER_PLAYER};
 
+pub(super) fn exceeds_threshold(a: (f64, f64), b: (f64, f64)) -> bool {
+    (a.0 - b.0).abs() > 6.0 || (a.1 - b.1).abs() > 6.0
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Bounds {
     left: f64,
