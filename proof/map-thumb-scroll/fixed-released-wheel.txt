@@ -1,5 +1,0 @@
-page=ChooseMap
-top=15
-remainder=0
-selected=5
-no Session or retail data
