@@ -1,0 +1,5 @@
+page=ChooseMap
+top=11
+remainder=0.5
+selected=5
+no Session or retail data

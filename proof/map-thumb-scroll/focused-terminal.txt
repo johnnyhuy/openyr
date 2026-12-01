@@ -1,0 +1,28 @@
+Script started on 2026-12-01 00:26:32+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked surface_input::tests::menu_ -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-menu-input-20261201-0023/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.04s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 6 tests
+test surface_input::tests::menu_motion_keeps_the_first_match_pan_delta_local ... ok
+test surface_input::tests::menu_wheel_discards_partial_gestures_on_input_and_page_changes ... ok
+test surface_input::tests::menu_wheel_preserves_slots_and_scrolls_dialogs_by_complete_rows ... ok
+Both endpoints reverse immediately after fractional overscroll in the map and three saved-match lists.
+test surface_input::tests::menu_list_wheel_reverses_immediately_after_fractional_overscroll ... ok
+Three layouts kept the dragged row stable during wheel input and accepted fresh fractional scrolling after release.
+test surface_input::tests::menu_map_thumb_drag_owns_scroll_until_release ... ok
+test surface_input::tests::menu_wheel_accumulates_pixel_and_fractional_line_motion ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 257 filtered out; finished in 1.25s
+
+
+Script done on 2026-12-01 00:26:36+00:00 [COMMAND_EXIT_CODE="0"]
