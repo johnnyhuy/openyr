@@ -57,7 +57,9 @@ fn playable(pcm: &Pcm) -> bool {
 impl SoundBank {
     pub fn new(fs: AssetFs, map: &str, side: Side) -> Self {
         let mut rules = read_ini(&fs, "RULESMD.INI");
-        rules.merge_from(&read_ini(&fs, map));
+        if let Ok(bytes) = fs.read_map(map) {
+            rules.merge_from(&IniFile::parse(&String::from_utf8_lossy(&bytes)));
+        }
         let mut banks = Vec::new();
         // The VFS winner covers loose overrides and expansion archives.
         // Only pair files from the same source, never an IDX with another BAG.

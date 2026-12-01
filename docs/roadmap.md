@@ -728,6 +728,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio, pitch variation and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Apply an external map's sound overrides in live and recorded matches
+      (#508). Audio uses the same map lookup as the simulation and renderer.
 - [x] Select EVA speech from the local player's country (#398): supported
       Allied/Soviet matches use the retail `Allied`/`Russian` keys for fresh
       and disk-restored sessions. Authored PCM and actual retail infantry

@@ -9,6 +9,7 @@
 //! reads return slices borrowed from the `AssetFs`.
 
 use memmap2::Mmap;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
@@ -364,6 +365,16 @@ impl AssetFs {
     pub fn read(&self, name: &str) -> Option<&[u8]> {
         self.find(name)
             .map(|(root, start, len, _)| &self.roots[root][start..start + len])
+    }
+
+    /// A match map can name an installed asset or a file outside the install.
+    pub fn read_map(&self, name: &str) -> Result<Cow<'_, [u8]>, String> {
+        match self.read(name) {
+            Some(data) => Ok(Cow::Borrowed(data)),
+            None => std::fs::read(name)
+                .map(Cow::Owned)
+                .map_err(|error| format!("{name}: {error}")),
+        }
     }
 
     /// Read only a game-directory override, without searching mounted archives.
