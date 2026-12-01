@@ -215,6 +215,19 @@ stays quiet. A later stall can trigger the warning again after its existing
 60-tick cooldown. Held orders, missing factories, completed structures
 and the computer's spending do not trigger the player's warning.
 
+## Base attack warnings (#539)
+
+When a weapon damages a local structure, the match plays the sound named by
+`[AudioVisual] BaseUnderAttackSound` and queues `EVA_OurBaseIsUnderAttack`.
+The retail siren is `BaseUnderAttackSiren`, sample `ubase`, at critical
+priority and 55 percent volume. Allied EVA uses `ceva054` and Soviet EVA
+uses `csof054`.
+
+The hit records the structure owner before removal, so a lethal first hit
+also triggers the warning. Unit hits, hits on other owners' structures and
+zero-damage impacts stay quiet. OpenYR groups hits across the local base
+for 60 ticks (four seconds). Original warning timing remains unmeasured.
+
 ## Production queue controls (#530)
 
 The retail `EVAMD.INI` assigns `EVA_OnHold` to `ceva056` (Allied) and

@@ -302,3 +302,62 @@ fn retail_eva_announces_applied_production_controls() {
         );
     }
 }
+
+#[test]
+fn retail_base_damage_plays_one_siren_and_side_warning_per_cooldown() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    for (country, sample) in [(Country::America, "ceva054"), (Country::Russia, "csof054")] {
+        let mut config = MatchConfig::default();
+        config.players[0].country = country;
+        let mut session = crate::session::load_with_config(
+            gamedir,
+            "EB1.MMX",
+            42,
+            StartOptions::default(),
+            config,
+        )
+        .unwrap();
+        let out = dir.0.join(sample);
+        std::fs::create_dir(&out).unwrap();
+        let mut audio =
+            AudioScene::capture(gamedir, "EB1.MMX", &session, out.to_str().unwrap()).unwrap();
+        let start = session.sim.tick();
+        let hit = |building_owner| Event::Hit {
+            target: 17,
+            damage: 1,
+            building_owner,
+        };
+        for step in 0..=61 {
+            let hits = match step {
+                0 => vec![
+                    hit(None),
+                    hit(Some(yr_sim::OWNER_ENEMY)),
+                    hit(Some(yr_sim::OWNER_NEUTRAL)),
+                ],
+                1 | 60 | 61 => vec![hit(Some(OWNER_PLAYER)); 2],
+                _ => vec![],
+            };
+            audio.update(&session, &hits);
+            session.step(&[]);
+        }
+        audio.finish().unwrap();
+        let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+        let warnings: Vec<_> = log.lines().filter(|l| l.contains("UnderAttack")).collect();
+        let expected: Vec<_> = [start + 1, start + 61]
+            .into_iter()
+            .flat_map(|t| {
+                [
+                    format!("{t}\tEffect\tBaseUnderAttackSiren\tubase"),
+                    format!("{t}\tEva\tEVA_OurBaseIsUnderAttack\t{sample}"),
+                ]
+            })
+            .collect();
+        assert_eq!(warnings, expected);
+        println!("{country:?} base damage warnings: {warnings:?}");
+    }
+}

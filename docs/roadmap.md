@@ -776,6 +776,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Announce insufficient funds when a player's factory cannot afford its
       next instalment (#522). A held order or a finished structure waiting
       for placement stays quiet at zero credits.
+- [x] Play the retail siren and faction EVA warning on local structure damage,
+      including lethal hits. Sustained fire shares a 60-tick cooldown (#539).
 - [x] Play side-specific EVA lines for successful production holds and
       cancellations, including unpaid orders and rapid sidebar clicks (#530).
 - [x] Preserve EVA announcement order across audio frame boundaries (#472).

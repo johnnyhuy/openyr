@@ -266,3 +266,42 @@ fn ai_build_profiles_preserve_the_legacy_serialized_setup_shape() {
         "normal saves retain full AI provenance"
     );
 }
+
+#[test]
+fn lethal_structure_hits_retain_the_owner_after_removal() {
+    let mut sim = Sim::new(42);
+    for owner in [OWNER_PLAYER, OWNER_ENEMY, OWNER_NEUTRAL] {
+        let target = sim.next_id_peek();
+        sim.step(&[Command::PlaceBuilding {
+            kind: 0,
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            hp: 10,
+            armor: 0,
+            power: 0,
+            owner,
+            role: Role::Refinery,
+        }]);
+        sim.apply_impact(target, 0, None);
+        sim.apply_impact(target, 4, None);
+        sim.apply_impact(target, 6, None);
+        sim.apply_impact(target, 1, None);
+        sim.reap_dead();
+        assert!(sim.target_pos(target).is_none());
+        let hits: Vec<_> = sim
+            .drain_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Hit {
+                    target: id,
+                    damage,
+                    building_owner,
+                } => Some((id, damage, building_owner)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hits, [(target, 4, Some(owner)), (target, 6, Some(owner))]);
+    }
+}
