@@ -290,8 +290,9 @@ fn check_camera_pan_ownership(
     app.pointer_button(ElementState::Pressed, MouseButton::Left);
     assert!(app.radar_drag && app.order_feedback.0.is_none());
     assert_eq!((app.view.cam_x, app.view.cam_y), destination);
-    app.pointer_button(ElementState::Released, MouseButton::Left);
     key(app, KeyCode::ArrowLeft, ElementState::Released);
+    assert!(!app.radar_drag, "{size:?} pan resumes before redraw");
+    app.pointer_button(ElementState::Released, MouseButton::Left);
     key(app, KeyCode::ArrowRight, ElementState::Released);
     app.view.cam_x = origin_x;
     app.pointer_button(ElementState::Pressed, MouseButton::Left);

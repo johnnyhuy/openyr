@@ -1209,6 +1209,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       key-up recovery, sidebar and menu routes retain their behavior. Native
       handlers/compositor verify 60 arrow/layout/mode cases without retail data
       (`docs/camera-input.md`); physical Mac and original parity remain open.
+- [x] Cancel world gestures when key-up resumes a keyboard pan (#526, #97).
+      Releasing one of two opposing arrows immediately clears left, right
+      and radar camera tracking. Sidebar holds and pending commands survive,
+      and fresh world input works after the last key-up (`docs/camera-input.md`).
 - [x] Cancel pointer gestures at camera key-down before redraw (#284, #97).
       Native dispatch/compositor regressions cover 48 arrow/gesture/layout
       cases, stale releases and fresh post-key-up boxes. Selection, queued

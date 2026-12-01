@@ -44,9 +44,15 @@ impl App {
         // Focus synchronization must never become a new menu action or order.
         // Releases still clear held keys after focus loss or a modal transition.
         if state == ElementState::Released {
+            let pan_was_idle = self.keyboard_pan() == (0.0, 0.0);
             self.held_keys.remove(&code);
             self.keys.remove(&code);
             self.suppressed_keys.remove(&code);
+            if pan_was_idle && self.keyboard_pan() != (0.0, 0.0) {
+                // Releasing an opposing arrow can resume pan before the next redraw.
+                self.cancel_world_pointer_action();
+                self.view.dirty = true;
+            }
             return;
         }
         if is_synthetic || !self.pointer.focused {
