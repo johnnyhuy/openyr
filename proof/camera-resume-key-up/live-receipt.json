@@ -1,0 +1,90 @@
+{
+  "executor": "Linux Xorg and XTest native Winit events",
+  "map": "retail EB1.MMX",
+  "origin": [
+    430,
+    360
+  ],
+  "expanded_to": [
+    530,
+    455
+  ],
+  "cancelled_arrow": "Left",
+  "remaining_arrow": "Right",
+  "attack_move_reference_mask_sha256": "66e94741074dfbc916abfba828dd05bb73ea2cbd49e2e4287bc1a3eaf8bc506c",
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "622ea567b8a379a01825856466ee5e23bcafbb80",
+      "tree": "e9b4e8cacf251d5eb88fa206d3f8b4eefdc15f79"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261201-1627/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261201-1627/.tmp/key-up-build/target-3t88v6tz",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "bd3ac95fe49b22351550130f6363d55fc62c0c016e4b6c70bf225c65828d7afb",
+    "bytes": 14373104
+  },
+  "captures": [
+    {
+      "frame": "00-owned-units-selected.png",
+      "elapsed_ms": 310,
+      "bytes": 1633135,
+      "sha256": "8246b43577276801744a3a2ba6b87d6e30c649933a5beba0cfde131bd197aae4",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 232,
+      "order_notice_mask_sha256": "cc1808446a66b37a1a0f133e6b1c47956986b54ba731e5e21e2d7d512de516b1"
+    },
+    {
+      "frame": "01-box-with-opposing-arrows.png",
+      "elapsed_ms": 5141,
+      "bytes": 1640793,
+      "sha256": "d85aef84fd5adca05b3a8b5d48c8de93c4265cb2a94faced3c53232dbb304b2f",
+      "selection_box_edge_white_pixels": 80,
+      "order_notice_yellow_pixels": 0,
+      "order_notice_mask_sha256": "f438a4e713df6a982afbe2eec993cd582edc37a876fee88e1ddabb478f2b5ee0"
+    },
+    {
+      "frame": "02-box-cancelled-while-mouse-held.png",
+      "elapsed_ms": 6809,
+      "bytes": 1622622,
+      "sha256": "42fb3789d89e6a05e1546538c2f08ffc305fc27d4abfe4597ba6eece5fa95c67",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 0,
+      "order_notice_mask_sha256": "f438a4e713df6a982afbe2eec993cd582edc37a876fee88e1ddabb478f2b5ee0"
+    },
+    {
+      "frame": "03-stale-mouse-release.png",
+      "elapsed_ms": 8649,
+      "bytes": 1623017,
+      "sha256": "d9fce0703a6144c76aff674bfad3c81e1bb929a9c3c6b6cc186b6b80b1373704",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 0,
+      "order_notice_mask_sha256": "f438a4e713df6a982afbe2eec993cd582edc37a876fee88e1ddabb478f2b5ee0"
+    },
+    {
+      "frame": "04-fresh-click-after-final-key-up.png",
+      "elapsed_ms": 10298,
+      "bytes": 1632293,
+      "sha256": "c3045462452c486f9beb9630f0d960ed560a4a8f32cdec7a08deb0b146e73dc2",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 237,
+      "order_notice_mask_sha256": "66e94741074dfbc916abfba828dd05bb73ea2cbd49e2e4287bc1a3eaf8bc506c"
+    }
+  ]
+}
