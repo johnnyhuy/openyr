@@ -332,8 +332,13 @@ The regular stock retail sandbox has no overflowing category at the default
 handlers at 800x352 and 800x302. Compact logical framebuffers and Retina-aware
 resizing use the same geometry and hit tests (`docs/window-input.md`).
 
+The four app interaction tests for scroll reachability, arrow holds, production
+queues and order feedback prefer `OPENYR_GAMEDIR` (#510). A missing explicit
+directory or missing required asset fails the checks. When the variable is
+unset, a missing standard home install still skips them.
+
 ```sh
-OPENYR_SIDEBAR_SCROLL_PROOF=/tmp/openyr-sidebar-scroll cargo test -p yr-app --bin openyr scrolling_tests -- --nocapture
+OPENYR_GAMEDIR=/path/to/RA2 OPENYR_SIDEBAR_SCROLL_PROOF=/tmp/openyr-sidebar-scroll cargo test -p yr-app --bin openyr --locked retail_sidebar_ -- --nocapture
 ```
 
 The optional proof writes tick- and row-labeled compositor PNGs outside git.

@@ -577,6 +577,10 @@ Johnny on 2026-10-31.
       use the configured data and reject invalid explicit directories or
       missing required assets. The standard home install remains optional;
       original sidebar calibration stays in #86.
+- [x] Run the app sidebar interaction checks against `OPENYR_GAMEDIR`
+      (#510, #86, #97). Scroll, held arrows, queue restore and feedback
+      checks use the configured retail data. Invalid explicit data fails
+      while the optional home fallback remains (`docs/formats/sidebar.md`).
 - [ ] Complete original sidebar behavior and command bar (#86), including
       radar calibration/shroud, power-meter calibration, repair/sell fidelity, text calibration,
       button transitions,
