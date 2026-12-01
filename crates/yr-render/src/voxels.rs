@@ -717,6 +717,7 @@ mod tests {
     #[test]
     fn raster_lights_palette_and_house_colours_without_changing_coverage() {
         let mut pal = Palette::parse(&[0; 768]).unwrap();
+        pal.entries[24] = (33, 0, 0);
         pal.entries[42] = (63, 31, 15);
         let remap = Some([220, 30, 30]);
         let points = vec![([2., 2., 0.], 42, 158), ([6., 2., 0.], 24, 158)];
@@ -733,7 +734,7 @@ mod tests {
             &pal,
             remap,
         );
-        let expected = [[158, 77, 37, 255], [111, 15, 15, 255]];
+        let expected = [[158, 77, 37, 255], [72, 10, 10, 255]];
         for (x, expected) in [2, 6].into_iter().zip(expected) {
             let at = (2 * 10 + x) * 4;
             assert_eq!(&shaded[at..at + 4], &expected);

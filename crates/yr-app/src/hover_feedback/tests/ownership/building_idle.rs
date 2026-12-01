@@ -41,6 +41,7 @@ fn install() -> Install {
         (2, [0, 63, 0]),
         (3, [0, 0, 63]),
         (4, [63, 63, 0]),
+        (22, [41, 0, 0]),
     ] {
         palette[index * 3..index * 3 + 3].copy_from_slice(&rgb);
     }

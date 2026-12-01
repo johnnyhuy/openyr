@@ -1,6 +1,14 @@
 use super::*;
 use yr_formats::vxl::{Voxel, VxlLimb};
 
+fn unit_palette() -> Palette {
+    let mut palette = Palette::parse(&[0; 768]).unwrap();
+    for (shade, entry) in (0..16).rev().zip(&mut palette.entries[16..32]) {
+        *entry = (3 + 4 * shade, 0, 0);
+    }
+    palette
+}
+
 fn block(name: &str, size: [u8; 3], origin: [f32; 3]) -> VxlLimb {
     let mut voxels = Vec::new();
     for z in 0..size[2] {
@@ -46,7 +54,7 @@ fn model() -> VoxelModel {
 #[test]
 fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
     let model = model();
-    let mut pal = Palette::parse(&[0; 768]).unwrap();
+    let mut pal = unit_palette();
     pal.entries[42] = (42, 44, 46);
     let mut atlas = vec![0; 640 * 288 * 4];
     for p in atlas.as_chunks_mut::<4>().0 {
@@ -125,8 +133,8 @@ fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
 }
 
 #[test]
-fn unit_appearance_house_ramp_is_monotonic_and_never_clips_above_base() {
-    let pal = Palette::parse(&[0; 768]).unwrap();
+fn unit_appearance_house_ramp_follows_the_palette_from_bright_to_dark() {
+    let pal = unit_palette();
     for base in [
         [255, 255, 0],
         [240, 60, 60],
@@ -134,16 +142,16 @@ fn unit_appearance_house_ramp_is_monotonic_and_never_clips_above_base() {
         [0, 0, 0],
         [9, 17, 31],
     ] {
-        let mut previous = [0; 3];
+        let mut previous = base;
         for index in 16..=31 {
             let c = crate::remap_rgba(&pal, index, Some(base));
             for i in 0..3 {
-                assert!(c[i] >= previous[i] && c[i] <= base[i]);
+                assert!(c[i] <= previous[i]);
                 previous[i] = c[i];
             }
             assert_eq!(c[3], 255);
         }
-        assert_eq!(previous, base);
+        assert_eq!(crate::remap_rgba(&pal, 16, Some(base))[..3], base);
     }
     for index in [0, 1, 15, 32, 42, 255] {
         assert_eq!(
@@ -165,7 +173,7 @@ fn unit_appearance_border_coverage_is_partial_and_preserves_the_ground_origin() 
             None,
         )],
     };
-    let pal = Palette::parse(&[0; 768]).unwrap();
+    let pal = unit_palette();
     for facing in (0..256).step_by(32) {
         let s = sprite(&model, facing, &pal, [240, 60, 60]).unwrap();
         assert_eq!((s.w, s.h, s.ax, s.ay), (4, 4, 1, 1));

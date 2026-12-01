@@ -223,12 +223,9 @@ bounded sprite caching. Proof crops stay outside git.
 
 ## Softer unit appearance and subpixel coverage (#342)
 
-The native house ramp now spans 60-100% of the selected base color instead of
-45-127.5%, so highlights retain their ordering without clipping above that
-color. Palette entries outside 16..31 retain their source RGB. Geometry lighting
-uses `0.78 + 0.22 * max(dot(normal, light), 0)` to reduce dark/light contrast.
-These are explicit presentation choices requested for the native appearance,
-not calibrated original normal-table/VPL values.
+This slice originally set the house ramp to 60-100% of the selected base
+colour. It also set the provisional geometry lighting to
+`0.78 + 0.22 * max(dot(normal, light), 0)` to reduce dark/light contrast.
 
 Voxel points now cover a 1.5-pixel square on a half-pixel sample grid instead
 of a hard integer 2x2 stamp. Four samples resolve each native output pixel,
@@ -252,6 +249,26 @@ coordinates and bounded canvases. `OPENYR_UNIT_APPEARANCE_PROOF` with
 authored atlas and geometry/coverage receipts. Retail reconstruction and original
 lighting/camera/sampling comparisons require the missing install; physical
 Mac/Retina verification remains open. Simulation and save fields do not change.
+
+## Team shades from unit palettes (#532)
+
+The six retail unit palettes (`UNITTEM`, `UNITSNO`, `UNITURB`, `UNITDES`,
+`UNITLUN`, `UNITUBN`) all store a descending red ramp at indices 16 through
+31. Red goes from 63 to 8 in the six-bit palette data. The previous native
+ramp made the highest indices the brightest, reversing the highlights and
+shadows drawn into the sprites.
+
+OpenYR now takes the value of the source palette entry and uses it to shade
+each channel of the selected house colour. The base RGB comes from the
+rules' HSV entry for every team, including `Gold` for Yellow. For retail
+palettes the source value is the expanded red channel. SHP buildings and
+infantry and VXL vehicles share this tinting step. Voxel lighting then runs
+on the tinted pixels.
+
+The source palettes establish the shade order and range. The proportional
+RGB blend is an inference from those assets. Original in-match colour
+conversion and voxel lighting remain uncalibrated against a fresh retail
+capture.
 
 ## Static map unit heading agreement (#350)
 

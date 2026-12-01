@@ -255,6 +255,64 @@ fn infantry_animation_matches_retail_sequence_canvases() {
 }
 
 #[test]
+fn retail_team_colours_keep_the_source_infantry_shades() {
+    use yr_formats::{Palette, ShpFile};
+    use yr_render::sprites::{screen_octant, SpriteBank};
+
+    let Some(dir) = install_dir() else { return };
+    let mut fs = AssetFs::open(&dir).unwrap();
+    let rules = IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
+    for file in [
+        "UNITTEM.PAL",
+        "UNITSNO.PAL",
+        "UNITURB.PAL",
+        "UNITDES.PAL",
+        "UNITLUN.PAL",
+        "UNITUBN.PAL",
+    ] {
+        let palette = Palette::parse(fs.read(file).unwrap()).unwrap();
+        let ramp = &palette.entries[16..32];
+        assert_eq!(ramp[0], (63, 0, 0), "{file}");
+        assert_eq!(ramp[15], (8, 0, 0), "{file}");
+        assert!(ramp.windows(2).all(|pair| pair[0].0 > pair[1].0), "{file}");
+        assert!(ramp.iter().all(|&(_, g, b)| g == 0 && b == 0), "{file}");
+    }
+
+    fs.set_theater(Theater::Temperate);
+    let palette = Palette::parse(fs.read("UNITTEM.PAL").unwrap()).unwrap();
+    let shp = ShpFile::parse(fs.read("GI.SHP").unwrap()).unwrap();
+    let facing = 0;
+    let ready_frame = usize::from((8 - screen_octant(facing)) % 8);
+    let source = shp.decode_frame_canvas(ready_frame).unwrap();
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    for team in [
+        "Gold",
+        "DarkRed",
+        "DarkBlue",
+        "DarkGreen",
+        "Orange",
+        "Purple",
+        "DarkSky",
+        "Magenta",
+    ] {
+        assert!(rules.value("Colors", team).is_some(), "{team}");
+        let base = yr_render::named_color(&rules, team);
+        let sprite = bank.get("E1", facing, base).unwrap();
+        assert_eq!(source.len() * 4, sprite.rgba.len(), "{team}");
+        let mut shades = std::collections::BTreeSet::new();
+        for (&index, pixel) in source.iter().zip(sprite.rgba.as_chunks::<4>().0) {
+            if (16..=31).contains(&index) {
+                let value = f64::from(palette.rgba(index)[0]) / 255.0;
+                let [r, g, b] = base.map(|c| (f64::from(c) * value).round() as u8);
+                assert_eq!(*pixel, [r, g, b, 255], "{team} index {index}");
+                shades.insert(index);
+            }
+        }
+        assert!(shades.len() > 1, "{team}");
+    }
+}
+
+#[test]
 fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
     use yr_render::sprites::{SpriteBank, SHADOW_ALPHA};
     let Some(dir) = install_dir() else { return };
@@ -281,21 +339,9 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
                         );
                         for (p, &index) in body.iter().enumerate() {
                             let expected = if (16..=31).contains(&index) {
-                                // Independent samples of the shipped 60-100% ramp,
-                                // with rounded channels and no clipped highlights.
-                                let strong = [
-                                    132, 138, 144, 150, 155, 161, 167, 173, 179, 185, 191, 197,
-                                    202, 208, 214, 220,
-                                ];
-                                let weak = [
-                                    18, 19, 20, 20, 21, 22, 23, 24, 24, 25, 26, 27, 28, 28, 29, 30,
-                                ];
-                                let shade = usize::from(index - 16);
-                                if remap[0] == 220 {
-                                    [strong[shade], weak[shade], weak[shade], 255]
-                                } else {
-                                    [weak[shade], weak[shade], strong[shade], 255]
-                                }
+                                let value = f64::from(palette.rgba(index)[0]) / 255.0;
+                                let [r, g, b] = remap.map(|c| (f64::from(c) * value).round() as u8);
+                                [r, g, b, 255]
                             } else if index != 0 {
                                 palette.rgba(index)
                             } else if shadow[p] != 0 {
