@@ -1,0 +1,17 @@
+1280x800 front loading art false, software pixels 0, OS hidden true
+
+thread 'hover_feedback::tests::ownership::loading_pointer::battle_loading_pointer_uses_the_surface_cursor_cache' (135710) panicked at crates/yr-app/src/hover_feedback/tests/ownership/loading_pointer.rs:68:17:
+assertion `left == right` failed
+  left: true
+ right: false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test hover_feedback::tests::ownership::loading_pointer::battle_loading_pointer_uses_the_surface_cursor_cache ... FAILED
+
+failures:
+
+failures:
+    hover_feedback::tests::ownership::loading_pointer::battle_loading_pointer_uses_the_surface_cursor_cache
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 264 filtered out; finished in 0.27s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
