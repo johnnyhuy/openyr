@@ -390,6 +390,10 @@ Johnny on 2026-10-31.
       shadows and foundation-based adjacent-structure ordering (#6).
       Production frames follow queue progress and stop while ready for
       placement (`docs/formats/shp.md`).
+- [x] Keep normal building attachments visible when a damaged body frame
+      fails to decode (#512, #6). Authored checks cover active, production and
+      one-shot frames, including a working damaged frame and clip completion
+      (`docs/formats/shp.md`).
 - [x] Remove quadratic animation-clock cleanup (#415). Per-tick observation
       marks retain survivor movement/firing phases and release removed units
       in one traversal. Army churn, same-tick redraw and complete save-byte

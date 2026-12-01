@@ -5,7 +5,7 @@
 //! map renderer's shadow pass.
 
 pub use crate::buildings::BuildingAnimation;
-use crate::buildings::{BuildingArt, Layer};
+use crate::buildings::{BuildingArt, Layer, Overlay};
 use std::collections::{HashMap, HashSet, VecDeque};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, Palette, ShpFile};
@@ -629,16 +629,26 @@ impl SpriteBank {
             remap,
             offset: layer.offset,
         };
+        let overlay_keys = |overlay: &Overlay, frame: &dyn Fn(&Layer) -> Option<usize>| {
+            let mut candidates = overlay.layers(animation.damaged);
+            let preferred = candidates.next()?;
+            // An ended one-shot clip suppresses the attachment altogether.
+            let first = key(preferred, frame(preferred)?);
+            let fallback = candidates
+                .next()
+                .and_then(|layer| frame(layer).map(|phase| key(layer, phase)));
+            Some((first, fallback))
+        };
         let state_frame = |layer: &Layer| usize::from(animation.damaged).min(layer.frames - 1);
         let bib = art.bib.as_ref().map(|layer| key(layer, state_frame(layer)));
-        let mut keys = vec![key(&art.base, state_frame(&art.base))];
+        let mut keys = vec![(key(&art.base, state_frame(&art.base)), None)];
         // Factory shells are health states, not looping clips. Retail
         // Allied roof art has two body frames despite a LoopEnd of 9.
-        for overlay in &art.shell {
-            if let Some(layer) = overlay.layer(animation.damaged) {
-                keys.push(key(layer, state_frame(layer)));
-            }
-        }
+        keys.extend(
+            art.shell
+                .iter()
+                .filter_map(|overlay| overlay_keys(overlay, &|layer| Some(state_frame(layer)))),
+        );
         let phase = |layer: &Layer, ticks| {
             layer.clip.frame(if layer.powered && !animation.powered {
                 0
@@ -646,39 +656,47 @@ impl SpriteBank {
                 ticks
             })
         };
-        for overlay in &art.active {
-            if let Some(layer) = overlay.layer(animation.damaged) {
-                keys.push(key(layer, phase(layer, animation.elapsed)));
-            }
-        }
+        keys.extend(art.active.iter().filter_map(|overlay| {
+            overlay_keys(overlay, &|layer| Some(phase(layer, animation.elapsed)))
+        }));
         if let Some(progress) = animation.production {
-            if let Some(layer) = art.production.layer(animation.damaged) {
-                keys.push(key(layer, phase(layer, progress)));
-            }
+            keys.extend(overlay_keys(&art.production, &|layer| {
+                Some(phase(layer, progress))
+            }));
         }
         if let Some(elapsed) = animation.unloading {
-            if let Some(layer) = art.special.layer(animation.damaged) {
-                if let Some(frame) = layer.clip.frame_once(elapsed) {
-                    keys.push(key(layer, frame));
-                }
-            }
+            keys.extend(overlay_keys(&art.special, &|layer| {
+                layer.clip.frame_once(elapsed)
+            }));
         }
         // Reserve the base first, then retain every earlier layer in this
         // request. Later optional layers cannot evict the parent or each other.
-        let mut protected = Vec::new();
-        for key in keys.iter().chain(bib.iter()) {
-            if !self.layers.contains_key(key) {
-                let sprite = self.decode_shp(&key.file, key.frame, key.shadow, remap, key.offset);
-                self.layers.insert(key.clone(), sprite, &protected);
+        let mut cache_frame = |key: &LayerKey, protected: &[&LayerKey]| {
+            if let Some(sprite) = self.layers.get(key) {
+                return sprite.is_some();
             }
-            protected.push(key);
+            let sprite = self.decode_shp(&key.file, key.frame, key.shadow, remap, key.offset);
+            // Cache pressure can omit a valid frame without triggering fallback.
+            let decoded = sprite.is_some();
+            self.layers.insert(key.clone(), sprite, protected);
+            decoded
+        };
+        let mut selected = Vec::new();
+        for (preferred, fallback) in &keys {
+            let mut candidates = std::iter::once(preferred).chain(fallback.as_ref());
+            if let Some(key) = candidates.find(|key| cache_frame(key, &selected)) {
+                selected.push(key);
+            }
+        }
+        if let Some(key) = &bib {
+            cache_frame(key, &selected);
         }
         // A missing base must still trigger the caller's fallback marker.
-        self.layers.get(&keys[0])?.as_ref()?;
+        self.layers.get(&keys[0].0)?.as_ref()?;
         Some(BuildingSprites {
             bib: bib.as_ref().and_then(|key| self.layers.get(key)?.as_ref()),
-            layers: keys
-                .iter()
+            layers: selected
+                .into_iter()
                 .filter_map(|key| self.layers.get(key)?.as_ref())
                 .collect(),
         })
