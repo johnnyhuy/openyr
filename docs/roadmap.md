@@ -1069,6 +1069,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       ground anchors. Focus/menu/gesture/command-mode guards, Shift routing,
       compact layouts, unavailable attackers and complete save-byte invariance
       are checked. Original appearance and physical Retina input remain open (`docs/order-feedback.md`).
+- [x] Apply Ctrl+Shift attack-move to powered radar orders (#506, #97, #86).
+      Field and radar clicks share the intent. Retail tests check queued
+      commands, feedback, selection, camera state and exact match bytes
+      (`docs/formats/radar.md`).
 - [x] Acknowledge powered-radar orders (#97): move/attack-move requests reuse
       native world-order text and snapped destination markers without changing
       commands, selection, zoom or order-time camera position. Navigation and

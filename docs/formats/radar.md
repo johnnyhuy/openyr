@@ -11,8 +11,9 @@ describes the powered-radar requirement and click behavior. With no units
 selected, a left click moves the camera; with selected units, it issues a
 move order. The native sidebar follows this behavior and supports camera
 dragging while no units are selected. Right click clears selection and
-placement. The sandbox's existing attack-move modifier also works on radar
-orders. Original YR input details still need a live comparison.
+placement. Ctrl+Shift-click or an armed A shortcut requests Attack-move with
+the same intent as a click on the field (#506). Either modifier alone uses
+ordinary Move. Original YR input details still need a live comparison.
 
 ## Retail data
 
