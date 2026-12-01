@@ -1,0 +1,88 @@
+{
+  "executor": "Linux Xorg and XTest native Winit events",
+  "map": "retail EB1.MMX",
+  "origin": [
+    430,
+    360
+  ],
+  "expanded_to": [
+    530,
+    455
+  ],
+  "attack_move_reference_mask_sha256": "66e94741074dfbc916abfba828dd05bb73ea2cbd49e2e4287bc1a3eaf8bc506c",
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "6edc24c6ed6f83986606ec9609dd026bf7fa6be6",
+      "tree": "b6f7bc18d29f4f5448632fc0fd3b81b53b702120"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261201-1226/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261201-1226/.tmp/box-final-build/target-2b2389md",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "c6e7f22a35f1f6885a3c5267570652757cc89d21d229ac6ee993c7dca6afad8b",
+    "bytes": 14377312
+  },
+  "captures": [
+    {
+      "frame": "00-owned-units-selected.png",
+      "elapsed_ms": 304,
+      "bytes": 1632729,
+      "sha256": "1f10d2f20bd39c4b7259c7812bacacacbe088e6bdcd9f6eb6cd810582c295fea",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 232,
+      "order_notice_mask_sha256": "cc1808446a66b37a1a0f133e6b1c47956986b54ba731e5e21e2d7d512de516b1"
+    },
+    {
+      "frame": "01-before-press.png",
+      "elapsed_ms": 4110,
+      "bytes": 1639558,
+      "sha256": "40da40b2a54dc448c9364f00aa7f72cc00714c36106f1b13f30d6ca4b0207524",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 0,
+      "order_notice_mask_sha256": "f438a4e713df6a982afbe2eec993cd582edc37a876fee88e1ddabb478f2b5ee0"
+    },
+    {
+      "frame": "02-box-expanded.png",
+      "elapsed_ms": 4836,
+      "bytes": 1636814,
+      "sha256": "75bc9614869b4c747f8c9c16a32ec0beafdea843ecc27400515bf5d638122d8a",
+      "selection_box_edge_white_pixels": 80,
+      "order_notice_yellow_pixels": 0,
+      "order_notice_mask_sha256": "f438a4e713df6a982afbe2eec993cd582edc37a876fee88e1ddabb478f2b5ee0"
+    },
+    {
+      "frame": "03-box-returned-and-released.png",
+      "elapsed_ms": 5711,
+      "bytes": 1640949,
+      "sha256": "711beac2ca171f33db1d427e6186aadcd671bf65a19a14380f8a7328a4564608",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 0,
+      "order_notice_mask_sha256": "f438a4e713df6a982afbe2eec993cd582edc37a876fee88e1ddabb478f2b5ee0"
+    },
+    {
+      "frame": "04-fresh-click.png",
+      "elapsed_ms": 6445,
+      "bytes": 1627371,
+      "sha256": "0faba341eb6fa53f0488b2ef943a3405929c518e69363fa6dd57e7bc88bfb51c",
+      "selection_box_edge_white_pixels": 0,
+      "order_notice_yellow_pixels": 237,
+      "order_notice_mask_sha256": "66e94741074dfbc916abfba828dd05bb73ea2cbd49e2e4287bc1a3eaf8bc506c"
+    }
+  ]
+}
