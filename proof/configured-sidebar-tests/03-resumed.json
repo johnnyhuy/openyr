@@ -1,0 +1,6 @@
+{
+  "hash": "0cad352cdcd270e3",
+  "message": "Production resumed",
+  "pending": "[HoldProduce { factory: Vehicle, kind: 0, held: false }]",
+  "tick": 3
+}

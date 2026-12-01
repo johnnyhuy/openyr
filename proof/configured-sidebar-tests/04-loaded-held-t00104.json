@@ -1,0 +1,44 @@
+{
+  "credits": 9840,
+  "orders": [
+    {
+      "cost": 700,
+      "factory": "Vehicle",
+      "held": true,
+      "kind": 0,
+      "paid": 160,
+      "product": {
+        "Unit": {
+          "armor": 5,
+          "hp": 300,
+          "loco": "Track",
+          "role": "Combat",
+          "speed": 179,
+          "weapon": {
+            "damage": 65,
+            "projectile_speed": 160,
+            "range": 1280,
+            "rof_ticks": 60,
+            "source": 7554496412885579525,
+            "verses": [
+              250000,
+              250000,
+              150000,
+              750000,
+              1000000,
+              1000000,
+              650000,
+              450000,
+              600000,
+              600000,
+              1000000
+            ]
+          }
+        }
+      },
+      "progress": 25856,
+      "ticks": 441
+    }
+  ],
+  "tick": 104
+}
