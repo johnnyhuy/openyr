@@ -242,7 +242,9 @@ The window and `--frames` now use the same building presentation policy:
 - Body and bib frame 0 at normal health, frame 1 at half health or below.
   This threshold matches the retail `ConditionYellow=50%` value.
 - Up to four active attachments and one production attachment, with
-  damaged variants selected independently and normal art as fallback.
+  damaged variants selected independently. If a damaged variant is unavailable
+  or its selected body frame fails to decode, use the normal attachment at its
+  own phase. A completed one-shot clip stays hidden.
 - `LoopStart` (or `Start` when absent) through exclusive `LoopEnd`.
   Missing ends use the actual body count. Invalid, empty, overflowing or
   out-of-body ranges are skipped, preserving the rest of the building.

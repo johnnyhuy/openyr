@@ -71,12 +71,11 @@ pub(crate) struct Overlay {
 }
 
 impl Overlay {
-    pub fn layer(&self, damaged: bool) -> Option<&Layer> {
-        if damaged {
-            self.damaged.as_ref().or(self.normal.as_ref())
-        } else {
-            self.normal.as_ref()
-        }
+    pub fn layers(&self, damaged: bool) -> impl Iterator<Item = &Layer> {
+        self.damaged
+            .iter()
+            .filter(move |_| damaged)
+            .chain(self.normal.iter())
     }
 }
 

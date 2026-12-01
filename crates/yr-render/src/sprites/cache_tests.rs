@@ -66,6 +66,76 @@ fn signature(sprites: BuildingSprites<'_>) -> Vec<(u32, u32, i32, i32, Vec<u8>)>
 }
 
 #[test]
+fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decode() {
+    let mut bank = bank();
+    let mut damaged = sheet(2);
+    // Keep the frame table valid and make the second body frame undecodable.
+    damaged[8 + 24 + 8] = 4;
+    bank.vfs = AssetFs::from_files(vec![
+        ("BASE.SHP".into(), sheet(2)),
+        ("BIB.SHP".into(), sheet(2)),
+        ("WORK.SHP".into(), sheet(5)),
+        ("BROKEN.SHP".into(), damaged),
+    ]);
+    bank.art_ini = IniFile::parse(
+        "[BASE]\nFoundation=1x1\nBibShape=BIB\n\
+         ActiveAnim=WORK\nActiveAnimDamaged=BROKEN\n\
+         ProductionAnim=WORK\nProductionAnimDamaged=BROKEN\n\
+         SpecialAnim=WORK\nSpecialAnimDamaged=BROKEN\n\
+         [WORK]\nLoopStart=2\nLoopEnd=5\nRate=225\nShadow=yes\n\
+         [BROKEN]\nLoopEnd=2\nRate=225\nShadow=yes\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let remap = [80, 160, 240];
+    let draw = |bank: &mut SpriteBank, ticks, damaged| {
+        signature(
+            bank.get_building(
+                "BASE",
+                remap,
+                BuildingAnimation {
+                    elapsed: ticks,
+                    production: Some(ticks),
+                    unloading: Some(ticks),
+                    damaged,
+                    powered: true,
+                },
+            )
+            .unwrap(),
+        )
+    };
+
+    let working = draw(&mut bank, 0, true);
+    let regular = draw(&mut bank, 0, false);
+    assert_eq!(working.len(), 5);
+    assert_ne!(
+        working[2], regular[2],
+        "working damaged frame takes priority"
+    );
+    assert!(working[2..].iter().all(|layer| *layer == working[2]));
+
+    let normal_fallback = draw(&mut bank, 1, false);
+    for _ in 0..2 {
+        let fallback = draw(&mut bank, 1, true);
+        assert_eq!(fallback.len(), 5, "all three attachments remain visible");
+        assert_eq!(
+            fallback[..2],
+            working[..2],
+            "damaged bib and body stay visible"
+        );
+        assert_eq!(fallback[2..], normal_fallback[2..]);
+    }
+
+    let finished = draw(&mut bank, 2, true);
+    assert_eq!(finished.len(), 4, "ended special clip stays hidden");
+    assert_eq!(
+        finished[2..],
+        working[2..4],
+        "looping clips wrap to frame zero"
+    );
+    println!("Valid damaged pixels retained, three broken attachment frames fall back to normal pixels, and the one-shot clip ends on schedule.");
+}
+
+#[test]
 fn building_definition_history_bounds_valid_and_missing_names_and_rebuilds_layers() {
     let mut bank = bank();
     let mut rules = String::from("[BuildingTypes]\n");
