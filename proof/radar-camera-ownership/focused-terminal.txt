@@ -1,0 +1,28 @@
+Script started on 2026-12-01 14:30:39+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261201-1426/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.30s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+Passed (640, 480) radar camera ownership during active pan, opposing arrows and key-up recovery, with selected-unit orders retained.
+Passed (640, 480) powered radar at three zooms with plain, Control, Shift, Ctrl+Shift and A orders.
+Passed (1000, 700) radar camera ownership during active pan, opposing arrows and key-up recovery, with selected-unit orders retained.
+Passed (1000, 700) powered radar at three zooms with plain, Control, Shift, Ctrl+Shift and A orders.
+Passed (1280, 800) radar camera ownership during active pan, opposing arrows and key-up recovery, with selected-unit orders retained.
+Passed (1280, 800) powered radar at three zooms with plain, Control, Shift, Ctrl+Shift and A orders.
+OpenYR: saved /workspace/openyr-core-20261201-1426/.tmp/powered/active.oyrsave at tick 696, hash 23c47f7a90040b4d, Ongoing
+test order_feedback::radar_tests::retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 266 filtered out; finished in 11.09s
+
+
+Script done on 2026-12-01 14:30:54+00:00 [COMMAND_EXIT_CODE="0"]
