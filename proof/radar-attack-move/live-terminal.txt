@@ -1,0 +1,29 @@
+Script started on 2026-12-01 06:36:38+00:00 [COMMAND="python3 .tmp/check-radar-orders-live.py" <not executed on terminal>]
+[
+  {
+    "event": "move",
+    "frame": "move.png",
+    "seconds_after_click": 0.658,
+    "status_prefix_pixels": 213,
+    "sha256": "050895c4ebeea784d3a77783848b8f941c3f17bbd8bf895df772e1e7baff13fd",
+    "size": 1634199
+  },
+  {
+    "event": "ctrl-shift-attack-move",
+    "frame": "ctrl-shift-attack-move.png",
+    "seconds_after_click": 0.69,
+    "status_prefix_pixels": 237,
+    "sha256": "d73c43e01e3a90a47ffc491ce900c01adf4dd275dfcafc8f2ca24e63e5b651c7",
+    "size": 1627069
+  },
+  {
+    "event": "move-after-release",
+    "frame": "move-after-release.png",
+    "seconds_after_click": 0.656,
+    "status_prefix_pixels": 213,
+    "sha256": "6f59b4bd159cdb72ab9a5f969d350b69d482b1e96dc7493f3888d209887e2a53",
+    "size": 1628705
+  }
+]
+
+Script done on 2026-12-01 06:36:43+00:00 [COMMAND_EXIT_CODE="0"]
