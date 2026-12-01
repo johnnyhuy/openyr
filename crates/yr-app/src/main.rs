@@ -495,6 +495,9 @@ impl App {
     }
 
     fn radar_click(&mut self, cell: (f32, f32)) {
+        if self.selected.is_empty() && self.keyboard_pan() != (0.0, 0.0) {
+            return;
+        }
         self.order_feedback.clear();
         self.service_mode = ServiceMode::None;
         self.placing = None;

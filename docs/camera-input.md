@@ -124,6 +124,8 @@ Input ownership and redraw use the same net direction. Opposing arrows with
 zero net direction allow world gestures. Releasing the last effective arrow
 allows a fresh press immediately. The sidebar and menus keep their existing
 routes; keyboard panning does not disable production or menu navigation.
+Empty-selection radar clicks are camera gestures and follow the same
+ownership rule (#520). Radar orders for selected units remain available.
 Pressing a new camera arrow still cancels an existing pointer gesture.
 During an active pan, redraws clear world gestures while leaving sidebar
 presses and partial wheel input intact (#514). Operating-system repeats
