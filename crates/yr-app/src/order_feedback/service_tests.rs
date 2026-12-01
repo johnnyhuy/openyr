@@ -18,8 +18,7 @@ fn service_feedback_requires_a_service_action_and_expires() {
 
 #[test]
 fn retail_service_notices_match_guarded_clicks_and_preserve_commands_and_saves() {
-    let directory = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let directory = crate::menu_flow::retail_directory();
     if !directory.is_dir() {
         return;
     }
