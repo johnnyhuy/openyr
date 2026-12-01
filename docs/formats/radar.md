@@ -15,6 +15,12 @@ placement. Ctrl+Shift-click or an armed A shortcut requests Attack-move with
 the same intent as a click on the field (#506). Either modifier alone uses
 ordinary Move. Original YR input details still need a live comparison.
 
+An active keyboard pan owns camera navigation (#520). With no units selected,
+a radar press during the pan leaves the camera and current command mode
+alone. Opposing arrows with zero net direction and a fresh press after key
+release allow radar navigation. With selected units, radar presses can still
+submit orders during keyboard pan.
+
 ## Retail data
 
 The installed `RULESMD.INI` declares `Radar=yes` on `GAAIRC`, `AMRADR`,

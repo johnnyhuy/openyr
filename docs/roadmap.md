@@ -1090,6 +1090,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Field and radar clicks share the intent. Retail tests check queued
       commands, feedback, selection, camera state and exact match bytes
       (`docs/formats/radar.md`).
+- [x] Keep held keyboard pan in control during camera-only radar clicks
+      (#520, #97, #86). Opposing arrows and fresh input after key release
+      allow camera navigation, and selected-unit radar orders remain
+      available (`docs/formats/radar.md`, `docs/camera-input.md`).
 - [x] Acknowledge powered-radar orders (#97): move/attack-move requests reuse
       native world-order text and snapped destination markers without changing
       commands, selection, zoom or order-time camera position. Navigation and

@@ -1,5 +1,5 @@
 use super::*;
-use winit::keyboard::ModifiersState;
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 
 #[test]
 fn radar_notices_preserve_the_existing_command_sequence_and_clear_on_navigation() {
@@ -98,6 +98,7 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
     for size in [(640, 480), (1000, 700), (1280, 800)] {
         app.resize_window(size, 1.0).unwrap();
         let (pos, cell) = destination(&app, size, own);
+        check_camera_pan_ownership(&mut app, size, pos, cell, own);
         for zoom in [0.5, 1.0, 2.0] {
             app.view.zoom = zoom;
             app.center_world_at(cell, (size.0 - SIDEBAR_W, size.1));
@@ -239,6 +240,66 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
         app.pending.is_empty() && app.order_feedback.0.is_none(),
         "unpowered radar ignores orders"
     );
+}
+
+fn check_camera_pan_ownership(
+    app: &mut App,
+    size: (u32, u32),
+    pos: (f64, f64),
+    cell: (f32, f32),
+    own: u32,
+) {
+    let key = |app: &mut App, code, state| {
+        app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+    };
+    app.view.zoom = 1.0;
+    let viewport = (size.0 - SIDEBAR_W, size.1);
+    app.center_world_at(cell, viewport);
+    let destination = (app.view.cam_x, app.view.cam_y);
+    let right_bound = app.map.as_ref().unwrap().width.saturating_sub(viewport.0) as f32;
+    let origin_x = if destination.0 > 0.0 {
+        0.0
+    } else {
+        right_bound
+    };
+    assert_ne!(destination.0, origin_x);
+    app.view.cam_x = origin_x;
+    app.selected.clear();
+    key(app, KeyCode::ArrowRight, ElementState::Pressed);
+    app.service_mode = ServiceMode::Repair;
+    app.pointer_moved(pos);
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert_eq!(
+        (app.view.cam_x, app.view.cam_y),
+        (origin_x, destination.1),
+        "{size:?} radar press during keyboard pan"
+    );
+    assert!(!app.radar_drag && app.pending.is_empty());
+    assert_eq!(app.service_mode, ServiceMode::Repair);
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+
+    app.selected.insert(own);
+    click(app, MouseButton::Left);
+    let (x, y) = App::cell_leptons(cell);
+    assert_eq!(app.pending, [Command::Move { id: own, x, y }]);
+    assert_eq!((app.view.cam_x, app.view.cam_y), (origin_x, destination.1));
+    app.pending.clear();
+    app.selected.clear();
+
+    key(app, KeyCode::ArrowLeft, ElementState::Pressed);
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert!(app.radar_drag && app.order_feedback.0.is_none());
+    assert_eq!((app.view.cam_x, app.view.cam_y), destination);
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    key(app, KeyCode::ArrowLeft, ElementState::Released);
+    key(app, KeyCode::ArrowRight, ElementState::Released);
+    app.view.cam_x = origin_x;
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert!(app.radar_drag);
+    assert_eq!((app.view.cam_x, app.view.cam_y), destination);
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert!(!app.radar_drag && app.pending.is_empty());
+    println!("Passed {size:?} radar camera ownership during active pan, opposing arrows and key-up recovery, with selected-unit orders retained.");
 }
 
 fn order_modes() -> [(bool, ModifiersState, bool); 5] {
