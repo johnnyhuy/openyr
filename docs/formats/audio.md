@@ -250,8 +250,12 @@ Once a copy ends or is evicted, the next submission can use that slot. Zero
 allows no copies. A missing or invalid event limit uses the default. Without
 either limit, the mixer's 32-voice cap still applies. These admission rules
 are native playback policy. Original interruption and priority behaviour
-remain uncalibrated. The offline cue log records submissions before the mixer
-applies limits.
+remain uncalibrated.
+
+The match submits each weapon report, death sound and placement sound in
+event order, including repeated effects on the same tick (#502). Unit
+responses and EVA announcements retain their own cooldowns. The offline
+cue log records submissions before the mixer applies limits.
 
 ## Device interruptions and recovery (#60)
 

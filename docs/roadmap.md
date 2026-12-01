@@ -749,6 +749,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Honour simultaneous effect limits from retail `soundmd.ini` (#496).
       Each event shares its active slots across sample variants in the device
       mixer and offline recordings (`docs/formats/audio.md`).
+- [x] Submit same-tick weapon reports, death sounds and placement sounds
+      individually (#502). The mixer applies each effect's simultaneous
+      limit. Unit responses and EVA retain their cooldowns.
 - [x] Preserve EVA announcement order across audio frame boundaries (#472).
       The next queued line starts on the following frame even when a new cue
       arrives between callbacks or offline ticks.

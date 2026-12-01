@@ -108,16 +108,21 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
     let gamedir = dir.to_str().unwrap();
     let out = std::env::temp_dir().join(format!("openyr-audio-test-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
-    let mut session = yr_app::session::load(gamedir, "EB1.MMX", 42).unwrap();
+    let options = yr_app::session::StartOptions {
+        units: Some(8),
+        ..Default::default()
+    };
+    let mut session = yr_app::session::load_with_options(gamedir, "EB1.MMX", 42, options).unwrap();
     let mut audio =
         AudioScene::capture(gamedir, "EB1.MMX", &session, out.to_str().unwrap()).unwrap();
-    let gi = session
+    let mut infantry = session
         .sim
         .units()
         .iter()
-        .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "E1")
-        .unwrap()
-        .id;
+        .filter(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "E1")
+        .map(|u| u.id);
+    let gi = infantry.next().unwrap();
+    let other_gi = infantry.next().unwrap();
     let before = session.sim.state_hash();
     audio.select(&session, [gi]);
     audio.commands(
@@ -128,6 +133,14 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
             y: yr_sim::Fix::ZERO,
         }],
     );
+    let mut buildings = session
+        .sim
+        .buildings()
+        .iter()
+        .filter(|b| b.owner == OWNER_PLAYER);
+    let first = buildings.next().unwrap();
+    let second = buildings.next().unwrap();
+    let shot_tick = session.sim.tick();
     audio.update(
         &session,
         &[
@@ -135,12 +148,32 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
                 shooter: gi,
                 target: gi,
             },
+            Event::Fired {
+                shooter: other_gi,
+                target: gi,
+            },
+            Event::Placed {
+                id: first.id,
+                kind: first.kind,
+            },
+            Event::Placed {
+                id: second.id,
+                kind: second.kind,
+            },
             Event::Produced { id: gi, kind: 0 },
+            Event::Produced {
+                id: other_gi,
+                kind: 0,
+            },
         ],
     );
     assert_eq!(session.sim.state_hash(), before);
-    // Cache the GI's type, then remove it before routing the death event.
-    session.step(&[Command::Destroy { id: gi }]);
+    // Both death sounds resolve from the last known types after removal.
+    session.step(&[
+        Command::Destroy { id: gi },
+        Command::Destroy { id: other_gi },
+    ]);
+    let death_tick = session.sim.tick();
     let events = session.sim.drain_events();
     audio.update(&session, &events);
     let kills: Vec<_> = session
@@ -163,16 +196,18 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
     audio.update(&session, &events);
     audio.finish().unwrap();
     let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
-    for event in [
-        "Theme",
-        "GISelect",
-        "GIMove",
-        "GIAttack",
-        "GIDie",
-        "EVA_UnitReady",
-        "EVA_UnitLost",
-        "EVA_YouAreVictorious",
+    for (tick, bus, event, expected) in [
+        (shot_tick, "Effect", "GIAttack", 2),
+        (shot_tick, "Effect", "PlaceBuilding", 2),
+        (death_tick, "Effect", "GIDie", 2),
+        (shot_tick, "Eva", "EVA_UnitReady", 1),
+        (death_tick, "Eva", "EVA_UnitLost", 1),
     ] {
+        let prefix = format!("{tick}\t{bus}\t{event}\t");
+        let count = log.lines().filter(|line| line.starts_with(&prefix)).count();
+        assert_eq!(count, expected, "{event}: {log}");
+    }
+    for event in ["Theme", "GISelect", "GIMove", "EVA_YouAreVictorious"] {
         assert!(log.contains(event), "missing {event}: {log}");
     }
     let bytes = std::fs::read(out.join("audio.wav")).unwrap();
