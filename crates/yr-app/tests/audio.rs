@@ -60,6 +60,10 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
             cue.playback.pcm.samples.len()
         );
     }
+    for (event, expected) in [("GrizzlyTankAttack", 5), ("RhinoTankAttack", 3)] {
+        let cue = bank.cue(event, Bus::Effect).unwrap();
+        assert_eq!(cue.playback.effect_limit.unwrap().max_voices, expected);
+    }
     assert!(bank.sample("openyr_missing_sample").is_none());
 }
 

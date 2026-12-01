@@ -220,9 +220,8 @@ that percentage into the cue gain, so the offline mix and the device stream
 change together. Events that declare a volume keep it, and an event with no
 volume and no default keeps full gain.
 
-The remaining `[Defaults]` keys are not applied yet: `Limit`, `Range`,
-`MinVolume`, `Type` and `Priority` describe voice limiting, spatial
-attenuation, delivery type and mixing priority. Those stay fidelity work
+The remaining `[Defaults]` keys cover spatial attenuation (`Range` and
+`MinVolume`), delivery type (`Type`) and mixing priority (`Priority`). Those stay fidelity work
 with spatial audio and pitch variation under #17.
 
 The retail checks read `OPENYR_GAMEDIR` when it is set and report a missing
@@ -238,6 +237,21 @@ OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-app --test audio --locked -- --noca
 OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-rules --test retail --locked -- --nocapture
 cargo run --release -- <gamedir> EB1.MMX --frames <dir> 300 600 --ticks 700
 ```
+
+## Simultaneous sound effects (#496)
+
+The retail `soundmd.ini` header defines `Limit` as the maximum number of
+simultaneous instances of an event. The default is five. `GrizzlyTankAttack`
+inherits it and `RhinoTankAttack` specifies three. Different samples from a
+single event share the limit. Separate events can play the same sample.
+
+OpenYR keeps active copies playing and drops an incoming effect at capacity.
+Once a copy ends or is evicted, the next submission can use that slot. Zero
+allows no copies. A missing or invalid event limit uses the default. Without
+either limit, the mixer's 32-voice cap still applies. These admission rules
+are native playback policy. Original interruption and priority behaviour
+remain uncalibrated. The offline cue log records submissions before the mixer
+applies limits.
 
 ## Device interruptions and recovery (#60)
 

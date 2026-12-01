@@ -1,6 +1,6 @@
 //! Retail sound definitions and lazily decoded PCM, owned by the app thread.
 
-use super::mixer::{Bus, Playback};
+use super::mixer::{Bus, EffectLimit, Playback};
 use crate::match_config::Side;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ pub struct SoundBank {
     fs: AssetFs,
     pub rules: IniFile,
     sounds: IniFile,
-    /// Typed sound data owns the `[Defaults]` volume policy.
+    /// Typed sound data supplies event settings and their defaults.
     sound_data: yr_rules::SoundData,
     eva: IniFile,
     eva_side: Side,
@@ -167,6 +167,18 @@ impl SoundBank {
         None
     }
 
+    fn effect_limit(&self, event: &str) -> Option<EffectLimit> {
+        let definition = self.sound_data.events.get(event)?;
+        let max_voices = [definition.limit, self.sound_data.defaults.limit]
+            .into_iter()
+            .flatten()
+            .find_map(|value| usize::try_from(value).ok())?;
+        Some(EffectLimit {
+            event_index: definition.index,
+            max_voices,
+        })
+    }
+
     pub fn cue(&mut self, event: &str, bus: Bus) -> Option<Cue> {
         let (samples, gain) = if bus == Bus::Eva {
             let name = self
@@ -215,7 +227,16 @@ impl SoundBank {
                 return Some(Cue {
                     event: event.into(),
                     sample: sample.clone(),
-                    playback: Playback { pcm, bus, gain },
+                    playback: Playback {
+                        pcm,
+                        bus,
+                        gain,
+                        effect_limit: if bus == Bus::Effect {
+                            self.effect_limit(event)
+                        } else {
+                            None
+                        },
+                    },
                 });
             }
         }
@@ -244,6 +265,7 @@ impl SoundBank {
                         pcm,
                         bus: Bus::Music,
                         gain: 1.0,
+                        effect_limit: None,
                     },
                 });
             }
@@ -261,6 +283,7 @@ impl SoundBank {
                 pcm,
                 bus: Bus::Music,
                 gain: 1.0,
+                effect_limit: None,
             },
         })
     }
@@ -270,6 +293,48 @@ impl SoundBank {
 mod tests {
     use super::*;
     use yr_formats::audio::encode_wav;
+
+    #[test]
+    fn effect_limits_count_event_variants_and_release_finished_voices() {
+        use crate::audio::mixer::Mixer;
+
+        let wave = |samples| {
+            encode_wav(&Pcm {
+                sample_rate: 22050,
+                channels: 1,
+                samples,
+            })
+            .unwrap()
+        };
+        let fs = AssetFs::from_files(vec![
+            (
+                "SOUNDMD.INI".into(),
+                b"[Defaults]\nLimit=1\n[Report]\nSounds=a b\nLimit=2\n[Impact]\nSounds=b\n"
+                    .to_vec(),
+            ),
+            ("a.wav".into(), wave(vec![1000])),
+            ("b.wav".into(), wave(vec![2000; 3])),
+        ]);
+        let mut bank = SoundBank::new(fs, "map", Side::Allied);
+        let mut mixer = Mixer::new(22050);
+        let mut play = |mixer: &mut Mixer, event| {
+            mixer.play(bank.cue(event, Bus::Effect).unwrap().playback);
+        };
+        let output = |sum: i16| [f32::from(sum) / 65536.0; 2];
+
+        play(&mut mixer, "Report"); // a
+        play(&mut mixer, "report"); // b
+        play(&mut mixer, "REPORT"); // a exceeds the event limit
+        play(&mut mixer, "Impact"); // same b, independent event
+        play(&mut mixer, "Impact"); // exceeds the default limit
+        assert_eq!(mixer.next_frame(), output(5000));
+
+        play(&mut mixer, "Report"); // b replaces the finished a
+        assert_eq!(mixer.next_frame(), output(6000));
+        assert_eq!(mixer.next_frame(), output(6000));
+        assert_eq!(mixer.next_frame(), output(2000));
+        assert_eq!(mixer.next_frame(), output(0));
+    }
 
     #[test]
     fn definitions_strip_dollar_cycle_samples_and_apply_volume() {
