@@ -130,8 +130,7 @@ fn centering_requires_two_deliberate_same_team_recalls_within_the_native_window(
 
 #[test]
 fn retail_team_keys_preserve_match_state_and_drive_selection_orders_and_camera() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }
