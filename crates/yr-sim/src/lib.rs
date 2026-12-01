@@ -240,6 +240,8 @@ pub enum Event {
         value: i64,
         total: i64,
     },
+    /// At least one player factory could not pay its instalment this tick.
+    ProductionShortfall,
     /// A factory finished a build and the unit `id` rolled out.
     Produced {
         id: u32,
@@ -1265,6 +1267,7 @@ impl Sim {
     /// Advance queues in owner order, then fixed Factory::ALL order.
     /// Missing factories stall their own queue; blocked exits hold a unit.
     fn production_phase(&mut self) {
+        let mut player_shortfall = false;
         let owners: Vec<u8> = self.economies.keys().copied().collect();
         for owner in owners {
             let factor = self.production_factor_of(owner);
@@ -1288,6 +1291,8 @@ impl Sim {
                 let was_done = economy.production[i].done();
                 if let Some(drawn) = economy.production[i].advance(factor, economy.credits) {
                     economy.credits -= drawn;
+                } else if owner == OWNER_PLAYER {
+                    player_shortfall = true;
                 }
                 let order = economy.production[i];
                 if !order.done() {
@@ -1312,6 +1317,9 @@ impl Sim {
                     kind: order.kind,
                 });
             }
+        }
+        if player_shortfall {
+            self.events.push(Event::ProductionShortfall);
         }
     }
 

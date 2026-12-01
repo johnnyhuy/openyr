@@ -206,6 +206,15 @@ saves. Each run exclusively claims a new child directory. These are offline
 shared-mixer captures, not physical CoreAudio output or original-game timing
 observations. Retail audio must stay outside Git.
 
+## Production payment warnings (#522)
+
+EVA announces `EVA_InsufficientFunds` when a player factory first fails
+to pay a production instalment, even if a few credits remain. Multiple
+failed payments on the same tick share one warning. A continuing stall
+stays quiet. A later stall can trigger the warning again after its existing
+60-tick cooldown. Held orders, missing factories, completed structures
+and the computer's spending do not trigger the player's warning.
+
 ## Default sound volume
 
 The retail `soundmd.ini` header documents `Volume=` as a percentage in the

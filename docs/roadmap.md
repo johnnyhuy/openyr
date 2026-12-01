@@ -769,6 +769,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Submit same-tick weapon reports, death sounds and placement sounds
       individually (#502). The mixer applies each effect's simultaneous
       limit. Unit responses and EVA retain their cooldowns.
+- [x] Announce insufficient funds when a player's factory cannot afford its
+      next instalment (#522). A held order or a finished structure waiting
+      for placement stays quiet at zero credits.
 - [x] Preserve EVA announcement order across audio frame boundaries (#472).
       The next queued line starts on the following frame even when a new cue
       arrives between callbacks or offline ticks.
