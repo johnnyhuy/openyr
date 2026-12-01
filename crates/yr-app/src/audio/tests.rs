@@ -233,3 +233,72 @@ fn retail_eva_reports_only_failed_production_payments() {
     );
     assert_eq!(warnings, [start + 62, start + 197]);
 }
+
+#[test]
+fn retail_eva_announces_applied_production_controls() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    for (country, hold_sample, cancel_sample) in [
+        (Country::America, "ceva056", "ceva051"),
+        (Country::Russia, "csof056", "csof051"),
+    ] {
+        let mut config = MatchConfig::default();
+        config.players[0].country = country;
+        let mut session = crate::session::load_with_config(
+            gamedir,
+            "EB1.MMX",
+            42,
+            StartOptions::default(),
+            config,
+        )
+        .unwrap();
+        let out = dir.0.join(hold_sample);
+        std::fs::create_dir(&out).unwrap();
+        let mut scene =
+            AudioScene::capture(gamedir, "EB1.MMX", &session, out.to_str().unwrap()).unwrap();
+        let slot = (0..session.buildables.len())
+            .find(|&slot| {
+                session.buildables[slot].factory == Factory::Vehicle
+                    && session.prerequisites_met(slot)
+            })
+            .unwrap();
+        let start = session.sim.tick();
+        for step in 1..=90 {
+            let clicks: &[bool] = match step {
+                1 | 25 => &[false],
+                2 | 28 => &[true],
+                27 => &[true, true],
+                _ => &[],
+            };
+            let mut commands = Vec::new();
+            for &right in clicks {
+                commands.push(session.production_click(slot, right, &commands).unwrap());
+            }
+            session.step(&commands);
+            let events = session.sim.drain_events();
+            scene.update(&session, &events);
+            if step == 2 && dir.1 {
+                snapshot::save(&session, &out.join("held.oyrsave")).unwrap();
+            }
+        }
+        scene.finish().unwrap();
+        let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+        let lines: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("\tEva\t"))
+            .collect();
+        println!("{country:?} queue announcements: {lines:?}");
+        assert_eq!(
+            lines,
+            [
+                format!("{}\tEva\tEVA_OnHold\t{hold_sample}", start + 2),
+                format!("{}\tEva\tEVA_OnHold\t{hold_sample}", start + 27),
+                format!("{}\tEva\tEVA_Canceled\t{cancel_sample}", start + 27),
+            ]
+        );
+    }
+}

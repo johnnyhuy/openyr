@@ -240,6 +240,12 @@ pub enum Event {
         value: i64,
         total: i64,
     },
+    /// The player suspended an unfinished factory head.
+    ProductionHeld,
+    /// The player removed an order and recovered its paid credits.
+    ProductionCancelled {
+        refund: i64,
+    },
     /// At least one player factory could not pay its instalment this tick.
     ProductionShortfall,
     /// A factory finished a build and the unit `id` rolled out.
@@ -603,7 +609,12 @@ impl Sim {
                 | Command::HoldProduce { .. }
                 | Command::CancelProduce { .. } => {
                     let economy = self.economies.entry(OWNER_PLAYER).or_default();
-                    economy.credits += production::apply(&mut economy.production, *cmd);
+                    if let Some(event) = production::apply(&mut economy.production, *cmd) {
+                        if let Event::ProductionCancelled { refund } = event {
+                            economy.credits += refund;
+                        }
+                        self.events.push(event);
+                    }
                 }
             }
         }

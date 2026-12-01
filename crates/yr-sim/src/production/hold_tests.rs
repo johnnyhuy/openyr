@@ -57,6 +57,37 @@ fn fixture() -> Sim {
 }
 
 #[test]
+fn production_feedback_tracks_applied_controls_in_command_order() {
+    let mut sim = fixture();
+    let cancel = |kind| Command::CancelProduce {
+        factory: Factory::Vehicle,
+        kind,
+    };
+    sim.step(&[]);
+    let paid = sim.production()[0].paid;
+    assert!(paid > 0);
+    sim.step(&[
+        hold(2, true), // Waiting behind kind 1.
+        cancel(2),     // Waiting and unpaid.
+        cancel(2),     // Already removed.
+        hold(1, true),
+        hold(1, true), // Already held.
+        hold(1, false),
+        hold(1, true),
+        cancel(1), // Remove the held head before its same-kind successor.
+    ]);
+    assert_eq!(
+        sim.drain_events(),
+        [
+            Event::ProductionCancelled { refund: 0 },
+            Event::ProductionHeld,
+            Event::ProductionHeld,
+            Event::ProductionCancelled { refund: paid },
+        ]
+    );
+}
+
+#[test]
 fn only_failed_player_payments_report_a_shortfall() {
     let mut sim = fixture();
     sim.set_credits(4);
@@ -70,7 +101,7 @@ fn only_failed_player_payments_report_a_shortfall() {
     // the computer's unfunded factory must both stay quiet.
     sim.set_credits(5);
     sim.step(&[hold(1, true)]);
-    assert!(sim.drain_events().is_empty());
+    assert_eq!(sim.drain_events(), [Event::ProductionHeld]);
     assert_eq!(sim.credits(), 0);
 
     let barracks = sim
