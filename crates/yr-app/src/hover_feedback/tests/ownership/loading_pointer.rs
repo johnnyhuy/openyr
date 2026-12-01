@@ -50,8 +50,10 @@ fn battle_loading_pointer_uses_the_surface_cursor_cache() {
                 let mut inactive = vec![0; frame.len()];
                 app.compose_at(&mut inactive, width, height, now);
                 let changed = frame
-                    .chunks_exact(4)
-                    .zip(inactive.chunks_exact(4))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(inactive.as_chunks::<4>().0)
                     .filter(|(a, b)| a != b)
                     .count();
                 let context = if front { "front" } else { "pause" };
