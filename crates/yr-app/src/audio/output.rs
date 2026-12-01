@@ -347,6 +347,7 @@ mod tests {
                 samples: vec![1000, -1000],
             }),
             gain: 1.0,
+            effect_priority: Default::default(),
             effect_limit: None,
         }
     }

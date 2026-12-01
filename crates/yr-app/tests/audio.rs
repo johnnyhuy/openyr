@@ -1,7 +1,7 @@
 //! Retail audio resolution and event routing. No device is opened by tests.
 
 use std::path::PathBuf;
-use yr_app::audio::mixer::Bus;
+use yr_app::audio::mixer::{Bus, EffectPriority, Mixer};
 use yr_app::audio::{AudioScene, SoundBank};
 use yr_assets::AssetFs;
 use yr_sim::{Command, Event, OWNER_PLAYER};
@@ -65,6 +65,50 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
         assert_eq!(cue.playback.effect_limit.unwrap().max_voices, expected);
     }
     assert!(bank.sample("openyr_missing_sample").is_none());
+}
+
+#[test]
+fn saturated_retail_mix_keeps_the_power_plant_and_sniper_effects() {
+    let Some(dir) = retail() else { return };
+    let mut bank = SoundBank::new(
+        AssetFs::open(&dir).unwrap(),
+        "EB1.MMX",
+        yr_app::match_config::Side::Allied,
+    );
+    let mut mix = Mixer::new(44100);
+    let mut expected = Mixer::new(44100);
+    let mut play = |name, priority, keep| {
+        let sound = bank.cue(name, Bus::Effect).unwrap().playback;
+        assert_eq!(sound.effect_priority, priority, "{name}");
+        if keep {
+            expected.play(sound.clone());
+        }
+        mix.play(sound);
+    };
+    play("PowerPlantDie", EffectPriority::High, true);
+    play("GIDie", EffectPriority::Low, false);
+    for event in [
+        "GIAttack",
+        "GrizzlyTankAttack",
+        "TeslaTroopAttack",
+        "PlaceBuilding",
+        "PillboxAttack",
+        "TeslaCoilAttack",
+    ] {
+        for _ in 0..5 {
+            play(event, EffectPriority::Normal, true);
+        }
+    }
+    play("SniperAttack", EffectPriority::Critical, true);
+    play("GIDie", EffectPriority::Low, false);
+
+    let mut has_signal = false;
+    for _ in 0..44100 {
+        let frame = mix.next_frame();
+        assert_eq!(frame, expected.next_frame());
+        has_signal |= frame != [0.0; 2];
+    }
+    assert!(has_signal);
 }
 
 #[test]

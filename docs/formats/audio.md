@@ -222,9 +222,8 @@ that percentage into the cue gain, so the offline mix and the device stream
 change together. Events that declare a volume keep it, and an event with no
 volume and no default keeps full gain.
 
-The remaining `[Defaults]` keys cover spatial attenuation (`Range` and
-`MinVolume`), delivery type (`Type`) and mixing priority (`Priority`). Those stay fidelity work
-with spatial audio and pitch variation under #17.
+Spatial attenuation (`Range` and `MinVolume`), delivery type (`Type`) and
+pitch variation remain fidelity work.
 
 The retail checks read `OPENYR_GAMEDIR` when it is set and report a missing
 explicit path instead of skipping. They assert the resolved retail gains for
@@ -258,6 +257,20 @@ The match submits each weapon report, death sound and placement sound in
 event order, including repeated effects on the same tick (#502). Unit
 responses and EVA announcements retain their own cooldowns. The offline
 cue log records submissions before the mixer applies limits.
+
+## Effect priority at the voice cap (#516)
+
+The retail `SOUNDMD.INI` header lists four priorities in ascending order.
+`GIDie` is low, `GrizzlyTankAttack` inherits normal, `PowerPlantDie` is
+high and `SniperAttack` is critical. OpenYR reads the names without regard
+to case. A missing or unrecognised event priority uses the configured
+default. If neither value resolves, the mixer uses normal.
+
+At 32 active voices, the mixer finds the oldest effect at the lowest active
+effect priority. An incoming effect can replace it at equal or higher
+priority. Music, unit responses and EVA can always displace that effect.
+Per-event limits are checked first. These admission and tie-breaking rules
+describe native playback. Original-game interruption timing remains unverified.
 
 ## Device interruptions and recovery (#60)
 

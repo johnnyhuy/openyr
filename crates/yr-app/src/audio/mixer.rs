@@ -15,6 +15,15 @@ pub enum Bus {
     Effect,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EffectPriority {
+    Low,
+    #[default]
+    Normal,
+    High,
+    Critical,
+}
+
 /// Simultaneous copies allowed for an effect in the scene's sound bank.
 #[derive(Clone, Copy)]
 pub struct EffectLimit {
@@ -27,6 +36,7 @@ pub struct Playback {
     pub pcm: Arc<Pcm>,
     pub bus: Bus,
     pub gain: f32,
+    pub effect_priority: EffectPriority,
     pub effect_limit: Option<EffectLimit>,
 }
 
@@ -91,11 +101,20 @@ impl Mixer {
             }
         }
         if self.voices.len() == MAX_VOICES {
-            if let Some(i) = self.voices.iter().position(|v| v.sound.bus == Bus::Effect) {
-                self.voices.remove(i);
-            } else {
+            // Voices stay in arrival order, so ties displace the oldest effect.
+            let Some((i, victim)) = self
+                .voices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.sound.bus == Bus::Effect)
+                .min_by_key(|(_, v)| v.sound.effect_priority)
+            else {
+                return;
+            };
+            if sound.bus == Bus::Effect && sound.effect_priority < victim.sound.effect_priority {
                 return;
             }
+            self.voices.remove(i);
         }
         self.voices.push(Voice { sound, phase: 0 });
     }
@@ -166,6 +185,7 @@ mod tests {
             }),
             bus,
             gain: 1.0,
+            effect_priority: EffectPriority::Normal,
             effect_limit: None,
         }
     }
@@ -217,6 +237,31 @@ mod tests {
             assert!(m.next_frame()[0] > 0.0);
         }
         assert_eq!(m.next_frame(), [0.0; 2]);
+    }
+
+    #[test]
+    fn protected_buses_displace_the_oldest_of_equal_priority_effects() {
+        let mut mixer = Mixer::new(1);
+        for id in 0..MAX_VOICES {
+            let mut effect = sound(Bus::Effect, 1, 1, vec![id as i16]);
+            effect.effect_priority = EffectPriority::Critical;
+            mixer.play(effect);
+        }
+        let mut peer = sound(Bus::Effect, 1, 1, vec![32]);
+        peer.effect_priority = EffectPriority::Critical;
+        mixer.play(peer);
+        for bus in [Bus::Music, Bus::Response, Bus::Eva] {
+            mixer.play(sound(bus, 1, 1, vec![0]));
+        }
+        mixer.play(sound(Bus::Effect, 1, 1, vec![-1]));
+        let effects: Vec<_> = mixer
+            .voices
+            .iter()
+            .filter(|v| v.sound.bus == Bus::Effect)
+            .map(|v| v.sound.pcm.samples[0])
+            .collect();
+        assert_eq!(effects, (4..=32).collect::<Vec<_>>());
+        assert_eq!(mixer.voices.len(), MAX_VOICES);
     }
 
     #[test]

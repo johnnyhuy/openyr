@@ -763,6 +763,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Honour simultaneous effect limits from retail `soundmd.ini` (#496).
       Each event shares its active slots across sample variants in the device
       mixer and offline recordings (`docs/formats/audio.md`).
+- [x] Honour retail sound priorities when all 32 voices are busy (#516).
+      Lower-priority effects can no longer cut off higher-priority sounds.
+      Live output and offline recordings share the same admission rule.
 - [x] Submit same-tick weapon reports, death sounds and placement sounds
       individually (#502). The mixer applies each effect's simultaneous
       limit. Unit responses and EVA retain their cooldowns.
