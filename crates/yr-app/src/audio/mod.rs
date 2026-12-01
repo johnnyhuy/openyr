@@ -73,7 +73,11 @@ impl AudioScene {
 
     /// One accepted UI activation, using the supplied MenuClick event definition.
     pub fn menu_click(&mut self, tick: u64) {
-        if let Some(cue) = self.bank.cue("MenuClick", Bus::Effect) {
+        self.effect(tick, "MenuClick");
+    }
+
+    fn effect(&mut self, tick: u64, name: &str) {
+        if let Some(cue) = self.bank.cue(name, Bus::Effect) {
             self.emit(tick, cue);
         }
     }
@@ -222,7 +226,7 @@ impl AudioScene {
                         .map(str::to_string);
                     if let Some(report) = report {
                         for name in report.split(',').map(str::trim) {
-                            self.event(tick, name, Bus::Effect, 1);
+                            self.effect(tick, name);
                         }
                     }
                 }
@@ -246,7 +250,7 @@ impl AudioScene {
                         .value("AudioVisual", "BuildingSlam")
                         .map(str::to_string);
                     if let Some(name) = slam {
-                        self.event(tick, &name, Bus::Effect, 1);
+                        self.effect(tick, &name);
                     }
                 }
                 Event::Died { id } => {
@@ -256,7 +260,7 @@ impl AudioScene {
                         .and_then(|e| self.bank.rules.value(&e.kind, "DieSound"))
                         .map(str::to_string);
                     if let Some(name) = sound {
-                        self.event(tick, &name, Bus::Effect, 1);
+                        self.effect(tick, &name);
                     }
                     if self
                         .entities
