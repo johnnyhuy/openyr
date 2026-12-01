@@ -19,8 +19,7 @@ fn placement_notice_requires_an_action_or_mode_and_expires() {
 
 #[test]
 fn retail_placement_notices_preserve_ready_queue_commands_and_complete_snapshots() {
-    let directory = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let directory = crate::menu_flow::retail_directory();
     if !directory.is_dir() {
         return;
     }

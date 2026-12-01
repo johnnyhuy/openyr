@@ -1133,6 +1133,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       zooms retain command/save behavior and equivalent stepped snapshots.
       Original appearance/timing and physical Mac/Retina input remain open
       (`docs/order-feedback.md`, `docs/formats/rules.md`).
+- [x] Run the retail repair/sell and placement feedback checks against
+      configured game data (#537, #97). The checks use `OPENYR_GAMEDIR`
+      when set and fail for a missing explicit directory. The standard
+      home install remains optional (`docs/order-feedback.md`).
 - [x] Acknowledge sidebar production requests (#97): queued builds, holds,
       resumes, cancellations and occupied-queue clicks show native text through
       the shared two-second notice, and READY pickup announces placement.

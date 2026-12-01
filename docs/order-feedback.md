@@ -127,7 +127,10 @@ or save field changes. Original wrench/sale animation, sound loops and
 acknowledgement styling remain uncalibrated under #86/#97/#98.
 
 Retail tests use a controlled half-health GAPOWR snapshot with AI disabled for
-observation. At three layouts and three zooms, guarded repair/sell input
+observation. The repair/sell and placement checks use an explicit
+`OPENYR_GAMEDIR` when set (#537). An invalid explicit path fails the tests.
+With the variable unset, the standard home install remains optional.
+At three layouts and three zooms, guarded repair/sell input
 matches the existing cursor resolver and command sequence, preserves selection,
 zoom and complete save bytes, and retains queued commands through cancellation.
 Equivalent live/reference command steps yield identical complete snapshots
