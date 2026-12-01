@@ -15,11 +15,19 @@ pub enum Bus {
     Effect,
 }
 
+/// Simultaneous copies allowed for an effect in the scene's sound bank.
+#[derive(Clone, Copy)]
+pub struct EffectLimit {
+    pub event_index: usize,
+    pub max_voices: usize,
+}
+
 #[derive(Clone)]
 pub struct Playback {
     pub pcm: Arc<Pcm>,
     pub bus: Bus,
     pub gain: f32,
+    pub effect_limit: Option<EffectLimit>,
 }
 
 struct Voice {
@@ -66,6 +74,21 @@ impl Mixer {
                 return;
             }
             _ => {}
+        }
+        if let Some(limit) = sound.effect_limit {
+            let active = self
+                .voices
+                .iter()
+                .filter(|voice| {
+                    voice
+                        .sound
+                        .effect_limit
+                        .is_some_and(|playing| playing.event_index == limit.event_index)
+                })
+                .count();
+            if active >= limit.max_voices {
+                return;
+            }
         }
         if self.voices.len() == MAX_VOICES {
             if let Some(i) = self.voices.iter().position(|v| v.sound.bus == Bus::Effect) {
@@ -143,6 +166,7 @@ mod tests {
             }),
             bus,
             gain: 1.0,
+            effect_limit: None,
         }
     }
 
