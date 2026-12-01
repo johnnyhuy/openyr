@@ -1,4 +1,0 @@
-tick=1
-selected={156, 157}
-message=Some("Selected team 1 (2 units selected)")
-hash=fe2a5132258a2b27
