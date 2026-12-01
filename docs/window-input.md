@@ -129,6 +129,9 @@ is discarded so it cannot delay the next reversal. The map chooser and
 saved-match lists also clamp fractional motion at either endpoint (#492).
 A trackpad gesture can reverse immediately after reaching the first or last
 row, including when its final outward movement was less than a row.
+A held map chooser scrollbar thumb owns scrolling until release or
+cancellation (#498). Wheel packets during the drag cannot move the list or
+carry fractional motion past release. Fresh wheel input then scrolls normally.
 
 Page transitions, pointer/focus/surface invalidation, keyboard input and a new
 menu pointer press discard the partial gesture. Scrolling does not change a

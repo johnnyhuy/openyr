@@ -1223,6 +1223,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #96, #97). Clamp fractional outward motion in the map chooser and
       saved-match lists. Handler checks preserve selection and exact paths
       (`docs/window-input.md`).
+- [x] Keep the map chooser scroll position stable while dragging its thumb
+      (#498, #96, #97). Whole and fractional wheel packets leave the held
+      drag in control. Fresh wheel motion after release preserves the
+      selected preview (`docs/window-input.md`).
 - [x] Preserve the selected Save file's actual identity (#265, #96): unchanged
       listed paths survive truncated/lossy labels and overwrite decline. Effective
       edits create a new-name request; stale, unlisted or out-of-folder selected

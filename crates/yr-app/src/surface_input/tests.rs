@@ -228,6 +228,68 @@ fn menu_wheel_accumulates_pixel_and_fractional_line_motion() {
 }
 
 #[test]
+fn menu_map_thumb_drag_owns_scroll_until_release() {
+    for size in [(WIN_W, WIN_H), (800, 600), (640, 480)] {
+        let mut app = chooser();
+        app.frame_size = size;
+        app.menu.maps.selected = 5;
+        app.menu.maps.ready = Some(5);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let thumb_y = app.menu.maps.thumb().0 + 10;
+        let position = |y: i32| {
+            (
+                layout.origin.0 + 525.0 * layout.scale,
+                layout.origin.1 + f64::from(y) * layout.scale,
+            )
+        };
+        let half_row = MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, -25.0));
+        app.pointer_moved(position(thumb_y));
+        app.pointer_wheel(half_row);
+        assert_eq!(app.menu.wheel_remainder, 0.5);
+
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert!(app.menu.maps.drag.is_some());
+        app.pointer_moved(position(thumb_y + 60));
+        let dragged_top = app.menu.maps.top;
+        assert!(dragged_top > 4);
+        let proof = size == (WIN_W, WIN_H);
+        if proof {
+            menu_wheel_proof(&app, "thumb-drag");
+        }
+
+        app.pointer_wheel(MouseScrollDelta::LineDelta(0.0, -2.0));
+        app.pointer_wheel(half_row);
+        let wheel_state = (app.menu.maps.top, app.menu.wheel_remainder);
+        if proof {
+            menu_wheel_proof(&app, "thumb-wheel");
+        }
+        app.pointer_moved(position(thumb_y + 61));
+        if proof {
+            menu_wheel_proof(&app, "thumb-next-motion");
+        }
+        assert_eq!(app.menu.maps.top, dragged_top);
+        assert_eq!(wheel_state, (dragged_top, 0.0), "{size:?}");
+        assert!(app.menu.maps.drag.is_some());
+
+        app.pointer_moved(position(thumb_y + 120));
+        let final_top = app.menu.maps.top;
+        assert!(final_top > dragged_top);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(app.menu.maps.drag.is_none());
+        app.pointer_wheel(half_row);
+        assert_eq!(app.menu.maps.top, final_top);
+        app.pointer_wheel(half_row);
+        assert_eq!(app.menu.maps.top, final_top + 1);
+        assert_eq!(app.menu.maps.selected, 5);
+        assert_eq!(app.menu.maps.ready, Some(5));
+        if proof {
+            menu_wheel_proof(&app, "thumb-released-wheel");
+        }
+    }
+    println!("Three layouts kept the dragged row stable during wheel input and accepted fresh fractional scrolling after release.");
+}
+
+#[test]
 fn menu_list_wheel_reverses_immediately_after_fractional_overscroll() {
     for page in [Page::ChooseMap, Page::Save, Page::Load, Page::Delete] {
         for at_start in [true, false] {

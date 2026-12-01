@@ -167,6 +167,10 @@ impl App {
             return;
         }
         if self.menu.visible() {
+            // The held thumb measures movement from its press position.
+            if self.menu.page == Page::ChooseMap && self.menu.maps.drag.is_some() {
+                return;
+            }
             let y = match delta {
                 MouseScrollDelta::LineDelta(_, y) => f64::from(y),
                 MouseScrollDelta::PixelDelta(p) => p.y / 50.0,
