@@ -218,6 +218,79 @@ fn point_cell(app: &mut App, cell: (f32, f32), size: (u32, u32)) {
 }
 
 #[test]
+fn releasing_one_of_two_opposing_arrows_cancels_world_gestures_before_redraw() {
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for (remaining, released) in [
+            (KeyCode::ArrowLeft, KeyCode::ArrowRight),
+            (KeyCode::ArrowDown, KeyCode::ArrowUp),
+        ] {
+            let (mut app, own, enemy) = scene(size);
+            let before = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            let earlier = Command::Stop { id: own };
+            app.pending.push(earlier);
+            key(&mut app, remaining, ElementState::Pressed);
+            key(&mut app, released, ElementState::Pressed);
+            point_at(&mut app, enemy, size);
+            let target = app.cursor;
+            assert_eq!(app.cursor_kind(size), Kind::Attack);
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert!(app.left_down.is_some());
+            key(&mut app, released, ElementState::Released);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(
+                app.pending,
+                [earlier],
+                "{size:?} {remaining:?} queued an order"
+            );
+
+            key(&mut app, released, ElementState::Pressed);
+            key(&mut app, KeyCode::KeyA, ElementState::Pressed);
+            key(&mut app, KeyCode::KeyA, ElementState::Released);
+            app.pointer_button(ElementState::Pressed, MouseButton::Right);
+            assert!(app.right_down.is_some());
+            let camera = (app.view.cam_x, app.view.cam_y);
+            key(&mut app, released, ElementState::Released);
+            app.pointer_moved((target.0 + 35.0, target.1 + 35.0));
+            app.pointer_button(ElementState::Released, MouseButton::Right);
+            assert_eq!((app.view.cam_x, app.view.cam_y), camera);
+            assert_eq!(app.selected, [own].into());
+            assert!(app.attack_move);
+            app.attack_move = false;
+
+            key(&mut app, released, ElementState::Pressed);
+            let category = sidebar::Category::Defences;
+            let (x, y) = sidebar::tab_origin(size.0, category);
+            app.pointer_moved((f64::from(x + 10), f64::from(y + 10)));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.sidebar_view.category, category);
+            assert!(app.sidebar_view.pointer_pressed());
+            key(&mut app, released, ElementState::Released);
+            assert!(app.sidebar_view.pointer_pressed());
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+
+            key(&mut app, remaining, ElementState::Released);
+            app.pointer_moved(target);
+            click(&mut app);
+            assert_eq!(
+                app.pending,
+                [
+                    earlier,
+                    Command::Attack {
+                        id: own,
+                        target: enemy
+                    }
+                ]
+            );
+            assert_eq!(
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                before
+            );
+        }
+    }
+    println!("Six native handler sequences cancel left and right world gestures on arrow release, preserve sidebar tab holds and exact saves, and recover a fresh Attack click on last key-up.");
+}
+
+#[test]
 fn returning_box_selection_to_its_origin_does_not_issue_a_click_order() {
     for (size, offset) in [
         ((640, 480), (70.0, 50.0)),

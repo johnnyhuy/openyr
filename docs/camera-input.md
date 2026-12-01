@@ -99,8 +99,8 @@ policy, zoom and bounds are unchanged; selected IDs, queued intents and command
 modes survive this pointer cleanup.
 
 The existing focused/synthetic-key and suppressed-repeat guards run first.
-Menu arrows retain menu navigation. Key-up clears the held key normally, and a
-fresh pointer press can start a new gesture. This is a native event-ordering
+Menu arrows retain menu navigation. Releasing the last held direction
+allows a fresh pointer gesture. This is a native event-ordering
 policy, not original-game timing calibration.
 
 Asset-independent native dispatch checks cover 48 arrow/gesture/layout cases,
@@ -121,8 +121,10 @@ still updates hover position, while camera movement remains in the existing
 time-based redraw path.
 
 Input ownership and redraw use the same net direction. Opposing arrows with
-zero net direction allow world gestures. Releasing the last effective arrow
-allows a fresh press immediately. The sidebar and menus keep their existing
+zero net direction allow world gestures. If releasing one of the opposing
+arrows resumes pan, key-up immediately clears left, right and radar camera
+gestures before the next pointer event (#526). Sidebar holds survive this
+handoff. The sidebar and menus keep their existing
 routes; keyboard panning does not disable production or menu navigation.
 Empty-selection radar clicks are camera gestures and follow the same
 ownership rule (#520). Radar orders for selected units remain available.
