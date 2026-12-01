@@ -1,6 +1,6 @@
 //! Retail sound definitions and lazily decoded PCM, owned by the app thread.
 
-use super::mixer::{Bus, EffectLimit, Playback};
+use super::mixer::{Bus, EffectLimit, EffectPriority, Playback};
 use crate::match_config::Side;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -169,6 +169,29 @@ impl SoundBank {
         None
     }
 
+    fn effect_priority(&self, event: &str) -> EffectPriority {
+        let declared = self
+            .sound_data
+            .events
+            .get(event)
+            .and_then(|e| e.priority.as_deref());
+        [declared, self.sound_data.defaults.priority.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(|value| {
+                [
+                    ("low", EffectPriority::Low),
+                    ("normal", EffectPriority::Normal),
+                    ("high", EffectPriority::High),
+                    ("critical", EffectPriority::Critical),
+                ]
+                .into_iter()
+                .find(|(name, _)| value.eq_ignore_ascii_case(name))
+                .map(|(_, priority)| priority)
+            })
+            .unwrap_or_default()
+    }
+
     fn effect_limit(&self, event: &str) -> Option<EffectLimit> {
         let definition = self.sound_data.events.get(event)?;
         let max_voices = [definition.limit, self.sound_data.defaults.limit]
@@ -233,6 +256,7 @@ impl SoundBank {
                         pcm,
                         bus,
                         gain,
+                        effect_priority: self.effect_priority(event),
                         effect_limit: if bus == Bus::Effect {
                             self.effect_limit(event)
                         } else {
@@ -267,6 +291,7 @@ impl SoundBank {
                         pcm,
                         bus: Bus::Music,
                         gain: 1.0,
+                        effect_priority: EffectPriority::Normal,
                         effect_limit: None,
                     },
                 });
@@ -285,6 +310,7 @@ impl SoundBank {
                 pcm,
                 bus: Bus::Music,
                 gain: 1.0,
+                effect_priority: EffectPriority::Normal,
                 effect_limit: None,
             },
         })
@@ -336,6 +362,66 @@ mod tests {
         assert_eq!(mixer.next_frame(), output(6000));
         assert_eq!(mixer.next_frame(), output(2000));
         assert_eq!(mixer.next_frame(), output(0));
+    }
+
+    #[test]
+    fn full_mixer_preserves_higher_priority_effects() {
+        use crate::audio::mixer::Mixer;
+
+        let mut files = vec![(
+            "SOUNDMD.INI".into(),
+            b"[Defaults]\nPriority=high\n[Alarm]\nSounds=alarm\nPriority=CrItIcAl\n\
+              [Report]\nSounds=report\n[Ambient]\nSounds=ambient\nPriority=low\n\
+              [Impact]\nSounds=impact\nPriority=normal\n[Unknown]\nSounds=report\nPriority=unknown\n"
+                .to_vec(),
+        )];
+        for (name, value) in [
+            ("alarm", 100),
+            ("report", 10),
+            ("ambient", 1),
+            ("impact", 2),
+        ] {
+            let wave = encode_wav(&Pcm {
+                sample_rate: 22050,
+                channels: 1,
+                samples: vec![value; 8],
+            })
+            .unwrap();
+            files.push((format!("{name}.wav"), wave));
+        }
+        let mut bank = SoundBank::new(AssetFs::from_files(files), "", Side::Allied);
+        let mut mixer = Mixer::new(22050);
+        let mut play = |mixer: &mut Mixer, event| {
+            mixer.play(bank.cue(event, Bus::Effect).unwrap().playback);
+        };
+        let frame = |sum: i16| [f32::from(sum) / 65536.0; 2];
+
+        play(&mut mixer, "Alarm");
+        play(&mut mixer, "Ambient");
+        for _ in 0..30 {
+            play(&mut mixer, "Report");
+        }
+        assert_eq!(mixer.next_frame(), frame(401));
+        play(&mut mixer, "Impact");
+        assert_eq!(
+            mixer.next_frame(),
+            frame(402),
+            "replace the lowest priority"
+        );
+        play(&mut mixer, "Ambient");
+        assert_eq!(
+            mixer.next_frame(),
+            frame(402),
+            "drop a lower-priority arrival"
+        );
+        play(&mut mixer, "Unknown");
+        assert_eq!(mixer.next_frame(), frame(410), "use the configured default");
+        play(&mut mixer, "Impact");
+        assert_eq!(
+            mixer.next_frame(),
+            frame(410),
+            "all remaining effects outrank Impact"
+        );
     }
 
     #[test]
