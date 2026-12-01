@@ -430,21 +430,30 @@ impl App {
             .map_or(Kind::Pointer, |a| a.cursor)
     }
 
+    fn custom_cursor_art(&self, size: (u32, u32)) -> Option<&yr_app::cursor::Art> {
+        let art = if self.menu.page == yr_app::menu::Page::Loading && self.menu.loading.battle {
+            &self.loading_art.cursor
+        } else if self.menu.front {
+            &self.front_art.cursor
+        } else {
+            &self.session.as_ref()?.cursor_art
+        };
+        self.pointer.custom(art, size, self.cursor).then_some(art)
+    }
+
     fn update_pointer_visibility(&self) {
         if let Some(window) = &self.window {
-            let art = if self.menu.front {
-                Some(&self.front_art.cursor)
-            } else {
-                self.session.as_ref().map(|s| &s.cursor_art)
-            };
-            let custom = self.pixels.as_ref().zip(art).is_some_and(|(pixels, art)| {
-                self.pointer.custom(
-                    art,
-                    (pixels.texture().width(), pixels.texture().height()),
-                    self.cursor,
-                )
+            let custom = self.pixels.as_ref().is_some_and(|pixels| {
+                self.custom_cursor_art((pixels.texture().width(), pixels.texture().height()))
+                    .is_some()
             });
             window.set_cursor_visible(!custom);
+        }
+    }
+
+    fn draw_menu_cursor(&self, frame: &mut [u8], size: (u32, u32)) {
+        if let Some(art) = self.custom_cursor_art(size) {
+            art.draw(frame, size, self.cursor, yr_app::cursor::Kind::Pointer, 0);
         }
     }
 
@@ -799,18 +808,7 @@ impl App {
                     .flatten()
             });
             yr_app::loading::draw(frame, fw, fh, &self.loading_art, &self.menu, preview);
-            if self
-                .pointer
-                .custom(&self.loading_art.cursor, (fw, fh), self.cursor)
-            {
-                self.loading_art.cursor.draw(
-                    frame,
-                    (fw, fh),
-                    self.cursor,
-                    yr_app::cursor::Kind::Pointer,
-                    self.front_phase,
-                );
-            }
+            self.draw_menu_cursor(frame, (fw, fh));
             return;
         }
         if self.menu.front {
@@ -833,36 +831,12 @@ impl App {
                     cursor: self.cursor,
                 },
             );
-            if self
-                .pointer
-                .custom(&self.front_art.cursor, (fw, fh), self.cursor)
-            {
-                self.front_art.cursor.draw(
-                    frame,
-                    (fw, fh),
-                    self.cursor,
-                    yr_app::cursor::Kind::Pointer,
-                    self.front_phase,
-                );
-            }
+            self.draw_menu_cursor(frame, (fw, fh));
             return;
         }
         if self.menu.visible() {
             yr_app::menu::draw(frame, fw, fh, &self.menu_art, &self.menu, self.cursor);
-            if let Some(session) = &self.session {
-                if self
-                    .pointer
-                    .custom(&session.cursor_art, (fw, fh), self.cursor)
-                {
-                    session.cursor_art.draw(
-                        frame,
-                        (fw, fh),
-                        self.cursor,
-                        yr_app::cursor::Kind::Pointer,
-                        session.sim.tick(),
-                    );
-                }
-            }
+            self.draw_menu_cursor(frame, (fw, fh));
             return;
         }
         let Some(map) = &self.map else {
@@ -1345,19 +1319,14 @@ impl App {
                 }
             }
         }
-        if let Some(session) = &self.session {
-            if self
-                .pointer
-                .custom(&session.cursor_art, (fw, fh), self.cursor)
-            {
-                session.cursor_art.draw(
-                    frame,
-                    (fw, fh),
-                    self.cursor,
-                    self.cursor_kind((fw, fh)),
-                    tick,
-                );
-            }
+        if let Some(art) = self.custom_cursor_art((fw, fh)) {
+            art.draw(
+                frame,
+                (fw, fh),
+                self.cursor,
+                self.cursor_kind((fw, fh)),
+                tick,
+            );
         }
     }
 }

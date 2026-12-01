@@ -139,6 +139,12 @@ mouse target use the same 800x600 transform as the background. Escape and
 right-click keep the existing cancellation route. Front and pause loading use
 the same coordinates; there is no invisible shell-sidebar hit target.
 
+Battle loading uses its own cursor cache for both drawing the pointer and
+deciding whether to hide the system pointer (#504). When that cache is empty,
+the system pointer remains available. The front or match cache resumes
+ownership on the corresponding menu surface. Pointer focus and framebuffer
+bounds still govern both paths.
+
 ## Verification and remaining limits
 
 The three retail loading compositor checks use the frontend test directory
