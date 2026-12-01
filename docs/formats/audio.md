@@ -225,8 +225,8 @@ uses `csof054`.
 
 The hit records the structure owner before removal, so a lethal first hit
 also triggers the warning. Unit hits, hits on other owners' structures and
-zero-damage impacts stay quiet. OpenYR groups hits across the local base
-for 60 ticks (four seconds). Original warning timing remains unmeasured.
+zero-damage impacts stay quiet. Further hits on any local structure stay quiet until 60 ticks (four seconds)
+have passed since the previous hit. Original warning timing remains unmeasured.
 
 ## Production queue controls (#530)
 

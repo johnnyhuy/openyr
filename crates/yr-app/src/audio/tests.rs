@@ -304,7 +304,7 @@ fn retail_eva_announces_applied_production_controls() {
 }
 
 #[test]
-fn retail_base_damage_plays_one_siren_and_side_warning_per_cooldown() {
+fn retail_base_damage_warns_again_after_a_gap_in_hits() {
     let install = super::retail_directory();
     if !install.is_dir() {
         return;
@@ -332,14 +332,14 @@ fn retail_base_damage_plays_one_siren_and_side_warning_per_cooldown() {
             damage: 1,
             building_owner,
         };
-        for step in 0..=61 {
+        for step in 0..=121 {
             let hits = match step {
                 0 => vec![
                     hit(None),
                     hit(Some(yr_sim::OWNER_ENEMY)),
                     hit(Some(yr_sim::OWNER_NEUTRAL)),
                 ],
-                1 | 60 | 61 => vec![hit(Some(OWNER_PLAYER)); 2],
+                1 | 60 | 61 | 121 => vec![hit(Some(OWNER_PLAYER)); 2],
                 _ => vec![],
             };
             audio.update(&session, &hits);
@@ -348,7 +348,7 @@ fn retail_base_damage_plays_one_siren_and_side_warning_per_cooldown() {
         audio.finish().unwrap();
         let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
         let warnings: Vec<_> = log.lines().filter(|l| l.contains("UnderAttack")).collect();
-        let expected: Vec<_> = [start + 1, start + 61]
+        let expected: Vec<_> = [start + 1, start + 121]
             .into_iter()
             .flat_map(|t| {
                 [

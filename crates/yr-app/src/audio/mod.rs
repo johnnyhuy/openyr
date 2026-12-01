@@ -220,8 +220,12 @@ impl AudioScene {
                 Event::Hit {
                     building_owner: Some(OWNER_PLAYER),
                     ..
-                } if tick >= self.next_base_warning => {
+                } => {
+                    let warn = tick >= self.next_base_warning;
                     self.next_base_warning = tick.saturating_add(60);
+                    if !warn {
+                        continue;
+                    }
                     if let Some(siren) = self
                         .bank
                         .rules
