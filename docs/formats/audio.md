@@ -129,6 +129,8 @@ Observed in the retail INIs and archives:
   sound definitions. `E1` uses `GISelect`, `GIMove` and `GIAttackCommand`.
   Its `Primary=M60` resolves to `Report=GIAttack` when a `Fired` event arrives.
   `DieSound` is resolved from the last known type after a `Died` event.
+  Map INI entries override these rules. The sound bank checks the install
+  for the map name first, then reads the supplied file path (#508).
 - `soundmd.ini` has whitespace-separated sample stems in `Sounds`, sometimes
   prefixed with `$` for voices. `GISelect` lists `$igisea` through `$igisef`.
   `Volume=85` becomes 0.85 gain. The application cycles sample variants

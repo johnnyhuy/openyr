@@ -530,10 +530,7 @@ pub fn load_with_config(
         return Err("Legacy starting forces cannot use participant overrides".into());
     }
     let mut fs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
-    let raw = match fs.read(map_name) {
-        Some(d) => d.to_vec(),
-        None => std::fs::read(map_name).map_err(|e| format!("{map_name}: {e}"))?,
-    };
+    let raw = fs.read_map(map_name)?;
     let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
     let mut rules_ini = yr_formats::IniFile::parse(&String::from_utf8_lossy(
         fs.read("RULESMD.INI").ok_or("rulesmd.ini not found")?,

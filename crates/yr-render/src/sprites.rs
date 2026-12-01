@@ -7,7 +7,6 @@
 pub use crate::buildings::BuildingAnimation;
 use crate::buildings::{BuildingArt, Layer};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, Palette, ShpFile};
 use yr_rules::{Rules, TechnoKind};
@@ -309,10 +308,7 @@ impl SpriteBank {
     /// overrides merged, as in game).
     pub fn open(gamedir: &str, map_name: &str) -> Result<SpriteBank, String> {
         let mut vfs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
-        let raw = match vfs.read(map_name) {
-            Some(d) => d.to_vec(),
-            None => fs::read(map_name).map_err(|e| format!("{map_name}: {e}"))?,
-        };
+        let raw = vfs.read_map(map_name)?;
         let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
         let theater = Theater::from_map_name(&map.theater)
             .ok_or_else(|| format!("unknown theater {}", map.theater))?;

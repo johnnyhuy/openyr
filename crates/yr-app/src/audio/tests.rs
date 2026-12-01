@@ -115,3 +115,33 @@ fn retail_eva_uses_player_side_for_fresh_and_disk_restored_matches() {
         }
     }
 }
+
+#[test]
+fn sound_bank_merges_external_map_rules_after_install_lookup() {
+    let dir = CaptureDir::new();
+    let map = dir.0.join("scenario.map");
+    std::fs::write(&map, b"[E1]\nVoiceSelect=ExternalVoice\n").unwrap();
+    let map = map.to_str().unwrap();
+
+    let check = |mounted: bool, map_name: &str, expected| {
+        let mut files = vec![(
+            "RULESMD.INI".into(),
+            b"[E1]\nVoiceSelect=BaseVoice\nVoiceMove=BaseMove\n".to_vec(),
+        )];
+        if mounted {
+            files.push((map.into(), b"[E1]\nVoiceSelect=MountedVoice\n".to_vec()));
+        }
+        let bank = SoundBank::new(AssetFs::from_files(files), map_name, Side::Allied);
+        assert_eq!(bank.rules.value("E1", "VoiceSelect"), Some(expected));
+        assert_eq!(bank.rules.value("E1", "VoiceMove"), Some("BaseMove"));
+    };
+
+    check(false, map, "ExternalVoice");
+    check(true, map, "MountedVoice");
+    check(
+        false,
+        dir.0.join("missing.map").to_str().unwrap(),
+        "BaseVoice",
+    );
+    check(false, "", "BaseVoice");
+}
