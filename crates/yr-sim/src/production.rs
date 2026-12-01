@@ -134,13 +134,10 @@ impl BuildOrder {
     }
 
     /// Advance by one tick at `factor` if `credits` covers the slice.
-    /// Returns the credits drawn (0 when stalled or already done).
+    /// Held and finished orders draw zero. Only an unaffordable payment returns None.
     pub(crate) fn advance(&mut self, factor: Fix, credits: i64) -> Option<i64> {
-        if self.held {
-            return None;
-        }
         let total = self.total();
-        if self.progress >= total {
+        if self.held || self.progress >= total {
             return Some(0);
         }
         let step = i64::from(factor.raw()).max(1);

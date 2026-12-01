@@ -38,7 +38,7 @@ pub struct AudioScene {
     entities: BTreeMap<u32, Entity>,
     cooldowns: BTreeMap<String, u64>,
     low_power: bool,
-    no_money: bool,
+    production_shortfall: bool,
     outcome: Outcome,
     error: Option<String>,
 }
@@ -99,7 +99,7 @@ impl AudioScene {
             entities: BTreeMap::new(),
             cooldowns: BTreeMap::new(),
             low_power: false,
-            no_money: false,
+            production_shortfall: false,
             outcome: Outcome::Ongoing,
             error: None,
         };
@@ -278,11 +278,11 @@ impl AudioScene {
             self.event(tick, "EVA_LowPower", Bus::Eva, 60);
         }
         self.low_power = low_power;
-        let no_money = session.sim.credits() == 0 && !session.sim.production().is_empty();
-        if no_money && !self.no_money {
+        let production_shortfall = events.contains(&Event::ProductionShortfall);
+        if production_shortfall && !self.production_shortfall {
             self.event(tick, "EVA_InsufficientFunds", Bus::Eva, 60);
         }
-        self.no_money = no_money;
+        self.production_shortfall = production_shortfall;
         if session.outcome != self.outcome {
             let event = match session.outcome {
                 Outcome::Won => "EVA_YouAreVictorious",

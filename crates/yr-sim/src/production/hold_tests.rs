@@ -57,6 +57,33 @@ fn fixture() -> Sim {
 }
 
 #[test]
+fn only_failed_player_payments_report_a_shortfall() {
+    let mut sim = fixture();
+    sim.set_credits(4);
+    sim.set_credits_of(OWNER_ENEMY, 0);
+    sim.step(&[]);
+    assert_eq!(sim.drain_events(), [Event::ProductionShortfall]);
+    assert_eq!(sim.credits(), 4);
+    assert!(sim.production().iter().all(|order| order.paid == 0));
+
+    // The barracks can spend the last five credits. The held vehicle and
+    // the computer's unfunded factory must both stay quiet.
+    sim.set_credits(5);
+    sim.step(&[hold(1, true)]);
+    assert!(sim.drain_events().is_empty());
+    assert_eq!(sim.credits(), 0);
+
+    let barracks = sim
+        .buildings()
+        .iter()
+        .find(|b| b.role == Role::Barracks)
+        .unwrap()
+        .id;
+    sim.step(&[Command::Destroy { id: barracks }]);
+    assert!(!sim.drain_events().contains(&Event::ProductionShortfall));
+}
+
+#[test]
 fn hold_freezes_paid_head_blocks_followers_and_isolates_factories_and_owners() {
     let mut sim = fixture();
     sim.step(&[]);

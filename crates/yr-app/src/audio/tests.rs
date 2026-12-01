@@ -145,3 +145,91 @@ fn sound_bank_merges_external_map_rules_after_install_lookup() {
     );
     check(false, "", "BaseVoice");
 }
+
+#[test]
+fn retail_eva_reports_only_failed_production_payments() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
+    let mut scene =
+        AudioScene::capture(gamedir, "EB1.MMX", &session, dir.0.to_str().unwrap()).unwrap();
+    let factory = Factory::Building;
+    let (kind, product) = (0..session.buildables.len())
+        .find_map(|slot| match session.produce(slot)? {
+            Command::Produce {
+                factory: f,
+                kind,
+                product,
+                ..
+            } if f == factory => Some((kind, product)),
+            _ => None,
+        })
+        .unwrap();
+    let order = Command::Produce {
+        factory,
+        kind,
+        product,
+        cost: 20,
+        ticks: 2,
+    };
+    let hold = |held| Command::HoldProduce {
+        factory,
+        kind,
+        held,
+    };
+    session.sim.set_credits(0);
+    let start = session.sim.tick();
+    for step in 1..=197 {
+        let commands = match step {
+            1 => vec![order, hold(true)],
+            62 => {
+                session.sim.set_credits(1);
+                vec![hold(false)]
+            }
+            131 => {
+                session.sim.set_credits(20);
+                vec![]
+            }
+            196 => vec![Command::CancelProduce { factory, kind }],
+            197 => {
+                session.sim.set_credits(1);
+                vec![order]
+            }
+            _ => vec![],
+        };
+        session.step(&commands);
+        let events = session.sim.drain_events();
+        scene.update(&session, &events);
+        if step == 62 && dir.1 {
+            snapshot::save(&session, &dir.0.join("stalled.oyrsave")).unwrap();
+        }
+        match step {
+            1 => assert!(session.sim.production()[0].held),
+            62 | 130 => assert_eq!(
+                (session.sim.credits(), session.sim.production()[0].paid),
+                (1, 0)
+            ),
+            132 | 195 => {
+                assert!(session.sim.production()[0].done());
+                assert_eq!(session.sim.credits(), 0);
+            }
+            _ => {}
+        }
+    }
+    scene.finish().unwrap();
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let warnings: Vec<u64> = log
+        .lines()
+        .filter(|line| line.contains("\tEva\tEVA_InsufficientFunds\t"))
+        .map(|line| line.split('\t').next().unwrap().parse().unwrap())
+        .collect();
+    println!(
+        "Production payment warnings at ticks {warnings:?}. Capture in {}",
+        dir.0.display()
+    );
+    assert_eq!(warnings, [start + 62, start + 197]);
+}
