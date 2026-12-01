@@ -1,11 +1,13 @@
 use super::*;
+use winit::keyboard::ModifiersState;
 
 #[test]
 fn radar_notices_preserve_the_existing_command_sequence_and_clear_on_navigation() {
     let mut app = new_app(String::new(), String::new(), 1);
     app.selected.extend([7, 9]);
-    for attack_move in [false, true] {
-        app.attack_move = attack_move;
+    for (armed, modifiers, attack_move) in order_modes() {
+        app.modifiers_changed(modifiers);
+        app.attack_move = armed;
         app.view.dirty = false;
         app.radar_click((12.75, 20.25));
         let (x, y) = App::cell_leptons((12.75, 20.25));
@@ -19,7 +21,7 @@ fn radar_notices_preserve_the_existing_command_sequence_and_clear_on_navigation(
                 }
             })
             .collect();
-        assert_eq!(app.pending, expected);
+        assert_eq!(app.pending, expected, "A armed {armed}, {modifiers:?}");
         let notice = app.order_feedback.0.as_ref().unwrap();
         assert_eq!(
             notice.text,
@@ -32,8 +34,10 @@ fn radar_notices_preserve_the_existing_command_sequence_and_clear_on_navigation(
         assert!(matches!(notice.marker, Some((Target::Ground(x,y),_)) if x==12.5 && y==20.5));
         assert!(app.order_feedback.message(notice.at + LIFETIME).is_none());
         assert!(app.view.dirty && !app.attack_move);
+        println!("A armed {armed}, {modifiers:?}: {}", notice.text);
         app.pending.clear();
     }
+    app.modifiers_changed(ModifiersState::empty());
     app.selected.clear();
     app.radar_click((8.5, 9.5));
     assert!(app.radar_drag && app.pending.is_empty() && app.order_feedback.0.is_none());
@@ -41,8 +45,7 @@ fn radar_notices_preserve_the_existing_command_sequence_and_clear_on_navigation(
 
 #[test]
 fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes() {
-    let directory = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let directory = crate::menu_flow::retail_directory();
     if !directory.is_dir() {
         return;
     }
@@ -98,9 +101,10 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
         for zoom in [0.5, 1.0, 2.0] {
             app.view.zoom = zoom;
             app.center_world_at(cell, (size.0 - SIDEBAR_W, size.1));
-            for attack_move in [false, true] {
+            for (armed, modifiers, attack_move) in order_modes() {
                 app.selected = [own].into();
-                app.attack_move = attack_move;
+                app.modifiers_changed(modifiers);
+                app.attack_move = armed;
                 let camera = (app.view.cam_x, app.view.cam_y);
                 let selection = app.selected.clone();
                 let (x, y) = App::cell_leptons(cell);
@@ -111,7 +115,14 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
                 };
                 app.pointer_moved(pos);
                 click(&mut app, MouseButton::Left);
-                assert_eq!(app.pending, [expected]);
+                assert_eq!(
+                    app.pending,
+                    [expected],
+                    "{size:?} {zoom}x, A armed {armed}, {modifiers:?}"
+                );
+                assert!(!app.attack_move);
+                assert_eq!(app.control, modifiers.control_key());
+                assert_eq!(app.shift, modifiers.shift_key());
                 assert_eq!(app.selected, selection);
                 assert_eq!((app.view.cam_x, app.view.cam_y), camera);
                 assert_eq!(app.view.zoom, zoom);
@@ -125,13 +136,18 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
                     })
                 );
                 if zoom == 1.0 {
-                    proof(
-                        &app,
-                        size,
-                        if attack_move { "attack-move" } else { "move" },
-                        at,
-                    );
+                    let name = if armed {
+                        "attack-move"
+                    } else if attack_move {
+                        "ctrl-shift-attack-move"
+                    } else {
+                        "move"
+                    };
+                    if attack_move || modifiers.is_empty() {
+                        proof(&app, size, name, at);
+                    }
                 }
+                app.modifiers_changed(ModifiersState::empty());
                 app.pending.clear();
                 assert_eq!(
                     yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
@@ -145,6 +161,7 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
                 app.radar_drag = false;
             }
         }
+        println!("Passed {size:?} powered radar at three zooms with plain, Control, Shift, Ctrl+Shift and A orders.");
         receipts.push(serde_json::json!({"size":size,"position":pos,"cell":cell}));
     }
     app.selected = [own].into();
@@ -222,6 +239,17 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
         app.pending.is_empty() && app.order_feedback.0.is_none(),
         "unpowered radar ignores orders"
     );
+}
+
+fn order_modes() -> [(bool, ModifiersState, bool); 5] {
+    // A shortcut, physical modifiers, expected command kind.
+    [
+        (false, ModifiersState::empty(), false),
+        (false, ModifiersState::CONTROL, false),
+        (false, ModifiersState::SHIFT, false),
+        (true, ModifiersState::empty(), true),
+        (false, ModifiersState::CONTROL | ModifiersState::SHIFT, true),
+    ]
 }
 
 fn click(app: &mut App, button: MouseButton) {

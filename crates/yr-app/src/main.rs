@@ -277,6 +277,10 @@ impl App {
         }
     }
 
+    fn attack_move_requested(&self) -> bool {
+        self.attack_move || (self.control && self.shift)
+    }
+
     fn world_action(&self, pos: (f64, f64)) -> Option<yr_app::interaction::Action> {
         let session = self.session.as_ref()?;
         let cell = self.window_to_cell(pos)?;
@@ -287,7 +291,7 @@ impl App {
             session,
             &self.selected,
             (cell.0.floor() as i32, cell.1.floor() as i32),
-            self.attack_move || (self.control && self.shift),
+            self.attack_move_requested(),
             self.shift && !self.control,
             self.service_mode,
         ))
@@ -491,18 +495,19 @@ impl App {
             self.radar_pan(cell);
         } else {
             let (x, y) = Self::cell_leptons(cell);
+            let attack_move = self.attack_move_requested();
             let commands: Vec<_> = self
                 .selected
                 .iter()
                 .map(|&id| {
-                    if self.attack_move {
+                    if attack_move {
                         Command::AttackMove { id, x, y }
                     } else {
                         Command::Move { id, x, y }
                     }
                 })
                 .collect();
-            self.acknowledge_radar_order(&commands, cell, self.attack_move, Instant::now());
+            self.acknowledge_radar_order(&commands, cell, attack_move, Instant::now());
             self.pending.extend(commands);
             self.attack_move = false;
         }
