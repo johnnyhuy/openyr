@@ -960,6 +960,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Source palette and font-backed checks cover pause, save names,
       confirmations and scrolling diagnostics. Invalid configured installs fail
       and the optional home fallback remains available (`docs/formats/menus.md`).
+- [x] Keep system and drawn cursor ownership aligned during battle loading
+      (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
+      Controlled front and pause checks cover missing art, focus recovery
+      and exact match bytes (`docs/formats/loading-screen.md`).
 - [ ] Native menu and match flow (#96): original-style main menu, skirmish
       setup/map preview, saved matches, pause/resume, save/load, restart,
       options and quit. Add Won/Lost screens, loading/error feedback and
