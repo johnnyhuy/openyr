@@ -147,6 +147,7 @@ struct App {
     cursor: (f64, f64),
     pointer: yr_app::cursor::Presence,
     left_down: Option<(f64, f64)>,
+    left_dragged: bool,
     right_down: Option<(f64, f64)>,
     right_panning: bool,
     radar_drag: bool,
@@ -325,15 +326,17 @@ impl App {
             self.try_place();
         } else {
             self.left_down = Some(self.cursor);
+            self.left_dragged = false;
         }
     }
 
     fn left_release(&mut self) {
         self.radar_drag = false;
+        let dragged = std::mem::take(&mut self.left_dragged);
         if let Some(a) = self.left_down.take() {
-            if (self.cursor.0 - a.0).abs() > 6.0 || (self.cursor.1 - a.1).abs() > 6.0 {
+            if selection_box::exceeds_threshold(a, self.cursor) {
                 self.select_box(a, self.cursor, self.shift);
-            } else if !self.in_sidebar(self.cursor) {
+            } else if !dragged && !self.in_sidebar(self.cursor) {
                 self.left_click(self.cursor);
             }
         }
@@ -363,6 +366,7 @@ impl App {
         self.camera.follow = None;
         self.camera.edge_armed = false;
         self.left_down = None;
+        self.left_dragged = false;
         self.right_down = None;
         self.right_panning = false;
         self.radar_drag = false;
@@ -1322,7 +1326,7 @@ impl App {
         }
         // Box-select rubber band.
         if let (Some(a), false) = (self.left_down, self.right_panning) {
-            if (self.cursor.0 - a.0).abs() > 6.0 || (self.cursor.1 - a.1).abs() > 6.0 {
+            if selection_box::exceeds_threshold(a, self.cursor) {
                 if let Some(bounds) = selection_box::Bounds::new(a, self.cursor, (fw, fh)) {
                     bounds.draw(frame, fw, fh, SELECT_COL);
                 }
@@ -1779,6 +1783,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
             focused: true,
         },
         left_down: None,
+        left_dragged: false,
         right_down: None,
         right_panning: false,
         radar_drag: false,

@@ -64,6 +64,9 @@ impl App {
             }
             return;
         }
+        if let Some(origin) = self.left_down {
+            self.left_dragged |= selection_box::exceeds_threshold(origin, position);
+        }
         if self.radar_drag {
             if let Some(cell) = self.radar_target(position) {
                 self.radar_pan(cell);
@@ -84,6 +87,7 @@ impl App {
             }
             if self.right_panning {
                 self.left_down = None;
+                self.left_dragged = false;
                 self.view.cam_x -= dx / self.view.zoom;
                 self.view.cam_y -= dy / self.view.zoom;
                 self.bound_camera(self.camera_size());

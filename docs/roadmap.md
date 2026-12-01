@@ -1397,6 +1397,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The powered radar still renders where it fits. Its camera outline
       appears only with a nonempty world viewport. Retail EB1 resize
       checks preserve exact saved-match bytes (`docs/formats/radar.md`).
+- [x] Prevent collapsed selection boxes from issuing click orders (#518,
+      #97). A left drag remains a box gesture through release. Collapsing it
+      preserves selection and queued orders, while re-expanding it restores
+      box selection (`docs/window-input.md`).
 - [ ] Complete world interaction and desktop UX (#97): consistent selection,
       supported control groups/hotkeys, hover/target/order feedback, bounded
       camera movement and configurable edge scrolling. Clear held input on
