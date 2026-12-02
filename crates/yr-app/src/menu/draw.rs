@@ -96,7 +96,9 @@ pub fn draw(
             art.label("TXT_CONFIRM_SAVE", "Replace this saved match?"),
             String::new(),
         ),
-        Page::Confirm(super::Intent::Load(_)) => ("Replace the current match?", String::new()),
+        Page::Confirm(super::Intent::Load(_) | super::Intent::QuickLoad(_)) => {
+            ("Replace the current match?", String::new())
+        }
         Page::Confirm(super::Intent::Delete(_)) => {
             ("Delete this saved match permanently?", String::new())
         }

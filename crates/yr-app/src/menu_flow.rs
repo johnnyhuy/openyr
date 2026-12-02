@@ -475,7 +475,9 @@ impl App {
                 }
             }
             Effect::Commit(Intent::Save(path)) => self.save_menu_path(path),
-            Effect::Commit(Intent::Load(path)) => self.start_menu_load(Some(path)),
+            Effect::Commit(Intent::Load(path) | Intent::QuickLoad(path)) => {
+                self.start_menu_load(Some(path));
+            }
             Effect::RequestDelete => {
                 if let Some(slot) = self.menu.selected.and_then(|i| self.menu.slots.get(i)) {
                     self.menu

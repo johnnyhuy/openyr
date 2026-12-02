@@ -5,7 +5,8 @@ use crate::sidebar::{text::Typeface, Canvas};
 use yr_formats::UnicodeFont;
 
 fn name(intent: &Intent) -> String {
-    let (Intent::Save(path) | Intent::Load(path) | Intent::Delete(path)) = intent;
+    let (Intent::Save(path) | Intent::Load(path) | Intent::QuickLoad(path) | Intent::Delete(path)) =
+        intent;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     format!("\"{}\"", name.escape_debug())
 }

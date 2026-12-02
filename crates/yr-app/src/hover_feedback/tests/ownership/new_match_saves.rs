@@ -137,12 +137,12 @@ fn new_match_save_target_preserves_named_file_and_writes_fresh_quicksave() {
         press_key(&mut app, KeyCode::Escape);
         assert_eq!(app.menu.page, Page::Closed);
         press_key(&mut app, KeyCode::F9);
-        assert_eq!(app.menu.page, Page::Confirm(Intent::Load(quick)));
+        assert_eq!(app.menu.page, Page::Confirm(Intent::QuickLoad(quick)));
         if capture {
             proof(&mut app, "03-f9-quicksave-target", &named, &original);
         }
         press_key(&mut app, KeyCode::Escape);
-        assert_eq!(app.menu.page, Page::Load);
+        assert_eq!(app.menu.page, Page::Closed);
         assert_eq!(std::fs::read(&named).unwrap(), original);
         assert_eq!(
             yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
@@ -188,7 +188,7 @@ fn new_match_save_target_keeps_loaded_and_in_match_restart_policies() {
             restarted_bytes
         );
         press_key(&mut app, KeyCode::F9);
-        assert_eq!(app.menu.page, Page::Confirm(Intent::Load(named)));
+        assert_eq!(app.menu.page, Page::Confirm(Intent::QuickLoad(named)));
     }
     println!("Front/in-match controlled saved-result commits still choose the named target; in-match restart retains it and does not write files.");
 }

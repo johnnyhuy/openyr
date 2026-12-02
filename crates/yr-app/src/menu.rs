@@ -36,6 +36,7 @@ pub enum Page {
 pub enum Intent {
     Save(PathBuf),
     Load(PathBuf),
+    QuickLoad(PathBuf),
     Delete(PathBuf),
 }
 
@@ -515,13 +516,14 @@ impl State {
             }
             (Page::Confirm(intent), Accept) => Effect::Commit(intent.clone()),
             (Page::Confirm(intent), Decline) => {
-                let page = match intent {
-                    Intent::Save(_) => Page::Save,
-                    Intent::Load(_) => Page::Load,
-                    Intent::Delete(_) => Page::Delete,
+                let (page, effect) = match intent {
+                    Intent::Save(_) => (Page::Save, Effect::None),
+                    Intent::Load(_) => (Page::Load, Effect::None),
+                    Intent::QuickLoad(_) => (Page::Closed, Effect::Resume),
+                    Intent::Delete(_) => (Page::Delete, Effect::None),
                 };
                 self.set(page);
-                Effect::None
+                effect
             }
             (Page::Message { back, .. }, Back) => {
                 let back = *back.clone();

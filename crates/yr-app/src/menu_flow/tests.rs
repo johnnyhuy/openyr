@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use yr_app::menu::Button;
 
 mod match_result;
+mod quickload;
 
 const SCRATCH_ATTEMPTS: usize = 32;
 

@@ -150,6 +150,9 @@ cannot replace or resume it. Presentation is rebuilt after successful load;
 queued commands and selection are discarded. The loaded slot becomes the
 F5/F9 target. Restart rebuilds the same map with the same seed. Quit exits the
 app; Main Menu discards the match through the explicit abort choice.
+F9 opens a confirmation for its quick-load target. Escape, No and right-click
+resume the active match with a fresh clock (#559). The named Load confirmation
+returns to its selected row when declined.
 Cancelling Restart returns to its Won, Lost or Abort dialog (#557).
 A failed restart shows a diagnostic whose Back action returns to the same
 dialog. Both paths preserve the outcome, active match and existing save.
