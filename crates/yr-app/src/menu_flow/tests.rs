@@ -600,7 +600,7 @@ fn escape_cancels_commands_before_pause_and_modal_clicks_do_not_become_orders() 
 
 #[test]
 fn delete_slots_requires_confirmation_and_refreshes_scrolling_in_both_flows() {
-    for front in [false, true] {
+    for (front, from_load) in [(false, false), (false, true), (true, true)] {
         let temp = Scratch::new();
         let mut app = new_app(String::new(), String::new(), 1);
         app.save_path = temp.0.join("Match 11.oyrsave");
@@ -617,6 +617,8 @@ fn delete_slots_requires_confirmation_and_refreshes_scrolling_in_both_flows() {
         // Single Player normally receives its refreshed slots from Main.
         if front {
             app.menu.slots = yr_app::menu::slots(&temp.0).unwrap();
+        }
+        if from_load {
             click(&mut app, Button::Load);
         }
         click(&mut app, Button::Delete);
@@ -679,7 +681,10 @@ fn delete_slots_requires_confirmation_and_refreshes_scrolling_in_both_flows() {
         click(&mut app, Button::Delete);
         assert_eq!(app.menu.page, Page::Delete);
         click(&mut app, Button::Back);
-        assert_eq!(app.menu.page, if front { Page::Load } else { Page::Pause });
+        assert_eq!(
+            app.menu.page,
+            if from_load { Page::Load } else { Page::Pause }
+        );
         assert!(app.pending.is_empty());
         assert!(app.load_job.is_none());
         assert_eq!(app.save_path, temp.0.join("Match 11.oyrsave"));
@@ -835,6 +840,74 @@ fn retail_delete_saved_matches_keeps_live_state_and_supports_front_menus() {
         bytes,
         "the running match can recreate its save"
     );
+
+    let own = app
+        .session
+        .as_ref()
+        .unwrap()
+        .sim
+        .units()
+        .iter()
+        .find(|unit| unit.owner == yr_sim::OWNER_PLAYER)
+        .unwrap()
+        .id;
+    app.selected.insert(own);
+    app.pending.push(Command::Stop { id: own });
+    app.open_menu(Page::Pause);
+    click(&mut app, Button::Load);
+    capture(&app, "12-pause-load");
+    click(&mut app, Button::Delete);
+    capture(&app, "13-delete-from-pause-load");
+    // The Load list should reflect files added while the nested list was visible.
+    std::fs::write(&other, &bytes).unwrap();
+    click(&mut app, Button::Back);
+    capture(&app, "14-back-from-nested-delete");
+    println!(
+        "Back from in-match Load > Delete returned to {:?}",
+        app.menu.page
+    );
+    assert_eq!(app.menu.page, Page::Load);
+    assert_eq!(app.menu.slots.len(), 2);
+    assert_eq!(app.menu.slots[1].path, other);
+    assert!(app.menu.selected.is_none() && app.menu.scroll == 0);
+
+    click(&mut app, Button::Delete);
+    app.menu_mouse(ElementState::Pressed, MouseButton::Right);
+    assert_eq!(app.menu.page, Page::Load);
+    click(&mut app, Button::Delete);
+    app.menu_key_code(KeyCode::End, None, false);
+    click(&mut app, Button::Delete);
+    assert_eq!(app.menu.page, Page::Confirm(Intent::Delete(other.clone())));
+    click(&mut app, Button::Accept);
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Delete);
+    app.keyboard_input(
+        PhysicalKey::Code(KeyCode::Escape),
+        ElementState::Pressed,
+        None,
+        false,
+        false,
+    );
+    assert_eq!(app.menu.page, Page::Load);
+    assert_eq!(app.menu.slots.len(), 1);
+    assert_eq!(app.menu.slots[0].path, active);
+    assert!(!other.exists());
+    assert_eq!(std::fs::read(&active).unwrap(), bytes);
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        bytes
+    );
+    assert_eq!(app.save_path, active);
+    assert_eq!(app.selected, [own].into());
+    assert_eq!(app.pending, [Command::Stop { id: own }]);
+    assert!(app.load_job.is_none());
+    assert!(!app.advance_clock(app.last_tick + Duration::from_secs(3600)));
+
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Pause);
+    click(&mut app, Button::Delete);
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Pause);
 
     app.enter_front();
     assert!(app.session.is_none());

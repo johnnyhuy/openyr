@@ -140,6 +140,8 @@ pub struct State {
     pub name_selected: bool,
     /// Exact listed Save target, retained only while its label has not been edited.
     pub save_slot_path: Option<PathBuf>,
+    /// Delete keeps its caller through confirmation and the result dialog.
+    pub delete_from_load: bool,
     pub slots: Vec<Slot>,
     pub selected: Option<usize>,
     pub focus: usize,
@@ -170,6 +172,7 @@ impl Default for State {
             name: String::new(),
             name_selected: false,
             save_slot_path: None,
+            delete_from_load: false,
             slots: Vec::new(),
             selected: None,
             focus: 0,
@@ -496,7 +499,10 @@ impl State {
             }
             (Page::SinglePlayer | Page::Pause, Load) => Effect::OpenSaveList(Page::Load),
             (Page::Pause, Save) => Effect::OpenSaveList(Page::Save),
-            (Page::Pause | Page::Load, Delete) => Effect::OpenSaveList(Page::Delete),
+            (Page::Pause | Page::Load, Delete) => {
+                self.delete_from_load = self.page == Page::Load;
+                Effect::OpenSaveList(Page::Delete)
+            }
             (Page::Pause, Abort) => {
                 self.set(Page::Abort);
                 Effect::None
@@ -531,11 +537,12 @@ impl State {
                 Effect::None
             }
             (Page::Loading, Back) => Effect::CancelLoad,
+            (Page::Delete, Back) if self.front || self.delete_from_load => {
+                Effect::OpenSaveList(Page::Load)
+            }
             (_, Back) => {
                 self.set(if self.front {
-                    if self.page == Page::Delete {
-                        Page::Load
-                    } else if self.page == Page::Load {
+                    if self.page == Page::Load {
                         Page::SinglePlayer
                     } else {
                         Page::Main

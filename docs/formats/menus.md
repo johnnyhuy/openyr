@@ -193,6 +193,10 @@ exports matched notice/cleared compositions at three sizes from the real
 retail-backed asynchronous loader regression.
 
 Delete Game opens a separate saved-match list from Pause or the Load page.
+Back, Escape and right-click return to the page that opened Delete (#569).
+Returning to Load rereads the catalog and requires a fresh selection in both
+skins. A deletion result dismisses to Delete before the player returns to
+its caller.
 Mouse selection, arrows and wheel scrolling use the same slot geometry as Load.
 Delete stays unavailable until a slot is selected. Confirmation names the save,
 asks whether to delete it permanently and defaults to No. Escape, right-click

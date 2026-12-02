@@ -80,6 +80,11 @@ fn retail_save_lists_read_the_current_directory_on_entry() {
     super::proof(&app, "02-delete-confirm-current-file");
     app.menu_key_code(KeyCode::Escape, None, false);
     app.menu_key_code(KeyCode::Escape, None, false);
+    assert_eq!(app.menu.page, Page::Load);
+    assert_eq!(app.menu.slots.len(), 1);
+    assert_eq!(app.menu.slots[0].path, added);
+    assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+    app.menu_key_code(KeyCode::Escape, None, false);
     assert_eq!(app.menu.page, Page::Pause);
 
     let latest = scratch.0.join("Latest save.oyrsave");
