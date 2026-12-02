@@ -1,0 +1,46 @@
+Script started on 2026-12-02 12:39:08+00:00 [COMMAND="python3 .tmp/check-f9-recovery-live.py" <not executed on terminal>]
+{
+  "executor": "Linux Xorg, native Winit window and XTest keyboard input",
+  "map": "retail EB1.MMX",
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "dd089f1a593442102df4a52e6269d4aa2e6bb3d8",
+      "tree": "6b3cbb34bc1a1be2a56a7d59862b99cbaf541295"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261202-1230/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261202-1230/.tmp/runtime-561/target-jeb_bpjz",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "c7f619033584a48fc0c4808c7fcef74189643547db48b926c53bdccbe18baaa9",
+    "bytes": 14391992
+  },
+  "recovery": {
+    "confirmation": "f9-confirmation.png",
+    "diagnostic": "f9-error.png",
+    "resumed": "f9-resumed.png",
+    "paused_tick": 9,
+    "resumed_tick": 11,
+    "confirmation_rgb_sha256": "8b8a6df691ab3ec56a0f1be22753fe1bc8a00b7bd99a8d27e953e8ecbf455f92",
+    "diagnostic_rgb_sha256": "317aa0f54a1a299e8c2dfb3fd8beb1fe2ef02edfc6f9a48ad4e6543bc716fe50",
+    "resumed_rgb_sha256": "d9de179d13408ac2b05b4f2a67ac979c528f5edbdbe969951be067c3c637d891"
+  },
+  "save_sha256": "73c92bc390c12c8927cdb38861cf076d2704dd2d87e349a95e6449bd259e0ccd"
+}
+
+Script done on 2026-12-02 12:39:14+00:00 [COMMAND_EXIT_CODE="0"]

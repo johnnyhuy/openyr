@@ -1,0 +1,6 @@
+page=Message { text: "cannot open /tmp/openyr-menu-flow-290329-0/Missing.oyrsave: No such file or directory (os error 2)", back: Closed }
+tick=2
+hash=80d68469ca91647c
+zoom=100
+muted=false
+pending=1
