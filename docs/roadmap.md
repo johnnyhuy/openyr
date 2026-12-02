@@ -1146,6 +1146,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Field and radar clicks share the intent. Retail tests check queued
       commands, feedback, selection, camera state and exact match bytes
       (`docs/formats/radar.md`).
+- [x] Reject unreachable powered-radar orders (#563, #97, #86). Move and
+      Attack-move share the battlefield reachability check. Retail Bering Strait
+      coverage checks zero orders and a blocked notice when no unit can reach the
+      destination, plus exact match-byte equivalence for an accepted order
+      (`docs/order-feedback.md`, `docs/formats/radar.md`).
 - [x] Keep held keyboard pan in control during camera-only radar clicks
       (#520, #97, #86). Opposing arrows and fresh input after key release
       allow camera navigation, and selected-unit radar orders remain

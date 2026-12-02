@@ -196,6 +196,8 @@ fn retail_directory() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::radar_order_scene;
 
 #[cfg(test)]
 mod current_tests;

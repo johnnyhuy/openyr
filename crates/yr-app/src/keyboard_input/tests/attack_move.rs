@@ -12,8 +12,7 @@ fn press(app: &mut App, repeat: bool, synthetic: bool) {
 
 #[test]
 fn attack_move_key_repeat_cannot_rearm_after_an_order() {
-    let mut app = new_app(String::new(), String::new(), 1);
-    app.selected.extend([7, 9]);
+    let mut app = hover_feedback::radar_order_scene();
     press(&mut app, false, false);
     assert!(app.attack_move);
     app.radar_click((12.5, 20.5));
@@ -133,10 +132,13 @@ fn attack_move_key_repeat_respects_cancellation_focus_and_menu_guards() {
 
 #[test]
 fn attack_move_key_removes_the_old_rubber_band_before_stale_release() {
-    let mut app = new_app(String::new(), String::new(), 1);
+    let mut app = hover_feedback::radar_order_scene();
     app.frame_size = (640, 480);
-    app.selected.extend([7, 9]);
-    app.pending.push(Command::Stop { id: 7 });
+    let selection = app.selected.clone();
+    let stop = Command::Stop {
+        id: *selection.first().unwrap(),
+    };
+    app.pending.push(stop);
     app.map = Some(yr_render::RenderedMap {
         width: 640,
         height: 480,
@@ -167,16 +169,18 @@ fn attack_move_key_removes_the_old_rubber_band_before_stale_release() {
     assert_eq!(frame, armed);
     capture(&app, "02-stale-release", &frame);
     assert!(app.attack_move);
-    assert_eq!(app.selected, [7, 9].into());
-    assert_eq!(app.pending, [Command::Stop { id: 7 }]);
+    assert_eq!(app.selected, selection);
+    assert_eq!(app.pending, [stop]);
     app.radar_click((12.5, 20.5));
     assert!(!app.attack_move);
+    assert_eq!(app.pending.len(), 3);
     assert!(app.pending[1..]
         .iter()
         .all(|c| matches!(c, Command::AttackMove { .. })));
     press(&mut app, true, false);
     assert!(!app.attack_move);
     app.radar_click((18.5, 7.5));
+    assert_eq!(app.pending.len(), 5);
     assert!(app.pending[3..]
         .iter()
         .all(|c| matches!(c, Command::Move { .. })));

@@ -132,10 +132,12 @@ visibility and input behavior still require oracle observations under #86.
 ## Native order acknowledgements
 
 Powered radar orders now reuse the world-order feedback text and destination
-marker (`docs/order-feedback.md`). This presentation-only addition preserves the
-existing move/attack-move command sequence, selection, zoom and camera position.
-Camera-only radar navigation and right-click cancellation clear the notice.
-The text counts submitted command requests, not confirmed arrival. Destinations
+marker (`docs/order-feedback.md`). The radar queues Move and Attack-move only
+for selected owned units with a route under the same movement check used on the
+battlefield (#563). The notice reports the accepted count at click time or a
+blocked destination if no unit can move there. The command sequence for accepted
+units, selection, zoom and camera position are preserved. Camera-only radar
+navigation and right-click cancellation clear the notice. Destinations
 outside the world viewport do not pan the camera. The two-second notice and its
 colors/shape are native policies; original radar acknowledgement timing and
 appearance have not been measured. Headless input now uses the cached actual

@@ -148,6 +148,20 @@ fn scene(size: (u32, u32)) -> (App, u32, u32) {
     (app, own, enemy)
 }
 
+pub(crate) fn radar_order_scene() -> App {
+    let (mut app, _, second) = scene((WIN_W, WIN_H));
+    app.session
+        .as_mut()
+        .unwrap()
+        .sim
+        .step(&[Command::AssignOwner {
+            id: second,
+            owner: yr_sim::OWNER_PLAYER,
+        }]);
+    app.selected.insert(second);
+    app
+}
+
 #[test]
 fn world_feedback_ownership_matches_ignored_keyboard_pan_clicks() {
     let size = (640, 480);
