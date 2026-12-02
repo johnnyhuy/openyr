@@ -30,12 +30,12 @@ fn roundtrip(name: OsString) {
     let after = b"replacement save bytes\0\xff";
     // Establish that the actual filesystem accepts the destination basename.
     std::fs::write(&path, before).unwrap();
-    let result = write(&path, after);
+    let result = write(&path, after, Publish::Replace);
     assert!(result.is_ok(), "valid target {name:?}: {result:?}");
     assert_eq!(std::fs::read(&path).unwrap(), after);
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
     std::fs::remove_file(&path).unwrap();
-    write(&path, before).unwrap();
+    write(&path, before, Publish::Create).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
 }
@@ -129,13 +129,40 @@ fn rename_failure_removes_only_the_owned_temporary_file() {
     std::fs::write(&marker, b"keep destination").unwrap();
     let unrelated = dir.0.join(".unrelated.pending");
     std::fs::write(&unrelated, b"keep unrelated pending").unwrap();
-    assert!(write(&target, b"new bytes")
+    assert!(write(&target, b"new bytes", Publish::Replace)
         .unwrap_err()
         .starts_with("cannot save"));
     assert_eq!(std::fs::read(marker).unwrap(), b"keep destination");
     assert_eq!(std::fs::read(unrelated).unwrap(), b"keep unrelated pending");
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
     println!("Failed replacement preserves destination/unrelated files and removes only its own temporary sibling.");
+}
+
+#[test]
+fn concurrent_new_saves_publish_only_one_complete_file() {
+    let dir = Scratch::new();
+    let path = dir.0.join("Checkpoint.oyrsave");
+    let barrier = std::sync::Barrier::new(2);
+    let write_new = |bytes: &[u8]| {
+        barrier.wait();
+        write(&path, bytes, Publish::Create)
+    };
+    let first = b"first writer";
+    let second = b"second writer";
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| write_new(first));
+        let b = scope.spawn(|| write_new(second));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let (winner, error) = match (a, b) {
+        (Ok(()), Err(error)) => (first.as_slice(), error),
+        (Err(error), Ok(())) => (second.as_slice(), error),
+        (a, b) => panic!("expected exactly one successful publication, got {a:?} and {b:?}"),
+    };
+    assert!(error.contains("already in use"));
+    assert_eq!(std::fs::read(path).unwrap(), winner);
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+    println!("One of two concurrent writers published its complete file. The other returned an error, and both temporary files were removed.");
 }
 
 #[test]

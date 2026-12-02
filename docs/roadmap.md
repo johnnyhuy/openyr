@@ -1312,6 +1312,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       handler fixtures check exact confirmation/Commit intents and protected
       sibling bytes without a Session (`docs/formats/menus.md`). Retail overwrite
       and physical Mac/Retina checks remain unverified; save encoding is unchanged.
+- [x] Preserve occupied paths when creating named saves (#551). Publish the
+      complete snapshot only at a free path. Concurrent writes have one winner,
+      dangling symlinks survive, and existing regular files require confirmation
+      (`docs/formats/save.md`).
 - [x] Preserve occupied files and symlink targets when saving interface preferences
       (#299, #96): bounded exclusive sibling creation, synced replacement and
       owned cleanup retain the existing JSON schema. Actual native handler and

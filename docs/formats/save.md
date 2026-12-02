@@ -224,8 +224,8 @@ the state schema or tick semantics change. Versions 1 through 3 are readable;
 the older provenance fields default as above. Sparse-grid setup changes are
 checked separately by the match wrapper. Unsupported versions are rejected.
 
-The app writes and syncs an exclusively created sibling temporary file, then
-renames it over the destination. Its short ASCII basename is
+The app writes and syncs an exclusively created sibling temporary file before
+publishing it. Its short ASCII basename is
 `.openyr-save.<pid>.<process counter>.pending`, independent of the target's
 basename (#257). Valid long ASCII/Unicode names and non-UTF-8 Linux names do not
 expand during temporary-file creation. The process counter is app-side I/O
@@ -233,12 +233,16 @@ bookkeeping, not simulation state or RNG.
 
 Up to 32 candidate names are tried per write. Occupied files, directories and
 symlinks are left untouched; the destination's own basename is also skipped.
-Other creation errors fail immediately. Write/sync/rename failures attempt to
-remove only the newly created temporary path. Existing pending files are never
-reused or cleaned up as a side effect of saving. This retains the existing
-same-directory rename policy and does not add directory fsync or change the
-on-disk match format. Asset-independent storage tests exercise actual long-name
-creation/replacement, collision exhaustion, symlinks and rename-failure cleanup.
+Other creation errors fail immediately. Confirmed overwrites, quicksaves and
+explicit CLI saves publish by same-directory rename. A new named save uses a
+same-directory hard link so an occupied destination, including a dangling
+symlink, prevents publication (#551). After linking, the app removes the
+temporary name. Filesystems without hard-link support report a save error.
+Write, sync and publication failures attempt to remove only the newly
+created temporary path. Existing pending files are left untouched. The on-disk
+format and directory sync policy are unchanged. Asset-independent storage tests
+cover long names, candidate collisions, symlinks, failed replacement cleanup
+and concurrent creation at the same name.
 The non-UTF-8 filename case runs on Linux: macOS CI rejected the fixture's
 initial file creation with EILSEQ, before the storage function ran. That is a
 filesystem limitation, not a bypass of the ASCII/Unicode replacement checks.

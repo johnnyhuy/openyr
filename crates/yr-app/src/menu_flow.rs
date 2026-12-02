@@ -455,10 +455,10 @@ impl App {
                         .map(|name| self.save_directory().join(name))
                 };
                 if let Some(path) = path {
-                    if path.exists() {
+                    if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
                         self.menu.set(Page::Confirm(Intent::Save(path)));
                     } else {
-                        self.save_menu_path(path);
+                        self.publish_menu_save(path, yr_app::snapshot::save_new);
                     }
                 }
             }
@@ -559,10 +559,18 @@ impl App {
         self.menu.message(message, Page::Delete);
     }
     pub(super) fn save_menu_path(&mut self, path: PathBuf) {
+        self.publish_menu_save(path, yr_app::snapshot::save);
+    }
+
+    fn publish_menu_save(
+        &mut self,
+        path: PathBuf,
+        save: fn(&Session, &std::path::Path) -> Result<(), String>,
+    ) {
         let Some(session) = &self.session else {
             return;
         };
-        match yr_app::snapshot::save(session, &path) {
+        match save(session, &path) {
             Ok(()) => {
                 self.save_path = path;
                 if let Ok(slots) = yr_app::menu::slots(self.save_directory()) {

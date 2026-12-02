@@ -322,8 +322,12 @@ matches the current listed slot, the active save folder, the `.oyrsave` extensio
 and no-follow regular-file metadata. A different regular file at the same
 path is still that selected path; this is not inode/content identity tracking.
 Missing, unlisted, outside or directory/symlink-replaced selected targets report recovery and clear the editor instead of falling back
-to a label-derived path. Fresh typed-name behavior, backend atomic writes,
-simulation and save encoding are unchanged.
+to a label-derived path. Typed names for existing regular files require
+confirmation. A new named save publishes only while its destination is free
+(#551). If an entry already occupies that name at publication, the app reports
+the error and keeps the editor name and active quicksave target. The user can
+retry or enter another name. A retry against a regular file asks for
+confirmation.
 
 Asset-independent handler tests use actual temporary long, spaced and hidden
 filenames plus protected siblings. They check exact confirmation/Commit intent,
