@@ -156,14 +156,17 @@ impl AudioScene {
         }
     }
 
-    fn voice(&mut self, tick: u64, id: u32, key: &str) {
+    fn voice(&mut self, tick: u64, id: u32, keys: &[&str]) {
         let Some(entity) = self.entities.get(&id) else {
             return;
         };
         if entity.owner != OWNER_PLAYER {
             return;
         }
-        let name = self.bank.rules.value(&entity.kind, key).map(str::to_string);
+        let name = keys
+            .iter()
+            .find_map(|key| self.bank.rules.value(&entity.kind, key))
+            .map(str::to_owned);
         if let Some(name) = name {
             self.event(tick, &name, Bus::Response, 3);
         }
@@ -175,21 +178,22 @@ impl AudioScene {
                 .get(id)
                 .is_some_and(|e| e.owner == OWNER_PLAYER)
         }) {
-            self.voice(session.sim.tick(), id, "VoiceSelect");
+            self.voice(session.sim.tick(), id, &["VoiceSelect"]);
         }
     }
 
     /// One acknowledgment per group order, with independent EVA queueing.
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
-        if let Some((id, key)) = commands.iter().find_map(|cmd| match *cmd {
-            Command::Move { id, .. } | Command::Harvest { id } => Some((id, "VoiceMove")),
+        if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
+            Command::Move { id, .. } => Some((id, &["VoiceMove"][..])),
+            Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
             Command::Attack { id, .. } | Command::AttackMove { id, .. } => {
-                Some((id, "VoiceAttack"))
+                Some((id, &["VoiceAttack"][..]))
             }
             _ => None,
         }) {
-            self.voice(tick, id, key);
+            self.voice(tick, id, keys);
         }
         for cmd in commands {
             if let Command::Produce { factory, .. } = cmd {

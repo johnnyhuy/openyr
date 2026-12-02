@@ -131,6 +131,9 @@ Observed in the retail INIs and archives:
   `DieSound` is resolved from the last known type after a `Died` event.
   Map INI entries override these rules. The sound bank checks the install
   for the map name first, then reads the supplied file path (#508).
+- For harvest orders, `CMIN` sets `VoiceHarvest=ChronoMinerHarvest` and
+  `HARV` sets `VoiceHarvest=WarMinerHarvest`. OpenYR uses `VoiceMove`
+  for ordinary movement and as a fallback when a miner omits `VoiceHarvest`.
 - `soundmd.ini` has whitespace-separated sample stems in `Sounds`, sometimes
   prefixed with `$` for voices. `GISelect` lists `$igisea` through `$igisef`.
   `Volume=85` becomes 0.85 gain. The application cycles sample variants

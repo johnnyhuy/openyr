@@ -361,3 +361,86 @@ fn retail_base_damage_warns_again_after_a_gap_in_hits() {
         println!("{country:?} base damage warnings: {warnings:?}");
     }
 }
+
+#[test]
+fn retail_miners_acknowledge_harvest_and_move_orders() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    for (country, opponent, kind, harvest_voice, move_voice) in [
+        (
+            Country::America,
+            Country::Russia,
+            "CMIN",
+            "ChronoMinerHarvest",
+            "ChronoMinerMove",
+        ),
+        (
+            Country::Russia,
+            Country::America,
+            "HARV",
+            "WarMinerHarvest",
+            "WarMinerMove",
+        ),
+    ] {
+        let mut config = MatchConfig::default();
+        config.players[0].country = country;
+        config.players[1].country = opponent;
+        let mut session = crate::session::load_with_config(
+            gamedir,
+            "EB1.MMX",
+            42,
+            StartOptions::default(),
+            config,
+        )
+        .unwrap();
+        let miner = session
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == kind)
+            .unwrap();
+        let harvest = Command::Harvest { id: miner.id };
+        let movement = Command::Move {
+            id: miner.id,
+            x: miner.x,
+            y: miner.y,
+        };
+        let out = dir.0.join(kind);
+        std::fs::create_dir(&out).unwrap();
+        let mut scene =
+            AudioScene::capture(gamedir, "EB1.MMX", &session, out.to_str().unwrap()).unwrap();
+
+        // The last order exercises a ruleset with only a movement response.
+        for (index, command) in [harvest, movement, harvest].into_iter().enumerate() {
+            if index == 2 {
+                scene.bank.rules =
+                    yr_formats::IniFile::parse(&format!("[{kind}]\nVoiceMove={move_voice}"));
+            }
+            scene.commands(&session, &[command]);
+            for tick in 0..30 {
+                session.step(if tick == 0 {
+                    std::slice::from_ref(&command)
+                } else {
+                    &[]
+                });
+                let events = session.sim.drain_events();
+                scene.update(&session, &events);
+            }
+        }
+        scene.finish().unwrap();
+        let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+        let responses: Vec<_> = log
+            .lines()
+            .filter_map(|line| {
+                let (_, response) = line.split_once("\tResponse\t")?;
+                println!("{kind} {line}");
+                Some(response.split_once('\t').unwrap().0)
+            })
+            .collect();
+        assert_eq!(responses, [harvest_voice, move_voice, move_voice]);
+    }
+}
