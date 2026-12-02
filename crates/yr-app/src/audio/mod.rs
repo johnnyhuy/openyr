@@ -23,6 +23,16 @@ const CAPTURE_RATE: u32 = 44100;
 struct Entity {
     kind: String,
     owner: u8,
+    is_building: bool,
+}
+
+impl Entity {
+    fn death_sound<'a>(&self, rules: &'a yr_formats::IniFile) -> Option<&'a str> {
+        match rules.value(&self.kind, "DieSound") {
+            None if self.is_building => rules.value("AudioVisual", "BuildingDieSound"),
+            sound => sound,
+        }
+    }
 }
 
 enum Output {
@@ -115,17 +125,17 @@ impl AudioScene {
     }
 
     fn remember(&mut self, session: &Session) {
-        for (id, kind, owner) in session
+        for (id, kind, owner, is_building) in session
             .sim
             .units()
             .iter()
-            .map(|u| (u.id, u.kind, u.owner))
+            .map(|u| (u.id, u.kind, u.owner, false))
             .chain(
                 session
                     .sim
                     .buildings()
                     .iter()
-                    .map(|b| (b.id, b.kind, b.owner)),
+                    .map(|b| (b.id, b.kind, b.owner, true)),
             )
         {
             if let Some(kind) = session.kinds.get(usize::from(kind)) {
@@ -134,6 +144,7 @@ impl AudioScene {
                     Entity {
                         kind: kind.clone(),
                         owner,
+                        is_building,
                     },
                 );
             }
@@ -279,7 +290,7 @@ impl AudioScene {
                     let sound = self
                         .entities
                         .get(&id)
-                        .and_then(|e| self.bank.rules.value(&e.kind, "DieSound"))
+                        .and_then(|e| e.death_sound(&self.bank.rules))
                         .map(str::to_string);
                     if let Some(name) = sound {
                         self.effect(tick, &name);

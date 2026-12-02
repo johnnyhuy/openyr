@@ -488,3 +488,23 @@ fn retail_sales_play_one_effect_per_sold_building() {
     let speech = format!("{sale_tick}\tEva\tEVA_StructureSold\tceva058");
     assert_eq!(cues, [&effect, &speech, &effect]);
 }
+
+#[test]
+fn only_buildings_inherit_the_configured_death_sound() {
+    let rules = yr_formats::IniFile::parse(
+        "[AudioVisual]\nBuildingDieSound=Crumble\n[Generator]\nDieSound=Zap\n[Silent]\nDieSound=\n",
+    );
+    let sound = |kind: &str, is_building| {
+        Entity {
+            kind: kind.into(),
+            owner: OWNER_PLAYER,
+            is_building,
+        }
+        .death_sound(&rules)
+    };
+
+    assert_eq!(sound("Yard", true), Some("Crumble"));
+    assert_eq!(sound("Infantry", false), None);
+    assert_eq!(sound("Generator", true), Some("Zap"));
+    assert_eq!(sound("Silent", true), Some(""));
+}
