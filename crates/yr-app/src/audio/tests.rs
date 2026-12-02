@@ -444,3 +444,47 @@ fn retail_miners_acknowledge_harvest_and_move_orders() {
         assert_eq!(responses, [harvest_voice, move_voice, move_voice]);
     }
 }
+
+#[test]
+fn retail_sales_play_one_effect_per_sold_building() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
+    let mut audio =
+        AudioScene::capture(gamedir, "EB1.MMX", &session, dir.0.to_str().unwrap()).unwrap();
+    let sales: Vec<_> = session
+        .sim
+        .buildings()
+        .iter()
+        .filter_map(|b| session.sell(b.id))
+        .take(2)
+        .collect();
+    assert_eq!(sales.len(), 2);
+
+    let sale_tick = session.sim.tick() + 1;
+    for step in 0..45 {
+        // Retry both stale commands after the speech cooldown expires.
+        session.step(if step == 0 || step == 20 { &sales } else { &[] });
+        let events = session.sim.drain_events();
+        let sold = events
+            .iter()
+            .filter(|e| matches!(e, Event::Sold { .. }))
+            .count();
+        assert_eq!(sold, if step == 0 { 2 } else { 0 });
+        audio.update(&session, &events);
+    }
+    audio.finish().unwrap();
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let cues: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("\tSellBuilding\t") || line.contains("\tEVA_StructureSold\t"))
+        .collect();
+    println!("{}", cues.join("\n"));
+    let effect = format!("{sale_tick}\tEffect\tSellBuilding\tuselbuil");
+    let speech = format!("{sale_tick}\tEva\tEVA_StructureSold\tceva058");
+    assert_eq!(cues, [&effect, &speech, &effect]);
+}

@@ -37,10 +37,12 @@ require full power.
 Sale immediately removes the building and credits the floor of
 `Cost * RefundPercent`, capped at the snapshot credit limit. It frees the
 footprint, clears attack targets and removes repair jobs. Factory/refinery
-loss follows the existing production and harvesting behavior. A sale emits
-`Sold` rather than `Died`, so it routes `EVA_StructureSold` without a unit-loss
-announcement. An accepted repair start routes `EVA_Repairing`. The sample
-names come from the installed `EVAMD.INI` sections, not replacement audio.
+loss follows the existing production and harvesting behavior. Each completed sale emits `Sold` and plays the sound named
+by `[AudioVisual] SellSound`. Retail rules select `SellBuilding`, which
+`SOUNDMD.INI` maps to the `uselbuil` sample. Sales on the same tick each
+submit the effect. The spoken `EVA_StructureSold` confirmation retains its
+15-tick cooldown. An accepted repair start routes `EVA_Repairing`. Both
+speech lines use the player's faction entry in `EVAMD.INI`.
 
 These are explicit native policies, not measured original-game parity.
 The [RefundPercent documentation](https://modenc.renegadeprojects.com/RefundPercent)
