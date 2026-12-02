@@ -88,7 +88,7 @@ receive modal input. Left press/release must hit the same enabled control;
 focus loss clears the pending press. Tab selects controls. On Load, arrows
 select slots and scroll the list. Save accepts a bounded filename component.
 Right-click and Escape return, decline a confirmation or resume as appropriate.
-Won/Lost screens require restart or quit.
+Won/Lost screens offer Restart, Main Menu and Quit.
 
 Visible menus stop sim ticks. Every transition clears elapsed-time accumulation;
 resuming starts a fresh clock without replaying paused wall time. Drawing does
@@ -150,6 +150,9 @@ cannot replace or resume it. Presentation is rebuilt after successful load;
 queued commands and selection are discarded. The loaded slot becomes the
 F5/F9 target. Restart rebuilds the same map with the same seed. Quit exits the
 app; Main Menu discards the match through the explicit abort choice.
+Cancelling Restart returns to its Won, Lost or Abort dialog (#557).
+A failed restart shows a diagnostic whose Back action returns to the same
+dialog. Both paths preserve the outcome, active match and existing save.
 
 A successful fresh front-menu Start chooses `quicksave.oyrsave` in the current
 save folder (#306), rather than inheriting an earlier named match's basename.

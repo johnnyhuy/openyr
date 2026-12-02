@@ -76,6 +76,9 @@ loads initially hide it because the saved map may differ. Once session
 reconstruction resolves the installed map, the worker sends that map name
 and its preview. Cancelled progress and images are discarded; a queued retry
 captures its own setup. The old active map changes only when loading succeeds.
+Restart captures its Won, Lost or Abort dialog as the return page (#557).
+Cancel returns there immediately, and a failed restart returns there after
+the player dismisses its diagnostic.
 
 One local progress row represents this process preparing the match for both
 participants. A computer opponent does not have an independent loading client.
