@@ -94,6 +94,12 @@ Visible menus stop sim ticks. Every transition clears elapsed-time accumulation;
 resuming starts a fresh clock without replaying paused wall time. Drawing does
 not mutate the simulation. Music may continue while the match is paused.
 
+The native window opens Won or Lost at the first decisive tick (#553).
+A delayed redraw discards any remaining accumulated time as soon as that tick
+finishes. Loading a save with a recorded outcome opens the result before the
+window advances it. An ongoing match still catches up normally. Headless
+commands still advance to their requested ticks.
+
 F5 uses the same input cleanup as normal menu entry when either its save result
 or an error opens a message (#237). Placement, repair/sell and attack-move modes,
 held modifiers, pointer gestures and transient team-recall feedback are cancelled.

@@ -121,7 +121,7 @@ impl App {
         self.reset_menu_clock();
     }
     pub(super) fn advance_clock(&mut self, now: Instant) -> bool {
-        if self.menu.visible() {
+        if self.menu.visible() || self.session.is_none() {
             self.last_tick = now;
             self.accum = Duration::ZERO;
             return false;
@@ -129,16 +129,18 @@ impl App {
         self.accum += now.saturating_duration_since(self.last_tick);
         self.last_tick = now;
         let mut stepped = false;
-        let tick = self
-            .session
-            .as_ref()
-            .map_or(TICK, |session| session.match_config.speed.tick());
-        while self.accum >= tick {
-            self.accum -= tick;
-            if self.session.is_some() {
-                self.tick_session();
-                stepped = true;
+        while let Some(session) = &self.session {
+            if session.outcome != Outcome::Ongoing {
+                self.open_menu(Page::Result(session.outcome == Outcome::Won));
+                break;
             }
+            let tick = session.match_config.speed.tick();
+            if self.accum < tick {
+                break;
+            }
+            self.accum -= tick;
+            self.tick_session();
+            stepped = true;
         }
         stepped
     }
