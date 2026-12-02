@@ -1,6 +1,0 @@
-page=Result(true)
-tick=4
-hash=0ccc6421b659e320
-zoom=100
-muted=false
-pending=0
