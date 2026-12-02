@@ -747,6 +747,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio, pitch variation and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Play the configured repair sound when a player building reaches full
+      health on its final repair tick (#567).
 - [x] Play the configured building sale sound for each completed sale, alongside
       the existing EVA confirmation (#555).
 - [x] Play the Chrono Miner and War Miner harvest responses on ore orders

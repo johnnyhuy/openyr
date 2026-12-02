@@ -242,6 +242,9 @@ impl AudioScene {
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
                 Event::RepairStarted { .. } => self.event(tick, "EVA_Repairing", Bus::Eva, 15),
+                Event::RepairCompleted { .. } => {
+                    self.audio_visual_effect(tick, "BuildingRepairedSound")
+                }
                 Event::Sold { .. } => {
                     self.audio_visual_effect(tick, "SellSound");
                     self.event(tick, "EVA_StructureSold", Bus::Eva, 15);

@@ -231,6 +231,13 @@ also triggers the warning. Unit hits, hits on other owners' structures and
 zero-damage impacts stay quiet. Further hits on any local structure stay quiet until 60 ticks (four seconds)
 have passed since the previous hit. Original warning timing remains unmeasured.
 
+## Building repair completion (#567)
+
+Retail `RULESMD.INI` sets `[AudioVisual] BuildingRepairedSound=BuildingRepaired`.
+In `SOUNDMD.INI`, that event uses the `urepair` sample at 55 percent volume.
+OpenYR plays the configured effect once per building when its last repair step
+restores full health. Starting the wrench still queues `EVA_Repairing`.
+
 ## Production queue controls (#530)
 
 The retail `EVAMD.INI` assigns `EVA_OnHold` to `ceva056` (Allied) and

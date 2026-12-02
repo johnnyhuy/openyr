@@ -204,6 +204,8 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
                 id: second.id,
                 kind: second.kind,
             },
+            Event::RepairCompleted { id: first.id },
+            Event::RepairCompleted { id: second.id },
             Event::Produced { id: gi, kind: 0 },
             Event::Produced {
                 id: other_gi,
@@ -243,6 +245,7 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
     for (tick, bus, event, expected) in [
         (shot_tick, "Effect", "GIAttack", 2),
         (shot_tick, "Effect", "PlaceBuilding", 2),
+        (shot_tick, "Effect", "BuildingRepaired", 2),
         (death_tick, "Effect", "GIDie", 2),
         (shot_tick, "Eva", "EVA_UnitReady", 1),
         (death_tick, "Eva", "EVA_UnitLost", 1),
