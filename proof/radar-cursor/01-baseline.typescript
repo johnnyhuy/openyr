@@ -1,0 +1,39 @@
+Script started on 2026-12-02 16:30:02+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked retail_radar_rejects_unreachable_destinations_and_counts_reachable_units -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261202-1627/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261202-1627/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261202-1627/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261202-1627/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261202-1627/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261202-1627/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.64s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+Bering Strait radar hover at (1126.0, 77.0): Pointer
+
+thread 'order_feedback::radar_tests::retail_radar_rejects_unreachable_destinations_and_counts_reachable_units' (318884) panicked at crates/yr-app/src/order_feedback/radar_tests.rs:271:5:
+assertion `left == right` failed
+  left: Pointer
+ right: Blocked
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test order_feedback::radar_tests::retail_radar_rejects_unreachable_destinations_and_counts_reachable_units ... FAILED
+
+failures:
+
+failures:
+    order_feedback::radar_tests::retail_radar_rejects_unreachable_destinations_and_counts_reachable_units
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 276 filtered out; finished in 3.28s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Script done on 2026-12-02 16:30:25+00:00 [COMMAND_EXIT_CODE="101"]
