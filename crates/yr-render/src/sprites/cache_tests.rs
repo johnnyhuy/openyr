@@ -66,6 +66,74 @@ fn signature(sprites: BuildingSprites<'_>) -> Vec<(u32, u32, i32, i32, Vec<u8>)>
 }
 
 #[test]
+fn damaged_building_body_and_bib_fall_back_to_normal_frames() {
+    let make_bank = |invalid_base: &[usize], invalid_bib: &[usize]| {
+        let mut bank = bank();
+        let state_sheet = |invalid: &[usize]| {
+            let mut data = sheet(2);
+            // Only the normal state casts a shadow in this fixture.
+            data[8 + 4 * 24 + 3 * 4] = 0;
+            for frame in invalid {
+                // Invalidate the codec without changing the frame table.
+                data[8 + frame * 24 + 8] = 4;
+            }
+            data
+        };
+        bank.vfs = AssetFs::from_files(vec![
+            ("BASE.SHP".into(), state_sheet(invalid_base)),
+            ("BIB.SHP".into(), state_sheet(invalid_bib)),
+            ("WORK.SHP".into(), sheet(600)),
+        ]);
+        bank
+    };
+    let remap = [80, 160, 240];
+    let damaged_state = BuildingAnimation {
+        damaged: true,
+        ..Default::default()
+    };
+    let mut intact = make_bank(&[], &[]);
+    let normal = signature(
+        intact
+            .get_building("BASE", remap, Default::default())
+            .unwrap(),
+    );
+    let damaged = signature(intact.get_building("BASE", remap, damaged_state).unwrap());
+    assert_eq!(normal.len(), 3, "bib, body and active attachment");
+    assert_eq!(damaged.len(), 3);
+    assert_ne!(damaged[0], normal[0]);
+    assert_ne!(damaged[1], normal[1]);
+    assert_eq!(normal[0].4[3], SHADOW_ALPHA);
+    assert_eq!(normal[1].4[3], SHADOW_ALPHA);
+    assert_eq!(damaged[0].4[3], 0);
+    assert_eq!(damaged[1].4[3], 0);
+
+    for (invalid_base, invalid_bib) in [(true, false), (false, true), (true, true)] {
+        let mut bank = make_bank(
+            if invalid_base { &[1] } else { &[] },
+            if invalid_bib { &[1] } else { &[] },
+        );
+        let mut expected = damaged.clone();
+        if invalid_bib {
+            expected[0] = normal[0].clone();
+        }
+        if invalid_base {
+            expected[1] = normal[1].clone();
+        }
+        for _ in 0..2 {
+            let sprites = bank
+                .get_building("BASE", remap, damaged_state)
+                .expect("a readable normal body keeps the building visible");
+            assert_eq!(signature(sprites), expected);
+        }
+    }
+
+    let mut unreadable = make_bank(&[0, 1], &[]);
+    assert!(unreadable
+        .get_building("BASE", remap, damaged_state)
+        .is_none());
+}
+
+#[test]
 fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decode() {
     let mut bank = bank();
     let mut damaged = sheet(2);

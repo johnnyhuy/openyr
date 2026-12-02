@@ -240,7 +240,9 @@ uses the theater variant, generic `G`, then the plain image name.
 The window and `--frames` now use the same building presentation policy:
 
 - Body and bib frame 0 at normal health, frame 1 at half health or below.
-  This threshold matches the retail `ConditionYellow=50%` value.
+  This threshold matches the retail `ConditionYellow=50%` value. If frame 1
+  cannot decode, the affected layer uses frame 0 and its corresponding shadow.
+  A building uses the map marker if neither body frame can decode.
 - Up to four active attachments and one production attachment, with
   damaged variants selected independently. If a damaged variant is unavailable
   or its selected body frame fails to decode, use the normal attachment at its

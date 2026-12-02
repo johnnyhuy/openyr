@@ -398,6 +398,9 @@ Johnny on 2026-10-31.
       fails to decode (#512, #6). Authored checks cover active, production and
       one-shot frames, including a working damaged frame and clip completion
       (`docs/formats/shp.md`).
+- [x] Fall back to the normal building body and bib when their damaged frames
+      cannot decode (#543, #6). Each layer keeps its own shadow, and readable
+      damaged art and live attachments remain visible (`docs/formats/shp.md`).
 - [x] Remove quadratic animation-clock cleanup (#415). Per-tick observation
       marks retain survivor movement/firing phases and release removed units
       in one traversal. Army churn, same-tick redraw and complete save-byte
