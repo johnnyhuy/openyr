@@ -428,6 +428,7 @@ impl App {
             }
             Effect::Quit => self.quit_requested = true,
             Effect::Restart => self.start_menu_load(None),
+            Effect::OpenSaveList(page) => self.open_menu(page),
             Effect::RequestSave => {
                 let path = if self.menu.save_slot_path.is_some() {
                     let selected = self.menu.selected_save_path().filter(|path| {

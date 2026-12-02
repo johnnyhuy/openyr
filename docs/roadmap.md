@@ -989,6 +989,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Front and pause recovery discard old rows, selection and scroll. A
       readable folder repopulates the list and Load requires a fresh selection
       (`docs/formats/menus.md`).
+- [x] Refresh saved-match lists on entry (#549, #96). Save, Load and Delete
+      show the current directory and clear old selection and scroll. Front
+      and pause Load can retry after a catalog error. EB1 handler checks
+      preserve exact confirmation paths and match bytes
+      (`docs/formats/menus.md`).
 - [x] Run the menu movie retail test against `OPENYR_GAMEDIR` (#448, #96).
       The test decodes all 431 frames, checks the stored frame fingerprints
       and exercises the playback worker. A missing explicit directory fails

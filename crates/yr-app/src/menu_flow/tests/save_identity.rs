@@ -37,6 +37,69 @@ fn capture(app: &App, name: &str) {
 }
 
 #[test]
+fn retail_save_lists_read_the_current_directory_on_entry() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let scratch = Scratch::new();
+    let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
+    app.save_path = scratch.0.join("quicksave.oyrsave");
+    app.session = Some(app.load_session().unwrap());
+    app.menu_art = yr_app::menu::Art::load(&yr_assets::AssetFs::open(&dir).unwrap());
+    let bytes = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let old = scratch.0.join("Before pause.oyrsave");
+    let renamed = scratch.0.join("Renamed while paused.oyrsave");
+    let added = scratch.0.join("Added while paused.oyrsave");
+    std::fs::write(&old, &bytes).unwrap();
+    app.open_menu(Page::Pause);
+    std::fs::rename(&old, &renamed).unwrap();
+    std::fs::write(&added, &bytes).unwrap();
+
+    click(&mut app, Button::Load);
+    assert_eq!(app.menu.page, Page::Load);
+    super::proof(&app, "01-pause-load-current-files");
+    let paths: Vec<_> = app.menu.slots.iter().map(|slot| &slot.path).collect();
+    assert_eq!(paths, [&added, &renamed]);
+    assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+    app.menu_key_code(KeyCode::End, None, false);
+    app.menu_key_code(KeyCode::Enter, None, false);
+    assert_eq!(app.menu.page, Page::Confirm(Intent::Load(renamed.clone())));
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert_eq!(app.menu.selected, Some(1));
+
+    std::fs::remove_file(&renamed).unwrap();
+    click(&mut app, Button::Delete);
+    assert_eq!(app.menu.page, Page::Delete);
+    assert_eq!(app.menu.slots.len(), 1);
+    assert_eq!(app.menu.slots[0].path, added);
+    assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+    app.menu_key_code(KeyCode::Home, None, false);
+    click(&mut app, Button::Delete);
+    assert_eq!(app.menu.page, Page::Confirm(Intent::Delete(added.clone())));
+    super::proof(&app, "02-delete-confirm-current-file");
+    app.menu_key_code(KeyCode::Escape, None, false);
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert_eq!(app.menu.page, Page::Pause);
+
+    let latest = scratch.0.join("Latest save.oyrsave");
+    std::fs::rename(&added, &latest).unwrap();
+    click(&mut app, Button::Save);
+    assert_eq!(app.menu.page, Page::Save);
+    assert_eq!(app.menu.slots.len(), 1);
+    assert_eq!(app.menu.slots[0].path, latest);
+    assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+    super::proof(&app, "03-pause-save-current-file");
+    assert_eq!(std::fs::read(latest).unwrap(), bytes);
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        bytes
+    );
+    assert!(app.load_job.is_none() && app.pending.is_empty());
+    println!("EB1 Load, Delete and Save use the files present when opened. Declining confirmation preserves the files and complete match bytes.");
+}
+
+#[test]
 fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
     for front in [false, true] {
         let scratch = Scratch::new();
@@ -73,14 +136,11 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
             click(&mut app, Button::SinglePlayer);
         }
         click(&mut app, Button::Load);
-        assert_eq!(app.menu.page, Page::Load);
-        capture(&app, &format!("{skin}-load-after-error"));
-        click(&mut app, Button::Load);
-        assert_eq!(
-            app.menu.page,
-            Page::Load,
-            "{skin} must decline the stale row"
+        assert!(
+            matches!(&app.menu.page, Page::Message { back, .. } if **back == home),
+            "{skin} Load must report a failed catalog read"
         );
+        capture(&app, &format!("{skin}-load-entry-error"));
         assert!(app.menu.slots.is_empty() && app.menu.selected.is_none());
         assert_eq!(app.menu.scroll, 0);
         assert!(app.load_job.is_none());
@@ -89,11 +149,15 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
         std::fs::create_dir(&folder).unwrap();
         let fresh = folder.join("New checkpoint.oyrsave");
         std::fs::write(&fresh, b"new save").unwrap();
-        app.open_menu(home);
+        click(&mut app, Button::Back);
+        assert_eq!(app.menu.page, home);
         if front {
             click(&mut app, Button::SinglePlayer);
+            app.menu_key_code(KeyCode::Enter, None, false);
+        } else {
+            click(&mut app, Button::Load);
         }
-        click(&mut app, Button::Load);
+        assert_eq!(app.menu.page, Page::Load);
         assert_eq!(app.menu.slots.len(), 1);
         assert!(app.menu.selected.is_none());
         app.menu.select_slot(0);
@@ -105,7 +169,7 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
             std::fs::read(backup.join("Checkpoint 13.oyrsave")).unwrap(),
             b"old save"
         );
-        println!("{skin}: failed refresh cleared all 14 old rows, selection and scroll; a fresh catalog led to the exact new confirmation.");
+        println!("{skin}: a failed Load entry clears old rows, selection and scroll. Retrying from the menu reads the repaired directory and confirms the exact new path.");
     }
 }
 
