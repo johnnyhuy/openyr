@@ -640,15 +640,19 @@ impl SpriteBank {
             Some((first, fallback))
         };
         let state_frame = |layer: &Layer| usize::from(animation.damaged).min(layer.frames - 1);
-        let bib = art.bib.as_ref().map(|layer| key(layer, state_frame(layer)));
-        let mut keys = vec![(key(&art.base, state_frame(&art.base)), None)];
+        let state_keys = |layer: &Layer| {
+            let frame = state_frame(layer);
+            [Some(key(layer, frame)), (frame != 0).then(|| key(layer, 0))]
+        };
+        let base_keys = state_keys(&art.base);
+        let bib_keys = art.bib.as_ref().map(state_keys);
         // Factory shells are health states, not looping clips. Retail
         // Allied roof art has two body frames despite a LoopEnd of 9.
-        keys.extend(
-            art.shell
-                .iter()
-                .filter_map(|overlay| overlay_keys(overlay, &|layer| Some(state_frame(layer)))),
-        );
+        let mut keys: Vec<_> = art
+            .shell
+            .iter()
+            .filter_map(|overlay| overlay_keys(overlay, &|layer| Some(state_frame(layer))))
+            .collect();
         let phase = |layer: &Layer, ticks| {
             layer.clip.frame(if layer.powered && !animation.powered {
                 0
@@ -681,20 +685,26 @@ impl SpriteBank {
             self.layers.insert(key.clone(), sprite, protected);
             decoded
         };
-        let mut selected = Vec::new();
+        let base = base_keys
+            .iter()
+            .flatten()
+            .find(|key| cache_frame(key, &[]))?;
+        let mut selected = vec![base];
         for (preferred, fallback) in &keys {
             let mut candidates = std::iter::once(preferred).chain(fallback.as_ref());
             if let Some(key) = candidates.find(|key| cache_frame(key, &selected)) {
                 selected.push(key);
             }
         }
-        if let Some(key) = &bib {
-            cache_frame(key, &selected);
-        }
+        let bib = bib_keys.as_ref().and_then(|keys| {
+            keys.iter()
+                .flatten()
+                .find(|key| cache_frame(key, &selected))
+        });
         // A missing base must still trigger the caller's fallback marker.
-        self.layers.get(&keys[0].0)?.as_ref()?;
+        self.layers.get(base)?.as_ref()?;
         Some(BuildingSprites {
-            bib: bib.as_ref().and_then(|key| self.layers.get(key)?.as_ref()),
+            bib: bib.and_then(|key| self.layers.get(key)?.as_ref()),
             layers: selected
                 .into_iter()
                 .filter_map(|key| self.layers.get(key)?.as_ref())
