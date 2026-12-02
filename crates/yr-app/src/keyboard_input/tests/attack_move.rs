@@ -138,7 +138,7 @@ fn attack_move_key_removes_the_old_rubber_band_before_stale_release() {
     let stop = Command::Stop {
         id: *selection.first().unwrap(),
     };
-    app.pending.push(stop.clone());
+    app.pending.push(stop);
     app.map = Some(yr_render::RenderedMap {
         width: 640,
         height: 480,
