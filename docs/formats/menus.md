@@ -344,6 +344,10 @@ and symlinks, directories and unrelated files are excluded. The scan bound
 counts all directory entries, including unrelated ones; this is not an unlimited
 directory catalogue. File writing, confirmation and save formats are unchanged.
 
+A failed menu catalog read clears cached rows, selected paths and scroll
+position (#541). The dialog returns to the front or pause menu. A later
+successful refresh repopulates the list and requires a fresh Load selection.
+
 Authored native Session tests write a real 65th named save through keyboard
 dispatch, then verify Load/Delete endpoint/page navigation and exact confirmation
 paths in both skins at three sizes. Save wheel/pointer selection reaches that

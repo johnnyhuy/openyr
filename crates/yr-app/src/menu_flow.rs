@@ -92,12 +92,11 @@ impl App {
             if self.menu.save_slot_path.take().is_some() {
                 self.menu.name.clear();
             }
+            self.menu.slots.clear();
+            self.menu.selected = None;
+            self.menu.scroll = 0;
             match yr_app::menu::slots(self.save_directory()) {
-                Ok(slots) => {
-                    self.menu.slots = slots;
-                    self.menu.selected = None;
-                    self.menu.scroll = 0;
-                }
+                Ok(slots) => self.menu.slots = slots,
                 Err(e) => {
                     self.menu.message(
                         e,
