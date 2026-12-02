@@ -1,0 +1,23 @@
+Script started on 2026-12-02 00:27:17+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked failed_save_catalog_refresh_invalidates_old_load_rows_and_selection -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261202-0022/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.68s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+pause: failed refresh cleared all 14 old rows, selection and scroll; a fresh catalog led to the exact new confirmation.
+front: failed refresh cleared all 14 old rows, selection and scroll; a fresh catalog led to the exact new confirmation.
+test menu_flow::tests::save_identity::failed_save_catalog_refresh_invalidates_old_load_rows_and_selection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 269 filtered out; finished in 1.13s
+
+
+Script done on 2026-12-02 00:27:22+00:00 [COMMAND_EXIT_CODE="0"]

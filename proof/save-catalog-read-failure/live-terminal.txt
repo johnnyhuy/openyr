@@ -1,0 +1,80 @@
+Script started on 2026-12-02 00:30:53+00:00 [COMMAND="python3 .tmp/check-catalog-live.py" <not executed on terminal>]
+{
+  "executor": "Linux Xorg, Winit window and XTest keyboard input",
+  "map": "retail EB1.MMX",
+  "retained_save_sha256": "73c92bc390c12c8927cdb38861cf076d2704dd2d87e349a95e6449bd259e0ccd",
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "656c85d39f61d127669c145c1e039ea482291737",
+      "tree": "bc7f50e1cea3df25a44f3320635c09d9b283bc79"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261202-0022/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261202-0022/.tmp/catalog-build/target-f0xjxvdi",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "2e3e0a08a9a365fdb615c30aa78cf3d0a287f1254517a00ead463c9567cef3ca",
+    "bytes": 14380688
+  },
+  "captures": [
+    {
+      "frame": "00-before-failure.png",
+      "elapsed_ms": 2315,
+      "bytes": 189219,
+      "sha256": "33ed207859588b6fcc2d5902b54111777e03e835b558aa1653c5860a285e0e6e",
+      "rgb_sha256": "044e05f52af0cae4c679d69a847082d6ddd17c2548924fe6721f6088eab082cf"
+    },
+    {
+      "frame": "01-catalog-read-error.png",
+      "elapsed_ms": 4946,
+      "bytes": 291530,
+      "sha256": "2cfb77d0b5acfa6e56a11a4e9465014b30390bc63673dc703c9f2f341dd673f5",
+      "rgb_sha256": "b76093b9f8185864649ecae32e27c91ede16bbbfb09c4142d5c2e2dbd890b0ed"
+    },
+    {
+      "frame": "02-empty-load-after-error.png",
+      "elapsed_ms": 6847,
+      "bytes": 189457,
+      "sha256": "15546e5b23fe42022b994f1997e77e5aef08a8b953a12d034456954bebe669a5",
+      "rgb_sha256": "21bc4b59fb6a501eb7b776b5f92c2eb105db464a6674cd136f6a4bad7175c6b8"
+    },
+    {
+      "frame": "03-return-with-empty-load.png",
+      "elapsed_ms": 8466,
+      "bytes": 189457,
+      "sha256": "15546e5b23fe42022b994f1997e77e5aef08a8b953a12d034456954bebe669a5",
+      "rgb_sha256": "21bc4b59fb6a501eb7b776b5f92c2eb105db464a6674cd136f6a4bad7175c6b8"
+    },
+    {
+      "frame": "04-refreshed-load.png",
+      "elapsed_ms": 10945,
+      "bytes": 189216,
+      "sha256": "bdd84a85554caee5b8f738517084c04e896b37595af88b822bc7c701beeaf5eb",
+      "rgb_sha256": "2f7357e758c2e42da13ace18ddfb13104c1c517a395f583b0d6cffba8c3877a7"
+    },
+    {
+      "frame": "05-fresh-load-confirmation.png",
+      "elapsed_ms": 12253,
+      "bytes": 293318,
+      "sha256": "27f8901c226d55c0d790a42a43434422423a9412e6d5db697217faedb085fe0d",
+      "rgb_sha256": "e4f7b07c80ed27f807d0a04ced904af360c51cf4bdc70a68e201c80c7ed0438f"
+    }
+  ]
+}
+
+Script done on 2026-12-02 00:31:12+00:00 [COMMAND_EXIT_CODE="0"]
