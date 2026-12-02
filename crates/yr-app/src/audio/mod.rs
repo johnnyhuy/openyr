@@ -83,6 +83,12 @@ impl AudioScene {
         }
     }
 
+    fn audio_visual_effect(&mut self, tick: u64, key: &str) {
+        if let Some(name) = self.bank.rules.value("AudioVisual", key).map(str::to_owned) {
+            self.effect(tick, &name);
+        }
+    }
+
     pub fn front_live(dir: &str) -> Result<Self, String> {
         let mut scene = Self::empty(dir, "", Side::Allied, Output::Live(LiveOutput::open()?))?;
         if let Some(theme) = scene.bank.menu_theme() {
@@ -230,20 +236,16 @@ impl AudioScene {
                     if !warn {
                         continue;
                     }
-                    if let Some(siren) = self
-                        .bank
-                        .rules
-                        .value("AudioVisual", "BaseUnderAttackSound")
-                        .map(str::to_owned)
-                    {
-                        self.effect(tick, &siren);
-                    }
+                    self.audio_visual_effect(tick, "BaseUnderAttackSound");
                     self.event(tick, "EVA_OurBaseIsUnderAttack", Bus::Eva, 0);
                 }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
                 Event::RepairStarted { .. } => self.event(tick, "EVA_Repairing", Bus::Eva, 15),
-                Event::Sold { .. } => self.event(tick, "EVA_StructureSold", Bus::Eva, 15),
+                Event::Sold { .. } => {
+                    self.audio_visual_effect(tick, "SellSound");
+                    self.event(tick, "EVA_StructureSold", Bus::Eva, 15);
+                }
                 Event::Fired { shooter, .. } => {
                     let report = self
                         .entities
@@ -269,17 +271,7 @@ impl AudioScene {
                 Event::Ready { .. } => {
                     self.event(tick, "EVA_ConstructionComplete", Bus::Eva, 15);
                 }
-                Event::Placed { .. } => {
-                    // `[AudioVisual] BuildingSlam=`: the placement thud.
-                    let slam = self
-                        .bank
-                        .rules
-                        .value("AudioVisual", "BuildingSlam")
-                        .map(str::to_string);
-                    if let Some(name) = slam {
-                        self.effect(tick, &name);
-                    }
-                }
+                Event::Placed { .. } => self.audio_visual_effect(tick, "BuildingSlam"),
                 Event::Died { id } => {
                     let sound = self
                         .entities
