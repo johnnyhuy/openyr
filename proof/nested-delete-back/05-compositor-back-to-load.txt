@@ -1,0 +1,6 @@
+page=Load
+front=false
+slots=2
+selected=None
+tick=Some(1)
+hash=Some("fe2a5132258a2b27")
