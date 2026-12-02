@@ -75,8 +75,11 @@ fn long_save_names_keep_the_edited_suffix_visible() {
 fn modal_navigation_skips_disabled_controls_and_confirms_discard() {
     let mut state = State::default();
     state.set(Page::Pause);
-    assert_eq!(state.activate(Button::Delete), Effect::None);
-    assert_eq!(state.page, Page::Delete);
+    assert_eq!(
+        state.activate(Button::Delete),
+        Effect::OpenSaveList(Page::Delete)
+    );
+    state.set(Page::Delete);
     assert_eq!(state.activate(Button::Delete), Effect::None);
     state.escape();
     assert_eq!(state.page, Page::Pause);

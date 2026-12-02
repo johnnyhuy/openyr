@@ -345,8 +345,12 @@ counts all directory entries, including unrelated ones; this is not an unlimited
 directory catalogue. File writing, confirmation and save formats are unchanged.
 
 A failed menu catalog read clears cached rows, selected paths and scroll
-position (#541). The dialog returns to the front or pause menu. A later
-successful refresh repopulates the list and requires a fresh Load selection.
+position (#541). The dialog returns to the front or pause menu. Entering Save,
+Load or Delete through their controls reads the current directory (#549).
+Files added, renamed or removed while the menu was visible appear under their
+current names, and the list starts at the top without a selection. If the
+directory becomes readable again, opening the list retries the read. Declining
+a confirmation returns to its existing list with the selected file retained.
 
 Authored native Session tests write a real 65th named save through keyboard
 dispatch, then verify Load/Delete endpoint/page navigation and exact confirmation

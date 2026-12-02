@@ -456,7 +456,8 @@ fn front_navigation_geometry_and_disabled_modes_are_consistent() {
     s.activate(Button::SinglePlayer);
     assert_eq!(s.page, Page::SinglePlayer);
     assert_eq!(s.activate(Button::Campaign), Effect::None);
-    s.activate(Button::Load);
+    assert_eq!(s.activate(Button::Load), Effect::OpenSaveList(Page::Load));
+    s.set(Page::Load);
     s.escape();
     assert_eq!(s.page, Page::SinglePlayer);
     s.activate(Button::MainMenu);

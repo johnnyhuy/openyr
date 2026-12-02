@@ -105,6 +105,7 @@ pub enum Button {
 pub enum Effect {
     None,
     Resume,
+    OpenSaveList(Page),
     RequestSave,
     RequestLoad,
     RequestDelete,
@@ -474,10 +475,6 @@ impl State {
                 Effect::None
             }
             (Page::SinglePlayer, Skirmish) => Effect::PrepareSkirmish,
-            (Page::SinglePlayer, Load) => {
-                self.set(Page::Load);
-                Effect::None
-            }
             (Page::SinglePlayer, MainMenu) => {
                 self.set(Page::Main);
                 Effect::None
@@ -496,18 +493,9 @@ impl State {
                 self.set(Page::Controls);
                 Effect::None
             }
-            (Page::Pause, Load) => {
-                self.set(Page::Load);
-                Effect::None
-            }
-            (Page::Pause, Save) => {
-                self.set(Page::Save);
-                Effect::None
-            }
-            (Page::Pause | Page::Load, Delete) => {
-                self.set(Page::Delete);
-                Effect::None
-            }
+            (Page::SinglePlayer | Page::Pause, Load) => Effect::OpenSaveList(Page::Load),
+            (Page::Pause, Save) => Effect::OpenSaveList(Page::Save),
+            (Page::Pause | Page::Load, Delete) => Effect::OpenSaveList(Page::Delete),
             (Page::Pause, Abort) => {
                 self.set(Page::Abort);
                 Effect::None
