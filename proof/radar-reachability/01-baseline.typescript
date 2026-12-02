@@ -1,0 +1,32 @@
+Script started on 2026-12-02 14:27:03+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261202-1424/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.62s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+Bering Strait radar (1126.0, 77.0) targets (9.5, 126.5). 1 queued. Move order sent (1 unit)
+
+thread 'order_feedback::radar_tests::retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes' (299768) panicked at crates/yr-app/src/order_feedback/radar_tests.rs:119:5:
+assertion failed: app.pending.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test order_feedback::radar_tests::retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes ... FAILED
+
+failures:
+
+failures:
+    order_feedback::radar_tests::retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 275 filtered out; finished in 3.17s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Script done on 2026-12-02 14:27:09+00:00 [COMMAND_EXIT_CODE="101"]
