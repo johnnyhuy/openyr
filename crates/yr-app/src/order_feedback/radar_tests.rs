@@ -36,6 +36,7 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
     app.session = Some(session);
     app.selected = [own].into();
     app.pointer_moved((1200.0, 100.0));
+    assert_eq!(app.cursor_kind(app.camera_size()), Kind::Pointer);
     click(&mut app, MouseButton::Left);
     assert!(
         app.pending.is_empty() && app.order_feedback.0.is_none(),
@@ -69,6 +70,16 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
                     Command::Move { id: own, x, y }
                 };
                 app.pointer_moved(pos);
+                assert_eq!(
+                    app.cursor_kind(size),
+                    if attack_move {
+                        Kind::AttackMove
+                    } else {
+                        Kind::Move
+                    },
+                    "{size:?} {zoom}x, A armed {armed}, {modifiers:?}"
+                );
+                assert!(app.pending.is_empty() && app.order_feedback.0.is_none());
                 click(&mut app, MouseButton::Left);
                 assert_eq!(
                     app.pending,
@@ -110,6 +121,7 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
                 );
                 click(&mut app, MouseButton::Right);
                 assert!(app.order_feedback.0.is_none() && app.selected.is_empty());
+                assert_eq!(app.cursor_kind(size), Kind::Pointer);
                 // Empty selection navigates without displaying an order acknowledgement.
                 click(&mut app, MouseButton::Left);
                 assert!(app.order_feedback.0.is_none() && app.pending.is_empty());
@@ -122,13 +134,30 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
     app.selected = [own].into();
     let size = app.camera_size();
     let (pos, _) = destination(&app, size, own);
+    app.pointer_moved((f64::from(size.0 - 1), pos.1));
+    assert_eq!(
+        app.cursor_kind(size),
+        Kind::Pointer,
+        "outside the radar target"
+    );
+    app.pointer_moved((200.0, 180.0));
+    for button in [MouseButton::Left, MouseButton::Right] {
+        app.pointer_button(ElementState::Pressed, button);
+        app.pointer_moved(pos);
+        assert_eq!(app.cursor_kind(size), Kind::Pointer, "held {button:?}");
+        app.pointer_button(ElementState::Released, button);
+        app.selected = [own].into();
+        app.pointer_moved((200.0, 180.0));
+    }
     app.focus_changed(false);
     app.pointer_moved(pos);
+    assert!(app.custom_cursor_art(size).is_none());
     click(&mut app, MouseButton::Left);
     assert!(app.pending.is_empty() && app.order_feedback.0.is_none());
     app.focus_changed(true);
     app.pointer_moved(pos);
     app.open_menu(yr_app::menu::Page::Pause);
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
     click(&mut app, MouseButton::Left);
     assert!(app.pending.is_empty() && app.order_feedback.0.is_none());
     app.menu.set(yr_app::menu::Page::Closed);
@@ -189,6 +218,7 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
     assert!(!app.session.as_ref().unwrap().radar.ready());
     app.order_feedback.clear();
     app.pointer_moved(pos);
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
     click(&mut app, MouseButton::Left);
     assert!(
         app.pending.is_empty() && app.order_feedback.0.is_none(),
@@ -262,9 +292,19 @@ fn retail_radar_rejects_unreachable_destinations_and_counts_reachable_units() {
     app.center_world_at(blocked_cell, (size.0 - SIDEBAR_W, size.1));
     app.selected.extend(owned.iter().copied());
     let all_owned = app.selected.clone();
-    for attack_move in [false, true] {
-        app.attack_move = attack_move;
+    app.pointer_moved(blocked_pos);
+    radar_cursor_proof(&app, size, "blocked");
+    println!(
+        "Bering Strait radar hover at {blocked_pos:?}: {:?}",
+        app.cursor_kind(size)
+    );
+    assert_eq!(app.cursor_kind(size), Kind::Blocked);
+    assert!(app.pending.is_empty() && app.order_feedback.0.is_none());
+    for (armed, modifiers, _) in order_modes() {
+        app.attack_move = armed;
+        app.modifiers_changed(modifiers);
         app.pointer_moved(blocked_pos);
+        assert_eq!(app.cursor_kind(size), Kind::Blocked);
         click(&mut app, MouseButton::Left);
         let notice = app.order_feedback.0.as_ref().unwrap();
         assert!(app.pending.is_empty());
@@ -294,8 +334,23 @@ fn retail_radar_rejects_unreachable_destinations_and_counts_reachable_units() {
         .find(|unit| unit.owner == yr_sim::OWNER_ENEMY)
         .unwrap()
         .id;
-    app.selected = [own, enemy, u32::MAX].into();
+    app.order_feedback.clear();
+    app.modifiers_changed(ModifiersState::empty());
+    app.selected = [enemy, u32::MAX].into();
     app.pointer_moved(pos);
+    assert_eq!(
+        app.cursor_kind(size),
+        Kind::Blocked,
+        "no eligible owned unit"
+    );
+    app.selected.insert(own);
+    assert_eq!(app.cursor_kind(size), Kind::Move);
+    radar_cursor_proof(&app, size, "move");
+    app.modifiers_changed(ModifiersState::CONTROL | ModifiersState::SHIFT);
+    assert_eq!(app.cursor_kind(size), Kind::AttackMove);
+    radar_cursor_proof(&app, size, "attack-move");
+    assert!(app.pending.is_empty() && app.order_feedback.0.is_none());
+    app.modifiers_changed(ModifiersState::empty());
     click(&mut app, MouseButton::Left);
     assert_eq!(app.pending, [Command::Move { id: own, x, y }]);
     assert_eq!(
@@ -307,12 +362,15 @@ fn retail_radar_rejects_unreachable_destinations_and_counts_reachable_units() {
         "Mixed selection queued only the reachable owned unit. Exact match bytes were preserved."
     );
 
-    if let Some(out) = std::env::var_os("OPENYR_RADAR_ORDER_PROOF") {
+    if let Some(out) = std::env::var_os("OPENYR_RADAR_CURSOR_PROOF")
+        .or_else(|| std::env::var_os("OPENYR_RADAR_ORDER_PROOF"))
+    {
         let out = PathBuf::from(out);
         let session = app.session.as_ref().unwrap();
         yr_app::snapshot::save(session, &out.join("bering-active.oyrsave")).unwrap();
         let receipt = serde_json::json!({
             "position": blocked_pos, "cell": blocked_cell, "owned": owned,
+            "reachable_position": pos, "reachable_cell": cell,
             "tick": session.sim.tick(), "hash": format!("{:016x}", session.sim.state_hash())
         });
         std::fs::write(
@@ -360,6 +418,11 @@ fn check_camera_pan_ownership(
     app.pointer_button(ElementState::Released, MouseButton::Left);
 
     app.selected.insert(own);
+    assert_eq!(
+        app.cursor_kind(size),
+        Kind::Move,
+        "radar orders during keyboard pan"
+    );
     click(app, MouseButton::Left);
     let (x, y) = App::cell_leptons(cell);
     assert_eq!(app.pending, [Command::Move { id: own, x, y }]);
@@ -430,4 +493,20 @@ fn proof(app: &App, size: (u32, u32), name: &str, now: Instant) {
             .unwrap();
         }
     }
+}
+
+fn radar_cursor_proof(app: &App, size: (u32, u32), name: &str) {
+    let Some(dir) = std::env::var_os("OPENYR_RADAR_CURSOR_PROOF") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (width, height) = size;
+    let mut frame = vec![0; (width * height * 4) as usize];
+    app.compose(&mut frame, width, height);
+    std::fs::write(
+        dir.join(format!("{width}x{height}-{name}.png")),
+        yr_render::png::encode_rgba(width, height, &frame),
+    )
+    .unwrap();
 }

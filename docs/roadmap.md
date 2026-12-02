@@ -1151,6 +1151,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       coverage checks zero orders and a blocked notice when no unit can reach the
       destination, plus exact match-byte equivalence for an accepted order
       (`docs/order-feedback.md`, `docs/formats/radar.md`).
+- [x] Preview powered-radar movement and blocked destinations (#565, #97,
+      #98, #86). Hover and press share reachability and modifier routing.
+      Retail EB1 and Bering Strait checks cover empty selection, unavailable
+      radar, gesture ownership and exact match bytes (`docs/formats/radar.md`,
+      `docs/formats/cursors.md`).
 - [x] Keep held keyboard pan in control during camera-only radar clicks
       (#520, #97, #86). Opposing arrows and fresh input after key release
       allow camera navigation, and selected-unit radar orders remain

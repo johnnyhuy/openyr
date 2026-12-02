@@ -65,7 +65,13 @@ targeting, the repair wrench and dollar-sign sale mode. The native input
 now follows those buttons, retaining right-drag camera panning. Shift-click
 toggles owned units. Ctrl+Shift gives attack-move; A remains a native shortcut.
 Box dragging selects; releasing a camera drag cannot issue a world order.
-The sidebar and powered radar keep their existing left-click workflows.
+A powered radar destination previews Move, Attack-move or Blocked for selected
+units using the same eligibility iterator as the radar press (#565). Radar
+input still accepts movement orders during keyboard pan. Empty selections,
+non-target pixels, inactive radar, menus and held pointer gestures do not show
+a radar order preview. The existing movement families keep their frame and
+hotspot rules. This assignment describes native behavior pending an original
+radar cursor comparison.
 
 Native cursor and hover previews also follow gesture ownership (#298). A
 nonzero net held-arrow direction, tracked Left/Right press, active right pan

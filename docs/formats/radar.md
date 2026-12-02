@@ -137,7 +137,11 @@ for selected owned units with a route under the same movement check used on the
 battlefield (#563). The notice reports the accepted count at click time or a
 blocked destination if no unit can move there. The command sequence for accepted
 units, selection, zoom and camera position are preserved. Camera-only radar
-navigation and right-click cancellation clear the notice. Destinations
+navigation and right-click cancellation clear the notice. The powered radar
+uses the same reachable-unit check for hover and clicks (#565). A reachable
+selection shows Move or Attack-move, and a fully blocked selection shows the
+slashed movement cursor. Empty selections, non-target pixels and conflicting
+pointer gestures keep the normal arrow. Destinations
 outside the world viewport do not pan the camera. The two-second notice and its
 colors/shape are native policies; original radar acknowledgement timing and
 appearance have not been measured. Headless input now uses the cached actual
