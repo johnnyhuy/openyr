@@ -32,6 +32,56 @@ fn complete(app: &mut App, result: Result<Prepared, String>) {
     app.poll_menu_load();
 }
 
+#[cfg(unix)]
+#[test]
+fn named_save_requires_a_free_path_or_overwrite_confirmation() {
+    let (mut app, _, _) = scene((640, 480));
+    let directory = PreferenceDirectory::new();
+    let quick = directory.0.join("quicksave.oyrsave");
+    let named = directory.0.join("Checkpoint.oyrsave");
+    let missing = directory.0.join("missing");
+    std::fs::write(&quick, b"keep quicksave").unwrap();
+    std::os::unix::fs::symlink(&missing, &named).unwrap();
+    app.save_path = quick.clone();
+    app.open_menu(Page::Save);
+    app.menu.name = "Checkpoint".into();
+
+    app.apply_menu_effect(yr_app::menu::Effect::RequestSave);
+    assert_eq!(std::fs::read_link(&named).unwrap(), missing);
+    assert!(!missing.exists());
+    assert_eq!(app.save_path, quick);
+    assert_eq!(std::fs::read(&quick).unwrap(), b"keep quicksave");
+    assert!(matches!(
+        app.menu.page,
+        Page::Message { ref text, .. } if text.contains("\"Checkpoint.oyrsave\" is already in use")
+    ));
+    let _ = compose_proof(&mut app, "named-save-occupied");
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert_eq!(app.menu.page, Page::Save);
+    assert_eq!(app.menu.name, "Checkpoint");
+
+    std::fs::remove_file(&named).unwrap();
+    std::fs::write(&named, b"keep until confirmed").unwrap();
+    app.apply_menu_effect(yr_app::menu::Effect::RequestSave);
+    assert_eq!(app.menu.page, Page::Confirm(Intent::Save(named.clone())));
+    assert_eq!(std::fs::read(&named).unwrap(), b"keep until confirmed");
+    let _ = compose_proof(&mut app, "named-save-confirmation");
+    let effect = app.menu.activate(yr_app::menu::Button::Accept);
+    app.apply_menu_effect(effect);
+    let expected = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    assert_eq!(std::fs::read(&named).unwrap(), expected);
+    assert_eq!(app.save_path, named);
+
+    app.open_menu(Page::Save);
+    app.menu.name = "New checkpoint".into();
+    app.apply_menu_effect(yr_app::menu::Effect::RequestSave);
+    assert_eq!(app.save_path, directory.0.join("New checkpoint.oyrsave"));
+    assert_eq!(std::fs::read(&app.save_path).unwrap(), expected);
+    assert_eq!(std::fs::read(&quick).unwrap(), b"keep quicksave");
+    assert_eq!(std::fs::read_dir(&directory.0).unwrap().count(), 3);
+    println!("An occupied name preserves the link and quicksave. An ordinary file requires confirmation, and a free name publishes the complete snapshot.");
+}
+
 #[test]
 fn new_match_save_target_preserves_named_file_and_writes_fresh_quicksave() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
@@ -184,11 +234,8 @@ fn new_match_save_target_waits_for_success_not_preview_failure_or_cancellation()
     println!("Returning to Main, preview success, preparation failure and late cancelled match success preserve target and named-file bytes; no quicksave is created.");
 }
 
-fn proof(app: &mut App, name: &str, named: &std::path::Path, original: &[u8]) {
-    let Some(directory) = std::env::var_os("OPENYR_NEW_MATCH_SAVE_PROOF") else {
-        return;
-    };
-    let directory = PathBuf::from(directory);
+fn compose_proof(app: &mut App, name: &str) -> Option<PathBuf> {
+    let directory = PathBuf::from(std::env::var_os("OPENYR_NEW_MATCH_SAVE_PROOF")?);
     std::fs::create_dir_all(&directory).unwrap();
     if app.map.as_ref().is_some_and(|m| m.rgba.is_empty()) {
         app.map.as_mut().unwrap().rgba = [30, 40, 30, 255]
@@ -204,6 +251,13 @@ fn proof(app: &mut App, name: &str, named: &std::path::Path, original: &[u8]) {
         yr_render::png::encode_rgba(640, 480, &frame),
     )
     .unwrap();
+    Some(directory)
+}
+
+fn proof(app: &mut App, name: &str, named: &std::path::Path, original: &[u8]) {
+    let Some(directory) = compose_proof(app, name) else {
+        return;
+    };
     let session = app.session.as_ref().unwrap();
     let preserved = std::fs::read(named).unwrap() == original;
     assert!(preserved);

@@ -1,4 +1,4 @@
-//! App-side atomic replacement of already encoded save bytes.
+//! App-side atomic publication of already encoded save bytes.
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -6,6 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 const TEMP_ATTEMPTS: usize = 32;
+
+pub(super) enum Publish {
+    Create,
+    Replace,
+}
 
 fn temporary(
     parent: &Path,
@@ -38,7 +43,7 @@ fn temporary(
     ))
 }
 
-pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn write(path: &Path, bytes: &[u8], publish: Publish) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -50,10 +55,24 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let result = (|| {
         file.write_all(bytes)?;
         file.sync_all()?;
-        std::fs::rename(&temp, path)
+        drop(file);
+        match publish {
+            Publish::Create => {
+                std::fs::hard_link(&temp, path)?;
+                let _ = std::fs::remove_file(&temp);
+                Ok(())
+            }
+            Publish::Replace => std::fs::rename(&temp, path),
+        }
     })();
     if let Err(e) = result {
         let _ = std::fs::remove_file(temp);
+        if matches!(publish, Publish::Create) && e.kind() == std::io::ErrorKind::AlreadyExists {
+            return Err(format!(
+                "The name \"{}\" is already in use. Choose another name or try again.",
+                name.to_string_lossy()
+            ));
+        }
         return Err(format!("cannot save {}: {e}", path.display()));
     }
     Ok(())

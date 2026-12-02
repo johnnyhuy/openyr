@@ -281,8 +281,17 @@ fn load_bytes(gamedir: &str, map_name: &str, path: &Path, bytes: &[u8]) -> Resul
 
 /// Replace a save only after all bytes reach a sibling temporary file.
 pub fn save(session: &Session, path: &Path) -> Result<(), String> {
+    save_to(session, path, storage::Publish::Replace)
+}
+
+/// Publish a complete new save only when the destination name is unoccupied.
+pub fn save_new(session: &Session, path: &Path) -> Result<(), String> {
+    save_to(session, path, storage::Publish::Create)
+}
+
+fn save_to(session: &Session, path: &Path, publish: storage::Publish) -> Result<(), String> {
     let bytes = encode(session)?;
-    storage::write(path, &bytes)?;
+    storage::write(path, &bytes, publish)?;
     println!(
         "OpenYR: saved {} at tick {}, hash {:016x}, {:?}",
         path.display(),
