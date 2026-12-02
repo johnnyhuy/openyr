@@ -193,6 +193,9 @@ pub enum Event {
     RepairStarted {
         id: u32,
     },
+    RepairCompleted {
+        id: u32,
+    },
     Sold {
         id: u32,
         value: i64,

@@ -95,6 +95,7 @@ impl Sim {
             self.buildings[index].hp += healed;
             if self.buildings[index].hp == self.buildings[index].max_hp {
                 self.repairs.remove(&id);
+                self.events.push(Event::RepairCompleted { id });
             }
         }
     }
@@ -200,9 +201,15 @@ mod tests {
         sim.step(&[]);
         assert_eq!(sim.buildings[0].hp, 28);
         assert_eq!(sim.credits(), 99);
-        for _ in 0..27 {
+        assert_eq!(sim.drain_events(), [Event::RepairStarted { id: 1 }]);
+        for _ in 0..26 {
             sim.step(&[]);
         }
+        assert!(sim.drain_events().is_empty());
+        sim.step(&[]);
+        assert_eq!(sim.drain_events(), [Event::RepairCompleted { id: 1 }]);
+        sim.step(&[enable]);
+        assert!(sim.drain_events().is_empty());
         assert_eq!(sim.buildings[0].hp, 100);
         assert_eq!(sim.credits(), 88, "80 HP costs exactly 12 credits");
         assert!(!sim.repairing(1));
@@ -234,6 +241,7 @@ mod tests {
             sim.step(&[]);
         }
         assert_eq!(sim.buildings[0].hp, 28);
+        assert_eq!(sim.drain_events(), [Event::RepairStarted { id: 1 }]);
     }
 
     #[test]
