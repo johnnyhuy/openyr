@@ -153,6 +153,9 @@ app; Main Menu discards the match through the explicit abort choice.
 F9 opens a confirmation for its quick-load target. Escape, No and right-click
 resume the active match with a fresh clock (#559). The named Load confirmation
 returns to its selected row when declined.
+After confirming F9, cancelling the load or dismissing its diagnostic also
+resumes the active match (#561). The active match and queued orders survive
+both routes.
 Cancelling Restart returns to its Won, Lost or Abort dialog (#557).
 A failed restart shows a diagnostic whose Back action returns to the same
 dialog. Both paths preserve the outcome, active match and existing save.
