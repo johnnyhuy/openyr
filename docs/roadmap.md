@@ -1020,6 +1020,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       confirmation before discarding a match. Pausing stops sim ticks without
       catch-up on resume; modal input never reaches map commands. Preserve
       explicit CLI/headless launches and prove each menu state on its PR.
+- [x] Return nested Delete to Load in the in-match menu (#569, #96, #97).
+      Back, Escape and right-click follow the caller. The refreshed Load list
+      requires a fresh selection. Retail EB1 checks preserve the paused match,
+      queued orders, active save target and protected bytes
+      (`docs/formats/menus.md`).
 - [x] Freeze native matches at the decisive tick (#553, #96). Won and Lost
       discard remaining redraw catch-up time, and restored terminal saves
       display their result at the saved tick. Retail EB1 checks compare exact
