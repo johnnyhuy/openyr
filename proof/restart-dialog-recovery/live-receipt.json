@@ -1,0 +1,50 @@
+{
+  "executor": "Linux Xorg, native Winit window and XTest keyboard input",
+  "map": "retail EB1.MMX",
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "fc4c56c1d141e631bdbd79a1a093156a571aa2ca",
+      "tree": "1cd6109b6d4ebc3942176f806970b8669f3fa052"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261202-0825/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261202-0825/.tmp/runtime-557/target-6j2qc9oz",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "f733c98b561a3c25c8d4f675e8d8a11d1792ed45636e556b562171a955e14fab",
+    "bytes": 14391960
+  },
+  "restored_saves": {
+    "won": {
+      "before": "won-before.png",
+      "error": "won-restart-error.png",
+      "returned": "won-returned.png",
+      "result_rgb_sha256": "4a3d48b847361315b7657322cee2736de0b950eff8677b5941ec6814a74eb522",
+      "error_rgb_sha256": "bc9f8a1792c00a9c049bf0427ca5f7bd561ccbb7da86d5149f98f9982f3bf030",
+      "save_sha256": "3690d599b7917ebb88934c2272fd713943a9f3940635378640a92f06ff68ecca"
+    },
+    "lost": {
+      "before": "lost-before.png",
+      "error": "lost-restart-error.png",
+      "returned": "lost-returned.png",
+      "result_rgb_sha256": "ea08f2852886d15e3affd53ea461baabcfd281833e8543af5be16366e79f384b",
+      "error_rgb_sha256": "bc9f8a1792c00a9c049bf0427ca5f7bd561ccbb7da86d5149f98f9982f3bf030",
+      "save_sha256": "d2aced7231b95b3ec51f26cccbed0eb73ecb4343fc027bf5dbd4dc36e8f53d27"
+    }
+  }
+}
