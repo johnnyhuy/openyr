@@ -142,7 +142,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             let text = match intent {
                 crate::menu::Intent::Delete(_) => "Delete this saved match permanently?",
                 crate::menu::Intent::Save(_) => "Replace this saved match?",
-                crate::menu::Intent::Load(_) => "Load this saved match?",
+                crate::menu::Intent::Load(_) | crate::menu::Intent::QuickLoad(_) => {
+                    "Load this saved match?"
+                }
             };
             centered(&mut c, 0, 80, 632, text, YELLOW);
             crate::menu::confirmation::draw(&mut c, l, intent, s.message_scroll);

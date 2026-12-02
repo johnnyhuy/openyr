@@ -85,7 +85,7 @@ fn synthesized_or_unfocused_presses_cannot_open_load_or_arm_world_input() {
     );
     assert!(app.attack_move && app.keys.contains(&KeyCode::KeyA));
     key(&mut app, KeyCode::F9, ElementState::Pressed, None, false);
-    assert!(matches!(app.menu.page, Page::Confirm(Intent::Load(_))));
+    assert!(matches!(app.menu.page, Page::Confirm(Intent::QuickLoad(_))));
     println!("Synthetic/unfocused world presses are inert; focused A and F9 retain their actions.");
 }
 

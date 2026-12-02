@@ -1026,6 +1026,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Return cancelled or failed restarts to their originating Won, Lost
       or Abort dialog (#557, #96). Retail EB1 recovery keeps the exact
       active match and saved file bytes (`docs/formats/loading-screen.md`).
+- [x] Resume the match when declining F9 quick-load (#559, #96, #97).
+      Escape, No and right-click preserve the active match and queued orders.
+      Retail EB1 checks also verify fresh ticking and named Load selection
+      (`docs/formats/menus.md`).
 - [x] Bound theater tile-index expansion before loading (#292, #96).
       Checked count/storage budgets and fallible parsing reject oversized or
       malformed metadata without truncating tile numbering. Synthetic parser,

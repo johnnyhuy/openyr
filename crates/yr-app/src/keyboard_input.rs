@@ -154,9 +154,9 @@ impl App {
             }
             KeyCode::F5 if !repeat => self.save_menu_path(self.save_path.clone()),
             KeyCode::F9 if !repeat => {
-                self.open_menu(yr_app::menu::Page::Confirm(yr_app::menu::Intent::Load(
-                    self.save_path.clone(),
-                )));
+                self.open_menu(yr_app::menu::Page::Confirm(
+                    yr_app::menu::Intent::QuickLoad(self.save_path.clone()),
+                ));
             }
             _ => {}
         }
