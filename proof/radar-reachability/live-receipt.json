@@ -1,0 +1,75 @@
+{
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "4bb357c4878ff8a01d21c4a88e2033ff1f040d07",
+      "tree": "80ee412374c74c735cf3b9528da8230ac6e82f96"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261202-1424/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261202-1424/.tmp/runtime-563-verified/target-k75o6md8",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "d2deb6d278b0a08c16910eea39a1ea05879da7f18da6a97dc0d8b4a8b9ca6512",
+    "bytes": 14389056
+  },
+  "platform": "Linux Xorg live Winit window and XTest key and pointer events",
+  "radar_target": {
+    "cell": [
+      9.5,
+      126.5
+    ],
+    "hash": "2409120b19b5e1e7",
+    "owned": [
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48
+    ],
+    "position": [
+      1126.0,
+      77.0
+    ],
+    "tick": 696
+  },
+  "loaded_fixture_sha256": "147c02298f85e291d7a64818fabe435b0d0a346362647d0c2d313e366df0123e",
+  "status_region": "166x14+10+12",
+  "events": [
+    {
+      "event": "blocked-move",
+      "frame": "blocked-move.png",
+      "seconds_from_click_until_capture_completed": 1.686,
+      "status_pixels": 590,
+      "sha256": "06b250c8380950c75d2a4ad8aee3618c5ef2716337d5425ba938f4e1bc809212",
+      "size": 1153708
+    },
+    {
+      "event": "blocked-ctrl-shift-attack-move",
+      "frame": "blocked-ctrl-shift-attack-move.png",
+      "seconds_from_click_until_capture_completed": 1.19,
+      "status_pixels": 590,
+      "sha256": "5446c9b67e72e6aba1985e6195f15b577d67c8ed67b105865b6c91252f0e44b9",
+      "size": 1154534
+    }
+  ]
+}
