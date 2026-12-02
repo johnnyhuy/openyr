@@ -28,11 +28,85 @@ fn capture(app: &App, name: &str) {
             "session_present": app.session.is_some(), "retail_art": false,
             "page": format!("{:?}", app.menu.page), "display_name": app.menu.name,
             "selected": app.menu.selected, "selected_path": app.menu.save_slot_path,
+            "slots": app.menu.slots.len(), "scroll": app.menu.scroll,
             "pending": format!("{:?}", app.pending),
         }))
         .unwrap(),
     )
     .unwrap();
+}
+
+#[test]
+fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
+    for front in [false, true] {
+        let scratch = Scratch::new();
+        let folder = scratch.0.join("saves");
+        let backup = scratch.0.join("previous");
+        std::fs::create_dir(&folder).unwrap();
+        for index in 0..14 {
+            std::fs::write(
+                folder.join(format!("Checkpoint {index:02}.oyrsave")),
+                b"old save",
+            )
+            .unwrap();
+        }
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.save_path = folder.join("quicksave.oyrsave");
+        app.menu.front = front;
+        app.open_menu(Page::Load);
+        app.menu_scroll(i32::MAX);
+        app.menu.select_slot(13);
+        assert_eq!(app.menu.selected, Some(13));
+        assert_eq!(app.menu.scroll, 4);
+
+        // Replacing the save directory with a regular file makes read_dir fail.
+        std::fs::rename(&folder, &backup).unwrap();
+        std::fs::write(&folder, b"directory replacement").unwrap();
+        let home = if front { Page::Main } else { Page::Pause };
+        app.open_menu(home.clone());
+        assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == home));
+        let skin = if front { "front" } else { "pause" };
+        capture(&app, &format!("{skin}-catalog-error"));
+        click(&mut app, Button::Back);
+        assert_eq!(app.menu.page, home);
+        if front {
+            click(&mut app, Button::SinglePlayer);
+        }
+        click(&mut app, Button::Load);
+        assert_eq!(app.menu.page, Page::Load);
+        capture(&app, &format!("{skin}-load-after-error"));
+        click(&mut app, Button::Load);
+        assert_eq!(
+            app.menu.page,
+            Page::Load,
+            "{skin} must decline the stale row"
+        );
+        assert!(app.menu.slots.is_empty() && app.menu.selected.is_none());
+        assert_eq!(app.menu.scroll, 0);
+        assert!(app.load_job.is_none());
+
+        std::fs::rename(&folder, scratch.0.join("blocked")).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        let fresh = folder.join("New checkpoint.oyrsave");
+        std::fs::write(&fresh, b"new save").unwrap();
+        app.open_menu(home);
+        if front {
+            click(&mut app, Button::SinglePlayer);
+        }
+        click(&mut app, Button::Load);
+        assert_eq!(app.menu.slots.len(), 1);
+        assert!(app.menu.selected.is_none());
+        app.menu.select_slot(0);
+        click(&mut app, Button::Load);
+        assert!(matches!(&app.menu.page, Page::Confirm(Intent::Load(path)) if path == &fresh));
+        capture(&app, &format!("{skin}-fresh-confirmation"));
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"new save");
+        assert_eq!(
+            std::fs::read(backup.join("Checkpoint 13.oyrsave")).unwrap(),
+            b"old save"
+        );
+        println!("{skin}: failed refresh cleared all 14 old rows, selection and scroll; a fresh catalog led to the exact new confirmation.");
+    }
 }
 
 #[test]
