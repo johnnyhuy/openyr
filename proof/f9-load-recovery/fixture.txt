@@ -1,3 +1,0 @@
-Verified: /workspace/openyr-core-20261202-1230/.tmp/runtime-561/program
-OpenYR: headless tick 1, hash fe2a5132258a2b27, Ongoing
-OpenYR: saved .tmp/f9-recovery-live/Named checkpoint.oyrsave at tick 1, hash fe2a5132258a2b27, Ongoing
