@@ -101,6 +101,9 @@ non-finite coordinates, pointer ownership, stable clocks, invalid routes,
 weapon/ownership filtering, focus reset and cancellation.
 
 The retail cursor test uses `OPENYR_GAMEDIR` when configured (#452).
+The EB1 sparse-edge cursor and click check also uses that directory (#545).
+An invalid explicit path fails the check. The standard home install is optional
+when the variable is unset.
 A missing configured directory fails the test. With the variable unset, a
 missing standard home installation skips the test.
 
