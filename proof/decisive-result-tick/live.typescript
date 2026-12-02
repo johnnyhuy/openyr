@@ -1,0 +1,53 @@
+Script started on 2026-12-02 06:34:51+00:00 [COMMAND="python3 .tmp/check-result-live.py" <not executed on terminal>]
+{
+  "executor": "Linux Xorg and native Winit window",
+  "map": "retail EB1.MMX",
+  "build": {
+    "format": "openyr-proof-build-v1",
+    "source": {
+      "commit": "79c0dc6f2bb81ab6b1201112bfbc2e38f3bf1795",
+      "tree": "e05309faf0b84c818a564b5076fd3898989bc3c6"
+    },
+    "package": "yr-app",
+    "binary": "openyr",
+    "profile": "release",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "command": [
+      "/workspace/.cargo/bin/cargo",
+      "build",
+      "--manifest-path",
+      "/workspace/openyr-core-20261202-0624/Cargo.toml",
+      "--package",
+      "yr-app",
+      "--bin",
+      "openyr",
+      "--release",
+      "--locked",
+      "--target-dir",
+      "/workspace/openyr-core-20261202-0624/.tmp/runtime-553-verified/target-dyvhu7h4",
+      "--message-format=json-render-diagnostics"
+    ],
+    "sha256": "2bff84a64508d0cd40ad93dc53393e45f7a724493decc7706d482a335a109bd5",
+    "bytes": 14391904
+  },
+  "restored_saves": {
+    "won": {
+      "frame": "won-startup.png",
+      "bytes": 292824,
+      "frame_sha256": "18381ae528281048316c0b24a9c8ef53c82f25e2be1b3ab926b117fff43e782f",
+      "rgb_sha256": "ee4fa292fdf19d28bdc9754c1ecff5559489d47580ffdbf1888cec954230ead5",
+      "save_sha256": "3690d599b7917ebb88934c2272fd713943a9f3940635378640a92f06ff68ecca",
+      "window_title": "_NET_WM_NAME(UTF8_STRING) = \"OpenYR: EB1.MMX\""
+    },
+    "lost": {
+      "frame": "lost-startup.png",
+      "bytes": 292805,
+      "frame_sha256": "c98997b1679594b9587f0483ca521c8d1429e5b9a0d4c4247c6e0c8587884efa",
+      "rgb_sha256": "b6c4cdb99bb67623064aa2b38638bd9426c3dc78fa4281b5c6e7cddbb88af1b5",
+      "save_sha256": "d2aced7231b95b3ec51f26cccbed0eb73ecb4343fc027bf5dbd4dc36e8f53d27",
+      "window_title": "_NET_WM_NAME(UTF8_STRING) = \"OpenYR: EB1.MMX\""
+    }
+  }
+}
+
+Script done on 2026-12-02 06:34:59+00:00 [COMMAND_EXIT_CODE="0"]

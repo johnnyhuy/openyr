@@ -1,0 +1,40 @@
+Script started on 2026-12-02 06:27:09+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked retail_result_stops_the_window_clock_on_the_decisive_tick -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261202-0624/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261202-0624/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261202-0624/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261202-0624/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261202-0624/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261202-0624/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.85s
+     Running unittests src/main.rs (/workspace/openyr-core-slice-20261129-11/target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+OpenYR: match OpenYR: EB1.MMX | $10000 | tick 4 | AI groups 0 | 0 selected | Won
+won: delayed frame ended at tick 11 (dc1a253b0eea3e73), decisive tick 4 (0ccc6421b659e320)
+
+thread 'menu_flow::tests::match_result::retail_result_stops_the_window_clock_on_the_decisive_tick' (255411) panicked at crates/yr-app/src/menu_flow/tests/match_result.rs:59:9:
+assertion `left == right` failed
+  left: 11
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test menu_flow::tests::match_result::retail_result_stops_the_window_clock_on_the_decisive_tick ... FAILED
+
+failures:
+
+failures:
+    menu_flow::tests::match_result::retail_result_stops_the_window_clock_on_the_decisive_tick
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 272 filtered out; finished in 1.41s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Script done on 2026-12-02 06:27:29+00:00 [COMMAND_EXIT_CODE="101"]

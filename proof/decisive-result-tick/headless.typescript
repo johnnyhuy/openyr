@@ -1,0 +1,11 @@
+Script started on 2026-12-02 06:34:50+00:00 [COMMAND="bash .tmp/headless-result-check.sh" <not executed on terminal>]
+Verified: /workspace/openyr-core-20261202-0624/.tmp/runtime-553-verified/program
+OpenYR: loaded .tmp/terminal-fixtures/won.oyrsave at tick 4, hash 0ccc6421b659e320, Won
+OpenYR: match OpenYR: EB1.MMX | $10000 | tick 5 | AI groups 0 | 8 selected | Won
+OpenYR: headless tick 12, hash 59fd0533ba7dee98, Won
+Verified: /workspace/openyr-core-20261202-0624/.tmp/runtime-553-verified/program
+OpenYR: loaded .tmp/terminal-fixtures/lost.oyrsave at tick 4, hash 9c50ef03ff4d22b8, Lost
+OpenYR: match OpenYR: EB1.MMX | $10000 | tick 5 | AI groups 0 | 0 selected | Lost
+OpenYR: headless tick 12, hash 173587facaf8f7f0, Lost
+
+Script done on 2026-12-02 06:34:51+00:00 [COMMAND_EXIT_CODE="0"]
