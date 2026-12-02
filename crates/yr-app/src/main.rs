@@ -494,6 +494,9 @@ impl App {
     }
 
     fn radar_click(&mut self, cell: (f32, f32)) {
+        let Some(session) = &self.session else {
+            return;
+        };
         if self.selected.is_empty() && self.keyboard_pan() != (0.0, 0.0) {
             return;
         }
@@ -506,10 +509,17 @@ impl App {
         } else {
             let (x, y) = Self::cell_leptons(cell);
             let attack_move = self.attack_move_requested();
-            let commands: Vec<_> = self
-                .selected
+            let commands: Vec<_> = session
+                .sim
+                .units()
                 .iter()
-                .map(|&id| {
+                .filter(|unit| {
+                    unit.owner == yr_sim::OWNER_PLAYER
+                        && self.selected.contains(&unit.id)
+                        && session.sim.can_move_to(unit.id, x, y)
+                })
+                .map(|unit| {
+                    let id = unit.id;
                     if attack_move {
                         Command::AttackMove { id, x, y }
                     } else {
@@ -2881,22 +2891,31 @@ mod render_tests {
 
     #[test]
     fn radar_orders_use_commands_and_preserve_selection() {
-        let mut app = new_app(String::new(), String::new(), 2);
-        app.selected.extend([7, 9]);
+        let mut app = hover_feedback::radar_order_scene();
+        let selection = app.selected.clone();
         app.placing = Some(3);
         app.radar_click((12.5, 20.5));
-        assert_eq!(app.selected.len(), 2);
+        assert_eq!(app.selected, selection);
         assert!(app.placing.is_none());
-        assert_eq!(app.pending.len(), 2);
-        assert!(app.pending.iter().all(|cmd| matches!(cmd,
-            Command::Move { x, y, .. } if x.raw() == 12*256+128 && y.raw() == 20*256+128)));
+        let (x, y) = App::cell_leptons((12.5, 20.5));
+        assert_eq!(
+            app.pending,
+            selection
+                .iter()
+                .map(|&id| Command::Move { id, x, y })
+                .collect::<Vec<_>>()
+        );
         app.pending.clear();
         app.attack_move = true;
         app.radar_click((18.5, 7.5));
-        assert!(app
-            .pending
-            .iter()
-            .all(|cmd| matches!(cmd, Command::AttackMove { .. })));
+        let (x, y) = App::cell_leptons((18.5, 7.5));
+        assert_eq!(
+            app.pending,
+            selection
+                .iter()
+                .map(|&id| Command::AttackMove { id, x, y })
+                .collect::<Vec<_>>()
+        );
         assert!(!app.attack_move);
         app.pending.clear();
         app.selected.clear();

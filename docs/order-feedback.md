@@ -89,9 +89,11 @@ exports isolated before/after overlays and integrated compositor images.
 
 Powered-radar move and attack-move orders reuse the same message, destination
 marker and two-second expiry as world orders. Ctrl+Shift-click and an armed A
-shortcut both report Attack-move using the command kind actually queued (#506). The notice counts the command
-requests submitted by the existing radar path; it does not promise pathfinding
-success or change its selected-id command sequence. The marker uses the snapped
+shortcut both report Attack-move using the command kind actually queued (#506).
+The radar uses the battlefield movement check for each selected owned unit
+before queuing a command (#563). The notice counts units that accepted the order
+at click time. If none can move there, the radar shows `No selected unit can
+act here` with a red marker and queues no commands. The marker uses the snapped
 command destination and terrain-height projection. Offscreen destinations leave
 the acknowledgement text visible without moving the camera. Radar orders keep
 selection and map zoom. Empty-selection radar navigation and right-click radar

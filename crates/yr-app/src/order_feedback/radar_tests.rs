@@ -2,45 +2,17 @@ use super::*;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 
 #[test]
-fn radar_notices_preserve_the_existing_command_sequence_and_clear_on_navigation() {
+fn radar_click_without_a_match_does_not_accept_stale_selection() {
     let mut app = new_app(String::new(), String::new(), 1);
     app.selected.extend([7, 9]);
-    for (armed, modifiers, attack_move) in order_modes() {
+    for (armed, modifiers, _) in order_modes() {
         app.modifiers_changed(modifiers);
         app.attack_move = armed;
-        app.view.dirty = false;
         app.radar_click((12.75, 20.25));
-        let (x, y) = App::cell_leptons((12.75, 20.25));
-        let expected: Vec<_> = [7, 9]
-            .into_iter()
-            .map(|id| {
-                if attack_move {
-                    Command::AttackMove { id, x, y }
-                } else {
-                    Command::Move { id, x, y }
-                }
-            })
-            .collect();
-        assert_eq!(app.pending, expected, "A armed {armed}, {modifiers:?}");
-        let notice = app.order_feedback.0.as_ref().unwrap();
-        assert_eq!(
-            notice.text,
-            if attack_move {
-                "Attack-move order sent (2 units)"
-            } else {
-                "Move order sent (2 units)"
-            }
-        );
-        assert!(matches!(notice.marker, Some((Target::Ground(x,y),_)) if x==12.5 && y==20.5));
-        assert!(app.order_feedback.message(notice.at + LIFETIME).is_none());
-        assert!(app.view.dirty && !app.attack_move);
-        println!("A armed {armed}, {modifiers:?}: {}", notice.text);
-        app.pending.clear();
+        assert!(app.pending.is_empty() && app.order_feedback.0.is_none());
+        assert_eq!(app.selected, [7, 9].into());
+        assert_eq!(app.attack_move, armed);
     }
-    app.modifiers_changed(ModifiersState::empty());
-    app.selected.clear();
-    app.radar_click((8.5, 9.5));
-    assert!(app.radar_drag && app.pending.is_empty() && app.order_feedback.0.is_none());
 }
 
 #[test]
@@ -59,25 +31,7 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
         .find(|u| u.owner == yr_sim::OWNER_PLAYER && u.weapon.is_some())
         .unwrap()
         .id;
-    let slot = session
-        .buildables
-        .iter()
-        .position(|b| b.id == "AMRADR")
-        .unwrap();
-    session.step(&[session.produce(slot).unwrap()]);
-    while session.ready_structure().is_none() {
-        session.step(&[]);
-        assert!(session.sim.tick() < 2000);
-    }
-    let grid = session.sim.terrain().unwrap();
-    let spot = (0..grid.height())
-        .find_map(|y| {
-            (0..grid.width())
-                .map(|x| grid.cell_at_local(x, y))
-                .find(|&cell| session.can_place(slot, cell))
-        })
-        .unwrap();
-    session.step(&[session.place(slot, spot).unwrap()]);
+    let slot = place_radar(&mut session);
     assert!(!session.radar.ready());
     app.session = Some(session);
     app.selected = [own].into();
@@ -240,6 +194,133 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
         app.pending.is_empty() && app.order_feedback.0.is_none(),
         "unpowered radar ignores orders"
     );
+}
+
+fn place_radar(session: &mut Session) -> usize {
+    let slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "AMRADR")
+        .unwrap();
+    session.step(&[session.produce(slot).unwrap()]);
+    while session.ready_structure().is_none() {
+        session.step(&[]);
+        assert!(session.sim.tick() < 2000);
+    }
+    let grid = session.sim.terrain().unwrap();
+    let spot = (0..grid.height())
+        .find_map(|y| {
+            (0..grid.width())
+                .map(|x| grid.cell_at_local(x, y))
+                .find(|&cell| session.can_place(slot, cell))
+        })
+        .unwrap();
+    session.step(&[session.place(slot, spot).unwrap()]);
+    slot
+}
+
+#[test]
+fn retail_radar_rejects_unreachable_destinations_and_counts_reachable_units() {
+    let directory = crate::menu_flow::retail_directory();
+    if !directory.is_dir() {
+        return;
+    }
+    let mut app = new_app(directory.to_string_lossy().into(), "XMP26S6.MAP".into(), 1);
+    let mut session = app.load_session().unwrap();
+    session.sim.set_ai(None);
+    place_radar(&mut session);
+    while !session.radar.ready() {
+        session.step(&[]);
+        assert!(session.sim.tick() < 3000);
+    }
+    let owned: Vec<_> = session
+        .sim
+        .units()
+        .iter()
+        .filter(|unit| unit.owner == yr_sim::OWNER_PLAYER)
+        .map(|unit| unit.id)
+        .collect();
+    assert!(!owned.is_empty());
+    let size = app.camera_size();
+    let (blocked_pos, blocked_cell) = (50..154)
+        .find_map(|y| {
+            ((size.0 - SIDEBAR_W + 14)..(size.0 - 14)).find_map(|x| {
+                let pos = (f64::from(x), f64::from(y));
+                let cell = session.radar.target(size.0, pos)?;
+                let (x, y) = App::cell_leptons(cell);
+                owned
+                    .iter()
+                    .all(|id| !session.sim.can_move_to(*id, x, y))
+                    .then_some((pos, cell))
+            })
+        })
+        .expect("powered Bering Strait radar must show a cell unreachable by the starting force");
+    app.session = Some(session);
+    app.map = Some(yr_render::render_map_background(&app.gamedir, &app.map_name, 1).unwrap());
+    app.sprites = load_sprites(&app.gamedir, &app.map_name);
+    let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    app.center_world_at(blocked_cell, (size.0 - SIDEBAR_W, size.1));
+    app.selected.extend(owned.iter().copied());
+    let all_owned = app.selected.clone();
+    for attack_move in [false, true] {
+        app.attack_move = attack_move;
+        app.pointer_moved(blocked_pos);
+        click(&mut app, MouseButton::Left);
+        let notice = app.order_feedback.0.as_ref().unwrap();
+        assert!(app.pending.is_empty());
+        assert_eq!(notice.text, "No selected unit can act here");
+        assert!(matches!(
+            notice.marker,
+            Some((Target::Ground(x, y), color)) if (x, y) == blocked_cell && color == ENEMY_COL
+        ));
+        assert_eq!(app.selected, all_owned);
+        proof(&app, size, "blocked-radar", notice.at);
+    }
+    println!(
+        "Bering Strait radar {blocked_pos:?} targets {blocked_cell:?}. {} selected units queued no move or attack-move.",
+        owned.len()
+    );
+
+    let own = owned[0];
+    let (pos, cell) = destination(&app, size, own);
+    let (x, y) = App::cell_leptons(cell);
+    let enemy = app
+        .session
+        .as_ref()
+        .unwrap()
+        .sim
+        .units()
+        .iter()
+        .find(|unit| unit.owner == yr_sim::OWNER_ENEMY)
+        .unwrap()
+        .id;
+    app.selected = [own, enemy, u32::MAX].into();
+    app.pointer_moved(pos);
+    click(&mut app, MouseButton::Left);
+    assert_eq!(app.pending, [Command::Move { id: own, x, y }]);
+    assert_eq!(
+        app.order_feedback.0.as_ref().unwrap().text,
+        "Move order sent (1 unit)"
+    );
+    assert!(yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == saved);
+    println!(
+        "Mixed selection queued only the reachable owned unit. Exact match bytes were preserved."
+    );
+
+    if let Some(out) = std::env::var_os("OPENYR_RADAR_ORDER_PROOF") {
+        let out = PathBuf::from(out);
+        let session = app.session.as_ref().unwrap();
+        yr_app::snapshot::save(session, &out.join("bering-active.oyrsave")).unwrap();
+        let receipt = serde_json::json!({
+            "position": blocked_pos, "cell": blocked_cell, "owned": owned,
+            "tick": session.sim.tick(), "hash": format!("{:016x}", session.sim.state_hash())
+        });
+        std::fs::write(
+            out.join("bering-receipt.json"),
+            serde_json::to_vec_pretty(&receipt).unwrap(),
+        )
+        .unwrap();
+    }
 }
 
 fn check_camera_pan_ownership(
