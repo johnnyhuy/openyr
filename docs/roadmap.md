@@ -1023,6 +1023,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       display their result at the saved tick. Retail EB1 checks compare exact
       match bytes. Explicit headless stepping retains its requested tick
       (`docs/formats/menus.md`).
+- [x] Return cancelled or failed restarts to their originating Won, Lost
+      or Abort dialog (#557, #96). Retail EB1 recovery keeps the exact
+      active match and saved file bytes (`docs/formats/loading-screen.md`).
 - [x] Bound theater tile-index expansion before loading (#292, #96).
       Checked count/storage budgets and fallible parsing reject oversized or
       malformed metadata without truncating tile numbering. Synthetic parser,

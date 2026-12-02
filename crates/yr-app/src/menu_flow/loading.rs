@@ -60,11 +60,12 @@ impl App {
         if self.load_job.as_ref().is_some_and(|job| !job.cancelled) {
             return;
         }
-        let back = match &kind {
-            LoadKind::Preview => Page::SinglePlayer,
-            LoadKind::Match(_) if !self.menu.front => Page::Pause,
-            LoadKind::Match(Some(_)) => Page::Load,
-            LoadKind::Match(None) => Page::Skirmish,
+        let back = match (&kind, self.menu.front, &self.menu.page) {
+            (LoadKind::Preview, _, _) => Page::SinglePlayer,
+            (LoadKind::Match(None), false, page @ (Page::Abort | Page::Result(_))) => page.clone(),
+            (LoadKind::Match(_), false, _) => Page::Pause,
+            (LoadKind::Match(Some(_)), true, _) => Page::Load,
+            (LoadKind::Match(None), true, _) => Page::Skirmish,
         };
         let name = match &kind {
             LoadKind::Match(Some(path)) => path

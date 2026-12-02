@@ -1,6 +1,61 @@
 use super::*;
 
 #[test]
+fn retail_cancelled_or_failed_restart_returns_to_its_match_dialog() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let scratch = Scratch::new();
+    let assets = yr_assets::AssetFs::open(&dir).unwrap();
+    for (page, outcome, label) in [
+        (Page::Result(true), Outcome::Won, "won"),
+        (Page::Result(false), Outcome::Lost, "lost"),
+        (Page::Abort, Outcome::Ongoing, "abort"),
+    ] {
+        let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
+        let mut session = app.load_session().unwrap();
+        session.outcome = outcome;
+        app.save_path = scratch.0.join(format!("{label}.oyrsave"));
+        let saved = yr_app::snapshot::encode(&session).unwrap();
+        std::fs::write(&app.save_path, &saved).unwrap();
+        app.session = Some(session);
+        app.menu_art = yr_app::menu::Art::load(&assets);
+        app.loading_art = yr_app::loading::Art::load(&assets);
+        app.open_menu(page.clone());
+        click(&mut app, Button::Restart);
+        assert_eq!(app.menu.page, Page::Loading);
+        proof(&app, &format!("{label}-loading"));
+        app.menu_key_code(KeyCode::Escape, None, false);
+        println!("{label}: cancelled Restart opened {:?}", app.menu.page);
+        assert_eq!(app.menu.page, page);
+        finish_load(&mut app);
+        assert_eq!(app.menu.page, page);
+        proof(&app, &format!("{label}-cancelled"));
+        assert!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == saved,
+            "cancelling Restart must preserve the match"
+        );
+
+        app.gamedir = scratch.0.join("missing-install").to_string_lossy().into();
+        click(&mut app, Button::Restart);
+        finish_load(&mut app);
+        assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == page));
+        proof(&app, &format!("{label}-failed"));
+        click(&mut app, Button::Back);
+        assert_eq!(app.menu.page, page);
+        assert!(!app.advance_clock(app.last_tick + Duration::from_secs(60)));
+        assert!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == saved,
+            "a failed Restart must preserve the match"
+        );
+        assert!(std::fs::read(&app.save_path).unwrap() == saved);
+        assert!(app.pending.is_empty());
+        println!("{label}: failed Restart returned to {page:?} with exact match and file bytes");
+    }
+}
+
+#[test]
 fn retail_result_stops_the_window_clock_on_the_decisive_tick() {
     let dir = retail_directory();
     if !dir.is_dir() {
