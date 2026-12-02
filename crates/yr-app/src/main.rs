@@ -66,7 +66,6 @@ use yr_sim::{Command, Fix};
 
 const WIN_W: u32 = 1280;
 const WIN_H: u32 = 800;
-const TICK: Duration = Duration::from_millis(1000 / 15);
 
 const PLAYER_COL: [u8; 4] = [64, 255, 128, 255];
 const ENEMY_COL: [u8; 4] = [255, 64, 64, 255];
@@ -1700,18 +1699,6 @@ impl ApplicationHandler for App {
                 self.poll_front_presentation();
                 self.poll_menu_load();
                 let stepped = self.advance_clock(Instant::now());
-                if !self.menu.visible()
-                    && self
-                        .session
-                        .as_ref()
-                        .is_some_and(|s| s.outcome != Outcome::Ongoing)
-                {
-                    self.open_menu(yr_app::menu::Page::Result(
-                        self.session
-                            .as_ref()
-                            .is_some_and(|s| s.outcome == Outcome::Won),
-                    ));
-                }
                 self.update_camera(Instant::now(), self.camera_size());
                 if self.view.dirty || stepped {
                     self.blit();

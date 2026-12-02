@@ -1016,6 +1016,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       confirmation before discarding a match. Pausing stops sim ticks without
       catch-up on resume; modal input never reaches map commands. Preserve
       explicit CLI/headless launches and prove each menu state on its PR.
+- [x] Freeze native matches at the decisive tick (#553, #96). Won and Lost
+      discard remaining redraw catch-up time, and restored terminal saves
+      display their result at the saved tick. Retail EB1 checks compare exact
+      match bytes. Explicit headless stepping retains its requested tick
+      (`docs/formats/menus.md`).
 - [x] Bound theater tile-index expansion before loading (#292, #96).
       Checked count/storage budgets and fallible parsing reject oversized or
       malformed metadata without truncating tile numbering. Synthetic parser,
