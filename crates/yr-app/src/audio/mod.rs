@@ -37,6 +37,7 @@ pub struct AudioScene {
     output: Output,
     entities: BTreeMap<u32, Entity>,
     cooldowns: BTreeMap<String, u64>,
+    next_base_warning: u64,
     low_power: bool,
     production_shortfall: bool,
     outcome: Outcome,
@@ -98,6 +99,7 @@ impl AudioScene {
             output,
             entities: BTreeMap::new(),
             cooldowns: BTreeMap::new(),
+            next_base_warning: 0,
             low_power: false,
             production_shortfall: false,
             outcome: Outcome::Ongoing,
@@ -215,6 +217,25 @@ impl AudioScene {
         let tick = session.sim.tick();
         for event in events {
             match *event {
+                Event::Hit {
+                    building_owner: Some(OWNER_PLAYER),
+                    ..
+                } => {
+                    let warn = tick >= self.next_base_warning;
+                    self.next_base_warning = tick.saturating_add(60);
+                    if !warn {
+                        continue;
+                    }
+                    if let Some(siren) = self
+                        .bank
+                        .rules
+                        .value("AudioVisual", "BaseUnderAttackSound")
+                        .map(str::to_owned)
+                    {
+                        self.effect(tick, &siren);
+                    }
+                    self.event(tick, "EVA_OurBaseIsUnderAttack", Bus::Eva, 0);
+                }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
                 Event::RepairStarted { .. } => self.event(tick, "EVA_Repairing", Bus::Eva, 15),

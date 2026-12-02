@@ -212,6 +212,8 @@ pub enum Event {
     Hit {
         target: u32,
         damage: i64,
+        /// Ownership at impact, including structures removed by this hit.
+        building_owner: Option<u8>,
     },
     /// A shot reached its target, including hits that inflict zero damage.
     Impact {
@@ -1059,7 +1061,11 @@ impl Sim {
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
             if u.hp > 0 && damage > 0 {
                 u.hp -= damage;
-                self.events.push(Event::Hit { target, damage });
+                self.events.push(Event::Hit {
+                    target,
+                    damage,
+                    building_owner: None,
+                });
                 if u.hp <= 0 {
                     self.events.push(Event::FatalHit {
                         target,
@@ -1077,7 +1083,11 @@ impl Sim {
         if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
             if b.hp > 0 && damage > 0 {
                 b.hp -= damage;
-                self.events.push(Event::Hit { target, damage });
+                self.events.push(Event::Hit {
+                    target,
+                    damage,
+                    building_owner: Some(b.owner),
+                });
                 if b.hp <= 0 {
                     let (x, y) = b.centre();
                     self.events.push(Event::FatalHit {

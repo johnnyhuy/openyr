@@ -69,7 +69,11 @@ fn signed_extreme_flights_restore_without_clipping_or_changing_impact() {
             let events = sim.drain_events();
             assert_eq!(events, restored.drain_events());
             hits.extend(events.iter().filter_map(|e| match e {
-                Event::Hit { target: 2, damage } => Some(*damage),
+                Event::Hit {
+                    target: 2,
+                    damage,
+                    building_owner: None,
+                } => Some(*damage),
                 _ => None,
             }));
             assert_eq!(sim.state_hash(), restored.state_hash());
