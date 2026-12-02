@@ -425,7 +425,7 @@ impl App {
             return kind;
         }
         if self.cursor.0 >= f64::from(size.0.saturating_sub(SIDEBAR_W)) {
-            return Kind::Pointer;
+            return self.radar_order_cursor(size);
         }
         if self.world_pointer_busy() {
             return Kind::Pointer;
@@ -439,6 +439,51 @@ impl App {
         }
         self.world_action(self.cursor)
             .map_or(Kind::Pointer, |a| a.cursor)
+    }
+
+    fn radar_order_cursor(&self, size: (u32, u32)) -> yr_app::cursor::Kind {
+        use yr_app::cursor::Kind;
+        if self.selected.is_empty()
+            || self.menu.visible()
+            || !self.pointer.active(size, self.cursor)
+            || self.left_down.is_some()
+            || self.right_down.is_some()
+            || self.radar_drag
+            || self.sidebar_view.pointer_pressed()
+        {
+            return Kind::Pointer;
+        }
+        let Some((session, (x, y))) = self.session.as_ref().and_then(|session| {
+            session
+                .radar
+                .target(size.0, self.cursor)
+                .map(|cell| (session, Self::cell_leptons(cell)))
+        }) else {
+            return Kind::Pointer;
+        };
+        if self.radar_order_units(&session.sim, x, y).next().is_none() {
+            Kind::Blocked
+        } else if self.attack_move_requested() {
+            Kind::AttackMove
+        } else {
+            Kind::Move
+        }
+    }
+
+    fn radar_order_units<'a>(
+        &'a self,
+        sim: &'a yr_sim::Sim,
+        x: Fix,
+        y: Fix,
+    ) -> impl Iterator<Item = u32> + 'a {
+        sim.units()
+            .iter()
+            .filter(move |unit| {
+                unit.owner == yr_sim::OWNER_PLAYER
+                    && self.selected.contains(&unit.id)
+                    && sim.can_move_to(unit.id, x, y)
+            })
+            .map(|unit| unit.id)
     }
 
     fn custom_cursor_art(&self, size: (u32, u32)) -> Option<&yr_app::cursor::Art> {
@@ -509,17 +554,9 @@ impl App {
         } else {
             let (x, y) = Self::cell_leptons(cell);
             let attack_move = self.attack_move_requested();
-            let commands: Vec<_> = session
-                .sim
-                .units()
-                .iter()
-                .filter(|unit| {
-                    unit.owner == yr_sim::OWNER_PLAYER
-                        && self.selected.contains(&unit.id)
-                        && session.sim.can_move_to(unit.id, x, y)
-                })
-                .map(|unit| {
-                    let id = unit.id;
+            let commands: Vec<_> = self
+                .radar_order_units(&session.sim, x, y)
+                .map(|id| {
                     if attack_move {
                         Command::AttackMove { id, x, y }
                     } else {
