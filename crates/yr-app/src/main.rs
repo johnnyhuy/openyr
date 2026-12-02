@@ -2223,8 +2223,7 @@ mod render_tests {
 
     #[test]
     fn retail_sparse_boundary_cursor_proof() {
-        let dir = PathBuf::from(std::env::var_os("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        let dir = crate::menu_flow::retail_directory();
         if !dir.is_dir() {
             return;
         }
@@ -2695,8 +2694,7 @@ mod render_tests {
 
     #[test]
     fn retail_elevated_camera_uses_the_drawn_anchor_for_centering_and_selection() {
-        let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        let dir = crate::menu_flow::retail_directory();
         if !dir.is_dir() {
             return;
         }

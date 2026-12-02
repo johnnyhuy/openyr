@@ -237,3 +237,9 @@ retains zoom, and clamps to the rendered raster. It issues no input, feedback or
 simulation command and changes no save fields. H keeps its yard-only policy.
 These are native startup choices; original-game framing and physical Mac/Retina
 behavior remain uncalibrated in #97.
+
+The EB1 elevated-camera check uses `OPENYR_GAMEDIR` when set (#545).
+It verifies the drawn terrain-lifted anchor, click and box selection, and exact
+save bytes across 36 scale, zoom and viewport combinations. A missing explicit
+directory fails the check. The standard home install remains optional when the
+variable is unset.

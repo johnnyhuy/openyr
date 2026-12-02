@@ -1060,6 +1060,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Shared ground projection keeps targets at the world viewport center
       across supported scales/zooms and three layouts; click/box selection,
       sim/save invariance and retail before/after framing are checked.
+- [x] Run the retail terrain-edge and elevated-camera checks against configured
+      game data (#545, #97, #98). EB1 verifies blocked clicks and 36 elevated
+      camera cases with matching selection and save bytes. An invalid explicit
+      directory fails the checks (`docs/camera-input.md`, `docs/formats/cursors.md`).
 - [x] Unit team shortcuts (#146, #97): Ctrl+1-9 assignment, surviving owned
       unit recall, Shift additive selection, double-press camera centering and
       visible feedback. Repeat/modal/focus guards and match replacement keep
