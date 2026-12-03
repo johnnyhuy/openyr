@@ -72,6 +72,11 @@ that the complete menus are visible and reachable through real pointer events.
 Synthetic doubled-scale checks do not verify a physical Retina display. Native
 macOS resize/DPI delivery remains a follow-up under #97.
 
+The retail pointer-guard and compact start-to-pause tests use the strict
+`OPENYR_GAMEDIR` lookup (#600). An invalid configured directory fails before
+loading, and an empty directory fails on the required EB1 fixture. With the
+override unset, the standard home install stays optional.
+
 ## Keyboard focus synchronization
 
 The window routes keyboard input through `keyboard_input.rs` before either

@@ -1177,6 +1177,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Retail start/loading, selection, pause/resume, save-byte invariance and
       Linux live before/after captures cover 640x480 and 1000x700; map zoom is
       preserved. Physical Retina delivery remains open under #97.
+- [x] Reject invalid configured data in retail window tests (#600, #96, #97).
+      Pointer guards and compact start-to-pause use the shared strict lookup.
+      An incomplete install fails fixture loading and the standard home
+      fallback remains optional (`docs/window-input.md`).
 - [x] Remove the white selected-unit outline (#343): selected units draw no
       white corner overlay; health, hover/target previews, drag selection and
       command semantics stay unchanged.
