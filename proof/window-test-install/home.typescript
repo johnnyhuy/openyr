@@ -1,0 +1,23 @@
+Script started on 2026-12-03 20:27:37+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked -- retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions retail_pointer_guards_preserve_match_saves_and_valid_world_actions --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 2 tests
+skip: retail install not present
+skip: retail install not present
+test surface_input::tests::retail_pointer_guards_preserve_match_saves_and_valid_world_actions ... ok
+test window_size::tests::retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 281 filtered out; finished in 0.00s
+
+
+Script done on 2026-12-03 20:27:37+00:00 [COMMAND_EXIT_CODE="0"]

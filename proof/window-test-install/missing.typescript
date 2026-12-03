@@ -1,0 +1,36 @@
+Script started on 2026-12-03 20:27:33+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked -- retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions retail_pointer_guards_preserve_match_saves_and_valid_world_actions --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261203-2025/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.20s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 2 tests
+
+thread 'surface_input::tests::retail_pointer_guards_preserve_match_saves_and_valid_world_actions' (44469) panicked at crates/yr-app/src/menu_flow.rs:792:9:
+OPENYR_GAMEDIR is not a directory: /workspace/openyr-core-20261203-2025/.tmp/fake-retail/missing
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'window_size::tests::retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions' (44470) panicked at crates/yr-app/src/menu_flow.rs:792:9:
+OPENYR_GAMEDIR is not a directory: /workspace/openyr-core-20261203-2025/.tmp/fake-retail/missing
+test window_size::tests::retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions ... FAILED
+test surface_input::tests::retail_pointer_guards_preserve_match_saves_and_valid_world_actions ... FAILED
+
+failures:
+
+failures:
+    surface_input::tests::retail_pointer_guards_preserve_match_saves_and_valid_world_actions
+    window_size::tests::retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 281 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Script done on 2026-12-03 20:27:37+00:00 [COMMAND_EXIT_CODE="101"]
