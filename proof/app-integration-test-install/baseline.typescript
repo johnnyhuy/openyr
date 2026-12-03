@@ -1,0 +1,35 @@
+Script started on 2026-12-03 16:27:05+00:00 [COMMAND="cargo test -p yr-app --locked --test terrain --test services -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261203-1627/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261203-1627/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261203-1627/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261203-1627/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261203-1627/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261203-1627/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.09s
+     Running tests/services.rs (/workspace/openyr-target/debug/build/yr-app/66a6d4cd9bd2da18/out/services-66a6d4cd9bd2da18)
+
+running 1 test
+skip: retail install not present
+test retail_controls_source_pixels_repair_stalls_sale_and_snapshot_resume ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/terrain.rs (/workspace/openyr-target/debug/build/yr-app/bdcb2a23cf902322/out/terrain-bdcb2a23cf902322)
+
+running 2 tests
+test eb1_sparse_terrain_supports_every_spawn_and_rejects_missing_cells ... ok
+test retail_clear_sentinels_keep_the_same_terrain_as_tile_zero ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+Script done on 2026-12-03 16:27:21+00:00 [COMMAND_EXIT_CODE="0"]
