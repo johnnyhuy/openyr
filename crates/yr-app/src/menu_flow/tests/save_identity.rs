@@ -132,11 +132,26 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
         std::fs::write(&folder, b"directory replacement").unwrap();
         let home = if front { Page::Main } else { Page::Pause };
         app.open_menu(home.clone());
-        assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == home));
         let skin = if front { "front" } else { "pause" };
-        capture(&app, &format!("{skin}-catalog-error"));
+        capture(&app, &format!("{skin}-with-unreadable-catalog"));
+        println!(
+            "Opening {home:?} with an unreadable save folder showed {:?}",
+            app.menu.page
+        );
+        assert_eq!(app.menu.page, home);
+        click(&mut app, Button::Controls);
+        assert_eq!(app.menu.page, Page::Controls);
         click(&mut app, Button::Back);
         assert_eq!(app.menu.page, home);
+        if !front {
+            for button in [Button::Save, Button::Delete] {
+                click(&mut app, button);
+                assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == home));
+                assert!(app.menu.slots.is_empty() && app.menu.selected.is_none());
+                click(&mut app, Button::Back);
+                assert_eq!(app.menu.page, home);
+            }
+        }
         if front {
             click(&mut app, Button::SinglePlayer);
         }
