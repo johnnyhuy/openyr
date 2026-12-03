@@ -1,0 +1,65 @@
+Script started on 2026-12-03 12:32:41+00:00 [COMMAND="bash .tmp/combat-configured-cases.sh" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 8 tests
+
+thread 'missile_tests::retail_animated_projectile_cycles_and_rebuilds_after_load' (18503) panicked at crates/yr-app/src/missile_tests.rs:176:85:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'missile_tests::retail_line_trails_follow_actual_flight_and_restart_after_load' (18504) panicked at crates/yr-app/src/missile_tests.rs:176:85:
+called `Option::unwrap()` on a `None` value
+
+thread 'death_tests::retail_infantry_death_composition_proof' (18502) panicked at crates/yr-app/src/death_tests.rs:12:72:
+called `Result::unwrap()` on an `Err` value: "EB1.MMX: No such file or directory (os error 2)"
+test missile_tests::retail_line_trails_follow_actual_flight_and_restart_after_load ... FAILED
+
+thread 'combat_depth_tests::retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights' (18501) panicked at crates/yr-app/src/combat_depth_tests.rs:12:72:
+called `Result::unwrap()` on an `Err` value: "EB1.MMX: No such file or directory (os error 2)"
+test missile_tests::retail_animated_projectile_cycles_and_rebuilds_after_load ... FAILED
+test death_tests::retail_infantry_death_composition_proof ... FAILED
+test combat_depth_tests::retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights ... FAILED
+
+thread 'missile_tests::retail_projectile_trailers_follow_flight_and_rebuild_after_load' (18506) panicked at crates/yr-app/src/missile_tests.rs:176:85:
+called `Option::unwrap()` on a `None` value
+
+thread 'missile_tests::retail_missiles_draw_from_saved_motion_after_shooter_loss' (18505) panicked at crates/yr-app/src/missile_tests.rs:176:85:
+called `Option::unwrap()` on a `None` value
+test missile_tests::retail_projectile_trailers_follow_flight_and_rebuild_after_load ... FAILED
+test missile_tests::retail_missiles_draw_from_saved_motion_after_shooter_loss ... FAILED
+
+thread 'render_tests::retail_native_detail_and_event_effect_proof' (18507) panicked at crates/yr-app/src/main.rs:2361:84:
+called `Result::unwrap()` on an `Err` value: "EB1.MMX: No such file or directory (os error 2)"
+
+thread 'smoke_tests::retail_damage_smoke_follows_health_movement_and_shared_composition' (18508) panicked at crates/yr-app/src/smoke_tests.rs:11:72:
+called `Result::unwrap()` on an `Err` value: "EB1.MMX: No such file or directory (os error 2)"
+test render_tests::retail_native_detail_and_event_effect_proof ... FAILED
+test smoke_tests::retail_damage_smoke_follows_health_movement_and_shared_composition ... FAILED
+
+failures:
+
+failures:
+    combat_depth_tests::retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights
+    death_tests::retail_infantry_death_composition_proof
+    missile_tests::retail_animated_projectile_cycles_and_rebuilds_after_load
+    missile_tests::retail_line_trails_follow_actual_flight_and_restart_after_load
+    missile_tests::retail_missiles_draw_from_saved_motion_after_shooter_loss
+    missile_tests::retail_projectile_trailers_follow_flight_and_rebuild_after_load
+    render_tests::retail_native_detail_and_event_effect_proof
+    smoke_tests::retail_damage_smoke_follows_health_movement_and_shared_composition
+
+test result: FAILED. 0 passed; 8 failed; 0 ignored; 0 measured; 272 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Script done on 2026-12-03 12:32:41+00:00 [COMMAND_EXIT_CODE="101"]
