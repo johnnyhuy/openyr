@@ -903,3 +903,4 @@ mod menu_desktop_enter;
 mod late_modifiers;
 
 mod loading_pointer;
+mod stop_sound;

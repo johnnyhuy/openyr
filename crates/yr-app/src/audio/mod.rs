@@ -92,6 +92,10 @@ impl AudioScene {
         self.effect(tick, "MenuClick");
     }
 
+    pub fn stop_order(&mut self, tick: u64) {
+        self.audio_visual_effect(tick, "StopSound");
+    }
+
     fn effect(&mut self, tick: u64, name: &str) {
         if let Some(cue) = self.bank.cue(name, Bus::Effect) {
             self.emit(tick, cue);

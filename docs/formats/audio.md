@@ -213,6 +213,13 @@ saves. Each run exclusively claims a new child directory. These are offline
 shared-mixer captures, not physical CoreAudio output or original-game timing
 observations. Retail audio must stay outside Git.
 
+## Stop orders (#592)
+
+Retail `RULESMD.INI` sets `[AudioVisual] StopSound=CommandBar`.
+`SOUNDMD.INI` assigns it the sample `ucommand`. Pressing S plays the
+configured effect once for the selected group. A map can replace the
+sound or silence it with an empty value.
+
 ## Credit counter (#576)
 
 The retail `[AudioVisual] CreditTicks` pair lists the rising sound first and
