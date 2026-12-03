@@ -630,6 +630,13 @@ Seven app effect tests use the shared app test install lookup (#488).
 before any effect checks run. Missing required assets also fail. The default
 home install remains optional when the variable is unset.
 
+Eight native app compositor checks use the same configured install policy
+(#588). These cover native detail, foreground combat depth, infantry death,
+damage smoke and four missile/trail scenarios. A missing override stops them
+at the directory check. An empty configured directory reaches the fixture
+loaders and fails for missing assets. The usual source-pixel, saved-flight and
+encoded Session assertions run when the installation is present.
+
 Synthetic tests reject oversized canvases/counts, invalid ranges/rates,
 overflowing starts, invalid transparency and path-like image names. They
 check one-shot expiry at extreme ticks, supported CLI scales and alpha

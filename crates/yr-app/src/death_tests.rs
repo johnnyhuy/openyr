@@ -3,8 +3,7 @@ use super::*;
 /// Actual fatal shots feed the same clocks and compositor as the window.
 #[test]
 fn retail_infantry_death_composition_proof() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }

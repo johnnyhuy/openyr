@@ -2351,8 +2351,7 @@ mod render_tests {
 
     #[test]
     fn retail_native_detail_and_event_effect_proof() {
-        let dir = PathBuf::from(std::env::var("HOME").unwrap())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+        let dir = crate::menu_flow::retail_directory();
         if !dir.is_dir() {
             return;
         }

@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }

@@ -3,8 +3,7 @@ use super::*;
 /// Real fatal shots exercise world sorting, not just isolated sprite blits.
 #[test]
 fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }
