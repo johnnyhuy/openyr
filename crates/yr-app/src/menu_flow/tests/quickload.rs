@@ -76,9 +76,11 @@ fn retail_cancelled_or_failed_f9_load_resumes_the_running_match() {
     click(&mut app, Button::Accept);
     click(&mut app, Button::Back);
     finish_load(&mut app);
-    assert_eq!(app.menu.page, Page::Pause);
+    assert_eq!(app.menu.page, Page::Load);
+    assert_eq!(app.menu.selected, Some(0));
+    assert_eq!(app.menu.slots[0].path, checkpoint);
     assert!(std::fs::read(checkpoint).unwrap() == saved);
-    println!("F9 error Back resumed tick 2 with exact match and file bytes. Named Load cancellation returned to Pause.");
+    println!("F9 error Back resumed tick 2 with exact match and file bytes. Named Load cancellation retained its selected row.");
 }
 
 #[test]

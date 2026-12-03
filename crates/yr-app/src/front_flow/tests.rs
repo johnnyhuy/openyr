@@ -249,6 +249,10 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), initial_hash);
     proof(&app, "setup-invalid-save-preserves-match");
     click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Load);
+    assert_eq!(app.menu.selected, Some(index));
+    assert_eq!(app.menu.slots[index].path, bad_path);
+    click(&mut app, Button::Back);
     click(&mut app, Button::Abort);
     click(&mut app, Button::Restart);
     wait(&mut app);
@@ -633,7 +637,8 @@ fn retail_front_menu_restores_the_saved_map_instead_of_the_default() {
     assert_eq!(app.map_name, "XMP29U2.MAP");
     click(&mut app, Button::Back);
     wait(&mut app);
-    assert_eq!(app.menu.page, Page::Pause);
+    assert_eq!(app.menu.page, Page::Load);
+    assert_eq!(app.menu.slots[app.menu.selected.unwrap()].path, second_path);
     assert_eq!(app.map_name, "XMP29U2.MAP");
     assert_eq!(
         yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
