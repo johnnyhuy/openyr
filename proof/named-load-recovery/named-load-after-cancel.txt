@@ -1,6 +1,0 @@
-page=Load
-tick=2
-hash=80d68469ca91647c
-zoom=100
-muted=false
-pending=1
