@@ -1,5 +1,6 @@
-//! App-side atomic publication of already encoded save bytes.
+//! Disk access for saved matches.
 use std::ffi::OsStr;
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,11 +13,41 @@ pub(super) enum Publish {
     Replace,
 }
 
+pub(super) fn open(path: &Path) -> Result<File, String> {
+    require_regular(path, std::fs::metadata(path))?;
+    open_checked(path)
+}
+
+fn open_checked(path: &Path) -> Result<File, String> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO can replace the path after the metadata check.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options
+        .open(path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    require_regular(path, file.metadata())?;
+    Ok(file)
+}
+
+fn require_regular(path: &Path, metadata: std::io::Result<Metadata>) -> Result<(), String> {
+    let metadata = metadata.map_err(|e| format!("cannot inspect {}: {e}", path.display()))?;
+    if metadata.is_file() {
+        Ok(())
+    } else {
+        Err(format!("Save must be a regular file: {}", path.display()))
+    }
+}
+
 fn temporary(
     parent: &Path,
     destination: &OsStr,
     next: &AtomicU64,
-) -> std::io::Result<(PathBuf, std::fs::File)> {
+) -> std::io::Result<(PathBuf, File)> {
     for _ in 0..TEMP_ATTEMPTS {
         let serial = next.fetch_add(1, Ordering::Relaxed);
         // Keep the sibling name short even when the destination reaches NAME_MAX.
@@ -27,11 +58,7 @@ fn temporary(
         if path.file_name() == Some(destination) {
             continue;
         }
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),

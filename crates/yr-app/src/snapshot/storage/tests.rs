@@ -23,6 +23,47 @@ impl Drop for Scratch {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn save_read_accepts_regular_links_and_rejects_special_files() {
+    use std::io::Read;
+    use std::os::unix::fs::symlink;
+    use std::process::Command;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let dir = Scratch::new();
+    let regular = dir.0.join("regular.oyrsave");
+    let link = dir.0.join("linked.oyrsave");
+    let fifo = dir.0.join("pipe.oyrsave");
+    std::fs::write(&regular, b"saved bytes").unwrap();
+    symlink(&regular, &link).unwrap();
+    let mut bytes = Vec::new();
+    open(&link).unwrap().read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"saved bytes");
+    assert!(Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    assert!(open(&dir.0).unwrap_err().contains("regular file"));
+
+    let (sender, receiver) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        // Open directly after replacing a regular symlink target to exercise
+        // the handle check as if the path metadata had become stale.
+        assert!(std::fs::metadata(&link).unwrap().is_file());
+        std::fs::rename(fifo, regular).unwrap();
+        let _ = sender.send((open(&link), open_checked(&link)));
+    });
+    let (path_result, handle_result) = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("save open stalled after a regular target became a FIFO");
+    worker.join().unwrap();
+    assert!(path_result.unwrap_err().contains("regular file"));
+    assert!(handle_result.unwrap_err().contains("regular file"));
+}
+
 fn roundtrip(name: OsString) {
     let dir = Scratch::new();
     let path = dir.0.join(&name);

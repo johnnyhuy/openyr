@@ -6,6 +6,65 @@ fn press_key(app: &mut App, code: KeyCode) {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn retail_nonregular_f9_load_releases_the_worker_for_named_retry() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let scratch = Scratch::new();
+    let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
+    app.session = Some(app.load_session().unwrap());
+    let assets = yr_assets::AssetFs::open(&dir).unwrap();
+    app.menu_art = yr_app::menu::Art::load(&assets);
+    app.pointer.focused = true;
+
+    let checkpoint = scratch.0.join("Checkpoint.oyrsave");
+    let session = app.session.as_ref().unwrap();
+    let saved = yr_app::snapshot::encode(session).unwrap();
+    std::fs::write(&checkpoint, &saved).unwrap();
+    let step = session.match_config.speed.tick();
+    assert!(app.advance_clock(app.last_tick + step));
+    let active = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    assert!(active != saved);
+
+    let fifo = scratch.0.join("Unavailable.oyrsave");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    app.save_path = fifo.clone();
+    press_key(&mut app, KeyCode::F9);
+    click(&mut app, Button::Accept);
+    finish_load(&mut app);
+    assert!(matches!(&app.menu.page, Page::Message { text, back }
+        if text.contains("regular file") && **back == Page::Closed));
+    assert_eq!(app.save_path, fifo);
+    assert!(yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == active);
+    assert!(std::fs::read(&checkpoint).unwrap() == saved);
+    proof(&app, "nonregular-f9-error");
+
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Closed);
+    app.open_menu(Page::Pause);
+    click(&mut app, Button::Load);
+    press_key(&mut app, KeyCode::Home);
+    click(&mut app, Button::Load);
+    assert_eq!(
+        app.menu.page,
+        Page::Confirm(Intent::Load(checkpoint.clone()))
+    );
+    click(&mut app, Button::Accept);
+    finish_load(&mut app);
+    assert_eq!(app.menu.page, Page::Closed);
+    assert_eq!(app.save_path, checkpoint);
+    assert!(yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == saved);
+    assert!(std::fs::read(&checkpoint).unwrap() == saved);
+    proof(&app, "nonregular-f9-retry");
+}
+
 #[test]
 fn retail_cancelled_or_failed_f9_load_resumes_the_running_match() {
     let dir = retail_directory();
