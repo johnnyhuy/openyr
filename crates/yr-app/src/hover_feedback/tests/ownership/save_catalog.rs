@@ -63,6 +63,102 @@ fn quicksave_refresh_requires_a_new_saved_match_selection() {
 }
 
 #[test]
+fn failed_quicksave_refreshes_the_save_editor_catalog() {
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for unavailable in [false, true] {
+            let (mut app, own, _) = scene(size);
+            let directory = PreferenceDirectory::new();
+            let folder = directory.0.join("saves");
+            std::fs::create_dir(&folder).unwrap();
+            let quicksave = folder.join("quicksave.oyrsave");
+            let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            app.save_path = quicksave.clone();
+            for index in 0..11 {
+                std::fs::write(folder.join(format!("slot-{index:02}.oyrsave")), &saved).unwrap();
+            }
+            press_key(&mut app, KeyCode::Escape);
+            press_key(&mut app, KeyCode::Tab);
+            press_key(&mut app, KeyCode::Enter);
+            assert_eq!(app.menu.page, Page::Load);
+            press_key(&mut app, KeyCode::End);
+            let stale = folder.join("slot-10.oyrsave");
+            assert_eq!((app.menu.selected, app.menu.scroll), (Some(10), 1));
+            assert_eq!(app.menu.slots[10].path, stale);
+            press_key(&mut app, KeyCode::Escape);
+            press_key(&mut app, KeyCode::Escape);
+            assert_eq!(app.menu.page, Page::Closed);
+
+            let preserved = folder.join("former-slot.backup");
+            std::fs::rename(&stale, &preserved).unwrap();
+            let fresh = folder.join("A fresh.oyrsave");
+            std::fs::write(&fresh, &saved).unwrap();
+            std::fs::create_dir(&quicksave).unwrap();
+            std::fs::write(quicksave.join("keep"), b"protected destination").unwrap();
+            let backup = directory.0.join("original-saves");
+            if unavailable {
+                std::fs::rename(&folder, &backup).unwrap();
+                std::fs::write(&folder, b"protected folder marker").unwrap();
+            }
+
+            let queued = Command::Stop { id: own };
+            app.pending.push(queued);
+            let expected =
+                yr_app::snapshot::save(app.session.as_ref().unwrap(), &quicksave).unwrap_err();
+            press_key(&mut app, KeyCode::F5);
+            assert!(matches!(&app.menu.page, Page::Message { text, back }
+                if text == &expected && **back == Page::Save));
+            assert!(!app.advance_clock(app.last_tick + Duration::from_secs(60)));
+            if size == (640, 480) && !unavailable {
+                proof(&app, "01-quicksave-error");
+            }
+            press_key(&mut app, KeyCode::Escape);
+            assert_eq!(app.menu.page, Page::Save);
+            if size == (640, 480) && !unavailable {
+                proof(&app, "02-save-editor-recovery");
+            }
+            println!("Save recovery at {size:?}, unavailable={unavailable}: rows={}, selected={:?}, scroll={}",
+                app.menu.slots.len(), app.menu.selected, app.menu.scroll);
+            assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+            if unavailable {
+                assert!(app.menu.slots.is_empty());
+                assert_eq!(std::fs::read(&folder).unwrap(), b"protected folder marker");
+                std::fs::remove_file(&folder).unwrap();
+                std::fs::rename(&backup, &folder).unwrap();
+            } else {
+                assert_eq!(app.menu.slots.len(), 11);
+                assert_eq!(app.menu.slots[0].path, fresh);
+                assert!(!app.menu.slots.iter().any(|slot| slot.path == stale));
+                let layout = yr_app::menu::Layout::for_state(&app.menu, size.0, size.1);
+                app.pointer_moved((
+                    layout.origin.0 + 60.0 * layout.scale,
+                    layout.origin.1 + 160.0 * layout.scale,
+                ));
+                click(&mut app);
+                press_key(&mut app, KeyCode::Enter);
+                assert_eq!(app.menu.page, Page::Confirm(Intent::Save(fresh.clone())));
+                if size == (640, 480) {
+                    proof(&app, "03-fresh-overwrite-target");
+                }
+                press_key(&mut app, KeyCode::Escape);
+            }
+            assert_eq!(app.save_path, quicksave);
+            assert_eq!(app.pending, [queued]);
+            assert_eq!(app.selected, [own].into());
+            assert_eq!(
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                saved
+            );
+            assert_eq!(std::fs::read(&preserved).unwrap(), saved);
+            assert_eq!(std::fs::read(&fresh).unwrap(), saved);
+            assert_eq!(
+                std::fs::read(quicksave.join("keep")).unwrap(),
+                b"protected destination"
+            );
+        }
+    }
+}
+
+#[test]
 fn save_catalog_keeps_a_new_named_save_reachable_after_sixty_four_slots() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         let (mut app, _, _) = scene(size);
