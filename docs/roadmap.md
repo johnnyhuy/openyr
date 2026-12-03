@@ -225,6 +225,10 @@ Johnny on 2026-10-31.
       Effect anchors, shot provenance, smoke and trail bounds, and unchanged
       save assertions run with `OPENYR_GAMEDIR`. Invalid overrides fail and the
       home fallback remains optional (`docs/formats/effects.md`).
+- [x] Use configured retail data for eight native app combat compositor tests
+      (#588, #102). Native detail, foreground depth, infantry death, smoke and
+      missile/trail checks reject missing and incomplete overrides. The home
+      install remains optional (`docs/formats/effects.md`).
 - [x] Initial damaged-vehicle smoke (#405, #102): explicit retail damage
       systems resolve bounded particle frames and translucency. Exact health
       gates, fixed-world puffs, emission/expiry caps, native composition and
