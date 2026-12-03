@@ -297,6 +297,15 @@ OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-rules --test retail --locked -- --n
 cargo run --release -- <gamedir> EB1.MMX --frames <dir> 300 600 --ticks 700
 ```
 
+## Radar power transitions (#581)
+
+Retail `RULESMD.INI` assigns `RadarOn` and `RadarOff` in `[AudioVisual]`.
+In `SOUNDMD.INI` those events play `uradaron` at 55 percent and `uradarof`
+at 70 percent. OpenYR submits the configured effect on the tick the local
+radar panel starts opening or closing, including a reversal during animation.
+A new audio scene takes its initial state from the sidebar, so opening a
+checkpoint with powered radar does not replay the activation.
+
 ## Simultaneous sound effects (#496)
 
 The retail `soundmd.ini` header defines `Limit` as the maximum number of

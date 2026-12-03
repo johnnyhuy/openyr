@@ -236,6 +236,10 @@ impl Radar {
         self.clock.reset(sim.tick(), self.available(sim, kinds));
     }
 
+    pub(crate) fn enabled(&self) -> bool {
+        self.clock.enabled
+    }
+
     pub fn ready(&self) -> bool {
         self.clock.ready() && self.terrain.width > 0
     }

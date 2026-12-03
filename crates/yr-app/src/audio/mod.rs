@@ -49,6 +49,7 @@ pub struct AudioScene {
     cooldowns: BTreeMap<String, u64>,
     next_base_warning: u64,
     credits: i64,
+    radar_enabled: bool,
     low_power: bool,
     production_shortfall: bool,
     outcome: Outcome,
@@ -77,6 +78,7 @@ impl AudioScene {
             output,
         )?;
         scene.credits = session.sim.credits();
+        scene.radar_enabled = session.radar.enabled();
         scene.remember(session);
         if let Some(theme) = scene.bank.theme() {
             scene.emit(session.sim.tick(), theme);
@@ -139,6 +141,7 @@ impl AudioScene {
             cooldowns: BTreeMap::new(),
             next_base_warning: 0,
             credits: 0,
+            radar_enabled: false,
             low_power: false,
             production_shortfall: false,
             outcome: Outcome::Ongoing,
@@ -330,6 +333,11 @@ impl AudioScene {
             }
         }
         self.update_credits(tick, session.sim.credits());
+        let radar_enabled = session.radar.enabled();
+        if radar_enabled != self.radar_enabled {
+            self.audio_visual_effect(tick, if radar_enabled { "RadarOn" } else { "RadarOff" });
+            self.radar_enabled = radar_enabled;
+        }
         let low_power = session.sim.low_power();
         if low_power && !self.low_power {
             self.event(tick, "EVA_LowPower", Bus::Eva, 60);
