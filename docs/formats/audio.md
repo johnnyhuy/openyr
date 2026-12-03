@@ -213,6 +213,18 @@ saves. Each run exclusively claims a new child directory. These are offline
 shared-mixer captures, not physical CoreAudio output or original-game timing
 observations. Retail audio must stay outside Git.
 
+## Credit counter (#576)
+
+The retail `[AudioVisual] CreditTicks` pair lists the rising sound first and
+the falling sound second. `SOUNDMD.INI` assigns `CreditUp` the sample
+`ucredup` at 20 percent volume and `CreditDown` the sample `ucreddn`
+at 30 percent. Both have a one-voice limit.
+
+OpenYR takes the initial sidebar balance from the fresh or restored match.
+After each tick it submits one effect for the net change in local credits.
+An unchanged balance or an empty entry for that direction stays silent.
+The original counter's playback cadence remains unmeasured.
+
 ## Production payment warnings (#522)
 
 EVA announces `EVA_InsufficientFunds` when a player factory first fails

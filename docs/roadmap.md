@@ -747,6 +747,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio, pitch variation and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Play the configured credit counter sounds when the local sidebar
+      balance rises or falls (#576).
 - [x] Play the retail crumble sound when a destroyed building has no
       type-specific death sound (#572).
 - [x] Play the configured repair sound when a player building reaches full
