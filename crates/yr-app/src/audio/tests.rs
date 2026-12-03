@@ -551,3 +551,116 @@ fn retail_credit_ticks_follow_only_the_local_balance() {
         ]
     );
 }
+
+#[test]
+fn retail_radar_sounds_follow_local_power_and_skip_restored_state() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
+    session.sim.set_ai(None);
+    let slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "AMRADR")
+        .unwrap();
+    session.step(&[session.produce(slot).unwrap()]);
+    while session.ready_structure().is_none() {
+        session.step(&[]);
+        assert!(session.sim.tick() < 2000);
+    }
+    assert_eq!(session.ready_structure(), Some(slot));
+    if dir.1 {
+        snapshot::save(&session, &dir.0.join("ready.oyrsave")).unwrap();
+    }
+    let grid = session.sim.terrain().unwrap();
+    let spot = (0..grid.height())
+        .find_map(|y| {
+            (0..grid.width())
+                .map(|x| grid.cell_at_local(x, y))
+                .find(|&cell| session.can_place(slot, cell))
+        })
+        .unwrap();
+    let capture = |session: &Session| {
+        AudioScene::capture(gamedir, "EB1.MMX", session, dir.0.to_str().unwrap()).unwrap()
+    };
+    let radar_cues = || {
+        std::fs::read_to_string(dir.0.join("audio-cues.tsv"))
+            .unwrap()
+            .lines()
+            .filter(|line| {
+                ["RadarOn", "RadarOff", "MenuClick"].contains(&line.split('\t').nth(2).unwrap())
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let step = |session: &mut Session, audio: &mut AudioScene, commands: &[Command]| {
+        session.step(commands);
+        let events = session.sim.drain_events();
+        audio.update(session, &events);
+    };
+
+    let mut audio = capture(&session);
+    let placement = session.place(slot, spot).unwrap();
+    step(&mut session, &mut audio, &[placement]);
+    let tick = session.sim.tick();
+    step(&mut session, &mut audio, &[]);
+    audio.finish().unwrap();
+    assert_eq!(radar_cues(), [format!("{tick}\tEffect\tRadarOn\turadaron")]);
+
+    let path = dir.0.join("powered.oyrsave");
+    snapshot::save(&session, &path).unwrap();
+    let mut session = snapshot::load(gamedir, "EB1.MMX", &path).unwrap();
+    let mut audio = capture(&session);
+    let start = session.sim.tick();
+    step(&mut session, &mut audio, &[]);
+    let plant = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && b.power > 0)
+        .unwrap()
+        .clone();
+    let restore_plant = |x, owner| Command::PlaceBuilding {
+        kind: plant.kind,
+        x,
+        y: plant.cell.1,
+        w: plant.size.0,
+        h: plant.size.1,
+        hp: plant.max_hp,
+        armor: plant.armor,
+        power: plant.power,
+        owner,
+        role: plant.role,
+    };
+    step(
+        &mut session,
+        &mut audio,
+        &[Command::Destroy { id: plant.id }],
+    );
+    step(
+        &mut session,
+        &mut audio,
+        &[restore_plant(spot.0 + 8, yr_sim::OWNER_ENEMY)],
+    );
+    audio.bank.rules.merge_from(&yr_formats::IniFile::parse(
+        "[AudioVisual]\nRadarOn=MenuClick\n",
+    ));
+    step(
+        &mut session,
+        &mut audio,
+        &[restore_plant(plant.cell.0, OWNER_PLAYER)],
+    );
+    step(&mut session, &mut audio, &[]);
+    audio.finish().unwrap();
+    assert_eq!(
+        radar_cues(),
+        [
+            format!("{}\tEffect\tRadarOff\turadarof", start + 2),
+            format!("{}\tEffect\tMenuClick\tumenucl1", start + 4)
+        ]
+    );
+}
