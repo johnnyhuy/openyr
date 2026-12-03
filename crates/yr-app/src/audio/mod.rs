@@ -329,7 +329,7 @@ impl AudioScene {
                     if self
                         .entities
                         .get(&id)
-                        .is_some_and(|e| e.owner == OWNER_PLAYER)
+                        .is_some_and(|e| e.owner == OWNER_PLAYER && !e.is_building)
                     {
                         self.event(tick, "EVA_UnitLost", Bus::Eva, 60);
                     }

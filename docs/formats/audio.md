@@ -254,6 +254,14 @@ also triggers the warning. Unit hits, hits on other owners' structures and
 zero-damage impacts stay quiet. Further hits on any local structure stay quiet until 60 ticks (four seconds)
 have passed since the previous hit. Original warning timing remains unmeasured.
 
+## Unit loss announcements (#598)
+
+Retail `EVAMD.INI` gives `EVA_UnitLost` the text "Unit lost." and the
+samples `ceva064` (Allied) and `csof064` (Soviet). OpenYR queues this line
+when a local unit dies. Losing a structure plays its death effect and leaves
+the speech cooldown available for the next unit casualty. Local unit losses
+within 60 ticks still share one announcement.
+
 ## Building repair completion (#567)
 
 Retail `RULESMD.INI` sets `[AudioVisual] BuildingRepairedSound=BuildingRepaired`.

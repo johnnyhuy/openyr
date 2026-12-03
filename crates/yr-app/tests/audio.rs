@@ -214,6 +214,29 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
         ],
     );
     assert_eq!(session.sim.state_hash(), before);
+    // A lost power plant and an enemy casualty must leave the local unit warning available.
+    let plant = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && b.power > 0)
+        .unwrap()
+        .id;
+    let enemy = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == yr_sim::OWNER_ENEMY)
+        .unwrap()
+        .id;
+    session.step(&[
+        Command::Destroy { id: plant },
+        Command::Destroy { id: enemy },
+    ]);
+    let plant_tick = session.sim.tick();
+    let events = session.sim.drain_events();
+    audio.update(&session, &events);
+
     // Both death sounds resolve from the last known types after removal.
     session.step(&[
         Command::Destroy { id: gi },
@@ -246,6 +269,8 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
         (shot_tick, "Effect", "GIAttack", 2),
         (shot_tick, "Effect", "PlaceBuilding", 2),
         (shot_tick, "Effect", "BuildingRepaired", 2),
+        (plant_tick, "Effect", "PowerPlantDie", 1),
+        (plant_tick, "Eva", "EVA_UnitLost", 0),
         (death_tick, "Effect", "GIDie", 2),
         (shot_tick, "Eva", "EVA_UnitReady", 1),
         (death_tick, "Eva", "EVA_UnitLost", 1),
@@ -259,7 +284,7 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
     }
     let bytes = std::fs::read(out.join("audio.wav")).unwrap();
     let pcm = yr_formats::audio::decode_wav(&bytes).unwrap();
-    assert_eq!(pcm.samples.len(), 44100 / 15 * 2 * 3);
+    assert_eq!(pcm.samples.len(), 44100 / 15 * 2 * 4);
     assert!(pcm.samples.iter().any(|&s| s != 0));
     std::fs::remove_dir_all(out).unwrap();
 }
