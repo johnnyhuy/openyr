@@ -393,6 +393,10 @@ Johnny on 2026-10-31.
 - [x] Use the configured install in all 11 effects unit checks (#478).
       Source-frame and cache checks run with `OPENYR_GAMEDIR`. An invalid
       override fails. The default home install is optional.
+- [x] Use the configured install in six projectile renderer checks (#590,
+      #102). Source-frame, palette and cache tests honor `OPENYR_GAMEDIR`.
+      Missing and incomplete overrides fail and the home fallback remains
+      optional (`docs/formats/effects.md`).
 - [x] Building active/production overlays and damaged variants from retail
       art, refinery/war-factory bibs below live objects, unioned ground
       shadows and foundation-based adjacent-structure ordering (#6).

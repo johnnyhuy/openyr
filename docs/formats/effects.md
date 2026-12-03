@@ -637,6 +637,13 @@ at the directory check. An empty configured directory reaches the fixture
 loaders and fails for missing assets. The usual source-pixel, saved-flight and
 encoded Session assertions run when the installation is present.
 
+The six renderer projectile checks use the strict renderer test install lookup
+(#590). Static, directional, animated and voxel bodies, line-trail colors
+and trailer frames run from `OPENYR_GAMEDIR` when set. A missing directory
+fails at lookup, while an empty configured directory fails when loading the
+required art. The standard home install remains optional when the variable
+is unset.
+
 Synthetic tests reject oversized canvases/counts, invalid ranges/rates,
 overflowing starts, invalid transparency and path-like image names. They
 check one-shot expiry at extreme ticks, supported CLI scales and alpha

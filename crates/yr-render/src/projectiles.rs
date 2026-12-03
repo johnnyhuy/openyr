@@ -351,6 +351,7 @@ mod cache_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retail_support::install_dir;
 
     fn after_missing_sources(
         fs: &AssetFs,
@@ -487,11 +488,9 @@ mod tests {
 
     #[test]
     fn retail_directional_bodies_match_all_source_frames_with_bounded_caches() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let ini = |name| IniFile::parse(&String::from_utf8_lossy(fs.read(name).unwrap()));
         let art = ini("ARTMD.INI");
@@ -545,11 +544,9 @@ mod tests {
 
     #[test]
     fn retail_cannon_body_matches_every_source_pixel_and_does_not_guess_invisible_art() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let ini = |name| IniFile::parse(&String::from_utf8_lossy(fs.read(name).unwrap()));
         let art = ini("ARTMD.INI");
@@ -646,11 +643,9 @@ mod tests {
 
     #[test]
     fn retail_voxel_bodies_match_independent_models_at_every_octant() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let ini = |name| IniFile::parse(&String::from_utf8_lossy(fs.read(name).unwrap()));
         let art = ini("ARTMD.INI");
@@ -701,11 +696,9 @@ mod tests {
 
     #[test]
     fn retail_animated_bodies_match_every_source_frame_and_cycle_by_tick() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let ini = |name| IniFile::parse(&String::from_utf8_lossy(fs.read(name).unwrap()));
         let art = ini("ARTMD.INI");
@@ -818,6 +811,7 @@ mod tests {
 #[cfg(test)]
 mod trail_tests {
     use super::*;
+    use crate::retail_support::install_dir;
 
     #[test]
     fn explicit_trail_settings_are_bounded_and_fade_without_overflow() {
@@ -856,11 +850,9 @@ mod trail_tests {
 
     #[test]
     fn retail_missile_trail_colors_come_from_the_fired_weapon() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let ini = |name| IniFile::parse(&String::from_utf8_lossy(fs.read(name).unwrap()));
         let art = ini("ARTMD.INI");
@@ -888,6 +880,7 @@ mod trail_tests {
 #[cfg(test)]
 mod trailer_tests {
     use super::*;
+    use crate::retail_support::install_dir;
 
     #[test]
     fn projectile_trailer_settings_reject_hostile_names_and_intervals() {
@@ -922,11 +915,9 @@ mod trailer_tests {
 
     #[test]
     fn retail_projectile_trailers_resolve_explicit_art_and_match_every_source_frame() {
-        let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-            .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-        if !dir.is_dir() {
+        let Some(dir) = install_dir() else {
             return;
-        }
+        };
         let fs = AssetFs::open(&dir).unwrap();
         let ini = |name| IniFile::parse(&String::from_utf8_lossy(fs.read(name).unwrap()));
         let art = ini("ARTMD.INI");
