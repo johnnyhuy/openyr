@@ -82,6 +82,10 @@ the player dismisses its diagnostic.
 An accepted F9 quick-load resumes the active match on Cancel (#561). A load
 failure keeps that match paused until the player dismisses the diagnostic.
 The resumed clock drops time spent loading or reading the error.
+A named Load confirmed from the saved-match list returns to that list on
+cancellation or after dismissing a failure (#574). The selected path and
+scroll position remain available for retry in either skin. The in-match
+clock stays paused while the list is visible.
 
 One local progress row represents this process preparing the match for both
 participants. A computer opponent does not have an independent loading client.
