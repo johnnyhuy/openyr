@@ -87,39 +87,41 @@ impl App {
         self.menu.zoom = (self.view.zoom * 100.0).round().clamp(25.0, 400.0) as u16;
         let save_list = matches!(page, Page::Save | Page::Load | Page::Delete);
         if save_list || matches!(page, Page::Main | Page::Pause) {
-            if self.menu.save_slot_path.take().is_some() {
-                self.menu.name.clear();
-            }
-            self.menu.slots.clear();
-            self.menu.selected = None;
-            self.menu.scroll = 0;
-            if save_list {
-                match yr_app::menu::slots(self.save_directory()) {
-                    Ok(slots) => self.menu.slots = slots,
-                    Err(e) => {
-                        self.menu.message(
-                            e,
-                            if self.menu.front {
-                                Page::SinglePlayer
-                            } else {
-                                Page::Pause
-                            },
-                        );
-                        self.reset_menu_clock();
-                        return;
-                    }
-                }
-            }
-            if self.menu.name.is_empty() {
-                self.menu.name = format!(
-                    "Match {}",
-                    self.session.as_ref().map_or(0, |s| s.sim.tick())
+            if let Err(error) = self.prepare_save_menu(save_list) {
+                self.menu.message(
+                    error,
+                    if self.menu.front {
+                        Page::SinglePlayer
+                    } else {
+                        Page::Pause
+                    },
                 );
+                self.reset_menu_clock();
+                return;
             }
         }
         self.menu.set(page);
         self.reset_menu_clock();
     }
+    fn prepare_save_menu(&mut self, read_catalog: bool) -> Result<(), String> {
+        if self.menu.save_slot_path.take().is_some() {
+            self.menu.name.clear();
+        }
+        self.menu.slots.clear();
+        self.menu.selected = None;
+        self.menu.scroll = 0;
+        if read_catalog {
+            self.menu.slots = yr_app::menu::slots(self.save_directory())?;
+        }
+        if self.menu.name.is_empty() {
+            self.menu.name = format!(
+                "Match {}",
+                self.session.as_ref().map_or(0, |s| s.sim.tick())
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn advance_clock(&mut self, now: Instant) -> bool {
         if self.menu.visible() || self.session.is_none() {
             self.last_tick = now;
@@ -584,7 +586,14 @@ impl App {
                 self.menu.scroll = 0;
                 self.menu.message("Match saved".into(), Page::Pause);
             }
-            Err(e) => self.menu.message(e, Page::Save),
+            Err(error) => {
+                if !self.menu.visible() {
+                    // F5 enters Save through this message. Keep the write error if
+                    // the folder also prevents reading its catalog.
+                    let _ = self.prepare_save_menu(true);
+                }
+                self.menu.message(error, Page::Save);
+            }
         }
         self.clear_menu_input();
         self.reset_menu_clock();

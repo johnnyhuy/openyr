@@ -995,6 +995,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The refreshed list starts at the top and Load requires a deliberate
       selection before opening confirmation. F5 checks at three sizes verify
       the exact target and preserve saved bytes (`docs/formats/menus.md`).
+- [x] Refresh the Save catalog after a failed F5 (#584, #96). The write
+      diagnostic opens a fresh editor on dismissal. Authored checks cover an
+      unreadable folder, exact overwrite targets, protected files and unchanged
+      Session bytes (`docs/formats/menus.md`).
 - [x] Clear cached saved-match rows after a failed catalog read (#541, #96).
       Front and pause recovery discard old rows, selection and scroll. A
       readable folder repopulates the list and Load requires a fresh selection

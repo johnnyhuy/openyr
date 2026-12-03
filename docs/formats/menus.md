@@ -108,6 +108,12 @@ failed save retains its previous quicksave target. Dismissing the result cannot
 reactivate a mode or turn an earlier button release into a new order. This is
 native modal-isolation behavior, not a claim about original-game shortcuts.
 
+A failed F5 prepares the current Save catalog before showing the write error
+(#584). Back opens the refreshed editor at the top with no selected row.
+If the folder also cannot be read, the editor opens with an empty catalog
+and the diagnostic still reports the write failure. A failed named save
+retains its existing editor recovery.
+
 A successful save clears the saved-match selection and resets list scrolling
 after refreshing the catalog (#474). A previous row can move when the quicksave
 first appears in the sorted list. Returning from the success message requires
