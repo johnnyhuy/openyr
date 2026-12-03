@@ -68,6 +68,9 @@ It makes a controlled half-health GAPOWR snapshot, verifies retail recipes,
 stalls at zero credits, repairs to full, resumes an active job from a save
 with identical hashes, then sells the plant. Optional proof saves and UI
 images are written outside the repository using `OPENYR_SERVICES_PROOF`.
+The test uses the configured `OPENYR_GAMEDIR` install (#594). An invalid
+or incomplete override fails, and the home install remains optional when
+no override is set.
 
 ## Fidelity still to measure
 

@@ -537,6 +537,11 @@ Johnny on 2026-10-31.
       controlled retail damage/stall/repair/sale are checked
       (`docs/formats/structure-services.md`). Original rounding/timing,
       cursor/wrench art, deconstruction and survivors remain unverified.
+- [x] Use configured retail data for app terrain and structure-service
+      integration tests (#594, #86, #97). The three checks share the EB1
+      integration lookup, reject missing and incomplete overrides and keep
+      the optional home fallback (`docs/formats/map.md`,
+      `docs/formats/structure-services.md`).
 - [x] Allied power meter (#92): retail red/yellow/green pips show current
       player output, consumption and spare power. A demand tick shows
       shortages even at zero output; hover gives exact totals. Placement,

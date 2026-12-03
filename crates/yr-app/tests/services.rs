@@ -9,14 +9,15 @@ use yr_app::{
 use yr_formats::{mix_id, MixArchive, Palette, ShpFile};
 use yr_sim::{Command, Sim, OWNER_PLAYER};
 
+mod retail_support;
+use retail_support::retail_directory;
+
 #[test]
 fn retail_controls_source_pixels_repair_stalls_sale_and_snapshot_resume() {
-    let dir = PathBuf::from(std::env::var("HOME").unwrap_or_default())
-        .join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
+    let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");
         return;
-    }
+    };
     let mut session = session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
     session.sim.set_ai(None);
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
