@@ -183,8 +183,7 @@ callbacks or offline render ticks (#472). At most 32 voices and 64 device
 commands are retained.
 Repeated EVA notifications have cooldowns to avoid a line for every casualty.
 The callback receives decoded PCM only; archive reads and decoding stay on
-the app thread. This is a first playback pass, without spatial attenuation,
-pitch variation (`FShift`), original sound priorities, or playlist controls.
+the app thread. Spatial attenuation and playlist controls remain open.
 
 `openyr <gamedir> EB1.MMX --frames <dir> 300 900 1500 1800` now writes
 `audio.wav` (44,100 Hz stereo PCM) and `audio-cues.tsv` beside the frames.
@@ -295,8 +294,8 @@ that percentage into the cue gain, so the offline mix and the device stream
 change together. Events that declare a volume keep it, and an event with no
 volume and no default keeps full gain.
 
-Spatial attenuation (`Range` and `MinVolume`), delivery type (`Type`) and
-pitch variation remain fidelity work.
+Spatial attenuation (`Range` and `MinVolume`) and delivery type (`Type`)
+remain fidelity work.
 
 The retail checks read `OPENYR_GAMEDIR` when it is set and report a missing
 explicit path instead of skipping. They assert the resolved retail gains for
@@ -339,6 +338,23 @@ The match submits each weapon report, death sound and placement sound in
 event order, including repeated effects on the same tick (#502). Unit
 responses and EVA announcements retain their own cooldowns. The offline
 cue log records submissions before the mixer applies limits.
+
+## Pitch variation (#604)
+
+Retail `SOUNDMD.INI` describes `FShift` as a percentage change from the
+recorded pitch. Both tank reports, `GrizzlyTankAttack` and `RhinoTankAttack`,
+specify -10 to +10. Their 22,050 Hz samples can therefore play from 19,845
+to 24,255 Hz. `DestroyerMoveStart` specifies -2 at both ends.
+`GIAttack` and the retail defaults omit the key.
+
+OpenYR converts the endpoints to the nearest whole hertz. A single value
+gives a fixed rate. Reversed bounds or rates outside the positive 32-bit
+range fall back to the configured default, then to the recorded rate.
+Each sound bank has its own seeded generator. For a varying range, each
+playable cue draws one whole-hertz rate between the endpoints, inclusive.
+The live and offline mixers use this rate for the lifetime of the voice.
+EVA and theme music use their recorded rates. The original game's choice
+of rate within the range has not been measured.
 
 ## Effect priority at the voice cap (#516)
 

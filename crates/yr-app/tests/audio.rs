@@ -68,6 +68,33 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
 }
 
 #[test]
+fn retail_tank_reports_vary_pitch_within_the_declared_range() {
+    let Some(dir) = retail() else { return };
+    let mut bank = SoundBank::new(
+        AssetFs::open(&dir).unwrap(),
+        "EB1.MMX",
+        yr_app::match_config::Side::Allied,
+    );
+    for name in ["GrizzlyTankAttack", "RhinoTankAttack"] {
+        let mut rates = std::collections::BTreeSet::new();
+        for _ in 0..12 {
+            let sound = bank.cue(name, Bus::Effect).unwrap().playback;
+            assert_eq!(sound.pcm.sample_rate, 22050);
+            assert!((19845..=24255).contains(&sound.playback_rate));
+            rates.insert(sound.playback_rate);
+        }
+        assert!(rates.len() > 1);
+        println!("{name} playback rates in Hz: {rates:?}");
+    }
+    for (name, bus) in [("GIAttack", Bus::Effect), ("EVA_Training", Bus::Eva)] {
+        let sound = bank.cue(name, bus).unwrap().playback;
+        assert_eq!(sound.playback_rate, sound.pcm.sample_rate);
+    }
+    let theme = bank.theme().unwrap().playback;
+    assert_eq!(theme.playback_rate, theme.pcm.sample_rate);
+}
+
+#[test]
 fn saturated_retail_mix_keeps_the_power_plant_and_sniper_effects() {
     let Some(dir) = retail() else { return };
     let mut bank = SoundBank::new(

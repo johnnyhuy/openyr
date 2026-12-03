@@ -761,10 +761,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Audio hookup (#17): retail theme loop, selection/order responses,
       weapon reports, death sounds and EVA notifications through CPAL/CoreAudio;
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
-      proof frames. Spatial audio, pitch variation and playlist controls remain
+      proof frames. Spatial audio and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
 - [x] Reserve the unit-loss announcement for local units. A destroyed
       structure keeps its death effect and leaves the next unit loss audible (#598).
+- [x] Vary sound playback speed within the retail `FShift` range (#604).
+      Live and recorded cues share the resampler and use an independent audio RNG.
 - [x] Play the configured Stop sound once when the player orders a unit or
       group to stop with S (#592).
 - [x] Announce a new local power outage once. Loading a match during an

@@ -340,6 +340,7 @@ mod tests {
 
     fn sound(bus: Bus) -> Playback {
         Playback {
+            playback_rate: 44100,
             bus,
             pcm: Arc::new(Pcm {
                 sample_rate: 44100,

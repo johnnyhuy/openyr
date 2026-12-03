@@ -34,6 +34,8 @@ pub struct EffectLimit {
 #[derive(Clone)]
 pub struct Playback {
     pub pcm: Arc<Pcm>,
+    /// Source frames consumed per second for this voice.
+    pub playback_rate: u32,
     pub bus: Bus,
     pub gain: f32,
     pub effect_priority: EffectPriority,
@@ -64,6 +66,7 @@ impl Mixer {
 
     pub fn play(&mut self, sound: Playback) {
         if !matches!(sound.pcm.channels, 1 | 2)
+            || sound.playback_rate == 0
             || sound.pcm.sample_rate == 0
             || sound.pcm.samples.is_empty()
             || !sound
@@ -151,7 +154,7 @@ impl Mixer {
                 let b = f32::from(pcm.samples[next * channels + c]);
                 *output += (a + (b - a) * fraction) / 32768.0 * level;
             }
-            v.phase += u64::from(pcm.sample_rate);
+            v.phase += u64::from(v.sound.playback_rate);
             if v.sound.bus == Bus::Music {
                 v.phase %= end;
             } else if v.sound.bus == Bus::Eva && v.phase >= end {
@@ -178,6 +181,7 @@ mod tests {
 
     fn sound(bus: Bus, rate: u32, channels: u16, samples: Vec<i16>) -> Playback {
         Playback {
+            playback_rate: rate,
             pcm: Arc::new(Pcm {
                 sample_rate: rate,
                 channels,
