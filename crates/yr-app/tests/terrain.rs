@@ -5,14 +5,16 @@ use yr_assets::{AssetFs, Theater};
 use yr_formats::MapFile;
 use yr_sim::terrain::Loco;
 
+mod retail_support;
+use retail_support::retail_directory;
+
 fn retail() -> Option<(PathBuf, AssetFs, MapFile)> {
-    let dir =
-        PathBuf::from(std::env::var_os("HOME")?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    if !dir.is_dir() {
-        return None;
-    }
+    let dir = retail_directory()?;
     let fs = AssetFs::open(&dir).unwrap();
-    let map = MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).unwrap();
+    let bytes = fs
+        .read("EB1.MMX")
+        .expect("retail install must contain EB1.MMX");
+    let map = MapFile::parse(&String::from_utf8_lossy(bytes)).unwrap();
     Some((dir, fs, map))
 }
 

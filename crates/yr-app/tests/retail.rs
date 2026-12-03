@@ -10,22 +10,8 @@ use yr_formats::{IniFile, MapFile};
 use yr_rules::Rules;
 use yr_sim::Command;
 
-/// Retail install from the configured directory, or the local home copy.
-/// An explicit path must never turn a missing install into a pass.
-fn retail_directory() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("OPENYR_GAMEDIR") {
-        let path = PathBuf::from(path);
-        assert!(
-            path.is_dir(),
-            "OPENYR_GAMEDIR is not a directory: {}",
-            path.display()
-        );
-        return Some(path);
-    }
-    let dir =
-        PathBuf::from(std::env::var("HOME").ok()?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-    dir.is_dir().then_some(dir)
-}
+mod retail_support;
+use retail_support::retail_directory;
 
 #[test]
 fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {

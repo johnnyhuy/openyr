@@ -305,6 +305,9 @@ The retail EB1 regression enumerates all grid coordinates, checks every
 traversable cell and setup entity against the authored records, checks
 placement rejection at missing origins and round-trips the sparse terrain.
 A separate retail-backed fixture compares a clear sentinel to explicit tile 0.
+Both app terrain checks honor `OPENYR_GAMEDIR` (#594). An invalid override
+fails and a configured directory without EB1.MMX fails during fixture setup.
+An unset override keeps the optional standard home install.
 `LocalSize` is projected radar/crop metadata, not an axis-aligned rectangle in
 these map-cell coordinates. This fix preserves authored tiles outside that
 crop. Blocking those additional border tiles needs controlled original-game
