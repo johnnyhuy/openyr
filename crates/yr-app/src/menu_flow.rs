@@ -476,7 +476,19 @@ impl App {
                     self.menu.set(Page::Confirm(Intent::Load(path)));
                 }
             }
-            Effect::Commit(Intent::Save(path)) => self.save_menu_path(path),
+            Effect::Commit(Intent::Save(path)) => {
+                if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+                    self.save_menu_path(path);
+                } else {
+                    // The catalog may have changed while the confirmation was open.
+                    let _ = self.prepare_save_menu(true);
+                    self.menu.name.clear();
+                    self.menu.message(
+                        "The overwrite target is no longer a regular file. Choose a save again or enter a new name.".into(),
+                        Page::Save,
+                    );
+                }
+            }
             Effect::Commit(Intent::Load(path) | Intent::QuickLoad(path)) => {
                 self.start_menu_load(Some(path));
             }

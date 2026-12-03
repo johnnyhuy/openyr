@@ -348,8 +348,13 @@ and no-follow regular-file metadata. A different regular file at the same
 path is still that selected path; this is not inode/content identity tracking.
 Missing, unlisted, outside or directory/symlink-replaced selected targets report recovery and clear the editor instead of falling back
 to a label-derived path. Typed names for existing regular files require
-confirmation. A new named save publishes only while its destination is free
-(#551). If an entry already occupies that name at publication, the app reports
+confirmation. Yes rechecks the confirmed path's regular-file metadata without
+following links before writing (#596). A missing or nonregular target opens an
+error and refreshes the Save editor with no selected slot or pending name.
+A regular target can be selected and confirmed again. This menu check covers
+changes while the dialog is open. The existing atomic write, F5 and CLI
+replacement behavior still apply. A new named save publishes only while its
+destination is free (#551). If an entry already occupies that name at publication, the app reports
 the error and keeps the editor name and active quicksave target. The user can
 retry or enter another name. A retry against a regular file asks for
 confirmation.

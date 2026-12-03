@@ -260,6 +260,107 @@ fn save_catalog_keeps_a_new_named_save_reachable_after_sixty_four_slots() {
 }
 
 #[test]
+fn confirmed_overwrite_rechecks_the_target_and_refreshes_save() {
+    let size = (640, 480);
+    for replacement in [
+        "missing",
+        "directory",
+        #[cfg(unix)]
+        "symlink",
+    ] {
+        let (mut app, own, _) = scene(size);
+        let directory = PreferenceDirectory::new();
+        let target = directory.0.join("Old match.oyrsave");
+        let protected = directory.0.join("quicksave.oyrsave");
+        std::fs::write(&target, b"old slot").unwrap();
+        std::fs::write(&protected, b"protected quicksave").unwrap();
+        app.save_path = protected.clone();
+        let queued = Command::Stop { id: own };
+        app.pending.push(queued);
+        let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+
+        app.open_menu(Page::Save);
+        let layout = yr_app::menu::Layout::for_state(&app.menu, size.0, size.1);
+        app.pointer_moved((layout.origin.0 + 60.0, layout.origin.1 + 160.0));
+        click(&mut app);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.page, Page::Confirm(Intent::Save(target.clone())));
+
+        std::fs::remove_file(&target).unwrap();
+        match replacement {
+            "directory" => {
+                std::fs::create_dir(&target).unwrap();
+                std::fs::write(target.join("keep"), b"directory contents").unwrap();
+            }
+            #[cfg(unix)]
+            "symlink" => std::os::unix::fs::symlink(&protected, &target).unwrap(),
+            _ => {}
+        }
+        press_key(&mut app, KeyCode::Enter);
+        println!(
+            "Overwrite after {replacement} replacement: {:?}",
+            app.menu.page
+        );
+        assert!(matches!(&app.menu.page, Page::Message { text, back }
+            if text.contains("no longer a regular file") && **back == Page::Save));
+        assert_eq!(app.save_path, protected);
+        assert_eq!(std::fs::read(&protected).unwrap(), b"protected quicksave");
+        match replacement {
+            "directory" => {
+                assert_eq!(
+                    std::fs::read(target.join("keep")).unwrap(),
+                    b"directory contents"
+                );
+                std::fs::remove_dir_all(&target).unwrap();
+            }
+            #[cfg(unix)]
+            "symlink" => {
+                assert_eq!(std::fs::read_link(&target).unwrap(), protected);
+                std::fs::remove_file(&target).unwrap();
+            }
+            _ => assert!(std::fs::symlink_metadata(&target).is_err()),
+        }
+        if replacement == "missing" {
+            proof(&app, "01-overwrite-target-error");
+        }
+        press_key(&mut app, KeyCode::Escape);
+        assert_eq!(app.menu.page, Page::Save);
+        assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+        assert!(app.menu.save_slot_path.is_none() && app.menu.name.is_empty());
+        assert_eq!(app.menu.slots.len(), 1);
+        assert_eq!(app.menu.slots[0].path, protected);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.page, Page::Save);
+        if replacement == "missing" {
+            proof(&app, "02-overwrite-catalog-recovery");
+        }
+
+        // Reopening Save reads the restored regular target and requires a fresh confirmation.
+        std::fs::write(&target, b"restored slot").unwrap();
+        app.open_menu(Page::Save);
+        app.pointer_moved((layout.origin.0 + 60.0, layout.origin.1 + 160.0));
+        click(&mut app);
+        press_key(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.page, Page::Confirm(Intent::Save(target.clone())));
+        assert_eq!(std::fs::read(&target).unwrap(), b"restored slot");
+        press_key(&mut app, KeyCode::Enter);
+        assert!(matches!(&app.menu.page, Page::Message { text, back }
+            if text == "Match saved" && **back == Page::Pause));
+        assert_eq!(app.save_path, target);
+        assert_eq!(std::fs::read(&target).unwrap(), saved);
+        assert_eq!(std::fs::read(&protected).unwrap(), b"protected quicksave");
+        assert_eq!(app.pending, [queued]);
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        if replacement == "missing" {
+            proof(&app, "03-overwrite-retry-succeeded");
+        }
+    }
+}
+
+#[test]
 fn save_catalog_retains_the_directory_scan_bound_and_no_follow_filtering() {
     let directory = PreferenceDirectory::new();
     // More valid files than the directory-entry scan budget: returned metadata
