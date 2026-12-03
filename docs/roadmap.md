@@ -755,6 +755,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio, pitch variation and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Play the configured Stop sound once when the player orders a unit or
+      group to stop with S (#592).
 - [x] Announce a new local power outage once. Loading a match during an
       existing outage keeps EVA quiet (#586).
 - [x] Play the configured radar sound when the local sidebar starts opening

@@ -369,6 +369,11 @@ impl App {
             }
             .into()
         } else {
+            if !harvest && !self.menu.muted {
+                if let Some(audio) = &mut self.audio {
+                    audio.stop_order(session.sim.tick());
+                }
+            }
             order_text(if harvest { "Harvest" } else { "Stop" }, commands.len())
         };
         self.groups.interrupt();
