@@ -129,6 +129,10 @@ Observed in the retail INIs and archives:
   sound definitions. `E1` uses `GISelect`, `GIMove` and `GIAttackCommand`.
   Its `Primary=M60` resolves to `Report=GIAttack` when a `Fired` event arrives.
   `DieSound` is resolved from the last known type after a `Died` event.
+  Buildings without that key inherit `[AudioVisual] BuildingDieSound`.
+  In retail data the construction yard inherits `BuildingGenericDie`
+  (six samples, `bgendiea` through `bgendief`), while the Allied power
+  plant supplies its own `PowerPlantDie`. An explicit empty key is silent.
   Map INI entries override these rules. The sound bank checks the install
   for the map name first, then reads the supplied file path (#508).
 - For harvest orders, `CMIN` sets `VoiceHarvest=ChronoMinerHarvest` and
