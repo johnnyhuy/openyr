@@ -157,7 +157,7 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
         }
         click(&mut app, Button::Load);
         assert!(
-            matches!(&app.menu.page, Page::Message { back, .. } if **back == home),
+            matches!(&app.menu.page, Page::Message { .. }),
             "{skin} Load must report a failed catalog read"
         );
         capture(&app, &format!("{skin}-load-entry-error"));
@@ -170,9 +170,18 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
         let fresh = folder.join("New checkpoint.oyrsave");
         std::fs::write(&fresh, b"new save").unwrap();
         click(&mut app, Button::Back);
-        assert_eq!(app.menu.page, home);
+        let load_parent = if front {
+            Page::SinglePlayer
+        } else {
+            Page::Pause
+        };
+        capture(&app, &format!("{skin}-after-catalog-error"));
+        println!(
+            "{skin} Back after a Load catalog error returned to {:?}",
+            app.menu.page
+        );
+        assert_eq!(app.menu.page, load_parent);
         if front {
-            click(&mut app, Button::SinglePlayer);
             app.menu_key_code(KeyCode::Enter, None, false);
         } else {
             click(&mut app, Button::Load);
@@ -180,6 +189,8 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
         assert_eq!(app.menu.page, Page::Load);
         assert_eq!(app.menu.slots.len(), 1);
         assert!(app.menu.selected.is_none());
+        app.menu_key_code(KeyCode::Enter, None, false);
+        assert_eq!(app.menu.page, Page::Load);
         app.menu.select_slot(0);
         click(&mut app, Button::Load);
         assert!(matches!(&app.menu.page, Page::Confirm(Intent::Load(path)) if path == &fresh));

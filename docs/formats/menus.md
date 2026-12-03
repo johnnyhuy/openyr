@@ -368,7 +368,8 @@ counts all directory entries, including unrelated ones; this is not an unlimited
 directory catalogue. File writing, confirmation and save formats are unchanged.
 
 A failed menu catalog read clears cached rows, selected paths and scroll
-position (#541). The dialog returns to the front or pause menu. Entering Save,
+position (#541). The front dialog returns to Single Player, where Load can
+retry directly (#580). The in-match dialog returns to Pause. Entering Save,
 Load or Delete through their controls reads the current directory (#549).
 Files added, renamed or removed while the menu was visible appear under their
 current names, and the list starts at the top without a selection. If the
