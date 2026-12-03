@@ -48,6 +48,7 @@ pub struct AudioScene {
     entities: BTreeMap<u32, Entity>,
     cooldowns: BTreeMap<String, u64>,
     next_base_warning: u64,
+    credits: i64,
     low_power: bool,
     production_shortfall: bool,
     outcome: Outcome,
@@ -75,6 +76,7 @@ impl AudioScene {
             session.match_config.players[0].country.side(),
             output,
         )?;
+        scene.credits = session.sim.credits();
         scene.remember(session);
         if let Some(theme) = scene.bank.theme() {
             scene.emit(session.sim.tick(), theme);
@@ -99,6 +101,26 @@ impl AudioScene {
         }
     }
 
+    fn update_credits(&mut self, tick: u64, credits: i64) {
+        let previous = std::mem::replace(&mut self.credits, credits);
+        let index = match credits.cmp(&previous) {
+            std::cmp::Ordering::Greater => 0,
+            std::cmp::Ordering::Less => 1,
+            std::cmp::Ordering::Equal => return,
+        };
+        let name = self
+            .bank
+            .rules
+            .value("AudioVisual", "CreditTicks")
+            .and_then(|pair| pair.split(',').nth(index))
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        if let Some(name) = name {
+            self.effect(tick, &name);
+        }
+    }
+
     pub fn front_live(dir: &str) -> Result<Self, String> {
         let mut scene = Self::empty(dir, "", Side::Allied, Output::Live(LiveOutput::open()?))?;
         if let Some(theme) = scene.bank.menu_theme() {
@@ -116,6 +138,7 @@ impl AudioScene {
             entities: BTreeMap::new(),
             cooldowns: BTreeMap::new(),
             next_base_warning: 0,
+            credits: 0,
             low_power: false,
             production_shortfall: false,
             outcome: Outcome::Ongoing,
@@ -306,6 +329,7 @@ impl AudioScene {
                 _ => {}
             }
         }
+        self.update_credits(tick, session.sim.credits());
         let low_power = session.sim.low_power();
         if low_power && !self.low_power {
             self.event(tick, "EVA_LowPower", Bus::Eva, 60);

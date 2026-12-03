@@ -508,3 +508,46 @@ fn only_buildings_inherit_the_configured_death_sound() {
     assert_eq!(sound("Generator", true), Some("Zap"));
     assert_eq!(sound("Silent", true), Some(""));
 }
+
+#[test]
+fn retail_credit_ticks_follow_only_the_local_balance() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
+    session.sim.set_credits(1234);
+    let mut scene =
+        AudioScene::capture(gamedir, "EB1.MMX", &session, dir.0.to_str().unwrap()).unwrap();
+    let start = session.sim.tick();
+    for (offset, local) in [1234, 1233, 1250, 1250, 1200, 1300].into_iter().enumerate() {
+        session.step(&[]);
+        session
+            .sim
+            .set_credits_of(yr_sim::OWNER_ENEMY, offset as i64);
+        session.sim.set_credits(local);
+        if offset == 4 {
+            scene.bank.rules.merge_from(&yr_formats::IniFile::parse(
+                "[AudioVisual]\nCreditTicks=CreditDown,\n",
+            ));
+        }
+        let events = session.sim.drain_events();
+        scene.update(&session, &events);
+    }
+    scene.finish().unwrap();
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let cues: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("\tEffect\tCredit"))
+        .collect();
+    assert_eq!(
+        cues,
+        [
+            format!("{}\tEffect\tCreditDown\tucreddn", start + 2),
+            format!("{}\tEffect\tCreditUp\tucredup", start + 3),
+            format!("{}\tEffect\tCreditDown\tucreddn", start + 6),
+        ]
+    );
+}
