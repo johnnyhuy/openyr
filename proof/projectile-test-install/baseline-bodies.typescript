@@ -1,0 +1,33 @@
+Script started on 2026-12-03 14:30:54+00:00 [COMMAND="cargo test -p yr-render --lib --locked projectiles::tests::retail_ -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261203-1431/crates/yr-formats)
+   Compiling syn v3.0.9
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261203-1431/crates/yr-assets)
+   Compiling serde_derive v1.0.229
+   Compiling serde v1.0.229
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261203-1431/crates/yr-rules)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261203-1431/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261203-1431/crates/yr-render)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.94s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-render/3e9a0351535c2631/out/yr_render-3e9a0351535c2631)
+
+running 4 tests
+test projectiles::tests::retail_cannon_body_matches_every_source_pixel_and_does_not_guess_invisible_art ... ok
+test projectiles::tests::retail_animated_bodies_match_every_source_frame_and_cycle_by_tick ... ok
+test projectiles::tests::retail_directional_bodies_match_all_source_frames_with_bounded_caches ... ok
+test projectiles::tests::retail_voxel_bodies_match_independent_models_at_every_octant ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 0.00s
+
+
+Script done on 2026-12-03 14:31:09+00:00 [COMMAND_EXIT_CODE="0"]
