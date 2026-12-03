@@ -1,0 +1,56 @@
+Script started on 2026-12-03 10:28:40+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked failed_quicksave_refreshes_the_save_editor_catalog -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261203-1027/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261203-1027/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261203-1027/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261203-1027/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261203-1027/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261203-1027/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.47s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/15246b6c3fe20298/out/openyr-15246b6c3fe20298)
+
+running 1 test
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar GAREFN has no usable CSF value for <no UIName>; using GAREFN
+OpenYR: sidebar GAWEAP has no usable CSF value for <no UIName>; using GAWEAP
+OpenYR: sidebar GAPILE has no usable CSF value for <no UIName>; using GAPILE
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar GAREFN has no usable CSF value for <no UIName>; using GAREFN
+OpenYR: sidebar GAWEAP has no usable CSF value for <no UIName>; using GAWEAP
+OpenYR: sidebar GAPILE has no usable CSF value for <no UIName>; using GAPILE
+OpenYR: cursor art unavailable; keeping the system pointer
+Save recovery at (640, 480), unavailable=false: rows=11, selected=Some(10), scroll=1
+
+thread 'hover_feedback::tests::ownership::save_catalog::failed_quicksave_refreshes_the_save_editor_catalog' (11600) panicked at crates/yr-app/src/hover_feedback/tests/ownership/save_catalog.rs:121:13:
+assertion `left == right` failed
+  left: (Some(10), 1)
+ right: (None, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test hover_feedback::tests::ownership::save_catalog::failed_quicksave_refreshes_the_save_editor_catalog ... FAILED
+
+failures:
+
+failures:
+    hover_feedback::tests::ownership::save_catalog::failed_quicksave_refreshes_the_save_editor_catalog
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 279 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Script done on 2026-12-03 10:29:08+00:00 [COMMAND_EXIT_CODE="101"]
