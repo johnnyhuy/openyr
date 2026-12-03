@@ -85,29 +85,29 @@ impl App {
             }
         }
         self.menu.zoom = (self.view.zoom * 100.0).round().clamp(25.0, 400.0) as u16;
-        if matches!(
-            page,
-            Page::Main | Page::Pause | Page::Save | Page::Load | Page::Delete
-        ) {
+        let save_list = matches!(page, Page::Save | Page::Load | Page::Delete);
+        if save_list || matches!(page, Page::Main | Page::Pause) {
             if self.menu.save_slot_path.take().is_some() {
                 self.menu.name.clear();
             }
             self.menu.slots.clear();
             self.menu.selected = None;
             self.menu.scroll = 0;
-            match yr_app::menu::slots(self.save_directory()) {
-                Ok(slots) => self.menu.slots = slots,
-                Err(e) => {
-                    self.menu.message(
-                        e,
-                        if self.menu.front {
-                            Page::Main
-                        } else {
-                            Page::Pause
-                        },
-                    );
-                    self.reset_menu_clock();
-                    return;
+            if save_list {
+                match yr_app::menu::slots(self.save_directory()) {
+                    Ok(slots) => self.menu.slots = slots,
+                    Err(e) => {
+                        self.menu.message(
+                            e,
+                            if self.menu.front {
+                                Page::Main
+                            } else {
+                                Page::Pause
+                            },
+                        );
+                        self.reset_menu_clock();
+                        return;
+                    }
                 }
             }
             if self.menu.name.is_empty() {

@@ -374,6 +374,9 @@ Files added, renamed or removed while the menu was visible appear under their
 current names, and the list starts at the top without a selection. If the
 directory becomes readable again, opening the list retries the read. Declining
 a confirmation returns to its existing list with the selected file retained.
+Main and Pause open even when that directory cannot be read (#578). The
+Save, Load and Delete controls still report catalog errors and allow a retry
+from the recovered menu.
 
 Authored native Session tests write a real 65th named save through keyboard
 dispatch, then verify Load/Delete endpoint/page navigation and exact confirmation

@@ -1002,6 +1002,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and pause Load can retry after a catalog error. EB1 handler checks
       preserve exact confirmation paths and match bytes
       (`docs/formats/menus.md`).
+- [x] Keep Main and Pause usable during save catalog errors (#578, #96).
+      Save, Load and Delete still report an unreadable folder and allow a
+      fresh retry. Menu checks preserve existing save bytes
+      (`docs/formats/menus.md`).
 - [x] Run the menu movie retail test against `OPENYR_GAMEDIR` (#448, #96).
       The test decodes all 431 frames, checks the stored frame fingerprints
       and exercises the playback worker. A missing explicit directory fails
