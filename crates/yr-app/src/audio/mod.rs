@@ -79,6 +79,7 @@ impl AudioScene {
         )?;
         scene.credits = session.sim.credits();
         scene.radar_enabled = session.radar.enabled();
+        scene.low_power = session.sim.low_power();
         scene.remember(session);
         if let Some(theme) = scene.bank.theme() {
             scene.emit(session.sim.tick(), theme);

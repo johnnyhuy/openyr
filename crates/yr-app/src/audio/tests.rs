@@ -664,3 +664,46 @@ fn retail_radar_sounds_follow_local_power_and_skip_restored_state() {
         ]
     );
 }
+
+#[test]
+fn retail_low_power_warning_only_plays_when_the_outage_begins() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
+    let plant = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && b.power > 0)
+        .unwrap()
+        .id;
+    let capture_tick = |session: &mut Session, commands: &[Command]| {
+        let mut audio =
+            AudioScene::capture(gamedir, "EB1.MMX", session, dir.0.to_str().unwrap()).unwrap();
+        session.step(commands);
+        let events = session.sim.drain_events();
+        audio.update(session, &events);
+        audio.finish().unwrap();
+        std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap()
+    };
+
+    assert!(!session.sim.low_power());
+    let log = capture_tick(&mut session, &[Command::Destroy { id: plant }]);
+    assert!(session.sim.low_power());
+    assert!(
+        log.lines()
+            .any(|line| line == format!("{}\tEva\tEVA_LowPower\tceva053", session.sim.tick())),
+        "{log}"
+    );
+
+    let save = dir.0.join("outage.oyrsave");
+    snapshot::save(&session, &save).unwrap();
+    let mut restored = snapshot::load(gamedir, "EB1.MMX", &save).unwrap();
+    assert!(restored.sim.low_power());
+    let log = capture_tick(&mut restored, &[]);
+    assert!(!log.contains("\tEVA_LowPower\t"), "{log}");
+}
