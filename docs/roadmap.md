@@ -1012,6 +1012,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The refreshed list starts at the top and Load requires a deliberate
       selection before opening confirmation. F5 checks at three sizes verify
       the exact target and preserve saved bytes (`docs/formats/menus.md`).
+- [x] Recheck named-save targets when accepting an overwrite (#596, #96).
+      Missing and nonregular targets refresh the Save editor and show an
+      error. Authored checks cover exact save bytes, protected quicksaves
+      and a successful fresh confirmation (`docs/formats/menus.md`).
 - [x] Refresh the Save catalog after a failed F5 (#584, #96). The write
       diagnostic opens a fresh editor on dismissal. Authored checks cover an
       unreadable folder, exact overwrite targets, protected files and unchanged
