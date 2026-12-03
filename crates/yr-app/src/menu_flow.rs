@@ -100,7 +100,7 @@ impl App {
                         self.menu.message(
                             e,
                             if self.menu.front {
-                                Page::Main
+                                Page::SinglePlayer
                             } else {
                                 Page::Pause
                             },

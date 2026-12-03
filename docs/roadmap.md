@@ -1008,6 +1008,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Save, Load and Delete still report an unreadable folder and allow a
       fresh retry. Menu checks preserve existing save bytes
       (`docs/formats/menus.md`).
+- [x] Return front catalog errors to Single Player (#580, #96). Load can
+      retry directly after folder recovery, with fresh selection and the
+      existing in-match Pause route (`docs/formats/menus.md`).
 - [x] Run the menu movie retail test against `OPENYR_GAMEDIR` (#448, #96).
       The test decodes all 431 frames, checks the stored frame fingerprints
       and exercises the playback worker. A missing explicit directory fails
