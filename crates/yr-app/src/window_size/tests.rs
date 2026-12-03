@@ -98,13 +98,9 @@ fn resize_preserves_zoom_and_cancels_old_gestures_even_when_minimized() {
 #[test]
 fn retail_compact_start_loading_sidebar_selection_and_pause_share_dimensions() {
     use yr_app::menu::{Button, Layout, Page};
-    let directory = std::env::var_os("OPENYR_GAMEDIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        });
+    let directory = crate::menu_flow::retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let fs = yr_assets::AssetFs::open(&directory).unwrap();

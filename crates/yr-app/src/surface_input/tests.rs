@@ -140,13 +140,9 @@ fn menu_motion_keeps_the_first_match_pan_delta_local() {
 
 #[test]
 fn retail_pointer_guards_preserve_match_saves_and_valid_world_actions() {
-    let directory = std::env::var_os("OPENYR_GAMEDIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        });
+    let directory = crate::menu_flow::retail_directory();
     if !directory.is_dir() {
+        eprintln!("skip: retail install not present");
         return;
     }
     let mut app = new_app(directory.to_string_lossy().into(), "EB1.MMX".into(), 1);
