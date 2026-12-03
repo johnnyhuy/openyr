@@ -359,6 +359,7 @@ OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-render retail_unit_byte_pressure --
 OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-app --bin openyr retail_unit_model_eviction --locked -- --nocapture
 ```
 
-Both checks fall back to the usual home-directory installation path and skip
-when no installation is present. `OPENYR_UNIT_CACHE_PROOF` and
+When `OPENYR_GAMEDIR` is unset, both checks use the usual home-directory
+installation path and skip if it is absent. An explicit path must be a directory
+and provide the required retail fixtures. `OPENYR_UNIT_CACHE_PROOF` and
 `OPENYR_MODEL_RETENTION_PROOF` optionally export their comparison frames.

@@ -430,6 +430,9 @@ Johnny on 2026-10-31.
       frames, Session bytes/hash, selection and pending orders after model and
       decoded-sprite churn and save restore. Retail pose/remap reconstruction
       also runs with a one-model budget (`docs/formats/vxl.md`).
+- [x] Reject invalid configured retail data in the native model eviction test
+      (#602). Missing paths and regular files fail directory validation. Empty
+      directories fail fixture loading. The default home install remains optional.
 - [x] Clip shared sprite raster work to the viewport before sampling (#426).
       Body, effect and unioned-shadow passes retain their original sampling
       origin; offscreen axes return immediately. Authored edge/scale/alpha

@@ -27,12 +27,7 @@ fn compose(app: &App, size: (u32, u32)) -> Vec<u8> {
 }
 #[test]
 fn retail_unit_model_eviction_preserves_native_frames_saves_and_input() {
-    let dir = std::env::var_os("OPENYR_GAMEDIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        });
+    let dir = crate::menu_flow::retail_directory();
     if !dir.is_dir() {
         return;
     }
