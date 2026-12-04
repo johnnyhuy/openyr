@@ -2,6 +2,7 @@ use yr_assets::AssetFs;
 use yr_formats::{CsfFile, IniFile};
 
 pub const VISIBLE: usize = 18;
+const THUMB_TRAVEL: i64 = 258;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapChoice {
@@ -115,16 +116,26 @@ impl MapList {
     pub fn thumb(&self) -> (i32, i32) {
         // The measured 800x600 retail scrollbar has a 299px track and a
         // fixed 41px thumb. Its ends are separate 2px PCX caps.
-        let range = self.last_top();
-        let offset = (self.top * 258).checked_div(range).unwrap_or(0);
-        (150 + offset as i32, 41)
+        (150 + self.thumb_offset(self.top) as i32, 41)
+    }
+
+    fn thumb_offset(&self, top: usize) -> i64 {
+        (top as i64 * THUMB_TRAVEL)
+            .checked_div(self.last_top() as i64)
+            .unwrap_or(0)
     }
 
     pub fn drag_to(&mut self, y: i32) {
         if let Some((anchor, top)) = self.drag {
-            let (_, height) = self.thumb();
+            let movement = i64::from(y) - i64::from(anchor);
+            // Use the drawn offset at the top edge. Converting the same
+            // distance back to rows can leave one row hidden after truncation.
+            if movement < 0 && -movement >= self.thumb_offset(top) {
+                self.top = 0;
+                return;
+            }
             let range = self.last_top() as i64;
-            let delta = (i64::from(y) - i64::from(anchor)) * range / i64::from(299 - height).max(1);
+            let delta = movement * range / THUMB_TRAVEL;
             self.top = (top as i64 + delta).clamp(0, range) as usize;
         }
     }

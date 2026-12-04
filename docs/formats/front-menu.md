@@ -129,6 +129,10 @@ Free For All, Team Alliance, difficulty and random maps remain unavailable.
 Its form layout is provisional. The authored thumbnail is preferred; a map
 without one falls back to the shared terrain renderer.
 
+The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
+Dragging the thumb to the track's top edge reveals the first map (#621).
+Scrolling keeps the selected preview. See [window input](../window-input.md).
+
 Each country uses its side's base, production catalog, starting force, AI
 choices and SIDEC archive. Allied bases use GACNST, GAPOWR, GAREFN, GAWEAP,
 GAPILE, and their ten-unit force uses AMCV, CMIN, four MTNKs and four E1s.

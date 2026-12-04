@@ -1422,6 +1422,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#498, #96, #97). Whole and fractional wheel packets leave the held
       drag in control. Fresh wheel motion after release preserves the
       selected preview (`docs/window-input.md`).
+- [x] Reveal the first Battle map when the thumb reaches the top of its
+      track (#621, #96, #97). Three chooser sizes check both ends of travel,
+      interior movement and preview selection (`docs/window-input.md`).
 - [x] Preserve the selected Save file's actual identity (#265, #96): unchanged
       listed paths survive truncated/lossy labels and overwrite decline. Effective
       edits create a new-name request; stale, unlisted or out-of-folder selected
