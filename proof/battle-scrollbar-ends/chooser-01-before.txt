@@ -1,6 +1,0 @@
-page=ChooseMap
-top=37
-message_scroll=0
-remainder=0
-selected=37
-no Session or retail data
