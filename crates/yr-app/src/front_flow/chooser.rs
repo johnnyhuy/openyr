@@ -14,18 +14,26 @@ impl App {
                 .message("No Battle maps were found".into(), Page::Skirmish);
             return;
         }
+        self.prepare_map_chooser();
+        self.open_menu(Page::ChooseMap);
+        self.poll_map_chooser();
+    }
+
+    pub(crate) fn prepare_map_chooser(&mut self) {
         self.chooser_epoch = self.chooser_epoch.wrapping_add(1);
         self.chooser_preview = None;
         self.menu.maps.open(&self.map_name);
-        self.open_menu(Page::ChooseMap);
-        self.poll_map_chooser();
     }
 
     pub(crate) fn cancel_map_chooser(&mut self) {
         self.chooser_epoch = self.chooser_epoch.wrapping_add(1);
         self.chooser_preview = None;
         self.menu.maps.drag = None;
-        self.open_menu(Page::Skirmish);
+        self.open_menu(if self.front_preview.is_some() {
+            Page::Skirmish
+        } else {
+            Page::SinglePlayer
+        });
     }
 
     pub(crate) fn use_chosen_map(&mut self) {

@@ -398,6 +398,91 @@ fn retail_front_recovery_messages_wrap_scroll_and_return_through_actual_handlers
 }
 
 #[test]
+fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
+    use crate::menu_flow::Scratch;
+    let scratch = Scratch::new();
+    let map = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n\
+[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n\
+[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
+    std::fs::write(scratch.0.join("ALTERNATE.MAP"), map).unwrap();
+    std::fs::write(
+        scratch.0.join("MISSIONSMD.PKT"),
+        "[MultiMaps]\n0=ALTERNATE\n[ALTERNATE]\nGameMode=standard\nDescription=Alternate Battle\n",
+    )
+    .unwrap();
+    let protected = scratch.0.join("protected.oyrsave");
+    std::fs::write(&protected, b"protected save").unwrap();
+    let mut app = new_app(scratch.0.to_string_lossy().into(), "MISSING.MAP".into(), 1);
+    app.save_path = protected.clone();
+    app.menu.front = true;
+    app.open_menu(Page::SinglePlayer);
+
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == Page::SinglePlayer));
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::SinglePlayer);
+    app.menu.maps.entries =
+        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&scratch.0).unwrap());
+    assert_eq!(app.menu.maps.entries.len(), 1);
+
+    click(&mut app, Button::Skirmish);
+    assert_eq!(app.menu.page, Page::Loading);
+    click(&mut app, Button::Back);
+    wait(&mut app);
+    assert_eq!(app.menu.page, Page::SinglePlayer, "deliberate cancellation");
+
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    println!("Missing map preview error: {:?}", app.menu.page);
+    assert!(matches!(&app.menu.page, Page::Message { text, back }
+        if text.contains("Map is missing") && **back == Page::ChooseMap));
+    proof(&app, "recovery-01-preview-error");
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert!(!app.menu.buttons().contains(&(Button::UseMap, true)));
+    app.poll_front_presentation();
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert_eq!(app.menu.page, Page::SinglePlayer);
+    assert_eq!(app.map_name, "MISSING.MAP");
+    assert!(app.front_preview.is_none());
+
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    click(&mut app, Button::Back);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.menu.maps.ready != Some(0) {
+        app.poll_front_presentation();
+        assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+        assert!(
+            Instant::now() < deadline,
+            "alternate preview did not settle"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(app.map_name, "MISSING.MAP");
+    assert!(app.front_preview.is_none());
+    proof(&app, "recovery-02-alternate-ready");
+    click(&mut app, Button::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "ALTERNATE.MAP");
+    assert_eq!(app.menu.map_name, app.map_name);
+    let preview = app.front_preview.as_ref().unwrap();
+    assert!(preview.authored);
+    assert_eq!((preview.width, preview.height), (2, 2));
+    assert_eq!(preview.rgba, [10, 20, 30, 255].repeat(4));
+    assert!(app.session.is_none());
+    assert_eq!(app.save_path, protected);
+    assert_eq!(std::fs::read(&protected).unwrap(), b"protected save");
+    proof(&app, "recovery-03-alternate-accepted");
+
+    click(&mut app, Button::ChooseMap);
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Skirmish, "accepted preview is kept");
+    println!("The missing preview can reach, cancel and reopen the chooser. Accepting the authored alternative enters Skirmish and preserves the save target.");
+}
+
+#[test]
 fn retail_battle_map_chooser_previews_cancels_and_commits_the_selected_map() {
     let directory = retail_directory();
     if !directory.is_dir() {
