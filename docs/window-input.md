@@ -139,6 +139,9 @@ row, including when its final outward movement was less than a row.
 A held map chooser scrollbar thumb owns scrolling until release or
 cancellation (#498). Wheel packets during the drag cannot move the list or
 carry fractional motion past release. Fresh wheel input then scrolls normally.
+Dragging the thumb to the top of its drawn travel reveals the first map
+(#621). The calculation uses the thumb's displayed pixel offset at the top
+edge. A stationary grab and interior motion retain the existing row positions.
 
 Page transitions, pointer/focus/surface invalidation, keyboard input and a new
 menu pointer press discard the partial gesture. Scrolling does not change a

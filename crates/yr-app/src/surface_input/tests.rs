@@ -224,6 +224,74 @@ fn menu_wheel_accumulates_pixel_and_fractional_line_motion() {
 }
 
 #[test]
+fn battle_map_thumb_reaches_the_drawn_track_ends() {
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        for (length, start) in [(40, 4), (91, 37), (320, 1)] {
+            let mut app = chooser();
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.maps.entries = (0..length)
+                .map(|i| yr_app::menu::maps::MapChoice {
+                    asset: format!("M{i}.MAP"),
+                    title: format!("Map {i:03}"),
+                })
+                .collect();
+            app.menu.maps.top = start;
+            app.menu.maps.selected = start;
+            app.menu.maps.ready = Some(start);
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let position = |y: i32| {
+                (
+                    layout.origin.0 + 525.5 * layout.scale,
+                    layout.origin.1 + (f64::from(y) + 0.5) * layout.scale,
+                )
+            };
+            let (thumb_y, _) = app.menu.maps.thumb();
+            let grab = thumb_y + 12;
+            let last = app.menu.maps.last_top();
+            let capture = size == (WIN_W, WIN_H) && length == 91;
+            if capture {
+                menu_wheel_proof(&app, "chooser-01-before");
+            }
+
+            app.pointer_moved(position(grab));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert!(app.menu.maps.drag.is_some());
+            app.pointer_moved(position(grab));
+            assert_eq!(app.menu.maps.top, start, "stationary grab");
+            app.pointer_moved(position(grab + 40));
+            assert_eq!(app.menu.maps.top, start + 40 * last / 258);
+
+            // A long list can already share the first row's thumb pixel.
+            // In that case, move one pixel up to request the first page.
+            app.pointer_moved(position(162.min(grab - 1)));
+            println!(
+                "{size:?}, {length} maps, row {start}: drag to top shows row {}",
+                app.menu.maps.top
+            );
+            assert_eq!(app.menu.maps.top, 0, "top edge must show the first row");
+            assert_eq!(app.menu.maps.row_at((341, 128)), Some(0));
+            if capture {
+                menu_wheel_proof(&app, "chooser-02-first-page");
+            }
+
+            app.pointer_moved(position(420));
+            assert_eq!(app.menu.maps.top, last, "bottom edge shows the last page");
+            assert_eq!(app.menu.maps.row_at((341, 128 + 17 * 19)), Some(length - 1));
+            if capture {
+                menu_wheel_proof(&app, "chooser-03-last-page");
+            }
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            app.pointer_moved(position(grab));
+            assert_eq!(app.menu.maps.top, last, "release ends the drag");
+            assert!(app.menu.maps.drag.is_none());
+            assert_eq!(app.menu.maps.selected, start);
+            assert_eq!(app.menu.maps.ready, Some(start));
+            assert!(app.chooser_job.is_none() && app.session.is_none());
+        }
+    }
+}
+
+#[test]
 fn menu_map_thumb_drag_owns_scroll_until_release() {
     for size in [(WIN_W, WIN_H), (800, 600), (640, 480)] {
         let mut app = chooser();
