@@ -707,3 +707,33 @@ fn retail_low_power_warning_only_plays_when_the_outage_begins() {
     let log = capture_tick(&mut restored, &[]);
     assert!(!log.contains("\tEVA_LowPower\t"), "{log}");
 }
+
+#[test]
+fn retail_building_damage_uses_the_type_sound_or_the_general_effect() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
+    let mut audio =
+        AudioScene::capture(gamedir, "EB1.MMX", &session, dir.0.to_str().unwrap()).unwrap();
+    for name in ["GAPOWR", "CAMISC01", "CAARMY01"] {
+        let kind = session.kinds.len().try_into().unwrap();
+        session.kinds.push(name.to_owned());
+        audio.update(&session, &[Event::BuildingDamaged { kind }]);
+    }
+    audio.finish().unwrap();
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let effects: Vec<_> = log
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .filter(|fields| fields.get(1) == Some(&"Effect"))
+        .collect();
+    assert_eq!(effects.len(), 2, "{log}");
+    assert_eq!(effects[0][2], "BuildingDamaged");
+    assert!(effects[0][3].starts_with("gdamag1"));
+    assert_eq!(effects[1][2], "BuildingMetalDamaged");
+    assert!(effects[1][3].starts_with("bmetdam"));
+}
