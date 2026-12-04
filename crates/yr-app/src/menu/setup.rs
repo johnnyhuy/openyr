@@ -290,8 +290,14 @@ impl Setup {
         self.touched[usize::from(field == Field::Units)] = true;
         if !(thumb..thumb + 12).contains(&x) {
             let (min, max, step) = self.range(field);
-            let scaled = i64::from(x.saturating_sub(411).clamp(0, 66)) * (max - min);
-            self.set(field, min + ((scaled + 33 * step) / (66 * step)) * step);
+            let travel = i64::from(x.saturating_sub(411).clamp(0, 66));
+            let value = if travel == 66 {
+                max
+            } else {
+                let scaled = travel * (max - min);
+                min + ((scaled + 33 * step) / (66 * step)) * step
+            };
+            self.set(field, value);
         }
         self.drag = Some(Drag {
             field,
@@ -307,9 +313,19 @@ impl Setup {
         }) = self.drag
         {
             let (min, max, step) = self.range(field);
-            let scaled = (i64::from(x) - i64::from(anchor)) * (max - min);
-            let delta = (scaled + scaled.signum() * 33 * step) / (66 * step) * step;
-            self.set(field, value.saturating_add(delta));
+            let span = max - min;
+            let scaled = (i64::from(x) - i64::from(anchor)) * span;
+            // Check the unrounded position so the last partial step can reach either limit.
+            let position = (value - min) * 66 + scaled;
+            let value = if position <= 0 {
+                min
+            } else if position >= span * 66 {
+                max
+            } else {
+                let delta = (scaled + scaled.signum() * 33 * step) / (66 * step) * step;
+                value.saturating_add(delta)
+            };
+            self.set(field, value);
         }
     }
 
