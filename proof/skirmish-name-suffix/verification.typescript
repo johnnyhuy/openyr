@@ -1,0 +1,27 @@
+Script started on 2026-12-04 20:30:22+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked skirmish_name_edits_show_the_visible_suffix -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261204-2027/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.85s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/0f56ed2dea55145a/out/openyr-0f56ed2dea55145a)
+
+running 1 test
+(640, 480), row 0: appended Z changed the editor pixels: true
+(640, 480), row 1: appended Z changed the editor pixels: true
+(800, 600), row 0: appended Z changed the editor pixels: true
+(800, 600), row 1: appended Z changed the editor pixels: true
+(1280, 800), row 0: appended Z changed the editor pixels: true
+(1280, 800), row 1: appended Z changed the editor pixels: true
+test front_flow::tests::skirmish_name_edits_show_the_visible_suffix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 295 filtered out; finished in 1.16s
+
+
+Script done on 2026-12-04 20:30:32+00:00 [COMMAND_EXIT_CODE="0"]

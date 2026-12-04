@@ -1,0 +1,1 @@
+156 RGB pixels differ in the first player-name field, bounds (375, 162, 438, 169)
