@@ -398,6 +398,81 @@ fn retail_front_recovery_messages_wrap_scroll_and_return_through_actual_handlers
 }
 
 #[test]
+fn skirmish_name_edits_show_the_visible_suffix() {
+    use yr_app::menu::setup::Field;
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        for row in 0..2 {
+            let mut app = new_app(String::new(), "EB1.MMX".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.open_menu(Page::Skirmish);
+            let other_name = app.menu.setup.config.players[1 - row].name.clone();
+            let field = Field::Name(row);
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let (x, y, _, _) = field.rect();
+            app.pointer_moved((
+                layout.origin.0 + f64::from(x + 8) * layout.scale,
+                layout.origin.1 + f64::from(y + 8) * layout.scale,
+            ));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(app.menu.setup.focus, Some(field));
+            assert!(app.menu.setup.name_selected, "click selects the whole name");
+            let key = |app: &mut App, code, value| {
+                app.keyboard_input(
+                    PhysicalKey::Code(code),
+                    ElementState::Pressed,
+                    value,
+                    false,
+                    false,
+                );
+                app.keyboard_input(
+                    PhysicalKey::Code(code),
+                    ElementState::Released,
+                    None,
+                    false,
+                    false,
+                );
+            };
+            let frame = |app: &App| {
+                let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
+                app.compose(&mut pixels, size.0, size.1);
+                pixels
+            };
+            let name = format!("{}-界-tail", "W".repeat(21));
+            key(&mut app, KeyCode::KeyW, Some(&name));
+            assert_eq!(app.menu.setup.config.players[row].name, name);
+            assert!(!app.menu.setup.name_selected);
+            let before = frame(&app);
+            let capture = size == (WIN_W, WIN_H) && row == 0;
+            if capture {
+                proof(&app, "skirmish-name-01-before");
+            }
+            key(&mut app, KeyCode::KeyZ, Some("Z"));
+            assert_eq!(app.menu.setup.config.players[row].name, format!("{name}Z"));
+            let visible_edit = frame(&app) != before;
+            println!("{size:?}, row {row}: appended Z changed the editor pixels: {visible_edit}");
+            assert!(
+                visible_edit,
+                "the last typed character must affect the drawn editor"
+            );
+            if capture {
+                proof(&app, "skirmish-name-02-appended");
+            }
+            key(&mut app, KeyCode::Backspace, None);
+            assert_eq!(app.menu.setup.config.players[row].name, name);
+            assert!(
+                frame(&app) == before,
+                "backspace restores the previous visible suffix"
+            );
+            assert_eq!(app.menu.setup.config.players[1 - row].name, other_name);
+            assert!(app.menu.setup.config.validate().is_ok());
+            assert!(app.session.is_none() && app.load_job.is_none());
+        }
+    }
+}
+
+#[test]
 fn skirmish_credit_slider_reaches_unaligned_map_endpoints() {
     use yr_app::menu::setup::{Field, Profile};
     for size in [(640, 480), (800, 600), (1280, 800)] {

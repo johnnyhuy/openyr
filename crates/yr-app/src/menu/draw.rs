@@ -347,16 +347,8 @@ fn editing_name(face: Typeface<'_>, name: &str, width: i32) -> String {
     chars.reverse();
     chars.push('|');
     let text: String = chars.into_iter().collect();
-    if face.width(&text) <= width {
-        return text;
-    }
-    for (start, _) in text.char_indices().skip(1) {
-        let shown = format!("..{}", &text[start..]);
-        if face.width(&shown) <= width {
-            return shown;
-        }
-    }
-    fit(face, "|", width)
+    face.fit_suffix(&text, width)
+        .unwrap_or_else(|| fit(face, "|", width))
 }
 
 #[cfg(test)]

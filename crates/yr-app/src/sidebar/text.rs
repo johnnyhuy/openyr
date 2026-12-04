@@ -33,6 +33,17 @@ impl<'a> Typeface<'a> {
         self.0.map_or(12, |f| f.line_height as i32)
     }
 
+    /// Fit a bounded editor string, keeping its last characters visible.
+    pub fn fit_suffix(self, text: &str, width: i32) -> Option<String> {
+        if self.width(text) <= width {
+            return Some(text.to_owned());
+        }
+        text.char_indices()
+            .skip(1)
+            .map(|(start, _)| format!("..{}", &text[start..]))
+            .find(|shown| self.width(shown) <= width)
+    }
+
     /// Keep word boundaries, split long words, and bound work for arbitrary
     /// localized names. Width comes from the same advances used to paint.
     pub fn name_lines(self, name: &str) -> Vec<String> {

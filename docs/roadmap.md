@@ -985,6 +985,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #96). Track clicks and drags reach either limit even with a partial
       final increment. Native input checks retain interior rounding and
       thumb grabs (`docs/formats/skirmish-setup.md`).
+- [x] Keep long Skirmish name edits visible (#636, #96, #97). Measured suffix
+      fitting keeps the last character in view. Native typing and backspace
+      checks cover both player rows (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri, country special abilities and
       remaining game rules. Original starting-force composition, speed and
       timing calibration remain part of #96.
