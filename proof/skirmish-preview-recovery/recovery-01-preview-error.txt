@@ -1,0 +1,4 @@
+page=Message { text: "Map is missing\n\nReturn to choose another Battle map.", back: ChooseMap }
+front=true
+sim=None
+movie=None
