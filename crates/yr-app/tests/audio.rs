@@ -68,7 +68,7 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
 }
 
 #[test]
-fn retail_tank_reports_vary_pitch_within_the_declared_range() {
+fn retail_tank_reports_randomise_samples_and_vary_pitch_within_the_declared_range() {
     let Some(dir) = retail() else { return };
     let mut bank = SoundBank::new(
         AssetFs::open(&dir).unwrap(),
@@ -77,13 +77,25 @@ fn retail_tank_reports_vary_pitch_within_the_declared_range() {
     );
     for name in ["GrizzlyTankAttack", "RhinoTankAttack"] {
         let mut rates = std::collections::BTreeSet::new();
-        for _ in 0..12 {
-            let sound = bank.cue(name, Bus::Effect).unwrap().playback;
+        let mut samples = Vec::new();
+        for _ in 0..32 {
+            let cue = bank.cue(name, Bus::Effect).unwrap();
+            samples.push(cue.sample);
+            let sound = cue.playback;
             assert_eq!(sound.pcm.sample_rate, 22050);
             assert!((19845..=24255).contains(&sound.playback_rate));
             rates.insert(sound.playback_rate);
         }
         assert!(rates.len() > 1);
+        assert!(samples.windows(2).any(|pair| pair[0] == pair[1]));
+        let expected = if name == "GrizzlyTankAttack" { 3 } else { 4 };
+        assert_eq!(
+            samples
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            expected
+        );
         println!("{name} playback rates in Hz: {rates:?}");
     }
     for (name, bus) in [("GIAttack", Bus::Effect), ("EVA_Training", Bus::Eva)] {

@@ -34,6 +34,7 @@ pub struct SoundBank {
     cache: BTreeMap<String, Option<Arc<Pcm>>>,
     choices: BTreeMap<String, usize>,
     pitch_rng: yr_sim::Rng,
+    sample_rng: yr_sim::Rng,
 }
 
 pub fn read_ini(fs: &AssetFs, name: &str) -> IniFile {
@@ -115,6 +116,7 @@ impl SoundBank {
             cache: BTreeMap::new(),
             choices: BTreeMap::new(),
             pitch_rng: yr_sim::Rng::new(0),
+            sample_rng: yr_sim::Rng::new(1),
         }
     }
 
@@ -229,8 +231,47 @@ impl SoundBank {
         sample_rate
     }
 
+    fn sound_sample(&mut self, event: &str) -> Option<(String, Arc<Pcm>)> {
+        let section = self.sounds.section(event)?;
+        let mut samples: Vec<String> = tokens(section.get("Sounds")?)
+            .map(|s| s.trim_start_matches('$').to_owned())
+            .collect();
+        let random = section
+            .get("Control")
+            .or_else(|| self.sounds.value("Defaults", "Control"))
+            .is_some_and(|control| {
+                tokens(control).any(|token| token.eq_ignore_ascii_case("random"))
+            });
+
+        if random {
+            // Draw without replacement within one request so a broken sample can be skipped.
+            while samples.len() > 1 {
+                let index = self.sample_rng.below(samples.len() as u64) as usize;
+                let sample = samples.swap_remove(index);
+                if let Some(pcm) = self.sample(&sample) {
+                    return Some((sample, pcm));
+                }
+            }
+            let sample = samples.pop()?;
+            return self.sample(&sample).map(|pcm| (sample, pcm));
+        }
+
+        if samples.is_empty() {
+            return None;
+        }
+        let key = event.to_ascii_uppercase();
+        let start = self.choices.get(&key).copied().unwrap_or(0) % samples.len();
+        for index in (start..samples.len()).chain(0..start) {
+            if let Some(pcm) = self.sample(&samples[index]) {
+                self.choices.insert(key, index + 1);
+                return Some((samples.swap_remove(index), pcm));
+            }
+        }
+        None
+    }
+
     pub fn cue(&mut self, event: &str, bus: Bus) -> Option<Cue> {
-        let (samples, gain) = if bus == Bus::Eva {
+        let (sample, pcm, gain) = if bus == Bus::Eva {
             let name = self
                 .eva
                 .value(
@@ -250,12 +291,10 @@ impl SoundBank {
                         .sound
                         .clone()
                 })?;
-            (vec![name], 1.0)
+            let pcm = self.sample(&name)?;
+            (name, pcm, 1.0)
         } else {
-            let section = self.sounds.section(event)?;
-            let samples: Vec<String> = tokens(section.get("Sounds")?)
-                .map(|s| s.trim_start_matches('$').to_string())
-                .collect();
+            let (sample, pcm) = self.sound_sample(event)?;
             // Retail `Volume=` is a percentage in the range 0..100.
             // `[Defaults]` supplies the value for every event that does
             // not declare its own.
@@ -263,40 +302,28 @@ impl SoundBank {
                 .sound_data
                 .volume(event)
                 .map_or(1.0, |percent| (percent.clamp(0, 100) as f32) / 100.0);
-            (samples, gain)
+            (sample, pcm, gain)
         };
-        if samples.is_empty() {
-            return None;
-        }
-        let key = event.to_ascii_uppercase();
-        let start = self.choices.get(&key).copied().unwrap_or(0) % samples.len();
-        for index in (start..samples.len()).chain(0..start) {
-            let sample = &samples[index];
-            if let Some(pcm) = self.sample(sample) {
-                self.choices.insert(key, index + 1);
-                return Some(Cue {
-                    event: event.into(),
-                    sample: sample.clone(),
-                    playback: Playback {
-                        playback_rate: if matches!(bus, Bus::Effect | Bus::Response) {
-                            self.playback_rate(event, pcm.sample_rate)
-                        } else {
-                            pcm.sample_rate
-                        },
-                        pcm,
-                        bus,
-                        gain,
-                        effect_priority: self.effect_priority(event),
-                        effect_limit: if bus == Bus::Effect {
-                            self.effect_limit(event)
-                        } else {
-                            None
-                        },
-                    },
-                });
-            }
-        }
-        None
+        Some(Cue {
+            event: event.into(),
+            sample,
+            playback: Playback {
+                playback_rate: if matches!(bus, Bus::Effect | Bus::Response) {
+                    self.playback_rate(event, pcm.sample_rate)
+                } else {
+                    pcm.sample_rate
+                },
+                pcm,
+                bus,
+                gain,
+                effect_priority: self.effect_priority(event),
+                effect_limit: if bus == Bus::Effect {
+                    self.effect_limit(event)
+                } else {
+                    None
+                },
+            },
+        })
     }
 
     /// Loop the first available normal theme in retail list order.
@@ -502,6 +529,39 @@ mod tests {
             frame(410),
             "all remaining effects outrank Impact"
         );
+    }
+
+    #[test]
+    fn random_control_draws_from_playable_samples_and_ordered_overrides_still_cycle() {
+        let wav = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![100],
+        })
+        .unwrap();
+        let definitions = concat!(
+            "[Defaults]\nControl=interrupt RaNdOm\n",
+            "[Voice]\nSounds=missing $a broken $b\n",
+            "[Ordered]\nControl=interrupt\nSounds=a b\n",
+            "[Empty]\nSounds=missing broken\n",
+        );
+        let fs = AssetFs::from_files(vec![
+            ("SOUNDMD.INI".into(), definitions.as_bytes().to_vec()),
+            ("a.wav".into(), wav.clone()),
+            ("b.wav".into(), wav),
+            ("broken.wav".into(), vec![0]),
+        ]);
+        let mut bank = SoundBank::new(fs, "", Side::Allied);
+        assert!(bank.cue("Empty", Bus::Effect).is_none());
+        let draws: Vec<_> = (0..32)
+            .map(|_| bank.cue("Voice", Bus::Response).unwrap().sample)
+            .collect();
+        assert!(draws.iter().all(|s| s == "a" || s == "b"));
+        assert!(draws.iter().any(|s| s == "a") && draws.iter().any(|s| s == "b"));
+        assert!(draws.windows(2).any(|pair| pair[0] == pair[1]));
+        for expected in ["a", "b", "a", "b"] {
+            assert_eq!(bank.cue("Ordered", Bus::Effect).unwrap().sample, expected);
+        }
     }
 
     #[test]

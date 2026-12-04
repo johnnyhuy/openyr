@@ -765,6 +765,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       fidelity work (`docs/formats/audio.md`).
 - [x] Reserve the unit-loss announcement for local units. A destroyed
       structure keeps its death effect and leaves the next unit loss audible (#598).
+- [x] Honour `Control=random` for sound variants (#610). Weapon reports and
+      unit responses draw from playable samples in live and recorded matches.
 - [x] Vary sound playback speed within the retail `FShift` range (#604).
       Live and recorded cues share the resampler and use an independent audio RNG.
 - [x] Play the configured Stop sound once when the player orders a unit or
