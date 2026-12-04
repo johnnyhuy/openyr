@@ -144,7 +144,10 @@ unavailable. Teams identify opposing participants in this 1v1 setup; this is
 not cooperative AI. Start selection retains authored waypoint indices even
 when they are sparse. Auto chooses a different point from an explicit opponent.
 Changing maps clears positions absent from the accepted map. Drop-downs support
-mouse and arrow/Enter selection, Escape dismissal and Tab navigation. Clicking
+mouse and arrow/Enter selection, Escape dismissal and Tab navigation. With a
+closed selector focused, Home and End choose the first and last available
+value (#612). They skip missing waypoint indices and values reserved by the
+other player. Arrow keys still step in their requested direction. Clicking
 outside dismisses the popup and consumes the click, including over Start.
 Name editing supports selection replacement, Ctrl+A and Unicode backspace;
 Enter moves focus without starting a match. Invalid names disable Start.

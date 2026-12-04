@@ -212,16 +212,22 @@ impl Setup {
     pub fn adjust(&mut self, field: Field, delta: i32) {
         if !field.slider() {
             let (min, max, _) = self.range(field);
-            let mut value = self
-                .value(field)
-                .saturating_add(i64::from(delta))
-                .clamp(min, max);
+            let (mut value, direction) = match delta {
+                i32::MIN => (min, 1),
+                i32::MAX => (max, -1),
+                _ => (
+                    self.value(field)
+                        .saturating_add(i64::from(delta))
+                        .clamp(min, max),
+                    i64::from(delta.signum()),
+                ),
+            };
             for _ in min..=max {
                 if self.available(field, value as usize) {
                     self.set(field, value);
                     break;
                 }
-                let next = value + i64::from(delta.signum());
+                let next = value + direction;
                 if next < min || next > max {
                     break;
                 }
