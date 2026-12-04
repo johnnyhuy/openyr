@@ -1,4 +1,0 @@
-page=Skirmish
-front=true
-sim=None
-movie=None
