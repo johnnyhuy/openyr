@@ -1385,6 +1385,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       cases, stale releases and fresh post-key-up boxes. Selection, queued
       intents, command modes and camera timing remain intact
       (`docs/camera-input.md`); retail/physical Mac checks remain open.
+- [x] Reverse world wheel zoom with equal, opposite input (#638, #97).
+      Line and split pixel deltas compose consistently. The existing zoom
+      limits and sidebar wheel ownership still apply (`docs/camera-input.md`).
 - [x] Clear complete pointer tracking on repair/sell mode changes (#282, #97),
       including stale pan flags and edge arming. Native handlers and fallback
       composer frames verify 72 mode/gesture/layout combinations, inert old

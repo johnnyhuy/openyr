@@ -44,6 +44,12 @@ playable diamond, so authored border terrain and raster padding remain visible.
 The rectangular bounds, speed, edge width, default, zoom anchor and stall cap are
 native policies pending controlled original-game observation in #97/#98.
 
+World wheel input applies a factor of 1.1 raised to the signed line delta
+(#638). Fifty vertical pixel units equal one line. Opposite movement restores
+the zoom within floating-point precision unless an endpoint clipped the
+gesture. Split packets compose to the same zoom, and a reversal at either
+endpoint responds immediately. Sidebar wheel input still scrolls its own list.
+
 Asset-free tests cover equal one-second movement at 30/60/144 Hz, zooms
 0.25/1/1.25/4, diagonal speed, delayed frames, oversized viewports, raster bounds,
 sidebar exclusion, invalid pointer coordinates and preference compatibility.
