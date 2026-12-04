@@ -276,6 +276,9 @@ impl App {
                     }
                     KeyCode::ArrowUp | KeyCode::ArrowLeft => self.menu.setup.popup_move(-1),
                     KeyCode::ArrowDown | KeyCode::ArrowRight => self.menu.setup.popup_move(1),
+                    KeyCode::Home | KeyCode::End => {
+                        self.menu.setup.popup_endpoint(code == KeyCode::End)
+                    }
                     KeyCode::Tab => {
                         self.menu.setup.popup = None;
                         self.menu.navigate(if self.shift { -1 } else { 1 });

@@ -410,6 +410,19 @@ impl Setup {
         }
         self.popup = Some(popup);
     }
+    pub fn popup_endpoint(&mut self, last: bool) {
+        let Some(popup) = self.popup else { return };
+        let mut available = (0..self.choices(popup.field).len())
+            .filter(|&index| self.available(popup.field, index));
+        let selected = if last {
+            available.next_back()
+        } else {
+            available.next()
+        };
+        if let Some(selected) = selected {
+            self.popup = Some(Popup { selected, ..popup });
+        }
+    }
     pub fn popup_accept(&mut self) {
         if let Some(popup) = self.popup.take() {
             self.set(popup.field, popup.selected as i64);

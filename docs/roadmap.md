@@ -971,6 +971,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Focused closed selectors skip unavailable endpoints. Native key-handler
       checks cover sparse starts and reserved colors and teams at three sizes
       (`docs/formats/front-menu.md`).
+- [x] Use Home and End within open Skirmish dropdowns (#614, #96, #97).
+      Highlights skip unavailable entries. Acceptance, Escape, wrapped arrows
+      and desktop modifier guards retain their existing behavior
+      (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri, country special abilities and
       remaining game rules. Original starting-force composition, speed and
       timing calibration remain part of #96.
