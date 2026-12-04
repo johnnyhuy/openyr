@@ -961,6 +961,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Short Game and native speed presets. Choices feed side-specific forces,
       production/AI, sidebar art, radar/remaps, country loading and bounded
       version-4 save metadata. Default/legacy save fingerprints stay compatible.
+- [x] Reject invalid configured data in participant integration tests (#608,
+      #96). Country, starting-force, AI, Short Game and version-4 save checks
+      share the strict lookup. Incomplete installs fail during setup and
+      the standard home fallback remains optional (`docs/formats/skirmish-setup.md`).
 - [ ] Complete broader Skirmish modes, Yuri, country special abilities and
       remaining game rules. Original starting-force composition, speed and
       timing calibration remain part of #96.
