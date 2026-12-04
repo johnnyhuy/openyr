@@ -1630,6 +1630,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 
 ## M7: Modding surface (pulled forward, right after the baseline)
 
+- [x] Load original sprite, voxel, animation and palette files from
+      `addons/<pack>/assets/` in deterministic pack order (#22).
 - [ ] Addon packs: data-driven unit definitions (INI overrides + new asset slots)
 - [ ] QoL patch layer (widescreen UI, hotkeys, queue controls, resolution)
 - [ ] Docs for adding units

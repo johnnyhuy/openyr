@@ -33,6 +33,18 @@ Source for steps 2 to 8: ModEnc "MIX" (loading hierarchy table and notes,
 including ECACHE ordering in RA2/YR). Vanilla YR ranks `LANG*.MIX` above
 `EXPANDMD##`; Ares reverses that, and this VFS follows vanilla.
 
+## OpenYR add-on art
+
+Place original `.shp`, `.vxl`, `.hva` and `.pal` files directly in
+`<gamedir>/addons/<pack>/assets/`. Asset names match without regard to ASCII
+case. Each pack must use distinct asset names. Pack directories are sorted by
+name and a later pack wins when two packs supply the same asset. Loose files
+in the game directory take priority over packs, and packs take priority over
+archives. Restart OpenYR after changing pack files.
+
+`mix-dump vfs <gamedir> <asset>` shows the source directory of the winning
+file. Add-on INI patches and custom unit registration are tracked in #22.
+
 ## Retail verification
 
 `crates/yr-assets/tests/retail.rs` against the local install:

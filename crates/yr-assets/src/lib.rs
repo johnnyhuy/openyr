@@ -16,6 +16,8 @@ use std::io;
 use std::path::Path;
 use yr_formats::{mix_id, mix_id_td, MixArchive, MixVersion};
 
+mod addons;
+
 /// YR 1.001 base lookup order after loose files, first match wins.
 /// `EXPANDMD##`, `ECACHE*` and `ELOCAL*` are expanded at their positions.
 const BASE_ORDER: &[&str] = &[
@@ -246,7 +248,7 @@ struct Mount {
 /// Where a file resolved from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Location {
-    /// `"<loose>"` for files in the game directory, else the archive path.
+    /// `"<loose>"` for game-directory files, an add-on asset directory, or the archive path.
     pub source: String,
     pub size: usize,
 }
@@ -255,16 +257,19 @@ pub struct AssetFs {
     roots: Vec<Backing>,
     /// Uppercase filename -> root index, for loose files in the game dir.
     loose: HashMap<String, usize>,
+    addon_assets: HashMap<String, addons::AddonAsset>,
     mounts: Vec<Mount>,
     theater: Option<Theater>,
 }
 
 impl AssetFs {
-    /// Open a game directory: map its loose files and mount the base cascade.
+    /// Open a game directory, its add-on assets and its base archive cascade.
+    /// Keep mapped files unmodified for the lifetime of the asset filesystem.
     pub fn open(dir: &Path) -> io::Result<AssetFs> {
         let mut fs = AssetFs {
             roots: Vec::new(),
             loose: HashMap::new(),
+            addon_assets: HashMap::new(),
             mounts: Vec::new(),
             theater: None,
         };
@@ -274,10 +279,9 @@ impl AssetFs {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_ascii_uppercase();
-            let file = File::open(entry.path())?;
-            if file.metadata()?.len() == 0 {
+            let Some(map) = map_nonempty_file(&entry.path())? else {
                 continue;
-            }
+            };
             if fs.loose.contains_key(&name) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -286,12 +290,10 @@ impl AssetFs {
                     ),
                 ));
             }
-            // SAFETY: read-only map of game data; the install must not be
-            // modified while the AssetFs is alive.
-            let map = unsafe { Mmap::map(&file)? };
             fs.roots.push(Backing::Mapped(map));
             fs.loose.insert(name, fs.roots.len() - 1);
         }
+        fs.load_addon_assets(dir)?;
         fs.mount_base();
         Ok(fs)
     }
@@ -302,6 +304,7 @@ impl AssetFs {
         let mut fs = AssetFs {
             roots: Vec::new(),
             loose: HashMap::new(),
+            addon_assets: HashMap::new(),
             mounts: Vec::new(),
             theater: None,
         };
@@ -361,7 +364,7 @@ impl AssetFs {
         self.mounts.iter().map(|m| m.label.as_str())
     }
 
-    /// Read a file by name: loose files first, then mounts in order.
+    /// Read a file by name, searching loose files, add-on assets and then mounts.
     pub fn read(&self, name: &str) -> Option<&[u8]> {
         self.find(name)
             .map(|(root, start, len, _)| &self.roots[root][start..start + len])
@@ -377,10 +380,10 @@ impl AssetFs {
         }
     }
 
-    /// Read only a game-directory override, without searching mounted archives.
+    /// Read a loose file from the game directory or an add-on asset directory.
     /// Side-specific loaders can then consult their own isolated namespace.
     pub fn read_loose(&self, name: &str) -> Option<&[u8]> {
-        let root = *self.loose.get(&name.to_ascii_uppercase())?;
+        let (root, _) = self.find_loose(&name.to_ascii_uppercase())?;
         Some(&self.roots[root])
     }
 
@@ -392,8 +395,8 @@ impl AssetFs {
 
     fn find(&self, name: &str) -> Option<(usize, usize, usize, String)> {
         let upper = name.to_ascii_uppercase();
-        if let Some(&root) = self.loose.get(&upper) {
-            return Some((root, 0, self.roots[root].len(), "<loose>".into()));
+        if let Some((root, source)) = self.find_loose(&upper) {
+            return Some((root, 0, self.roots[root].len(), source.into()));
         }
         let crc = mix_id(name);
         let td = mix_id_td(name);
@@ -404,6 +407,14 @@ impl AssetFs {
                 .or_else(|| m.classic.then(|| m.index.get(&td)).flatten());
             hit.map(|&(start, len)| (m.root, start, len, m.label.clone()))
         })
+    }
+
+    fn find_loose(&self, upper: &str) -> Option<(usize, &str)> {
+        if let Some(&root) = self.loose.get(upper) {
+            return Some((root, "<loose>"));
+        }
+        let addon = self.addon_assets.get(upper)?;
+        Some((addon.root, &addon.source))
     }
 
     /// Mount `name` (resolved through the current cascade) as an archive.
@@ -452,12 +463,22 @@ impl AssetFs {
     }
 }
 
+fn map_nonempty_file(path: &Path) -> io::Result<Option<Mmap>> {
+    let file = File::open(path)?;
+    if file.metadata()?.len() == 0 {
+        return Ok(None);
+    }
+    // SAFETY: read-only map of asset data. Keep the files unmodified while
+    // the AssetFs is alive.
+    unsafe { Mmap::map(&file).map(Some) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Build a classic MIX holding `files` (names hashed with the CRC scheme).
-    fn mix(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(super) fn mix(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut entries: Vec<(u32, &[u8])> = files.iter().map(|(n, d)| (mix_id(n), *d)).collect();
         entries.sort_by_key(|e| e.0);
         let body_len: usize = entries.iter().map(|e| e.1.len()).sum();
