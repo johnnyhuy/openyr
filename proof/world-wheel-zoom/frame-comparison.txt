@@ -1,4 +1,0 @@
-zoom-01-start.png zoom 1.0 camera [1000.0, 1000.0]
-zoom-02-one-step-in.png zoom 1.100000023841858 camera [1000.0, 1000.0]
-zoom-03-round-trip.png zoom 1.0 camera [1000.0, 1000.0]
-All RGB pixels match between the starting and round-trip frames.
