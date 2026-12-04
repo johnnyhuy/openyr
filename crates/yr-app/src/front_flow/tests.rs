@@ -703,6 +703,96 @@ fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
 }
 
 #[test]
+fn battle_chooser_button_cue_follows_keyboard_focus() {
+    use winit::keyboard::ModifiersState;
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        for ready in [false, true] {
+            let mut app = new_app(String::new(), "EB1.MMX".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.menu.maps.entries.push(yr_app::menu::maps::MapChoice {
+                asset: "TEST.MAP".into(),
+                title: "Test Battle map".into(),
+            });
+            app.prepare_map_chooser();
+            app.open_menu(Page::ChooseMap);
+            if ready {
+                app.menu.maps.ready = Some(0);
+                app.chooser_preview = Some(yr_app::frontend::Preview {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![0, 160, 0, 255],
+                    authored: true,
+                    setup: Default::default(),
+                    starts: [None; 8],
+                    map_rect: (0, 0, 1, 1),
+                    local_rect: (0, 0, 1, 1),
+                });
+            }
+            let key = |app: &mut App, code| {
+                for state in [ElementState::Pressed, ElementState::Released] {
+                    app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+                }
+            };
+            let frame = |app: &App| {
+                let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
+                app.compose(&mut pixels, size.0, size.1);
+                pixels
+            };
+            let list = frame(&app);
+            let capture = size == (WIN_W, WIN_H) && ready;
+            if ready {
+                key(&mut app, KeyCode::Tab);
+                assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::UseMap);
+                assert!(frame(&app) != list, "focused Use Map has an underline");
+                app.modifiers_changed(ModifiersState::SHIFT);
+                key(&mut app, KeyCode::Tab);
+                app.modifiers_changed(ModifiersState::empty());
+                assert!(app.menu.maps.list_focus);
+                assert!(frame(&app) == list, "reverse Tab clears the Use Map cue");
+                key(&mut app, KeyCode::Tab);
+            }
+            key(&mut app, KeyCode::Tab);
+            assert!(!app.menu.maps.list_focus);
+            assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+            assert!(frame(&app) != list, "focused Cancel has an underline");
+            if capture {
+                proof(&app, "battle-focus-01-cancel");
+            }
+            key(&mut app, KeyCode::Tab);
+            assert!(app.menu.maps.list_focus);
+            let cue_cleared = frame(&app) == list;
+            println!("{size:?}, ready={ready}, list focus clears Cancel cue: {cue_cleared}");
+            assert!(cue_cleared, "list focus leaves no button underlined");
+            if capture {
+                proof(&app, "battle-focus-02-list");
+            }
+
+            app.modifiers_changed(ModifiersState::SHIFT);
+            key(&mut app, KeyCode::Tab);
+            app.modifiers_changed(ModifiersState::empty());
+            assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+            assert!(!app.menu.maps.list_focus);
+            assert!(frame(&app) != list, "reverse Tab focuses Cancel");
+            key(&mut app, KeyCode::Tab);
+            key(&mut app, KeyCode::Enter);
+            assert_eq!(app.menu.maps.selected, 0);
+            if ready {
+                assert_eq!(app.menu.page, Page::Skirmish);
+                assert_eq!(app.map_name, "TEST.MAP");
+            } else {
+                assert_eq!(app.menu.page, Page::ChooseMap);
+                assert_eq!(app.map_name, "EB1.MMX");
+                key(&mut app, KeyCode::Tab);
+                key(&mut app, KeyCode::Enter);
+                assert_eq!(app.menu.page, Page::SinglePlayer);
+            }
+            assert!(app.load_job.is_none() && app.session.is_none());
+        }
+    }
+}
+
+#[test]
 fn retail_battle_map_chooser_previews_cancels_and_commits_the_selected_map() {
     let directory = retail_directory();
     if !directory.is_dir() {

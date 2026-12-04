@@ -132,6 +132,9 @@ without one falls back to the shared terrain renderer.
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
 Dragging the thumb to the track's top edge reveals the first map (#621).
 Scrolling keeps the selected preview. See [window input](../window-input.md).
+Tab and Shift+Tab move between the list and available buttons. The button
+underline clears when focus returns to the list (#625). Enter there uses the
+selected map once its preview is ready.
 
 Each country uses its side's base, production catalog, starting force, AI
 choices and SIDEC archive. Allied bases use GACNST, GAPOWR, GAREFN, GAWEAP,

@@ -1427,6 +1427,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Reveal the first Battle map when the thumb reaches the top of its
       track (#621, #96, #97). Three chooser sizes check both ends of travel,
       interior movement and preview selection (`docs/window-input.md`).
+- [x] Show the Battle chooser's button underline only while a button owns
+      keyboard focus (#625, #96, #97). Native Tab and Enter checks cover
+      pending and ready previews (`docs/formats/front-menu.md`).
 - [x] Preserve the selected Save file's actual identity (#265, #96): unchanged
       listed paths survive truncated/lossy labels and overwrite decline. Effective
       edits create a new-name request; stale, unlisted or out-of-folder selected
