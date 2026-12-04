@@ -34,32 +34,42 @@ pub fn load_preview(directory: &str, map_name: &str, scale: u32) -> Result<Previ
         ));
         rules.merge_from(&map.ini);
         (
-            map.preview().map_err(|e| e.to_string())?,
+            map.preview(),
             start_points(&map.ini),
             map.size,
             map.local_size,
             crate::menu::setup::Profile::from_ini(&rules),
         )
     };
-    if let Some(image) = image {
-        return Ok(Preview {
-            width: image.width,
-            height: image.height,
-            rgba: image
-                .rgb
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .flat_map(|p| [p[0], p[1], p[2], 255])
-                .collect(),
-            authored: true,
-            setup,
-            starts,
-            map_rect,
-            local_rect,
-        });
-    }
-    let map = yr_render::render_map(directory, map_name, scale)?;
+    let thumbnail_error = match image {
+        Ok(Some(image)) => {
+            return Ok(Preview {
+                width: image.width,
+                height: image.height,
+                rgba: image
+                    .rgb
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[0], p[1], p[2], 255])
+                    .collect(),
+                authored: true,
+                setup,
+                starts,
+                map_rect,
+                local_rect,
+            });
+        }
+        Ok(None) => None,
+        Err(error) => Some(error),
+    };
+    let map = yr_render::render_map(directory, map_name, scale).map_err(|error| {
+        if let Some(thumbnail_error) = thumbnail_error {
+            format!("Could not render terrain: {error}. Invalid map thumbnail ({thumbnail_error})")
+        } else {
+            error
+        }
+    })?;
     Ok(Preview {
         width: map.width,
         height: map.height,

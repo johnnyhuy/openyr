@@ -618,6 +618,137 @@ fn skirmish_home_and_end_skip_unavailable_values() {
 }
 
 #[test]
+fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
+    use crate::menu_flow::Scratch;
+    use yr_app::menu::setup::Field;
+
+    let scratch = Scratch::new();
+    let terrain = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n\
+        [IsoMapPack5]\n1=EwAPACABAAEAAAAAAAAAAAAAAAARAAA=\n\
+        [MultiplayerDialogSettings]\nMoney=6100\n[Waypoints]\n0=1001\n";
+    let invalid_thumbnail = "[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=invalid!\n";
+    for (name, map) in [
+        ("CORRUPT.MAP", format!("{terrain}{invalid_thumbnail}")),
+        ("PLAIN.MAP", terrain.to_owned()),
+        (
+            "AUTHORED.MAP",
+            format!(
+                "{terrain}[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n"
+            ),
+        ),
+        (
+            "BROKEN.MAP",
+            format!(
+                "{}{invalid_thumbnail}",
+                terrain.replace("TEMPERATE", "UNKNOWN")
+            ),
+        ),
+    ] {
+        std::fs::write(scratch.0.join(name), map).unwrap();
+    }
+    let mut palette = vec![0; 768];
+    palette[3..6].copy_from_slice(&[10, 42, 20]);
+    let mut tile = Vec::new();
+    for value in [1u32, 1, 60, 30, 20] {
+        tile.extend(value.to_le_bytes());
+    }
+    tile.extend([0; 52]);
+    tile[61] = 13;
+    tile.extend([1; 900]);
+    for (name, bytes) in [
+        (
+            "TEMPERATMD.INI",
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".as_slice(),
+        ),
+        ("RULESMD.INI", b"[General]\n"),
+        ("ARTMD.INI", b"[General]\n"),
+        ("ISOTEM.PAL", &palette),
+        ("CLEAR01.TEM", &tile),
+    ] {
+        std::fs::write(scratch.0.join(name), bytes).unwrap();
+    }
+    let directory = scratch.0.to_str().unwrap();
+    let plain = yr_app::frontend::load_preview(directory, "PLAIN.MAP", 1).unwrap();
+    assert!(!plain.authored);
+    assert_eq!(
+        plain
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[1] != 0)
+            .count(),
+        900
+    );
+    let protected = scratch.0.join("protected.oyrsave");
+    std::fs::write(&protected, b"protected save").unwrap();
+    let mut app = new_app(directory.into(), "CORRUPT.MAP".into(), 1);
+    app.save_path = protected.clone();
+    app.menu.front = true;
+    app.menu.maps.entries = ["CORRUPT", "AUTHORED", "BROKEN"]
+        .into_iter()
+        .map(|title| yr_app::menu::maps::MapChoice {
+            asset: format!("{title}.MAP"),
+            title: title.into(),
+        })
+        .collect();
+    app.open_menu(Page::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    println!(
+        "Initial map with damaged thumbnail reached {:?}",
+        app.menu.page
+    );
+    assert_eq!(app.menu.page, Page::Skirmish);
+    let generated = app.front_preview.as_ref().unwrap();
+    assert!(!generated.authored);
+    assert_eq!(
+        (generated.width, generated.height),
+        (plain.width, plain.height)
+    );
+    assert_eq!(generated.rgba, plain.rgba);
+    assert_eq!(app.menu.setup.value(Field::Credits), 6100);
+    assert!(app.menu.setup.starts[0]);
+    proof(&app, "thumbnail-01-generated-skirmish");
+
+    let settle = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.chooser_job.is_some() {
+            app.poll_front_presentation();
+            assert!(Instant::now() < deadline, "map preview did not settle");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    click(&mut app, Button::ChooseMap);
+    settle(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(0));
+    assert_eq!(app.chooser_preview.as_ref().unwrap().rgba, plain.rgba);
+    proof(&app, "thumbnail-02-generated-chooser");
+    app.menu_key_code(KeyCode::ArrowDown, None, false);
+    settle(&mut app);
+    let authored = app.chooser_preview.as_ref().unwrap();
+    assert!(authored.authored);
+    assert_eq!(authored.rgba, [10, 20, 30, 255].repeat(4));
+
+    app.menu_key_code(KeyCode::ArrowDown, None, false);
+    settle(&mut app);
+    let error = app.menu.maps.error.as_ref().unwrap();
+    println!("Thumbnail and terrain error: {error}");
+    assert!(error.starts_with("Could not render terrain: unknown theater UNKNOWN"));
+    assert!(error.contains("Invalid map thumbnail"));
+    assert!(!app.menu.buttons().contains(&(Button::UseMap, true)));
+    proof(&app, "thumbnail-03-unavailable-terrain");
+    app.menu_key_code(KeyCode::Home, None, false);
+    settle(&mut app);
+    click(&mut app, Button::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "CORRUPT.MAP");
+    assert_eq!(app.save_path, protected);
+    assert_eq!(std::fs::read(&protected).unwrap(), b"protected save");
+    assert!(app.session.is_none() && app.load_job.is_none());
+}
+
+#[test]
 fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     use crate::menu_flow::Scratch;
     let scratch = Scratch::new();
