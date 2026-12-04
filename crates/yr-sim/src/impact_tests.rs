@@ -305,3 +305,41 @@ fn lethal_structure_hits_retain_the_owner_after_removal() {
         assert_eq!(hits, [(target, 4, Some(owner)), (target, 6, Some(owner))]);
     }
 }
+
+#[test]
+fn building_damage_event_needs_a_surviving_half_health_crossing() {
+    for max_hp in [10, 11] {
+        let mut sim = Sim::new(42);
+        let id = sim.next_id_peek();
+        sim.step(&[Command::PlaceBuilding {
+            kind: 7,
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            hp: max_hp,
+            armor: 0,
+            power: 0,
+            owner: OWNER_ENEMY,
+            role: Role::Refinery,
+        }]);
+        let check_hit = |sim: &mut Sim, damage, expected: bool| {
+            sim.apply_impact(id, damage, None);
+            let events = sim.drain_events();
+            let mut crossings = events.iter().filter_map(|event| match event {
+                Event::BuildingDamaged { kind } => Some(*kind),
+                _ => None,
+            });
+            assert_eq!(crossings.next(), expected.then_some(7));
+            assert_eq!(crossings.next(), None);
+        };
+        check_hit(&mut sim, max_hp - 6, false);
+        check_hit(&mut sim, 0, false);
+        check_hit(&mut sim, 1, true);
+        check_hit(&mut sim, 1, false);
+        sim.buildings[0].hp = max_hp;
+        check_hit(&mut sim, max_hp - 1, true);
+        sim.buildings[0].hp = max_hp;
+        check_hit(&mut sim, max_hp, false);
+    }
+}

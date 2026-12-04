@@ -239,6 +239,10 @@ pub enum Event {
     Died {
         id: u32,
     },
+    /// A surviving structure crossed from above half health to half or below.
+    BuildingDamaged {
+        kind: u16,
+    },
     /// A harvester finished unloading; `total` is the sim credit pool.
     Unloaded {
         id: u32,
@@ -1085,12 +1089,17 @@ impl Sim {
         }
         if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
             if b.hp > 0 && damage > 0 {
+                let half = b.max_hp / 2;
+                let before = b.hp;
                 b.hp -= damage;
                 self.events.push(Event::Hit {
                     target,
                     damage,
                     building_owner: Some(b.owner),
                 });
+                if before > half && (1..=half).contains(&b.hp) {
+                    self.events.push(Event::BuildingDamaged { kind: b.kind });
+                }
                 if b.hp <= 0 {
                     let (x, y) = b.centre();
                     self.events.push(Event::FatalHit {

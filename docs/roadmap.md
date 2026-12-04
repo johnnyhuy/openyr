@@ -763,6 +763,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Play the building's damage sound when a hit leaves it at half health
+      or below for the first time since it was last above half (#631).
 - [x] Play the local faction's EVA warning when a building placement click
       is rejected (#623). The structure stays ready for another site.
 - [x] Use the configured menu button sound for accepted mouse and keyboard

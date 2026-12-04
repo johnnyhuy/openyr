@@ -324,6 +324,20 @@ OPENYR_GAMEDIR=/path/to/RA2 cargo test -p yr-rules --test retail --locked -- --n
 cargo run --release -- <gamedir> EB1.MMX --frames <dir> 300 600 --ticks 700
 ```
 
+## Building damage sounds (#631)
+
+Retail `RULESMD.INI` describes `[AudioVisual] BuildingDamageSound` as the
+sound for a building damaged to half strength. It names `BuildingDamaged`,
+which has five samples in `SOUNDMD.INI`. Some buildings set their own
+`DamageSound`. For example, `CAMISC01` uses `BuildingMetalDamaged` and
+the `CAARMY01` army tent uses the silent `Dummy` event.
+
+OpenYR submits the effect on the hit that takes a surviving structure
+from above half its maximum hit points to half or below. Repairing above
+half makes another crossing audible. A hit that destroys a building
+directly plays its destruction sound. The local base warning can play
+on the same tick.
+
 ## Radar power transitions (#581)
 
 Retail `RULESMD.INI` assigns `RadarOn` and `RadarOff` in `[AudioVisual]`.

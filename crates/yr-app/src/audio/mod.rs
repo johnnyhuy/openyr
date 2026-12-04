@@ -293,6 +293,17 @@ impl AudioScene {
                     self.audio_visual_effect(tick, "BaseUnderAttackSound");
                     self.event(tick, "EVA_OurBaseIsUnderAttack", Bus::Eva, 0);
                 }
+                Event::BuildingDamaged { kind } => {
+                    let rules = &self.bank.rules;
+                    let sound = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|kind| rules.value(kind, "DamageSound"))
+                        .or_else(|| rules.value("AudioVisual", "BuildingDamageSound"));
+                    if let Some(name) = sound.map(str::to_owned) {
+                        self.effect(tick, &name);
+                    }
+                }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
                 Event::RepairStarted { .. } => self.event(tick, "EVA_Repairing", Bus::Eva, 15),
