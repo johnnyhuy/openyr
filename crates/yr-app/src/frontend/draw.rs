@@ -190,6 +190,12 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         _ => {}
     }
     let hovered = l.hit(s, scene.cursor);
+    let button_focus = s.keyboard_focus
+        && match s.page {
+            Page::Skirmish => s.setup.focus.is_none(),
+            Page::ChooseMap => !s.maps.list_focus,
+            _ => true,
+        };
     for (index, (button, enabled)) in s.buttons().into_iter().enumerate() {
         let (x, y, w, h) = l.button(index, button);
         let phase = s.button_phase(button, scene.phase, hovered == Some(button));
@@ -258,11 +264,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 [128, 128, 128, 255]
             },
         );
-        if s.keyboard_focus
-            && s.focus == index
-            && enabled
-            && (s.page != Page::Skirmish || s.setup.focus.is_none())
-        {
+        if button_focus && s.focus == index && enabled {
             c.rect((x + 12, y + h - 6), (w - 24, 1), YELLOW);
         }
     }
