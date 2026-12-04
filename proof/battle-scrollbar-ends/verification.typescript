@@ -1,0 +1,30 @@
+Script started on 2026-12-04 10:30:58+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked battle_map_thumb_reaches_the_drawn_track_ends -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261204-1027/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.49s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/0f56ed2dea55145a/out/openyr-0f56ed2dea55145a)
+
+running 1 test
+(640, 480), 40 maps, row 4: drag to top shows row 0
+(640, 480), 91 maps, row 37: drag to top shows row 0
+(640, 480), 320 maps, row 1: drag to top shows row 0
+(800, 600), 40 maps, row 4: drag to top shows row 0
+(800, 600), 91 maps, row 37: drag to top shows row 0
+(800, 600), 320 maps, row 1: drag to top shows row 0
+(1280, 800), 40 maps, row 4: drag to top shows row 0
+(1280, 800), 91 maps, row 37: drag to top shows row 0
+(1280, 800), 320 maps, row 1: drag to top shows row 0
+test surface_input::tests::battle_map_thumb_reaches_the_drawn_track_ends ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 288 filtered out; finished in 0.50s
+
+
+Script done on 2026-12-04 10:31:04+00:00 [COMMAND_EXIT_CODE="0"]
