@@ -100,6 +100,10 @@ impl AudioScene {
         }
     }
 
+    pub fn placement_rejected(&mut self, tick: u64) {
+        self.event(tick, "EVA_CannotDeployHere", Bus::Eva, 15);
+    }
+
     pub fn stop_order(&mut self, tick: u64) {
         self.audio_visual_effect(tick, "StopSound");
     }

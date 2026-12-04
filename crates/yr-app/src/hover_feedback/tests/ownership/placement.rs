@@ -216,3 +216,126 @@ fn capture(app: &App, name: &str) {
     )
     .unwrap();
 }
+
+fn check_rejected_placement_audio(
+    install: &std::path::Path,
+    out: &std::path::Path,
+    country: yr_app::match_config::Country,
+    sample: &str,
+) {
+    let size = (800, 600);
+    let (mut app, _, slot) = ready(size, 1.0);
+    let session = app.session.as_mut().unwrap();
+    session.match_config.players[0].country = country;
+    session.sim.drain_events();
+    let occupied = session.sim.buildings()[0].cell;
+    let occupied = (f32::from(occupied.0) + 0.5, f32::from(occupied.1) + 0.5);
+    app.audio = Some(
+        yr_app::audio::AudioScene::capture(
+            install.to_str().unwrap(),
+            "",
+            session,
+            out.to_str().unwrap(),
+        )
+        .unwrap(),
+    );
+
+    pickup(&mut app, slot, size);
+    point_cell(&mut app, occupied, size);
+    app.pointer_button(ElementState::Pressed, MouseButton::Right);
+    app.pointer_button(ElementState::Released, MouseButton::Right);
+    assert!(app.placing.is_none());
+    pickup(&mut app, slot, size);
+    point_cell(&mut app, occupied, size);
+    app.menu.muted = true;
+    click(&mut app);
+    app.tick_session();
+
+    app.menu.muted = false;
+    let session = app.session.as_ref().unwrap();
+    let tick = session.sim.tick();
+    let saved = yr_app::snapshot::encode(session).unwrap();
+    click(&mut app);
+    click(&mut app);
+    assert_eq!(app.placing, Some(slot));
+    assert!(app.pending.is_empty());
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        saved
+    );
+
+    for _ in 0..30 {
+        app.tick_session();
+    }
+    let origin = valid(&app, slot);
+    point_cell(
+        &mut app,
+        (f32::from(origin.0) + 0.5, f32::from(origin.1) + 0.5),
+        size,
+    );
+    click(&mut app);
+    assert!(matches!(
+        app.pending.as_slice(),
+        [Command::PlaceProduced { .. }]
+    ));
+    app.tick_session();
+    app.audio.take().unwrap().finish().unwrap();
+    let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+    let warnings: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("\tEVA_CannotDeployHere\t"))
+        .collect();
+    assert_eq!(
+        warnings,
+        [format!("{tick}\tEva\tEVA_CannotDeployHere\t{sample}")],
+        "{log}"
+    );
+    println!("{country:?} rejected placement: {}", warnings[0]);
+}
+
+#[test]
+fn rejected_placement_plays_one_warning_and_keeps_the_structure_ready() {
+    let install = PreferenceDirectory::new();
+    let out = PreferenceDirectory::new();
+    std::fs::write(
+        install.0.join("EVAMD.INI"),
+        "[EVA_CannotDeployHere]\nAllied=warning\n",
+    )
+    .unwrap();
+    let wav = yr_formats::audio::encode_wav(&yr_formats::audio::Pcm {
+        sample_rate: 22050,
+        channels: 1,
+        samples: vec![8000; 100],
+    })
+    .unwrap();
+    std::fs::write(install.0.join("warning.wav"), wav).unwrap();
+    check_rejected_placement_audio(
+        &install.0,
+        &out.0,
+        yr_app::match_config::Country::America,
+        "warning",
+    );
+    let wav = std::fs::read(out.0.join("audio.wav")).unwrap();
+    assert!(yr_formats::audio::decode_wav(&wav)
+        .unwrap()
+        .samples
+        .iter()
+        .any(|&s| s != 0));
+}
+
+#[test]
+fn retail_rejected_placement_uses_the_local_faction_voice() {
+    use yr_app::match_config::Country;
+    let Some(install) = retail_directory() else {
+        return;
+    };
+    let scratch = PreferenceDirectory::new();
+    let parent = std::env::var_os("OPENYR_ORDER_PROOF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| scratch.0.clone());
+    for (country, sample) in [(Country::America, "ceva063"), (Country::Russia, "csof063")] {
+        let out = parent.join(sample);
+        std::fs::create_dir_all(&out).unwrap();
+        check_rejected_placement_audio(&install, &out, country, sample);
+    }
+}
