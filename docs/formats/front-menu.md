@@ -147,8 +147,10 @@ Changing maps clears positions absent from the accepted map. Drop-downs support
 mouse and arrow/Enter selection, Escape dismissal and Tab navigation. With a
 closed selector focused, Home and End choose the first and last available
 value (#612). They skip missing waypoint indices and values reserved by the
-other player. Arrow keys still step in their requested direction. Clicking
-outside dismisses the popup and consumes the click, including over Start.
+other player. In an open dropdown, Home and End move the highlight to the
+first or last available item (#614). Enter accepts the highlighted value and
+Escape dismisses it. Arrow keys keep their existing wrapping in the popup.
+Clicking outside dismisses the popup and consumes the click, including over Start.
 Name editing supports selection replacement, Ctrl+A and Unicode backspace;
 Enter moves focus without starting a match. Invalid names disable Start.
 
