@@ -1154,6 +1154,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       stale updates cannot replace the active page. First Tab on Main Menu
       reaches Single Player. Retail handler captures and controlled worker
       regressions cover these native behaviors; physical desktop checks remain.
+- [x] Show when a battle retry is waiting on a cancelled worker (#630,
+      #96, #97). Fresh and saved battle retries restore the loading label when
+      preparation starts (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.

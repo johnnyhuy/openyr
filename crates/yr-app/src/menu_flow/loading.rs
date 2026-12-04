@@ -273,6 +273,73 @@ mod tests {
     }
 
     #[test]
+    fn battle_retries_show_waiting_until_the_cancelled_worker_finishes() {
+        for (width, height) in [(640, 480), (800, 600), (1280, 800)] {
+            for front in [true, false] {
+                let mut app = new_app("missing-install".into(), "EB1.MMX".into(), 1);
+                app.resize_window((width, height), 1.0).unwrap();
+                app.menu.front = front;
+                let back = if front { Page::Skirmish } else { Page::Load };
+                let (job, sender, _) = LoadJob::channel(back.clone());
+                app.load_job = Some(job);
+                app.open_menu(Page::Loading);
+                app.apply_menu_effect(Effect::CancelLoad);
+                assert_eq!(app.menu.page, back);
+                if !front {
+                    app.open_menu(Page::Confirm(Intent::Load("Checkpoint.oyrsave".into())));
+                }
+                let key = |app: &mut App, code| {
+                    for state in [ElementState::Pressed, ElementState::Released] {
+                        app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+                    }
+                };
+                key(&mut app, KeyCode::Enter);
+                assert_eq!(app.menu.page, Page::Loading);
+                assert!(app.menu.loading.battle);
+                assert_eq!(app.menu.loading.stage, LoadStage::Waiting);
+                let mut waiting = vec![0; (width * height * 4) as usize];
+                app.compose(&mut waiting, width, height);
+
+                sender.send(Err("cancelled worker".into())).unwrap();
+                app.poll_menu_load();
+                assert_eq!(app.menu.page, Page::Loading);
+                assert_eq!(app.menu.loading.stage, LoadStage::Session);
+                let mut preparing = vec![0; waiting.len()];
+                app.compose(&mut preparing, width, height);
+                let distinct = waiting != preparing;
+                let mode = if front { "fresh" } else { "saved" };
+                println!("{mode} retry at {width}x{height}: waiting and preparation look different: {distinct}");
+                assert!(distinct, "battle screen must show the queued wait");
+
+                if (width, height) == (800, 600) {
+                    if let Some(out) = std::env::var_os("OPENYR_BATTLE_RETRY_PROOF") {
+                        let out = PathBuf::from(out);
+                        std::fs::create_dir_all(&out).unwrap();
+                        for (stage, frame) in [("waiting", waiting), ("preparing", preparing)] {
+                            std::fs::write(
+                                out.join(format!("{mode}-{stage}.png")),
+                                yr_render::png::encode_rgba(width, height, &frame),
+                            )
+                            .unwrap();
+                        }
+                    }
+                }
+
+                key(&mut app, KeyCode::Escape);
+                assert_eq!(app.menu.page, back);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while app.load_job.is_some() {
+                    app.poll_menu_load();
+                    assert!(Instant::now() < deadline, "cancelled retry did not finish");
+                    std::thread::yield_now();
+                }
+                assert_eq!(app.menu.page, back);
+                assert!(app.session.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn retry_keeps_its_map_options_and_recovery_route_until_worker_finishes() {
         let mut app = new_app("missing-install".into(), "EB1.MMX".into(), 1);
         app.menu.front = true;

@@ -140,13 +140,12 @@ pub fn draw(
     if let Some((_, background)) = art.backgrounds.iter().find(|(c, _)| known && *c == country) {
         canvas.image((0, 0), background);
     }
-    text(
-        &mut canvas,
-        (20, 300),
-        390,
-        art.label("GUI:LoadingEx", "Loading..."),
-        caption,
-    );
+    let status = if state.loading.stage == LoadStage::Waiting {
+        state.loading.stage.label()
+    } else {
+        art.label("GUI:LoadingEx", "Loading...")
+    };
+    text(&mut canvas, (20, 300), 390, status, caption);
     if known {
         details(
             &mut canvas,
