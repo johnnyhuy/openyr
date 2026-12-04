@@ -140,9 +140,13 @@ Observed in the retail INIs and archives:
   for ordinary movement and as a fallback when a miner omits `VoiceHarvest`.
 - `soundmd.ini` has whitespace-separated sample stems in `Sounds`, sometimes
   prefixed with `$` for voices. `GISelect` lists `$igisea` through `$igisef`.
-  `Volume=85` becomes 0.85 gain. The application cycles sample variants
-  in list order, skipping missing or undecodable samples. Each event resumes
-  after the variant that played. This leaves the simulation RNG untouched.
+  `Volume=85` becomes 0.85 gain. With `Control=random`, OpenYR draws a fresh sample for
+  each playback. Consecutive draws can repeat. If a candidate cannot decode,
+  the bank draws from the remaining entries until one plays or the list runs
+  out. Events without random control cycle in list order, resuming after
+  the last playable entry. Sample selection has its own seeded generator,
+  independent of pitch and simulation. The original game's repeat policy
+  and random sequence remain unmeasured (#610).
 - `soundmd.ini` documents `Volume=` as a percentage in the range 0..100 and
   opens with a `[Defaults]` section whose `Volume=80` applies to every event
   that does not declare its own. The typed `yr_rules::SoundData` owns that
