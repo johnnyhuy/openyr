@@ -111,6 +111,71 @@ fn exercise(size: (u32, u32), zoom: f32, direction: (i32, i32), capture: bool) {
 }
 
 #[test]
+fn wheel_zoom_round_trips_and_matches_split_deltas() {
+    let line = |y| MouseScrollDelta::LineDelta(0.0, y);
+    let pixels = |y| MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, y));
+    let close = |actual: f32, expected: f32| {
+        assert!(
+            (actual - expected).abs() <= 0.000_002,
+            "{actual} != {expected}"
+        );
+    };
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        let capture = size == (640, 480) && std::env::var_os("OPENYR_SMALL_DRAG_PROOF").is_some();
+        let mut app = fixture(size, 1.0, capture);
+        let before = (app.view.cam_x, app.view.cam_y);
+        let pending = app.pending.clone();
+        if capture {
+            proof(&app, "zoom-01-start");
+        }
+        for pair in 0..12 {
+            app.pointer_wheel(line(1.0));
+            if pair == 0 {
+                close(app.view.zoom, 1.1);
+                if capture {
+                    proof(&app, "zoom-02-one-step-in");
+                }
+            }
+            app.pointer_wheel(line(-1.0));
+        }
+        println!(
+            "{size:?}: 12 opposite line-step pairs ended at zoom {}",
+            app.view.zoom
+        );
+        close(app.view.zoom, 1.0);
+        assert_eq!((app.view.cam_x, app.view.cam_y), before);
+        if capture {
+            proof(&app, "zoom-03-round-trip");
+        }
+
+        app.pointer_wheel(line(3.0));
+        let combined = app.view.zoom;
+        app.zoom_camera(1.0);
+        for _ in 0..6 {
+            app.pointer_wheel(pixels(25.0));
+        }
+        close(app.view.zoom, combined);
+        app.pointer_wheel(pixels(-150.0));
+        close(app.view.zoom, 1.0);
+
+        app.pointer_wheel(pixels(f64::MAX));
+        assert_eq!(app.view.zoom, 4.0);
+        app.pointer_wheel(line(-1.0));
+        close(app.view.zoom, 4.0 / 1.1);
+        app.pointer_wheel(pixels(-f64::MAX));
+        assert_eq!(app.view.zoom, 0.25);
+        app.pointer_wheel(line(1.0));
+        close(app.view.zoom, 0.25 * 1.1);
+        let zoom = app.view.zoom;
+        app.pointer_moved((f64::from(size.0 - 1), 250.0));
+        app.pointer_wheel(line(1.0));
+        assert_eq!(app.view.zoom, zoom, "sidebar has its own wheel route");
+        assert_eq!(app.selected, BTreeSet::from([17]));
+        assert_eq!(app.pending, pending);
+    }
+}
+
+#[test]
 fn small_motion_drags_pan_without_losing_threshold_pixels_or_selection() {
     exercise((640, 480), 1.0, (1, 1), true);
     for size in [(640, 480), (800, 600), (1280, 800)] {

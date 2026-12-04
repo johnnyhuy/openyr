@@ -780,7 +780,8 @@ impl App {
                 self.sidebar_view.wheel(session, size.1, -rows);
             }
         } else {
-            self.zoom_camera((self.view.zoom * (1.0 + rows as f32 * 0.1)).clamp(0.25, 4.0));
+            let factor = 1.1_f64.powf(rows);
+            self.zoom_camera((f64::from(self.view.zoom) * factor) as f32);
         }
         self.view.dirty = true;
     }
