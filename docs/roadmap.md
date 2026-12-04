@@ -763,6 +763,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Use the configured menu button sound for accepted mouse and keyboard
+      activations (#616). An empty setting silences the click.
 - [x] Reserve the unit-loss announcement for local units. A destroyed
       structure keeps its death effect and leaves the next unit loss audible (#598).
 - [x] Honour `Control=random` for sound variants (#610). Weapon reports and

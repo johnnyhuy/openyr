@@ -87,9 +87,17 @@ impl AudioScene {
         Ok(scene)
     }
 
-    /// One accepted UI activation, using the supplied MenuClick event definition.
+    /// Play the configured sound for an accepted menu button activation.
     pub fn menu_click(&mut self, tick: u64) {
-        self.effect(tick, "MenuClick");
+        let event = self
+            .bank
+            .rules
+            .value("AudioVisual", "GUIMainButtonSound")
+            .unwrap_or("MenuClick")
+            .to_owned();
+        if !event.is_empty() {
+            self.effect(tick, &event);
+        }
     }
 
     pub fn stop_order(&mut self, tick: u64) {

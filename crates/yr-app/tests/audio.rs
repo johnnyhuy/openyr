@@ -31,6 +31,15 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
         "EB1.MMX",
         yr_app::match_config::Side::Allied,
     );
+    let button = bank
+        .rules
+        .value("AudioVisual", "GUIMainButtonSound")
+        .unwrap()
+        .to_owned();
+    assert_eq!(button, "MenuClick");
+    let click = bank.cue(&button, Bus::Effect).unwrap();
+    assert_eq!(click.sample, "umenucl1");
+    assert_eq!(click.playback.gain, 0.6);
     let theme = bank.theme().expect("normal theme");
     assert_eq!(theme.sample, "BrainFre");
     assert_eq!(theme.playback.pcm.channels, 2);
