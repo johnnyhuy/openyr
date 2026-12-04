@@ -6,22 +6,25 @@ use yr_app::{
 };
 use yr_sim::{Command, OWNER_ENEMY, OWNER_PLAYER};
 
+mod retail_support;
+use retail_support::retail_directory;
+
 fn install() -> Option<String> {
-    let path = std::env::var_os("OPENYR_GAMEDIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())
-                .join("Games/RA2YR/prefix/drive_c/Westwood/RA2")
-        });
-    path.is_dir().then(|| path.to_str().unwrap().to_owned())
+    let Some(path) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return None;
+    };
+    Some(path.to_str().unwrap().to_owned())
 }
 
 #[test]
 fn every_supported_country_gets_its_own_base_force_and_production() {
     let Some(dir) = install() else { return };
     let fs = yr_assets::AssetFs::open(std::path::Path::new(&dir)).unwrap();
-    let rules =
-        yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
+    let bytes = fs
+        .read("RULESMD.INI")
+        .expect("retail install must contain RULESMD.INI");
+    let rules = yr_formats::IniFile::parse(&String::from_utf8_lossy(bytes));
     let source = rules.section("Countries").unwrap();
     for (index, country) in Country::ALL.into_iter().enumerate() {
         assert_eq!(

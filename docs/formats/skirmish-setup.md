@@ -118,6 +118,12 @@ constructed legacy-force-profile EB1 match with seed 42 now has tick-1 hash
 `4601c68d2468f7dc` (#370). The test retains exact complete save bytes across
 loading that profile, in addition to its participant and state-hash checks.
 
+The three participant integration checks use the shared `OPENYR_GAMEDIR`
+lookup (#608). They cover retail countries, starting forces, AI production,
+Short Game and version-4 save reconstruction. An invalid override fails at
+directory validation, and an empty directory fails on the required rules or
+map. An unset override keeps the optional standard home install.
+
 The earlier fresh-state hash `57dac47c915b074a` predates the map structure
 health and map unit heading corrections (#348, #353). Comparing the same
 retail input at `76bdc0d` and `089267c` finds exactly 44 changed scalar fields:
