@@ -1106,6 +1106,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#561, #96, #97). Retail EB1 checks cover queued retry, frozen error
       state, exact save bytes and a fresh clock on recovery
       (`docs/formats/loading-screen.md`).
+- [x] Reject nonregular saved-match files before reading (#571, #96, #97).
+      Unix opens avoid waiting on a replaced FIFO and check the opened handle.
+      Explicit loads still follow links to regular saves. An EB1 F9 rejection
+      releases the worker for a valid named Load (`docs/formats/menus.md`).
 - [x] Return cancelled or failed named loads to the selected Load row
       (#574, #96, #97). Both skins keep selection and scroll through recovery.
       Retail EB1 checks preserve paused match bytes and queued orders until

@@ -22,3 +22,6 @@ pixels = "0.15"
 cpal = "0.18.2"
 font8x8 = "0.3.1"
 infinitier_bik_decoder = "=0.0.17"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

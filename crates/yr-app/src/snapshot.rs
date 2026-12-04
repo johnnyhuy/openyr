@@ -215,8 +215,7 @@ pub fn restore(session: &mut Session, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
-    let f =
-        std::fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    let f = storage::open(path)?;
     // Do not trust metadata length, or allocate from a count in the file.
     let mut bytes = Vec::new();
     f.take(LIMIT as u64 + 1)

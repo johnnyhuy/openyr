@@ -162,6 +162,11 @@ returns to its selected row when declined.
 After confirming F9, cancelling the load or dismissing its diagnostic also
 resumes the active match (#561). The active match and queued orders survive
 both routes.
+CLI and menu loads require a regular file before reading save bytes (#571).
+Explicit paths can follow links to regular files. Unix opens use nonblocking
+mode in case the path changes to a FIFO, and the loader checks the opened
+handle before applying the existing size bound. The error dialog leaves the
+active match intact and a later Load can use the released worker.
 Cancelling Restart returns to its Won, Lost or Abort dialog (#557).
 A failed restart shows a diagnostic whose Back action returns to the same
 dialog. Both paths preserve the outcome, active match and existing save.
