@@ -1,4 +1,4 @@
-use super::AssetFs;
+use super::{tests::mix, AssetFs};
 use std::{
     fs, io,
     path::PathBuf,
@@ -103,4 +103,75 @@ fn loose_open_retains_unique_lookup_empty_file_and_directory_policies() {
     ]);
     assert_eq!(ordered.read("a.txt"), Some(&b"second"[..]));
     println!("Unique mixed-case files retain exact loose/read bytes; empty files and directories stay ignored.");
+}
+
+#[test]
+fn addon_assets_resolve_by_pack_order_and_restore_the_base_on_removal() {
+    let dir = Install::new();
+    let first = dir.0.join("addons/01-first/assets");
+    let last = dir.0.join("addons/02-last/assets");
+    fs::create_dir_all(&last).unwrap();
+    fs::create_dir_all(&first).unwrap();
+    dir.write("loose.shp", b"base loose");
+    dir.write(
+        "RA2MD.MIX",
+        &mix(&[("palette.pal", b"base archive"), ("other.shp", b"other")]),
+    );
+    fs::write(first.join("palette.PAL"), b"first pack").unwrap();
+    fs::write(last.join("PALETTE.pal"), b"last pack").unwrap();
+    fs::write(last.join("loose.shp"), b"pack shadowed by base loose").unwrap();
+    fs::write(last.join("model.vxl"), b"original model bytes").unwrap();
+    fs::write(last.join("model.hva"), b"original animation bytes").unwrap();
+    fs::write(last.join("rules.ini"), b"[Fixture]\nValue=1\n").unwrap();
+    fs::write(last.join("empty.shp"), b"").unwrap();
+    fs::create_dir(last.join("nested.shp")).unwrap();
+
+    {
+        let assets = AssetFs::open(&dir.0).unwrap();
+        assert_eq!(assets.read("Palette.Pal"), Some(&b"last pack"[..]));
+        assert_eq!(assets.read_loose("PALETTE.PAL"), assets.read("Palette.Pal"));
+        let location = assets.locate("palette.pal").unwrap();
+        assert_eq!(location.source, "addons/02-last/assets");
+        assert_eq!(location.size, b"last pack".len());
+        assert_eq!(assets.read("loose.shp"), Some(&b"base loose"[..]));
+        assert_eq!(assets.read("other.shp"), Some(&b"other"[..]));
+        assert_eq!(assets.read("model.vxl"), Some(&b"original model bytes"[..]));
+        assert_eq!(
+            assets.read("model.hva"),
+            Some(&b"original animation bytes"[..])
+        );
+        for name in ["rules.ini", "empty.shp", "nested.shp"] {
+            assert!(assets.read(name).is_none(), "{name}");
+        }
+    }
+
+    fs::remove_dir_all(&last).unwrap();
+    {
+        let assets = AssetFs::open(&dir.0).unwrap();
+        assert_eq!(assets.read("palette.pal"), Some(&b"first pack"[..]));
+        assert!(assets.read("model.vxl").is_none());
+    }
+    fs::remove_dir_all(&first).unwrap();
+    let assets = AssetFs::open(&dir.0).unwrap();
+    assert_eq!(assets.read("palette.pal"), Some(&b"base archive"[..]));
+    assert_eq!(assets.locate("palette.pal").unwrap().source, "RA2MD.MIX");
+    assert!(assets.read_loose("palette.pal").is_none());
+    println!("Synthetic palette resolved from 02-last, then 01-first, then the base archive as packs were removed.");
+}
+
+#[test]
+fn addon_assets_reject_case_collisions_within_a_pack() {
+    let dir = Install::new();
+    fs::create_dir_all(dir.0.join("addons/fixture/assets")).unwrap();
+    dir.write("addons/fixture/assets/fixture.shp", b"lowercase");
+    if !dir.second_case("addons/fixture/assets/FIXTURE.SHP", b"uppercase") {
+        println!("Case-insensitive filesystem cannot create both asset names.");
+        return;
+    }
+    let Err(error) = AssetFs::open(&dir.0) else {
+        panic!("case collisions within a pack must be rejected");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().contains("FIXTURE.SHP"));
+    assert!(error.to_string().contains("addons/fixture/assets"));
 }
