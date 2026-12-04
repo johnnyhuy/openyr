@@ -1,2 +1,0 @@
-menu_options=StartOptions { shared_forces: true, credits: None, units: None }
-session=None
