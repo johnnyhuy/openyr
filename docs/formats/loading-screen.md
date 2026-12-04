@@ -66,7 +66,8 @@ the original text measurements below.
 The match preview is fitted into `(500,380,216,166)`, inside the stock lower
 frame. It keeps both axes and uses black letterboxing. The existing preview
 loader prefers the map's authored image and otherwise renders its terrain.
-Malformed or absent optional preview data leaves the pane black and does not
+If the authored thumbnail is absent or invalid, the preview loader tries the
+terrain renderer (#628). A failed preview leaves the pane black and does not
 prevent a valid match from loading. Missing country art uses a dark background
 with the map and controls still visible. No asset dimensions control an
 unbounded allocation: country decoding requires exactly one 800x600 frame.

@@ -126,8 +126,10 @@ three native speeds, credits and unit count feed actual setup and saved metadata
 The form retains two participants; extra map rows stay closed. Country menus
 exclude Yuri because the slave economy and its starting setup are unsupported.
 Free For All, Team Alliance, difficulty and random maps remain unavailable.
-Its form layout is provisional. The authored thumbnail is preferred; a map
-without one falls back to the shared terrain renderer.
+Its form layout is provisional. A valid authored thumbnail takes priority.
+Skirmish and the Battle chooser use the shared terrain renderer when the
+thumbnail is absent or invalid (#628). The chooser reports both errors when
+the thumbnail and terrain fail.
 
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
 Dragging the thumb to the track's top edge reveals the first map (#621).

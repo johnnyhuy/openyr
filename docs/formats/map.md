@@ -279,6 +279,9 @@ input range and total declared output are checked before decompression. Duplicat
 line numbers, invalid dimensions, truncated chunks and output-size mismatches
 are rejected. No preview is different from a corrupt preview. The 234-map corpus
 check now validates every present authored thumbnail as well as terrain data.
+The native menu uses the generated terrain image when the optional thumbnail
+cannot decode (#628). Inspection and corpus validation still report the
+thumbnail error. If terrain rendering also fails, the menu reports both errors.
 
 For EB1, 356 ore cells were projected into the authored thumbnail during the
 channel-order probe. Of those, 251 samples carry gold-like RGB values and none

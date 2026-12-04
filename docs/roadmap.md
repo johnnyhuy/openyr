@@ -1144,6 +1144,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       commits only a ready preview. Cancel without an accepted preview returns
       to Single Player. Authored loader and compositor checks preserve the
       save target (`docs/formats/front-menu.md`).
+- [x] Render a terrain preview when an optional map thumbnail is invalid
+      (#628, #96). Skirmish setup and the Battle chooser keep valid maps
+      selectable. Failed terrain previews still show a diagnostic
+      (`docs/formats/map.md`).
 - [x] Improve native start-flow loading within #96: prepare the sprite bank
       on the worker, show map/save names and actual loading stages, and queue
       an immediate retry behind cancelled work. Cancel removes queued retries;
