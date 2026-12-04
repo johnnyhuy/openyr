@@ -311,15 +311,14 @@ page entry/exit transition. The ordering/cadence of this native feedback is a
 presentation policy, not calibrated original-game timing. The separately
 verified idle frame 2 and menu layout remain unchanged.
 
-Accepted enabled Left-click and Enter activations request the supplied
-`MenuClick` event through the normal sound bank and effects mixer. The public
-[CnCNet SOUNDMD.INI](https://github.com/CnCNet/cncnet-yr-client-package/blob/7c07586445947825846a9cd39cceb396474755ef/game-assets/cncnet.pack/soundmd.ini)
-defines `[MenuClick] Sounds=umenucl1` and `Volume=60`. Only those asset-format
-facts were consulted; no original engine implementation was used. Runtime
-lookup still uses the user's supplied SOUNDMD.INI and WAV/AUD/BAG data, including
-existing loose overrides and safe missing-sample behavior. The native menu mute
-preference gates new cues, and the existing output mute state remains effective.
-No synthesized replacement sound is used when retail audio is unavailable.
+An accepted left-click or Enter press plays the event named by
+`[AudioVisual] GUIMainButtonSound` in the active rules. Retail RULESMD.INI
+selects `MenuClick`, and SOUNDMD.INI assigns it `umenucl1` at 60 percent
+volume. A rules file that omits the key gets the same click. An empty value,
+an unknown event or a missing sample leaves the button silent. Muting the
+menu suppresses the cue. The public
+[CnCNet sound definitions](https://github.com/CnCNet/cncnet-yr-client-package/blob/7c07586445947825846a9cd39cceb396474755ef/game-assets/cncnet.pack/soundmd.ini)
+also list the retail click sample and volume.
 
 Authored tests check frame progression/caps/expiry, missing/short optional
 sheets, navigation semantics, accepted mouse/keyboard cues, disabled/cancelled/
