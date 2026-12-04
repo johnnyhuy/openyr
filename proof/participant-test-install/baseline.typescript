@@ -1,0 +1,28 @@
+Script started on 2026-12-04 02:26:39+00:00 [COMMAND="cargo test -p yr-app --locked --test participants -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261204-0225/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261204-0225/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261204-0225/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261204-0225/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261204-0225/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261204-0225/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.27s
+     Running tests/participants.rs (/workspace/openyr-target/debug/build/yr-app/b7f883b1990ad986/out/participants-b7f883b1990ad986)
+
+running 3 tests
+test auto_start_avoids_explicit_opponent_and_short_game_counts_structures ... ok
+test configured_match_reload_retains_identity_rules_colors_and_determinism ... ok
+test every_supported_country_gets_its_own_base_force_and_production ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+Script done on 2026-12-04 02:26:54+00:00 [COMMAND_EXIT_CODE="0"]
