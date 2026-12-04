@@ -186,8 +186,14 @@ and suppresses keys held through the transition (#115, #490). Return-to-menu dro
 the match, queued input and old
 presentation. Abort requires an explicit discard choice. Won/Lost screens
 also offer Main Menu. Front loading failures keep the front context and a
-usable route back. A movie failure can be dismissed while the other controls
-remain usable.
+usable route back. If the initial Skirmish preview fails and the Battle
+catalog has maps, Return opens the chooser (#606). Accepting a ready preview
+commits the selected map. Back returns to Single Player if no Skirmish preview
+has been accepted. An empty catalog or a deliberate preview cancellation
+retains the Single Player route. An authored test exercises the actual workers
+with a missing map and a small alternate map, then captures the diagnostic,
+chooser and accepted setup with `OPENYR_FRONT_PROOF`.
+A movie failure can be dismissed while the other controls remain usable.
 
 The first Tab on Main Menu selects Single Player, and the first Shift+Tab
 selects Exit. Further navigation skips disabled actions. Single Player uses

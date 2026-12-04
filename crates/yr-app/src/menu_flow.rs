@@ -717,6 +717,17 @@ impl App {
                     );
                 }
             }
+            Err(e)
+                if self.menu.front
+                    && back == Page::SinglePlayer
+                    && !self.menu.maps.entries.is_empty() =>
+            {
+                self.prepare_map_chooser();
+                self.menu.message(
+                    format!("{e}\n\nReturn to choose another Battle map."),
+                    Page::ChooseMap,
+                );
+            }
             Err(e) => self.menu.message(e, back),
         }
         self.suppress_held_keys();
@@ -803,3 +814,5 @@ pub(super) fn retail_directory() -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::Scratch;

@@ -11,9 +11,9 @@ mod quickload;
 const SCRATCH_ATTEMPTS: usize = 32;
 
 #[derive(Debug)]
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Self::claim(&std::env::temp_dir(), &NEXT).expect("create menu-flow scratch directory")
     }
