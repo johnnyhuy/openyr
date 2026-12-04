@@ -265,6 +265,15 @@ when a local unit dies. Losing a structure plays its death effect and leaves
 the speech cooldown available for the next unit casualty. Local unit losses
 within 60 ticks still share one announcement.
 
+## Rejected building placement (#623)
+
+Retail `EVAMD.INI` assigns `EVA_CannotDeployHere` to `ceva063` for the
+Allied voice and `csof063` for the Soviet voice. OpenYR submits the line
+when a map click shows "Cannot place here". Hovering over a blocked site,
+cancelling placement and placing successfully leave the warning silent.
+Repeated rejections share a 15-tick speech cooldown in OpenYR. Original
+repeat timing remains unmeasured.
+
 ## Building repair completion (#567)
 
 Retail `RULESMD.INI` sets `[AudioVisual] BuildingRepairedSound=BuildingRepaired`.

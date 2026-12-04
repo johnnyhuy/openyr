@@ -196,11 +196,18 @@ impl App {
                     PLAYER_COL,
                 )
             }
-            None if self.placing.is_some() => (
-                "Cannot place here",
-                (cell.0.floor() + 0.5, cell.1.floor() + 0.5),
-                ENEMY_COL,
-            ),
+            None if self.placing.is_some() => {
+                if !self.menu.muted {
+                    if let (Some(audio), Some(session)) = (&mut self.audio, &self.session) {
+                        audio.placement_rejected(session.sim.tick());
+                    }
+                }
+                (
+                    "Cannot place here",
+                    (cell.0.floor() + 0.5, cell.1.floor() + 0.5),
+                    ENEMY_COL,
+                )
+            }
             _ => return,
         };
         self.groups.interrupt();
