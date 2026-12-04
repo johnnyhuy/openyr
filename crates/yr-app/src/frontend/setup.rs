@@ -46,7 +46,8 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         ] {
             bevel(c, x, y, w, 25);
             let focused = state.setup.focus == Some(field);
-            let selected = focused && matches!(field, Field::Name(_)) && state.setup.name_selected;
+            let name_field = matches!(field, Field::Name(_));
+            let selected = focused && name_field && state.setup.name_selected;
             c.rect(
                 (x + 2, y + 2),
                 (w - 4, 21),
@@ -56,22 +57,22 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
                     [16, 16, 16, 255]
                 },
             );
-            let fitted = super::draw::fit(
-                c.face,
-                label,
-                w - if matches!(field, Field::Name(_)) {
-                    10
-                } else {
-                    20
-                },
-            );
+            let width = w - if name_field { 10 } else { 20 };
+            let editing = focused && name_field && !selected;
+            let fitted = if editing {
+                c.face
+                    .fit_suffix(label, width)
+                    .unwrap_or_else(|| super::draw::fit(c.face, label, width))
+            } else {
+                super::draw::fit(c.face, label, width)
+            };
             c.text(
                 (x + 4, y + 3),
                 &fitted,
                 if focused { YELLOW } else { GRAY },
-                32,
+                if editing { 34 } else { 32 },
             );
-            if player.is_some() && !matches!(field, Field::Name(_)) {
+            if player.is_some() && !name_field {
                 c.text((x + w - 10, y + 4), "v", GRAY, 1);
             }
             if state.keyboard_focus && focused {
