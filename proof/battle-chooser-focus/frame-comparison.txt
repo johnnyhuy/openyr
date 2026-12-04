@@ -1,2 +1,0 @@
-Frame size 1280x800
-Exactly 132 RGB pixels differ in the Cancel underline at x=896..1027, y=671.
