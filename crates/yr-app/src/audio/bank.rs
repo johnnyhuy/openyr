@@ -33,6 +33,7 @@ pub struct SoundBank {
     banks: Vec<Bank>,
     cache: BTreeMap<String, Option<Arc<Pcm>>>,
     choices: BTreeMap<String, usize>,
+    pitch_rng: yr_sim::Rng,
 }
 
 pub fn read_ini(fs: &AssetFs, name: &str) -> IniFile {
@@ -113,6 +114,7 @@ impl SoundBank {
             banks,
             cache: BTreeMap::new(),
             choices: BTreeMap::new(),
+            pitch_rng: yr_sim::Rng::new(0),
         }
     }
 
@@ -204,6 +206,29 @@ impl SoundBank {
         })
     }
 
+    fn playback_rate(&mut self, event: &str, sample_rate: u32) -> u32 {
+        let shifted = |delta: i64| {
+            let hz = (i128::from(sample_rate) * (100 + i128::from(delta)) + 50) / 100;
+            u32::try_from(hz).ok().filter(|&hz| hz > 0)
+        };
+        let declared = self.sound_data.events.get(event).and_then(|e| e.fshift);
+        for (low, high) in [declared, self.sound_data.defaults.fshift]
+            .into_iter()
+            .flatten()
+        {
+            if low > high {
+                continue;
+            }
+            if let (Some(min), Some(max)) = (shifted(low), shifted(high)) {
+                if min == max {
+                    return min;
+                }
+                return min + self.pitch_rng.below(u64::from(max - min) + 1) as u32;
+            }
+        }
+        sample_rate
+    }
+
     pub fn cue(&mut self, event: &str, bus: Bus) -> Option<Cue> {
         let (samples, gain) = if bus == Bus::Eva {
             let name = self
@@ -253,6 +278,11 @@ impl SoundBank {
                     event: event.into(),
                     sample: sample.clone(),
                     playback: Playback {
+                        playback_rate: if matches!(bus, Bus::Effect | Bus::Response) {
+                            self.playback_rate(event, pcm.sample_rate)
+                        } else {
+                            pcm.sample_rate
+                        },
                         pcm,
                         bus,
                         gain,
@@ -288,6 +318,7 @@ impl SoundBank {
                     event: "Theme".into(),
                     sample,
                     playback: Playback {
+                        playback_rate: pcm.sample_rate,
                         pcm,
                         bus: Bus::Music,
                         gain: 1.0,
@@ -307,6 +338,7 @@ impl SoundBank {
             event: "MenuTheme".into(),
             sample,
             playback: Playback {
+                playback_rate: pcm.sample_rate,
                 pcm,
                 bus: Bus::Music,
                 gain: 1.0,
@@ -321,6 +353,54 @@ impl SoundBank {
 mod tests {
     use super::*;
     use yr_formats::audio::encode_wav;
+
+    #[test]
+    fn pitch_belongs_to_each_voice_even_when_the_sample_is_shared() {
+        let wave = encode_wav(&Pcm {
+            sample_rate: 1000,
+            channels: 1,
+            samples: vec![8000, 16000, 24000, 32000],
+        })
+        .unwrap();
+        let ini = concat!(
+            "[Defaults]\nFShift=-50\n",
+            "[Slow]\nSounds=tone\n",
+            "[Fast]\nSounds=tone\nFShift=100 100\n",
+            "[Reversed]\nSounds=tone\nFShift=5 -5\n",
+            "[Zero]\nSounds=tone\nFShift=-100\n",
+            "[Overflow]\nSounds=tone\nFShift=9223372036854775807\n",
+        );
+        let fs = AssetFs::from_files(vec![
+            ("SOUNDMD.INI".into(), ini.as_bytes().to_vec()),
+            ("tone.wav".into(), wave),
+        ]);
+        let mut bank = SoundBank::new(fs, "", Side::Allied);
+        let slow = bank.cue("Slow", Bus::Effect).unwrap().playback;
+        let fast = bank.cue("Fast", Bus::Effect).unwrap().playback;
+        assert!(Arc::ptr_eq(&slow.pcm, &fast.pcm));
+        assert_eq!(
+            (slow.pcm.sample_rate, slow.playback_rate, fast.playback_rate),
+            (1000, 500, 2000)
+        );
+        for name in ["Reversed", "Zero", "Overflow"] {
+            assert_eq!(
+                bank.cue(name, Bus::Response)
+                    .unwrap()
+                    .playback
+                    .playback_rate,
+                500
+            );
+        }
+        let mut mixer = crate::audio::mixer::Mixer::new(1000);
+        mixer.play(fast);
+        mixer.play(slow);
+        let output: Vec<_> = (0..9).map(|_| mixer.next_frame()[0]).collect();
+        assert_eq!(
+            output,
+            [16000., 36000., 16000., 20000., 24000., 28000., 32000., 32000., 0.]
+                .map(|x| x / 65536.)
+        );
+    }
 
     #[test]
     fn effect_limits_count_event_variants_and_release_finished_voices() {

@@ -239,6 +239,7 @@ pub struct SuperWeaponType {
 /// Fallback values from `soundmd.ini` `[Defaults]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SoundDefaults {
+    pub fshift: Option<(i64, i64)>,
     pub min_volume: Option<i64>,
     /// `Range=` in cells.
     pub range: Option<Decimal>,
@@ -937,6 +938,7 @@ fn load_sound_event(
 fn load_sound_defaults(sound: &IniFile) -> SoundDefaults {
     let sec = sound.section("Defaults");
     SoundDefaults {
+        fshift: int_bounds(sec, "FShift"),
         min_volume: int(sec, "MinVolume"),
         range: dec(sec, "Range"),
         volume: int(sec, "Volume"),
