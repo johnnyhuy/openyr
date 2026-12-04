@@ -977,6 +977,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Highlights skip unavailable entries. Acceptance, Escape, wrapped arrows
       and desktop modifier guards retain their existing behavior
       (`docs/formats/front-menu.md`).
+- [x] Reach exact Credits slider limits with map-defined increments (#618,
+      #96). Track clicks and drags reach either limit even with a partial
+      final increment. Native input checks retain interior rounding and
+      thumb grabs (`docs/formats/skirmish-setup.md`).
 - [ ] Complete broader Skirmish modes, Yuri, country special abilities and
       remaining game rules. Original starting-force composition, speed and
       timing calibration remain part of #96.

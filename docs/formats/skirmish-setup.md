@@ -20,6 +20,10 @@ Tab and Shift+Tab navigate the two sliders and enabled buttons. Arrows adjust
 one step; Home/End select endpoints. Mouse presses select a track value or
 begin a thumb drag. Grabbing a thumb retains its value. Focus loss, leaving a
 menu and mouse release clear drag state. Menu input does not reach the world.
+Full track clicks and thumb drags reach the map's exact credit limits when
+the interval has a partial increment (#618). Interior motion retains its
+existing increment rounding. Authored rules exercise aligned and unaligned
+limits in three native handler layouts.
 
 Original observations use guarded public Win32 controls and renderer PrintScreen
 output. No original implementation or process memory was read. The public

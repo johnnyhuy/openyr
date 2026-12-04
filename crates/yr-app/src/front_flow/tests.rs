@@ -398,6 +398,71 @@ fn retail_front_recovery_messages_wrap_scroll_and_return_through_actual_handlers
 }
 
 #[test]
+fn skirmish_credit_slider_reaches_unaligned_map_endpoints() {
+    use yr_app::menu::setup::{Field, Profile};
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for (max, increment) in [(9530, 100), (9530, 10_000), (10_000, 100)] {
+            let rules = yr_formats::IniFile::parse(&format!(
+                "[MultiplayerDialogSettings]\nMinMoney=5000\nMaxMoney={max}\nMoney=5000\nMoneyIncrement={increment}\n"
+            ));
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.open_menu(Page::Skirmish);
+            app.menu.setup.update_profile(Profile::from_ini(&rules));
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let move_to = |app: &mut App, x: f64| {
+                app.pointer_moved((
+                    layout.origin.0 + (x + 0.5) * layout.scale,
+                    layout.origin.1 + 324.5 * layout.scale,
+                ));
+            };
+            let button = |app: &mut App, state| app.pointer_button(state, MouseButton::Left);
+            let value = |app: &App| app.menu.setup.value(Field::Credits);
+            let capture = size == (1280, 800) && max == 9530 && increment == 100;
+            if capture {
+                proof(&app, "credit-01-minimum");
+            }
+
+            move_to(&mut app, 479.0);
+            button(&mut app, ElementState::Pressed);
+            button(&mut app, ElementState::Released);
+            println!(
+                "{size:?} increment {increment} right-edge click: {}",
+                value(&app)
+            );
+            assert_eq!(value(&app), max);
+            if capture {
+                proof(&app, "credit-02-track-maximum");
+            }
+
+            move_to(&mut app, 477.0);
+            button(&mut app, ElementState::Pressed);
+            assert_eq!(value(&app), max, "grabbing the thumb retains the value");
+            move_to(&mut app, 411.0);
+            assert_eq!(value(&app), 5000, "reverse drag reaches the exact minimum");
+            button(&mut app, ElementState::Released);
+            if capture {
+                proof(&app, "credit-03-drag-minimum");
+            }
+
+            button(&mut app, ElementState::Pressed);
+            move_to(&mut app, 444.0);
+            if increment == 100 {
+                let expected = if max == 9530 { 7300 } else { 7500 };
+                assert_eq!(value(&app), expected, "interior drag retains rounding");
+            }
+            move_to(&mut app, 477.0);
+            assert_eq!(value(&app), max, "forward drag reaches the exact maximum");
+            button(&mut app, ElementState::Released);
+            assert_eq!(app.menu.setup.options.credits, Some(max));
+            assert!(app.menu.setup.drag.is_none());
+            assert!(app.session.is_none() && app.load_job.is_none());
+        }
+    }
+}
+
+#[test]
 fn skirmish_popup_home_and_end_move_highlight_before_commit() {
     use winit::keyboard::ModifiersState;
     use yr_app::menu::setup::Field;
