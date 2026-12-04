@@ -967,6 +967,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #96). Country, starting-force, AI, Short Game and version-4 save checks
       share the strict lookup. Incomplete installs fail during setup and
       the standard home fallback remains optional (`docs/formats/skirmish-setup.md`).
+- [x] Use Home and End to reach available Skirmish choices (#612, #96, #97).
+      Focused closed selectors skip unavailable endpoints. Native key-handler
+      checks cover sparse starts and reserved colors and teams at three sizes
+      (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri, country special abilities and
       remaining game rules. Original starting-force composition, speed and
       timing calibration remain part of #96.

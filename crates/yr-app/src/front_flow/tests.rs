@@ -398,6 +398,85 @@ fn retail_front_recovery_messages_wrap_scroll_and_return_through_actual_handlers
 }
 
 #[test]
+fn skirmish_home_and_end_skip_unavailable_values() {
+    use yr_app::menu::setup::Field;
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        let press = |app: &mut App, key| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(key), state, None, false, false);
+            }
+        };
+
+        // The other player owns the highest authored start. Indices stay sparse.
+        let mut starts = [None; 8];
+        starts[1] = Some((2, 3));
+        starts[4] = Some((6, 7));
+        app.menu.setup.set_starts(&starts);
+        app.menu.setup.set(Field::Start(1), 5);
+        app.menu.setup.focus = Some(Field::Start(0));
+        let opponent = app.menu.setup.config.players[1].clone();
+        if size == (1280, 800) {
+            proof(&app, "endpoints-01-start-auto");
+        }
+        press(&mut app, KeyCode::End);
+        println!(
+            "{size:?} End with a sparse start list: {}",
+            app.menu.setup.value(Field::Start(0))
+        );
+        assert_eq!(app.menu.setup.config.players[0].start, Some(1));
+        assert_eq!(app.menu.setup.config.players[1], opponent);
+        if size == (1280, 800) {
+            proof(&app, "endpoints-02-start-last-free");
+        }
+        press(&mut app, KeyCode::Home);
+        assert_eq!(app.menu.setup.config.players[0].start, None);
+
+        app.menu.setup.focus = Some(Field::Color(1));
+        app.menu.setup.set(Field::Color(1), 4);
+        press(&mut app, KeyCode::Home);
+        assert_eq!(app.menu.setup.value(Field::Color(1)), 1);
+        assert_eq!(app.menu.setup.value(Field::Color(0)), 0);
+
+        app.menu.setup.set(Field::Color(0), 7);
+        press(&mut app, KeyCode::End);
+        assert_eq!(app.menu.setup.value(Field::Color(1)), 6);
+        assert_eq!(app.menu.setup.value(Field::Color(0)), 7);
+        press(&mut app, KeyCode::ArrowRight);
+        assert_eq!(
+            app.menu.setup.value(Field::Color(1)),
+            6,
+            "arrows do not wrap"
+        );
+        app.menu.setup.set(Field::Color(0), 5);
+        press(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(
+            app.menu.setup.value(Field::Color(1)),
+            4,
+            "arrows skip reserved values"
+        );
+        assert_eq!(app.menu.setup.value(Field::Color(0)), 5);
+
+        app.menu.setup.focus = Some(Field::Team(0));
+        app.menu.setup.set(Field::Team(1), 4);
+        press(&mut app, KeyCode::End);
+        assert_eq!(app.menu.setup.value(Field::Team(0)), 3);
+        assert_eq!(app.menu.setup.value(Field::Team(1)), 4);
+        press(&mut app, KeyCode::Home);
+        assert_eq!(app.menu.setup.value(Field::Team(0)), 0);
+
+        assert!(app.menu.setup.config.validate().is_ok());
+        assert!(app.menu.setup.popup.is_none());
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert!(app.session.is_none() && app.load_job.is_none() && app.pending.is_empty());
+    }
+    println!("Home and End reach available starts, colors and teams at three viewport sizes. Arrow stepping and the other participant remain intact.");
+}
+
+#[test]
 fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     use crate::menu_flow::Scratch;
     let scratch = Scratch::new();
