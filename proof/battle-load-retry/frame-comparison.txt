@@ -1,2 +1,0 @@
-fresh retry: 529 RGB pixels differ in the status label, bounds (23, 300, 264, 308)
-saved retry: 529 RGB pixels differ in the status label, bounds (23, 300, 264, 308)
