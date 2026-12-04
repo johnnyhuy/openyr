@@ -214,8 +214,6 @@ impl App {
                                 } else {
                                     self.menu.maps.drag = Some((point.1, self.menu.maps.top));
                                 }
-                            } else if self.menu.pressed.is_some() {
-                                self.menu.maps.list_focus = false;
                             }
                         }
                         self.poll_map_chooser();

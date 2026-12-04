@@ -1439,6 +1439,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show the Battle chooser's button underline only while a button owns
       keyboard focus (#625, #96, #97). Native Tab and Enter checks cover
       pending and ready previews (`docs/formats/front-menu.md`).
+- [x] Keep Battle list keyboard focus after an abandoned button press (#634,
+      #96, #97). Enter still uses the selected ready map after an off-button
+      release or a keyboard interruption (`docs/formats/front-menu.md`).
 - [x] Preserve the selected Save file's actual identity (#265, #96): unchanged
       listed paths survive truncated/lossy labels and overwrite decline. Effective
       edits create a new-name request; stale, unlisted or out-of-folder selected

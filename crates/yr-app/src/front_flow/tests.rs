@@ -834,6 +834,102 @@ fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
 }
 
 #[test]
+fn abandoned_battle_button_presses_keep_list_keyboard_focus() {
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let chooser = || {
+            let mut app = new_app(String::new(), "EB1.MMX".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.menu.maps.entries.push(yr_app::menu::maps::MapChoice {
+                asset: "ALTERNATE.MAP".into(),
+                title: "Alternate Battle".into(),
+            });
+            app.prepare_map_chooser();
+            app.open_menu(Page::ChooseMap);
+            app.menu.maps.ready = Some(0);
+            app.chooser_preview = Some(yr_app::frontend::Preview {
+                width: 1,
+                height: 1,
+                rgba: vec![0, 160, 0, 255],
+                authored: true,
+                setup: Default::default(),
+                starts: [None; 8],
+                map_rect: (0, 0, 1, 1),
+                local_rect: (0, 0, 1, 1),
+            });
+            app
+        };
+        let key = |app: &mut App, code| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+            }
+        };
+        let press_button = |app: &mut App, button| {
+            let index = app
+                .menu
+                .buttons()
+                .iter()
+                .position(|row| row.0 == button)
+                .unwrap();
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let (x, y, w, h) = layout.button(index, button);
+            app.pointer_moved((
+                layout.origin.0 + f64::from(x + w / 2) * layout.scale,
+                layout.origin.1 + f64::from(y + h / 2) * layout.scale,
+            ));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.menu.pressed, Some(button));
+        };
+        for (button, abandoned_release) in [(Button::UseMap, true), (Button::Back, false)] {
+            let mut app = chooser();
+            for _ in 0..3 {
+                key(&mut app, KeyCode::Tab);
+            }
+            assert!(app.menu.maps.list_focus);
+            assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+            press_button(&mut app, button);
+            if abandoned_release {
+                let layout = Layout::for_state(&app.menu, size.0, size.1);
+                app.pointer_moved((
+                    layout.origin.0 + 300.0 * layout.scale,
+                    layout.origin.1 + 500.0 * layout.scale,
+                ));
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+                assert!(app.menu.pressed.is_none());
+            }
+            assert_eq!(app.menu.page, Page::ChooseMap);
+            let capture = size == (WIN_W, WIN_H) && abandoned_release;
+            if capture {
+                proof(&app, "chooser-keyboard-01-after-abandoned-click");
+            }
+            key(&mut app, KeyCode::Enter);
+            if !abandoned_release {
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+            }
+            println!(
+                "{size:?}, {button:?}, abandoned release {abandoned_release}: Enter reached {:?}",
+                app.menu.page
+            );
+            assert_eq!(app.menu.page, Page::Skirmish);
+            assert_eq!(app.map_name, "ALTERNATE.MAP");
+            assert!(app.menu.pressed.is_none() && app.session.is_none());
+            if capture {
+                proof(&app, "chooser-keyboard-02-enter-accepts-map");
+            }
+        }
+        for (button, page) in [
+            (Button::UseMap, Page::Skirmish),
+            (Button::Back, Page::SinglePlayer),
+        ] {
+            let mut app = chooser();
+            press_button(&mut app, button);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(app.menu.page, page);
+        }
+    }
+}
+
+#[test]
 fn battle_chooser_button_cue_follows_keyboard_focus() {
     use winit::keyboard::ModifiersState;
     for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
