@@ -1164,6 +1164,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show external map filenames in Skirmish and loading labels (#643, #96).
       Authored compositor and loader checks retain installed Battle titles
       and the full lookup path (`docs/formats/map.md`).
+- [x] Reject nonregular external map paths before loading (#650, #96).
+      The shared reader preserves regular files and links to them. An authored
+      preview check verifies the diagnostic and a successful replacement
+      (`docs/formats/map.md`).
 - [x] Improve native start-flow loading within #96: prepare the sprite bank
       on the worker, show map/save names and actual loading stages, and queue
       an immediate retry behind cancelled work. Cancel removes queued retries;

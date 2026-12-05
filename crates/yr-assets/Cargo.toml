@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 yr-formats = { path = "../yr-formats" }
 memmap2 = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

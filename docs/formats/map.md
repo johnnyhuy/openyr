@@ -290,6 +290,10 @@ If the file has disappeared, the preview reports its path and read error.
 The Battle catalog still comes from the installed packet. Skirmish and the
 loading screens show the catalog title when available and use the map filename
 otherwise (#643). Preview and match lookup still use the full reference.
+External map paths must resolve to regular files (#650). The shared reader
+checks the opened handle and uses a nonblocking open on Unix if a path changes
+during loading. A link to a regular map can still be used, and the preview
+error identifies an invalid path before returning to the menu.
 
 For EB1, 356 ore cells were projected into the authored thumbnail during the
 channel-order probe. Of those, 251 samples carry gold-like RGB values and none

@@ -2983,6 +2983,7 @@ dependencies = [
 name = "yr-assets"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "memmap2",
  "yr-formats",
 ]
