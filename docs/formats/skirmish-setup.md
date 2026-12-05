@@ -61,6 +61,10 @@ thumb at the same position and size used to start a drag (#653). A valid
 thumb uses its own embedded palette even when other widget art is missing.
 Authored frames cover both endpoints, the midpoint and the valid PCX path.
 
+Short Game uses a beveled checkbox when its PCX is unavailable (#655).
+The checked mark still follows the selected game rule. Compositor checks
+cover mouse toggles with missing artwork and with an authored PCX.
+
 Five safe original crops at `(300,310,236,54)` cover both controls. Their UTC
 receipts and source PNG hashes are in the proof bundle:
 

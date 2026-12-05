@@ -828,6 +828,92 @@ const BATTLE_PREVIEW_MAP: &str = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalS
 [Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
 
 #[test]
+fn short_game_checkbox_shows_mouse_toggles_without_art() {
+    use yr_app::menu::setup::Field;
+
+    let mut pcx = vec![0; 128];
+    pcx[..4].copy_from_slice(&[0x0a, 5, 1, 8]);
+    pcx[8..10].copy_from_slice(&17u16.to_le_bytes());
+    pcx[10..12].copy_from_slice(&17u16.to_le_bytes());
+    pcx[65] = 1;
+    pcx[66..68].copy_from_slice(&18u16.to_le_bytes());
+    for _ in 0..18 {
+        pcx.extend([0xd2, 1]);
+    }
+    pcx.push(0x0c);
+    let palette = pcx.len();
+    pcx.resize(palette + 768, 0);
+    pcx[palette + 3..palette + 6].copy_from_slice(&[64, 144, 216]);
+    let mut archive = 1u16.to_le_bytes().to_vec();
+    let size = (pcx.len() as u32).to_le_bytes();
+    archive.extend(size);
+    archive.extend(0x429d62c3u32.to_le_bytes());
+    archive.extend(0u32.to_le_bytes());
+    archive.extend(size);
+    archive.extend(pcx);
+    let authored = yr_app::frontend::Art::load(&yr_assets::AssetFs::from_files(vec![(
+        "LOCALMD.MIX".into(),
+        archive,
+    )]));
+
+    let render = |app: &App, name: &str| {
+        proof(app, name);
+        let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
+        app.compose(&mut frame, WIN_W, WIN_H);
+        frame
+    };
+    let mut observations = Vec::new();
+    for (case, art) in [("fallback", Default::default()), ("authored", authored)] {
+        let mut app = new_app(String::new(), "EB1.MMX".into(), 1);
+        app.front_art = art;
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+
+        let layout = Layout::for_state(&app.menu, WIN_W, WIN_H);
+        let (x, y, _, _) = Field::ShortGame.rect();
+        let (x, y) = (
+            x as usize + layout.origin.0 as usize,
+            y as usize + layout.origin.1 as usize,
+        );
+        app.pointer_moved(((x + 8) as f64, (y + 9) as f64));
+        let click_checkbox = |app: &mut App| {
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+        };
+        let off = render(&app, &format!("{case}-off"));
+        assert!(!app.menu.setup.config.short_game);
+        click_checkbox(&mut app);
+        assert!(app.menu.setup.config.short_game);
+        let on = render(&app, &format!("{case}-on"));
+        let at = (y * WIN_W as usize + x) * 4;
+        let edge: [u8; 4] = off[at..at + 4].try_into().unwrap();
+        let count = off
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(on.as_chunks::<4>().0)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .inspect(|(i, (_, b))| {
+                let px = i % WIN_W as usize;
+                let py = i / WIN_W as usize;
+                assert!((x..x + 18).contains(&px) && (y..y + 18).contains(&py));
+                assert_eq!(**b, [248, 252, 0, 255]);
+            })
+            .count();
+        click_checkbox(&mut app);
+        assert!(!app.menu.setup.config.short_game);
+        assert!(render(&app, &format!("{case}-off-again")) == off);
+        println!("{case} checkbox edge {edge:?}, checked mark changes {count} pixels");
+        observations.push((edge, count));
+    }
+    assert_eq!(observations[0].0, [160, 188, 192, 255]);
+    assert_eq!(observations[1].0, [64, 144, 216, 255]);
+    assert!(observations[0].1 > 0);
+    assert_eq!(observations[0].1, observations[1].1);
+}
+
+#[test]
 fn skirmish_keeps_custom_slider_values_when_a_map_default_matches() {
     use crate::menu_flow::Scratch;
     use yr_app::menu::setup::Field;
