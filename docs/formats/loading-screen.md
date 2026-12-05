@@ -69,8 +69,10 @@ loader prefers the map's authored image and otherwise renders its terrain.
 If the authored thumbnail is absent or invalid, the preview loader tries the
 terrain renderer (#628). A failed preview leaves the pane black and does not
 prevent a valid match from loading. Missing country art uses a dark background
-with the map and controls still visible. No asset dimensions control an
-unbounded allocation: country decoding requires exactly one 800x600 frame.
+with the map and controls still visible. The specialty title uses light text
+on that background and keeps its measured black text when the selected
+country's image is present (#645). Country decoding requires exactly one
+800x600 frame.
 
 Fresh starts can use the accepted Skirmish preview immediately. Saved-match
 loads initially hide it because the saved map may differ. Once session

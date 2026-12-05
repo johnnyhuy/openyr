@@ -137,8 +137,9 @@ pub fn draw(
     } else {
         [caption[0], caption[1], caption[2], 255]
     };
-    if let Some((_, background)) = art.backgrounds.iter().find(|(c, _)| known && *c == country) {
-        canvas.image((0, 0), background);
+    let background = art.backgrounds.iter().find(|(c, _)| known && *c == country);
+    if let Some((_, image)) = background {
+        canvas.image((0, 0), image);
     }
     let status = if state.loading.stage == LoadStage::Waiting {
         state.loading.stage.label()
@@ -147,11 +148,17 @@ pub fn draw(
     };
     text(&mut canvas, (20, 300), 390, status, caption);
     if known {
+        let title_color = if background.is_some() {
+            [0, 0, 0, 255]
+        } else {
+            WHITE
+        };
         details(
             &mut canvas,
             art.label(&format!("Name:{}", country.specialty()), country.name()),
             art.label(&format!("LoadBrief:{}", country.brief()), country.name()),
             art.label(&format!("Name:{}", country.id()), country.name()),
+            title_color,
             caption,
         );
         let player = &config.players[0];
@@ -229,7 +236,14 @@ fn decode_flag(image: PcxImage) -> Option<Image> {
     })
 }
 
-fn details(canvas: &mut Canvas<'_>, specialty: &str, brief: &str, country: &str, color: [u8; 4]) {
+fn details(
+    canvas: &mut Canvas<'_>,
+    specialty: &str,
+    brief: &str,
+    country: &str,
+    title_color: [u8; 4],
+    caption: [u8; 4],
+) {
     text(
         canvas,
         (20, 90),
@@ -240,14 +254,20 @@ fn details(canvas: &mut Canvas<'_>, specialty: &str, brief: &str, country: &str,
             .flat_map(char::to_uppercase)
             .take(160)
             .collect::<String>(),
-        [0, 0, 0, 255],
+        title_color,
     );
     for (line, text_value) in wrap(canvas.face, brief, 400).iter().enumerate() {
-        text(canvas, (20, 158 + line as i32 * 17), 400, text_value, color);
+        text(
+            canvas,
+            (20, 158 + line as i32 * 17),
+            400,
+            text_value,
+            caption,
+        );
     }
     let width = canvas.face.width(country).min(280) + 1;
     canvas.rect((740 - width - 4, 307), (width + 8, 21), [0, 0, 0, 255]);
-    text(canvas, (740 - width, 310), 280, country, color);
+    text(canvas, (740 - width, 310), 280, country, caption);
 }
 
 fn wrap(face: Typeface<'_>, value: &str, width: i32) -> Vec<String> {

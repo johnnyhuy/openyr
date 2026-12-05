@@ -89,6 +89,68 @@ fn loading_rejects_overflowing_pcx_flags_and_recovers_with_complete_art() {
 }
 
 #[test]
+fn specialty_title_stays_legible_without_matching_country_art() {
+    let state = state();
+    let country = state.loading.config.players[0].country;
+    let background = [184, 208, 232, 255];
+    let render = |name, country_art: Option<Country>| {
+        let art = Art {
+            backgrounds: country_art
+                .into_iter()
+                .map(|country| {
+                    (
+                        country,
+                        Image {
+                            width: 800,
+                            height: 600,
+                            pixels: background.repeat(800 * 600),
+                        },
+                    )
+                })
+                .collect(),
+            ..Art::default()
+        };
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(&mut frame, 800, 600, &art, &state, Some(&tiny_preview()));
+        if let Some(out) = std::env::var_os("OPENYR_LOADING_TITLE_PROOF") {
+            std::fs::write(
+                std::path::PathBuf::from(out).join(format!("{name}.png")),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+        frame
+    };
+    let fallback = render("missing-art", None);
+    let other_country = render("other-country-art", Some(Country::Korea));
+    let with_art = render("matching-art", Some(country));
+    assert_eq!(fallback, other_country);
+
+    let pixel = |frame: &[u8], x: usize, y: usize| -> [u8; 4] {
+        frame[(y * 800 + x) * 4..][..4].try_into().unwrap()
+    };
+    let mut glyph_pixels = 0;
+    let mut light_pixels = 0;
+    for y in 90..108 {
+        for x in 20..130 {
+            match pixel(&with_art, x, y) {
+                [0, 0, 0, 255] => {
+                    glyph_pixels += 1;
+                    light_pixels += usize::from(pixel(&fallback, x, y) == [224, 232, 240, 255]);
+                }
+                p => {
+                    assert_eq!(p, background);
+                    assert_eq!(pixel(&fallback, x, y), [0, 8, 24, 255]);
+                }
+            }
+        }
+    }
+    println!("Specialty title has {glyph_pixels} black glyph pixels with matching art and {light_pixels} light glyph pixels without it.");
+    assert!(glyph_pixels > 0);
+    assert_eq!(light_pixels, glyph_pixels);
+}
+
+#[test]
 fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
     let art = Art::default();
     let state = state();
@@ -364,6 +426,7 @@ fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
         strings.get("Name:yuri").unwrap(),
         strings.get("LoadBrief:YuriCountry").unwrap(),
         strings.get("Name:YuriCountry").unwrap(),
+        [0, 0, 0, 255],
         caption,
     );
     client(
