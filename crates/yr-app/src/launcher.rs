@@ -20,28 +20,6 @@ fn preferences(home: &Path) -> PathBuf {
     home.join("Library/Application Support/OpenYR/game-directory.json")
 }
 
-fn is_install(path: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return false;
-    };
-    let mut found = [false; 2];
-    for entry in entries.flatten() {
-        for (i, name) in ["ra2.mix", "ra2md.mix"].iter().enumerate() {
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(name)
-                && entry
-                    .file_type()
-                    .is_ok_and(|t| t.is_file() || t.is_symlink())
-            {
-                found[i] = true;
-            }
-        }
-    }
-    found.into_iter().all(|f| f)
-}
-
 fn remembered(home: &Path) -> Option<PathBuf> {
     let mut bytes = Vec::new();
     // Preferences are user-editable. Bound reads before parsing JSON.
@@ -58,21 +36,15 @@ fn remembered(home: &Path) -> Option<PathBuf> {
 
 fn discover(home: Option<&Path>, override_path: Option<&Path>) -> Result<Option<PathBuf>, String> {
     if let Some(path) = override_path {
-        return if is_install(path) {
-            Ok(Some(path.to_path_buf()))
-        } else {
-            Err(format!(
-                "OPENYR_GAMEDIR does not contain ra2.mix and ra2md.mix: {}",
-                path.display()
-            ))
-        };
+        validate_install(path).map_err(|e| format!("OPENYR_GAMEDIR {}: {e}", path.display()))?;
+        return Ok(Some(path.to_path_buf()));
     }
     Ok(home.and_then(|home| {
         remembered(home)
-            .filter(|p| p.is_absolute() && is_install(p))
+            .filter(|p| p.is_absolute() && validate_install(p).is_ok())
             .or_else(|| {
                 let path = home.join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
-                is_install(&path).then_some(path)
+                validate_install(&path).is_ok().then_some(path)
             })
     }))
 }
@@ -495,16 +467,13 @@ mod tests {
 
     #[test]
     fn discovery_checks_overrides_remembers_paths_and_recovers_from_stale_preferences() {
-        let root = std::env::temp_dir().join(format!("openyr-launcher-{}", std::process::id()));
+        let scratch = Scratch::new();
+        let root = &scratch.0;
         let home = root.join("home");
         let standard = home.join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
         let custom = root.join("custom \"game\" with spaces");
-        for path in [&standard, &custom] {
-            std::fs::create_dir_all(path).unwrap();
-            for name in ["RA2.MIX", "ra2md.mix"] {
-                std::fs::write(path.join(name), []).unwrap();
-            }
-        }
+        fixture_install(&standard);
+        fixture_install(&custom);
         assert_eq!(discover(Some(&home), None).unwrap(), Some(standard.clone()));
         remember(&home, &custom).unwrap();
         assert_eq!(discover(Some(&home), None).unwrap(), Some(custom.clone()));
@@ -512,14 +481,46 @@ mod tests {
             discover(Some(&home), Some(&standard)).unwrap(),
             Some(standard.clone())
         );
-        assert!(discover(Some(&home), Some(&root)).is_err());
-        std::fs::remove_file(custom.join("ra2md.mix")).unwrap();
+        assert!(discover(Some(&home), Some(root)).is_err());
+        let preference = std::fs::read(preferences(&home)).unwrap();
+        let archive = custom.join("ra2md.mix");
+        for invalid in [b"".as_slice(), b"invalid MIX"] {
+            std::fs::write(&archive, invalid).unwrap();
+            let discovered = discover(Some(&home), None).unwrap();
+            println!(
+                "Remembered archive with {} bytes selected {discovered:?}",
+                invalid.len()
+            );
+            assert_eq!(discovered, Some(standard.clone()));
+            let error = discover(Some(&home), Some(&custom)).unwrap_err();
+            println!("Explicit override reports {error}");
+            assert!(
+                error.contains("OPENYR_GAMEDIR") && error.contains("ra2md.mix"),
+                "{error}"
+            );
+            assert_eq!(std::fs::read(preferences(&home)).unwrap(), preference);
+        }
+        std::fs::remove_file(&archive).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(standard.join("ra2md.mix"), &archive).unwrap();
+            assert_eq!(discover(Some(&home), None).unwrap(), Some(standard.clone()));
+            assert!(discover(Some(&home), Some(&custom)).is_err());
+            std::fs::remove_file(&archive).unwrap();
+        }
+        assert_eq!(discover(Some(&home), None).unwrap(), Some(standard.clone()));
+        fixture_install(&custom);
+        assert_eq!(discover(Some(&home), None).unwrap(), Some(custom.clone()));
+        assert_eq!(std::fs::read(preferences(&home)).unwrap(), preference);
+        println!("Repaired remembered install takes precedence again.");
+        std::fs::remove_file(&archive).unwrap();
         assert_eq!(discover(Some(&home), None).unwrap(), Some(standard.clone()));
         for bytes in [b"bad json".to_vec(), vec![b' '; 16 * 1024 + 1]] {
             std::fs::write(preferences(&home), bytes).unwrap();
             assert_eq!(discover(Some(&home), None).unwrap(), Some(standard.clone()));
         }
+        std::fs::remove_file(standard.join("ra2md.mix")).unwrap();
+        assert_eq!(discover(Some(&home), None).unwrap(), None);
         assert_eq!(discover(None, None).unwrap(), None);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

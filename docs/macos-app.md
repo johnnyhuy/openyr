@@ -23,20 +23,21 @@ this order:
 3. `~/Games/RA2YR/prefix/drive_c/Westwood/RA2`.
 4. A macOS folder chooser, only for a launch with no arguments.
 
-Each discovered folder must contain both `ra2.mix` and `ra2md.mix`; filenames
-are checked without case sensitivity. A missing or malformed remembered
-location falls through to the standard install or chooser. A selected valid
-folder is remembered as a JSON path string. Delete that preference to choose
-again if the install is outside the standard location. Cancel exits normally.
-Before remembering a newly chosen folder, both the initial chooser and the menu
-Data Folder action open it through the actual asset VFS (#364). Both required
-archives must resolve as nonempty regular loose files and parse as nonempty MIX
-archives. Symlink-only archives and ambiguous nonempty loose names reject before
-changing the remembered path. Missing, empty, malformed and truncated archives
-also reject; existing discovery order and preference-write error policies remain.
-Authored Linux filesystem fixtures verify rejection, preserved preferences/source
-bytes and successful retry with mixed-case filenames. This validates container
-loading, not the presence of every rules, art, map or audio asset needed to play.
+Discovery and both folder pickers use the actual asset VFS to validate
+`ra2.mix` and `ra2md.mix` (#364, #658). Both archives must resolve as
+nonempty regular loose files and parse as nonempty MIX archives. Lookup
+ignores filename case. Symlink-only archives and ambiguous nonempty loose
+names fail validation, as do missing, empty, malformed and truncated
+archives. An invalid remembered or standard folder falls through to the
+next discovery step. An invalid `OPENYR_GAMEDIR` reports the supplied path
+and the validation error.
+
+A valid folder selected in the chooser is remembered as a JSON path string.
+Delete that preference to choose again if the install is outside the standard
+location. Cancel exits normally. Validation failures preserve the preference.
+Authored Linux fixtures check fallback and retry with mixed-case filenames.
+Container validation runs before the app looks for individual rules, art,
+map and audio assets.
 
 The picker uses the standard
 [AppleScript folder command and cancellation handling](https://developer.apple.com/library/archive/documentation/AppleScript/Conceptual/AppleScriptLangGuide/reference/ASLR_cmds.html).
