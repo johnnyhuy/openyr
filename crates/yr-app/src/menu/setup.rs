@@ -199,15 +199,18 @@ impl Setup {
         }
     }
     pub fn update_profile(&mut self, profile: Profile) {
-        let touched = self.touched;
         self.profile = profile;
-        if let Some(v) = self.options.credits {
-            self.set(Field::Credits, v);
-        }
-        if let Some(v) = self.options.units {
-            self.set(Field::Units, i64::from(v));
-        }
-        self.touched = touched;
+        // A matching default on this map must not clear a previous choice.
+        self.options.credits = self
+            .options
+            .credits
+            .map(|credits| credits.clamp(profile.min_credits, profile.max_credits));
+        self.options.units = self
+            .options
+            .units
+            .map(|units| units.clamp(profile.min_units, profile.max_units));
+        self.options.shared_forces |=
+            self.options.credits.is_some() || self.options.units.is_some();
     }
     pub fn adjust(&mut self, field: Field, delta: i32) {
         if !field.slider() {

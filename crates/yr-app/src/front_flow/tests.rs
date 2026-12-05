@@ -828,6 +828,87 @@ const BATTLE_PREVIEW_MAP: &str = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalS
 [Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
 
 #[test]
+fn skirmish_keeps_custom_slider_values_when_a_map_default_matches() {
+    use crate::menu_flow::Scratch;
+    use yr_app::menu::setup::Field;
+
+    let scratch = Scratch::new();
+    let directory = scratch.0.to_str().unwrap();
+    std::fs::write(scratch.0.join("HIGH.MAP"), BATTLE_PREVIEW_MAP).unwrap();
+    let low =
+        format!("{BATTLE_PREVIEW_MAP}\n[MultiplayerDialogSettings]\nMoney=7000\nUnitCount=4\n");
+    std::fs::write(scratch.0.join("LOW.MAP"), low).unwrap();
+    std::fs::write(
+        scratch.0.join("MISSIONSMD.PKT"),
+        "[MultiMaps]\n0=HIGH\n1=LOW\n[HIGH]\nGameMode=standard\nDescription=High defaults\n[LOW]\nGameMode=standard\nDescription=Low defaults\n",
+    )
+    .unwrap();
+    let mut app = new_app(directory.into(), "HIGH.MAP".into(), 1);
+    app.enter_front();
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+
+    let values = |app: &App| {
+        (
+            app.menu.setup.value(Field::Credits),
+            app.menu.setup.value(Field::Units),
+        )
+    };
+    let choose = |app: &mut App, key, map| {
+        click(app, Button::ChooseMap);
+        assert_eq!(app.menu.page, Page::ChooseMap);
+        app.menu_key_code(key, None, false);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.menu.maps.ready != Some(app.menu.maps.selected) {
+            app.poll_front_presentation();
+            assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+            assert!(Instant::now() < deadline, "map preview did not settle");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        click(app, Button::UseMap);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert_eq!(app.map_name, map);
+    };
+    assert_eq!(values(&app), (10000, 10));
+    choose(&mut app, KeyCode::End, "LOW.MAP");
+    assert_eq!(
+        values(&app),
+        (7000, 4),
+        "untouched sliders adopt the map defaults"
+    );
+    choose(&mut app, KeyCode::Home, "HIGH.MAP");
+    assert_eq!(values(&app), (10000, 10));
+
+    app.menu.setup.focus = Some(Field::Credits);
+    app.menu_key_code(KeyCode::Home, None, false);
+    for _ in 0..20 {
+        app.menu_key_code(KeyCode::ArrowRight, None, false);
+    }
+    app.menu.setup.focus = Some(Field::Units);
+    for _ in 0..6 {
+        app.menu_key_code(KeyCode::ArrowLeft, None, false);
+    }
+    assert_eq!(values(&app), (7000, 4));
+    proof(&app, "slider-01-custom");
+
+    choose(&mut app, KeyCode::End, "LOW.MAP");
+    assert_eq!(values(&app), (7000, 4));
+    proof(&app, "slider-02-matching-defaults");
+
+    choose(&mut app, KeyCode::Home, "HIGH.MAP");
+    proof(&app, "slider-03-back-to-high");
+    println!(
+        "After switching through matching defaults: {:?}",
+        values(&app)
+    );
+    assert_eq!(values(&app), (7000, 4));
+    assert_eq!(app.menu.setup.touched, [true, true]);
+}
+
+#[test]
 fn skirmish_and_loading_name_the_map_without_changing_lookup() {
     use crate::menu_flow::Scratch;
 
