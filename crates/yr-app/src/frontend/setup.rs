@@ -1,7 +1,7 @@
 use super::{Art, Preview};
 use crate::{
     menu::{
-        setup::{Field, Setup},
+        setup::{Field, Setup, THUMB_WIDTH},
         State,
     },
     sidebar::Canvas,
@@ -93,7 +93,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         (71, 371, "GUI:Superweapons", "Superweapons"),
         (302, 369, "GUI:BuildOffAlly", "Build Off Ally ConYards"),
     ] {
-        if let Some(image) = art.setup_widgets.get(1) {
+        if let Some(image) = &art.setup_checkbox {
             c.image((x, y), image);
             if y != 286 {
                 c.shade((x, y), (18, 18));
@@ -151,8 +151,13 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         if let Some(image) = &art.setup_well {
             c.image((485, y), image);
         }
-        if let Some(image) = art.setup_widgets.first() {
-            c.image((state.setup.thumb_x(field), y), image);
+        let thumb_x = state.setup.thumb_x(field);
+        if let Some(image) = &art.setup_thumb {
+            c.image((thumb_x, y), image);
+        } else {
+            let height = field.rect().3;
+            c.rect((thumb_x, y), (THUMB_WIDTH, height), GRAY);
+            bevel(c, thumb_x, y, THUMB_WIDTH, height);
         }
         let value = state.setup.value(field).to_string();
         c.text(

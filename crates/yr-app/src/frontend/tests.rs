@@ -892,6 +892,99 @@ fn retail_battle_catalog_previews_every_available_map() {
 }
 
 #[test]
+fn skirmish_slider_thumbs_render_at_their_grab_positions() {
+    use crate::menu::setup::{Field, Setup};
+
+    let mut pcx = vec![0; 128];
+    pcx[..4].copy_from_slice(&[0x0a, 5, 1, 8]);
+    pcx[8..10].copy_from_slice(&11u16.to_le_bytes());
+    pcx[10..12].copy_from_slice(&21u16.to_le_bytes());
+    pcx[65] = 1;
+    pcx[66..68].copy_from_slice(&12u16.to_le_bytes());
+    for _ in 0..22 {
+        pcx.extend([0xcc, 1]);
+    }
+    pcx.push(0x0c);
+    let palette = pcx.len();
+    pcx.resize(palette + 768, 0);
+    pcx[palette + 3..palette + 6].copy_from_slice(&[64, 144, 216]);
+    let mut mix = 1u16.to_le_bytes().to_vec();
+    let size = (pcx.len() as u32).to_le_bytes();
+    mix.extend(size);
+    mix.extend(0x5c26a605u32.to_le_bytes());
+    mix.extend(0u32.to_le_bytes());
+    mix.extend(size);
+    mix.extend(pcx);
+    let authored = Art::load(&yr_assets::AssetFs::from_files(vec![(
+        "LOCALMD.MIX".into(),
+        mix,
+    )]));
+    let fallback = Art::default();
+    let mut state = State {
+        front: true,
+        ..State::default()
+    };
+    state.set(Page::Skirmish);
+    let out = std::env::var_os("OPENYR_SETUP_THUMB_PROOF").map(std::path::PathBuf::from);
+    let render = |state: &State, art: &Art, name| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(
+            &mut frame,
+            800,
+            600,
+            art,
+            Scene {
+                state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        if let Some(out) = &out {
+            std::fs::write(
+                out.join(format!("{name}.png")),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+        frame
+    };
+
+    for (name, credits, units, expected_x) in [
+        ("min", 5000, 0, 405),
+        ("mid", 7500, 5, 438),
+        ("max", 10000, 10, 471),
+    ] {
+        state.setup.set(Field::Credits, credits);
+        state.setup.set(Field::Units, units);
+        let missing = render(&state, &fallback, format!("fallback-{name}"));
+        let loaded = render(&state, &authored, format!("authored-{name}"));
+        for field in [Field::Credits, Field::Units] {
+            let x = state.setup.thumb_x(field);
+            let y = Setup::y(field);
+            assert_eq!(x, expected_x);
+            let pixel = |frame: &[u8], x: i32, y: i32| -> [u8; 4] {
+                frame[((y * 800 + x) * 4) as usize..][..4]
+                    .try_into()
+                    .unwrap()
+            };
+            println!(
+                "{name} {field:?} thumb at ({x},{y}), fallback edge {:?}",
+                pixel(&missing, x, y)
+            );
+            assert_eq!(pixel(&missing, x, y), [160, 188, 192, 255]);
+            assert_eq!(pixel(&missing, x + 6, y + 10), [128, 128, 128, 255]);
+            assert_eq!(pixel(&loaded, x + 6, y + 10), [64, 144, 216, 255]);
+            assert_ne!(pixel(&missing, x + 12, y + 10), [128, 128, 128, 255]);
+            let mut input = state.setup.clone();
+            input.press(field, x + 11);
+            assert_eq!(input.value(field), state.setup.value(field));
+        }
+    }
+}
+
+#[test]
 fn retail_setup_sliders_match_complete_original_captures() {
     let directory = retail_directory();
     if !directory.is_dir() {
