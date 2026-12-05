@@ -1173,6 +1173,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show when a battle retry is waiting on a cancelled worker (#630,
       #96, #97). Fresh and saved battle retries restore the loading label when
       preparation starts (`docs/formats/loading-screen.md`).
+- [x] Keep the specialty title readable without the selected country's
+      loading art (#645, #96). The authored compositor checks the same glyph
+      pixels on the dark fallback and an image-backed screen
+      (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.
