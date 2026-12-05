@@ -1,0 +1,23 @@
+Script started on 2026-12-05 20:27:00+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked nonregular_interface_preferences_report_the_path_and_recover -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261205-2024/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.90s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+Nonregular interface preferences produce Message { text: "Preferences must be a regular file: /tmp/openyr-menu-flow-208884-0/interface.json", back: Pause }
+A regular replacement loads the updated settings.
+test menu_flow::tests::nonregular_interface_preferences_report_the_path_and_recover ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 303 filtered out; finished in 0.15s
+
+
+Script done on 2026-12-05 20:27:06+00:00 [COMMAND_EXIT_CODE="0"]
