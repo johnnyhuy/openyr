@@ -1,4 +1,0 @@
-page=ChooseMap
-front=true
-sim=None
-movie=None
