@@ -1157,6 +1157,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#628, #96). Skirmish setup and the Battle chooser keep valid maps
       selectable. Failed terrain previews still show a diagnostic
       (`docs/formats/map.md`).
+- [x] Preview external maps when returning to Skirmish (#642, #96). Authored
+      checks retain the chosen map, thumbnail, starts and setup defaults.
+      A removed file reports its path and leaves a usable recovery route
+      (`docs/formats/map.md`).
 - [x] Improve native start-flow loading within #96: prepare the sprite bank
       on the worker, show map/save names and actual loading stages, and queue
       an immediate retry behind cancelled work. Cancel removes queued retries;

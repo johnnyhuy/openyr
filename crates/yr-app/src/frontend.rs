@@ -26,8 +26,8 @@ pub fn load_preview(directory: &str, map_name: &str, scale: u32) -> Result<Previ
     let (image, starts, map_rect, local_rect, setup) = {
         let fs =
             yr_assets::AssetFs::open(std::path::Path::new(directory)).map_err(|e| e.to_string())?;
-        let bytes = fs.read(map_name).ok_or("Map is missing")?;
-        let map = yr_formats::MapFile::parse(&String::from_utf8_lossy(bytes))
+        let bytes = fs.read_map(map_name)?;
+        let map = yr_formats::MapFile::parse(&String::from_utf8_lossy(&bytes))
             .map_err(|e| e.to_string())?;
         let mut rules = yr_formats::IniFile::parse(&String::from_utf8_lossy(
             fs.read("RULESMD.INI").unwrap_or_default(),
