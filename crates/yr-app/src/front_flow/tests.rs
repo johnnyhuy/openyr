@@ -828,6 +828,61 @@ const BATTLE_PREVIEW_MAP: &str = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalS
 [Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
 
 #[test]
+fn skirmish_previews_the_external_map_after_returning_to_main() {
+    use crate::menu_flow::Scratch;
+    use yr_app::menu::setup::Field;
+
+    let scratch = Scratch::new();
+    let install = scratch.0.join("install");
+    std::fs::create_dir(&install).unwrap();
+    let map_path = scratch.0.join("Custom Battle.MAP");
+    let map = format!(
+        "{BATTLE_PREVIEW_MAP}\n[Waypoints]\n2=1001\n[MultiplayerDialogSettings]\nMoney=6100\n"
+    );
+    std::fs::write(&map_path, map).unwrap();
+    let map_name = map_path.to_str().unwrap();
+    let mut app = new_app(install.to_str().unwrap().into(), map_name.into(), 1);
+    let request_preview = |app: &mut App| {
+        assert!(
+            matches!(&app.menu.page, Page::Message { text, .. } if text.contains("RA2TS_L.BIK"))
+        );
+        click(app, Button::Back);
+        click(app, Button::SinglePlayer);
+        click(app, Button::Skirmish);
+        wait(app);
+    };
+
+    app.open_menu(Page::Abort);
+    click(&mut app, Button::MainMenu);
+    request_preview(&mut app);
+    println!("External map preview reached {:?}", app.menu.page);
+    proof(&app, "external-01-preview");
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, map_name);
+    assert!(app.menu.maps.entries.is_empty());
+    let preview = app.front_preview.as_ref().unwrap();
+    assert!(preview.authored);
+    assert_eq!((preview.width, preview.height), (2, 2));
+    assert_eq!(preview.rgba, [10, 20, 30, 255].repeat(4));
+    assert_eq!(app.menu.setup.value(Field::Credits), 6100);
+    assert_eq!(
+        app.menu.setup.starts,
+        [false, false, true, false, false, false, false, false]
+    );
+
+    std::fs::remove_file(&map_path).unwrap();
+    app.enter_front();
+    request_preview(&mut app);
+    assert!(matches!(&app.menu.page, Page::Message { text, back }
+        if text.contains("Custom Battle.MAP") && **back == Page::SinglePlayer));
+    assert!(app.front_preview.is_none());
+    proof(&app, "external-02-missing");
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::SinglePlayer);
+    println!("Removing the external map clears its preview and returns to Single Player.");
+}
+
+#[test]
 fn unavailable_game_directory_discards_the_old_battle_catalog() {
     use crate::menu_flow::Scratch;
 
@@ -945,7 +1000,7 @@ fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     wait(&mut app);
     println!("Missing map preview error: {:?}", app.menu.page);
     assert!(matches!(&app.menu.page, Page::Message { text, back }
-        if text.contains("Map is missing") && **back == Page::ChooseMap));
+        if text.contains("MISSING.MAP") && **back == Page::ChooseMap));
     proof(&app, "recovery-01-preview-error");
     click(&mut app, Button::Back);
     assert_eq!(app.menu.page, Page::ChooseMap);

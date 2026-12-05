@@ -283,6 +283,12 @@ The native menu uses the generated terrain image when the optional thumbnail
 cannot decode (#628). Inspection and corpus validation still report the
 thumbnail error. If terrain rendering also fails, the menu reports both errors.
 
+Skirmish preview lookup follows the match loader (#642). It searches installed
+assets first and accepts the explicit map path from a command-line launch.
+Returning to Skirmish can use that map's thumbnail, waypoints and setup defaults.
+If the file has disappeared, the preview reports its path and read error.
+The Battle catalog still comes from the installed packet.
+
 For EB1, 356 ore cells were projected into the authored thumbnail during the
 channel-order probe. Of those, 251 samples carry gold-like RGB values and none
 carry the byte-reversed gold pattern. Cells (44,31) and (45,31) both map to
