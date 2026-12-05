@@ -892,6 +892,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       files verify unchanged preferences/source bytes and valid mixed-case retry.
       Native chooser delivery and complete retail content remain unverified
       (`docs/macos-app.md`).
+- [x] Validate automatically discovered game folders through the VFS (#658,
+      #96). Invalid remembered and standard folders fall through. An explicit
+      environment override reports a path-specific error. Authored archive
+      checks preserve preferences and verify repair (`docs/macos-app.md`).
 - [x] In-match menu flow (#108): retail Allied pause plates and controls,
       named save/load with confirmation, restart/quit, actual mute/zoom settings,
       recoverable loading/errors and Won/Lost actions. Menus stop sim ticks
