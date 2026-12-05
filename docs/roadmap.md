@@ -896,6 +896,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #96). Invalid remembered and standard folders fall through. An explicit
       environment override reports a path-specific error. Authored archive
       checks preserve preferences and verify repair (`docs/macos-app.md`).
+- [x] Reject nonregular startup preference files before reading (#660, #96).
+      The shared bounded reader keeps discovery fallback and reports invalid
+      interface paths. Scratch checks verify repair and preservation of current
+      settings (`docs/macos-app.md`, `docs/formats/menus.md`).
 - [x] In-match menu flow (#108): retail Allied pause plates and controls,
       named save/load with confirmation, restart/quit, actual mute/zoom settings,
       recoverable loading/errors and Won/Lost actions. Menus stop sim ticks

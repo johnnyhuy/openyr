@@ -287,9 +287,11 @@ or planted temporary symlink from redirecting the write to an unrelated file.
 It does not claim safety against concurrent replacement by an actor who can
 modify the containing directory.
 
-Reads retain their 16 KiB limit, strict fields and zoom bounds; JSON and game save
-formats are unchanged. Actual native EdgeScroll handler tests use owned scratch
-files to verify Unix symlink-target preservation, reopening, failed publication,
+Reads check for a regular file, check the opened handle and use a nonblocking
+open on Unix (#660). The 16 KiB limit, strict fields and zoom bounds still
+apply. The reader reports the path of a nonregular file and preserves the
+current settings. Native EdgeScroll handler tests use owned scratch files
+to verify Unix symlink-target preservation, reopening, failed publication,
 Controls recovery and retry. The launcher shares this writer for its remembered JSON game-directory path
 (#362; `docs/macos-app.md`). Separate helper tests cover occupied candidates,
 32-collision exhaustion and owned cleanup. No retail assets or physical desktop

@@ -559,6 +559,55 @@ fn preferences_are_bounded_and_errors_remain_recoverable() {
 }
 
 #[test]
+fn nonregular_interface_preferences_report_the_path_and_recover() {
+    let temp = Scratch::new();
+    let path = temp.0.join("interface.json");
+    let initial = br#"{"muted":true,"zoom":150,"edge_scroll":true}"#;
+    std::fs::write(&path, initial).unwrap();
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.read_preferences_file(path.clone());
+    assert!(app.menu.muted && app.menu.edge_scroll);
+    assert_eq!(app.view.zoom, 1.5);
+
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let protected = path.join("keep");
+    std::fs::write(&protected, b"unrelated").unwrap();
+    app.read_preferences_file(path.clone());
+    capture_recovery(&app, "nonregular-preference");
+    println!(
+        "Nonregular interface preferences produce {:?}",
+        app.menu.page
+    );
+    assert!(matches!(&app.menu.page, Page::Message { text, back }
+        if text.contains(path.to_str().unwrap()) && text.contains("regular file")
+            && **back == Page::Pause));
+    assert!(app.menu.muted && app.menu.edge_scroll);
+    assert_eq!(app.view.zoom, 1.5);
+    assert_eq!(std::fs::read(&protected).unwrap(), b"unrelated");
+    let effect = app.menu.escape();
+    app.apply_menu_effect(effect);
+    assert_eq!(app.menu.page, Page::Pause);
+
+    std::fs::remove_dir_all(&path).unwrap();
+    let updated = br#"{"muted":false,"zoom":125,"edge_scroll":false}"#;
+    #[cfg(unix)]
+    {
+        let target = temp.0.join("linked.json");
+        std::fs::write(&target, updated).unwrap();
+        std::os::unix::fs::symlink(target, &path).unwrap();
+    }
+    #[cfg(not(unix))]
+    std::fs::write(&path, updated).unwrap();
+    app.read_preferences_file(path.clone());
+    assert_eq!(app.menu.page, Page::Pause);
+    assert!(!app.menu.muted && !app.menu.edge_scroll);
+    assert_eq!(app.view.zoom, 1.25);
+    assert_eq!(std::fs::read(path).unwrap(), updated);
+    println!("A regular replacement loads the updated settings.");
+}
+
+#[test]
 fn escape_cancels_commands_before_pause_and_modal_clicks_do_not_become_orders() {
     let temp = Scratch::new();
     let mut app = new_app(String::new(), String::new(), 1);
