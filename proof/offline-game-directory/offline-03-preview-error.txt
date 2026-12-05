@@ -1,0 +1,4 @@
+page=Message { text: "No such file or directory (os error 2)", back: SinglePlayer }
+front=true
+sim=None
+movie=None
