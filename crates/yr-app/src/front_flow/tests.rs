@@ -828,6 +828,72 @@ const BATTLE_PREVIEW_MAP: &str = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalS
 [Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
 
 #[test]
+fn skirmish_and_loading_name_the_map_without_changing_lookup() {
+    use crate::menu_flow::Scratch;
+
+    let scratch = Scratch::new();
+    let maps = scratch
+        .0
+        .join("Long custom map directory")
+        .join("Nested maps");
+    std::fs::create_dir_all(&maps).unwrap();
+    let external = maps.join("Mesa.MAP");
+    std::fs::write(&external, BATTLE_PREVIEW_MAP).unwrap();
+    let install = scratch.0.join("install");
+    std::fs::create_dir(&install).unwrap();
+    std::fs::write(install.join("INSTALLED.MAP"), BATTLE_PREVIEW_MAP).unwrap();
+    std::fs::write(
+        install.join("MISSIONSMD.PKT"),
+        "[MultiMaps]\n0=INSTALLED\n[INSTALLED]\nGameMode=standard\nDescription=Catalog Battle\n",
+    )
+    .unwrap();
+
+    let render = |app: &App| {
+        let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
+        app.compose(&mut frame, WIN_W, WIN_H);
+        frame
+    };
+    for (case, reference, title) in [
+        ("external", external.to_str().unwrap(), "Mesa.MAP"),
+        ("installed", "installed.map", "Catalog Battle"),
+    ] {
+        let mut app = new_app(install.to_str().unwrap().into(), reference.into(), 1);
+        app.enter_front();
+        click(&mut app, Button::Back);
+        click(&mut app, Button::SinglePlayer);
+        click(&mut app, Button::Skirmish);
+        assert_eq!(app.menu.page, Page::Loading);
+        assert_eq!(app.menu.loading.map_name, reference);
+        let preview_name = app.menu.loading.name.clone();
+        proof(&app, &format!("{case}-01-preview-loading"));
+        wait(&mut app);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert!(app.front_preview.as_ref().unwrap().authored);
+        proof(&app, &format!("{case}-02-skirmish"));
+
+        let actual = render(&app);
+        app.menu.map_name = title.into();
+        let expected = render(&app);
+        app.menu.map_name = reference.into();
+        click(&mut app, Button::Start);
+        assert_eq!(app.menu.page, Page::Loading);
+        assert!(app.menu.loading.battle);
+        assert_eq!(app.menu.loading.map_name, reference);
+        let battle_name = app.menu.loading.name.clone();
+        proof(&app, &format!("{case}-03-battle-loading"));
+        click(&mut app, Button::Back);
+        wait(&mut app);
+
+        println!("{case}: preview label {preview_name:?}, battle label {battle_name:?}");
+        assert_eq!(preview_name, title);
+        assert_eq!(battle_name, title);
+        assert!(actual == expected, "Skirmish should render {title:?}");
+        assert_eq!(app.map_name, reference);
+        assert_eq!(app.menu.map_name, reference);
+    }
+}
+
+#[test]
 fn skirmish_previews_the_external_map_after_returning_to_main() {
     use crate::menu_flow::Scratch;
     use yr_app::menu::setup::Field;

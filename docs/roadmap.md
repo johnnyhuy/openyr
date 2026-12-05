@@ -1161,6 +1161,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       checks retain the chosen map, thumbnail, starts and setup defaults.
       A removed file reports its path and leaves a usable recovery route
       (`docs/formats/map.md`).
+- [x] Show external map filenames in Skirmish and loading labels (#643, #96).
+      Authored compositor and loader checks retain installed Battle titles
+      and the full lookup path (`docs/formats/map.md`).
 - [x] Improve native start-flow loading within #96: prepare the sprite bank
       on the worker, show map/save names and actual loading stages, and queue
       an immediate retry behind cancelled work. Cancel removes queued retries;

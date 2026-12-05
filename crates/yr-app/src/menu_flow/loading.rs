@@ -75,13 +75,7 @@ impl App {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            _ => self
-                .menu
-                .maps
-                .entries
-                .iter()
-                .find(|map| map.asset.eq_ignore_ascii_case(&self.map_name))
-                .map_or_else(|| self.map_name.clone(), |map| map.title.clone()),
+            _ => self.menu.maps.display_title(&self.map_name).to_owned(),
         };
         let stage = match kind {
             LoadKind::Preview => LoadStage::Preview,
