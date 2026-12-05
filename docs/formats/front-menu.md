@@ -132,6 +132,9 @@ thumbnail is absent or invalid (#628). The chooser reports both errors when
 the thumbnail and terrain fail.
 
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
+When the stock scrollbar images are unavailable, the chooser draws a dark
+track, directional arrows and a contrasting thumb in the same positions
+(#664). The arrows and thumb use the regular chooser pointer handlers.
 Dragging the thumb to the track's top edge reveals the first map (#621).
 Scrolling keeps the selected preview. See [window input](../window-input.md).
 Tab and Shift+Tab move between the list and available buttons. The button
