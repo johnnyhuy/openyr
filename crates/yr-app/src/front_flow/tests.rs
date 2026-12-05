@@ -949,6 +949,52 @@ fn skirmish_previews_the_external_map_after_returning_to_main() {
 }
 
 #[test]
+fn skirmish_rejects_a_nonregular_external_map_and_accepts_its_replacement() {
+    use crate::menu_flow::Scratch;
+
+    let scratch = Scratch::new();
+    let install = scratch.0.join("install");
+    std::fs::create_dir(&install).unwrap();
+    let map = scratch.0.join("Mesa.MAP");
+    std::fs::create_dir(&map).unwrap();
+    let reference = map.to_str().unwrap();
+    let mut app = new_app(install.to_str().unwrap().into(), reference.into(), 1);
+    app.enter_front();
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    proof(&app, "nonregular-map-01-diagnostic");
+    println!("Directory at the external map path: {:?}", app.menu.page);
+    assert!(matches!(&app.menu.page, Page::Message { text, back }
+        if text.contains(reference) && text.contains("map must be a regular file")
+            && **back == Page::SinglePlayer));
+    assert!(app.front_preview.is_none());
+
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::SinglePlayer);
+    std::fs::remove_dir(&map).unwrap();
+    #[cfg(unix)]
+    {
+        let original = scratch.0.join("Original.MAP");
+        std::fs::write(&original, BATTLE_PREVIEW_MAP).unwrap();
+        std::os::unix::fs::symlink(original, &map).unwrap();
+    }
+    #[cfg(not(unix))]
+    std::fs::write(&map, BATTLE_PREVIEW_MAP).unwrap();
+
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, reference);
+    let preview = app.front_preview.as_ref().unwrap();
+    assert!(preview.authored);
+    assert_eq!(preview.rgba, [10, 20, 30, 255].repeat(4));
+    proof(&app, "nonregular-map-02-recovered");
+    println!("The replacement reaches Skirmish with its authored preview.");
+}
+
+#[test]
 fn unavailable_game_directory_discards_the_old_battle_catalog() {
     use crate::menu_flow::Scratch;
 

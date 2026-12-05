@@ -12,7 +12,7 @@ use memmap2::Mmap;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 use yr_formats::{mix_id, mix_id_td, MixArchive, MixVersion};
 
@@ -374,7 +374,7 @@ impl AssetFs {
     pub fn read_map(&self, name: &str) -> Result<Cow<'_, [u8]>, String> {
         match self.read(name) {
             Some(data) => Ok(Cow::Borrowed(data)),
-            None => std::fs::read(name)
+            None => read_external_map(Path::new(name))
                 .map(Cow::Owned)
                 .map_err(|error| format!("{name}: {error}")),
         }
@@ -461,6 +461,29 @@ impl AssetFs {
         });
         true
     }
+}
+
+fn read_external_map(path: &Path) -> io::Result<Vec<u8>> {
+    let not_regular = || io::Error::new(io::ErrorKind::InvalidInput, "map must be a regular file");
+    if !path.metadata()?.is_file() {
+        return Err(not_regular());
+    }
+
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A special file can replace the path after the metadata check.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(not_regular());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn map_nonempty_file(path: &Path) -> io::Result<Option<Mmap>> {
