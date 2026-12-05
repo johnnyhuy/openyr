@@ -989,6 +989,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The fallback uses the existing grab geometry at both endpoints and
       the midpoint. Valid thumb artwork remains available independently
       (`docs/formats/skirmish-setup.md`).
+- [x] Show Short Game state without checkbox artwork (#655, #96).
+      Normal mouse toggles update the fallback checkbox. Authored frames
+      preserve the image-backed appearance (`docs/formats/skirmish-setup.md`).
 - [x] Retain Skirmish slider choices through matching map defaults (#652, #96).
       Authored Battle chooser checks keep explicit credits and unit counts
       and let untouched sliders follow the map (`docs/formats/skirmish-setup.md`).

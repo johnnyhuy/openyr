@@ -93,18 +93,23 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         (71, 371, "GUI:Superweapons", "Superweapons"),
         (302, 369, "GUI:BuildOffAlly", "Build Off Ally ConYards"),
     ] {
+        let enabled = y == Field::ShortGame.rect().1;
         if let Some(image) = &art.setup_checkbox {
             c.image((x, y), image);
-            if y != 286 {
+            if !enabled {
                 c.shade((x, y), (18, 18));
-            } else if state.setup.config.short_game {
-                c.text((x + 4, y + 1), "X", YELLOW, 1);
             }
+        } else if enabled {
+            c.rect((x, y), (18, 18), [16, 16, 16, 255]);
+            bevel(c, x, y, 18, 18);
+        }
+        if enabled && state.setup.config.short_game {
+            c.text((x + 4, y + 1), "X", YELLOW, 1);
         }
         c.text(
             (x + 25, y),
             art.label(key, label),
-            if y == 286 { YELLOW } else { GRAY },
+            if enabled { YELLOW } else { GRAY },
             44,
         );
     }
