@@ -1135,6 +1135,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Unix opens avoid waiting on a replaced FIFO and check the opened handle.
       Explicit loads still follow links to regular saves. An EB1 F9 rejection
       releases the worker for a valid named Load (`docs/formats/menus.md`).
+- [x] Validate headless export ticks before opening outputs (#662).
+      An authored saved match verifies that earlier ticks preserve existing
+      frames and audio, and capture at the saved tick still works
+      (`docs/formats/save.md`).
 - [x] Return cancelled or failed named loads to the selected Load row
       (#574, #96, #97). Both skins keep selection and scroll through recovery.
       Retail EB1 checks preserve paused match bytes and queued orders until

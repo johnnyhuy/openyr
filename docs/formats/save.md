@@ -257,6 +257,8 @@ The headless demo queues units and power at tick 2 and a refinery at tick
 phases from the absolute tick. Future commands therefore agree across a
 split run. `--passive` disables demo orders. A capture may include the
 loaded tick itself without stepping. Setup finishes at tick 1.
+Headless exports reject ticks earlier than the session start before creating
+the output directory or opening capture files.
 
 ## Evidence
 

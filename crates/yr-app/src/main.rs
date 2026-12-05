@@ -1890,9 +1890,15 @@ fn headless_frames(
     mut app: App,
     dir: Option<&str>,
     ticks: &[u64],
-    end: u64,
+    end: Option<u64>,
     passive: bool,
 ) -> Result<(), String> {
+    let session = app.load_session()?;
+    let start = session.sim.tick();
+    let end = end.unwrap_or(start);
+    if end < start || ticks.iter().any(|t| *t < start || *t > end) {
+        return Err(format!("requested tick precedes loaded tick {start}"));
+    }
     if let Some(dir) = dir {
         app.map = Some(yr_render::render_map_background(
             &app.gamedir,
@@ -1901,23 +1907,17 @@ fn headless_frames(
         )?);
         app.sprites = load_sprites(&app.gamedir, &app.map_name);
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    app.session = Some(app.load_session()?);
-    app.pointer.inside = true;
-    app.pointer.focused = true;
-    if let Some(dir) = dir {
         app.audio = Some(yr_app::audio::AudioScene::capture(
             &app.gamedir,
             &app.map_name,
-            app.session.as_ref().ok_or("no session")?,
+            &session,
             dir,
         )?);
     }
+    app.session = Some(session);
+    app.pointer.inside = true;
+    app.pointer.focused = true;
     let (fw, fh) = (WIN_W, WIN_H);
-    let start = app.session.as_ref().ok_or("no session")?.sim.tick();
-    if end < start || ticks.iter().any(|t| *t < start || *t > end) {
-        return Err(format!("requested tick precedes loaded tick {start}"));
-    }
     let mut frame = vec![0u8; (fw * fh * 4) as usize];
     // Map cell the camera holds on until a tick (placement close-ups).
     let mut focus: Option<((u16, u16), u64)> = None;
@@ -2191,10 +2191,6 @@ fn run(args: &[String]) -> Result<(), String> {
     let end = opts.end.or_else(|| opts.ticks.iter().copied().max());
     // --save alone writes the starting state headlessly. --load alone opens a window.
     if end.is_some() || app.save_requested || opts.frames.is_some() {
-        let end = match end {
-            Some(t) => t,
-            None => app.load_session()?.sim.tick(),
-        };
         return headless_frames(app, opts.frames.as_deref(), &opts.ticks, end, opts.passive);
     }
     if app.load_path.is_some() {
@@ -2982,6 +2978,108 @@ mod render_tests {
         assert!(parse("game EB1.MMX --save").is_err());
         assert!(parse("game EB1.MMX --frames proof 900 bad").is_err());
         assert!(parse("game EB1.MMX --frames proof 900 --ticks 500").is_err());
+    }
+
+    #[test]
+    fn headless_rejects_ticks_before_a_save_without_touching_outputs() {
+        use std::fmt::Write as _;
+        use std::fs;
+        use yr_app::match_config::{Country, Side};
+
+        let scratch = crate::menu_flow::Scratch::new();
+        let game = scratch.0.join("game");
+        fs::create_dir(&game).unwrap();
+        let map = "FIXTURE.MAP";
+        fs::write(game.join(map), "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n[IsoMapPack5]\n1=EwAPACABAAEAAAAAAAAAAAAAAAARAAA=\n").unwrap();
+        let buildings = Side::Allied.buildings();
+        let [vehicle, harvester, tank, infantry] = Side::Allied.force();
+        let mut rules = format!("[MultiplayerDialogSettings]\nUnitCount=0\n[VehicleTypes]\n0={vehicle}\n1={harvester}\n2={tank}\n[InfantryTypes]\n0={infantry}\n[BuildingTypes]\n");
+        for (index, id) in buildings.iter().enumerate() {
+            writeln!(rules, "{index}={id}").unwrap();
+        }
+        for id in buildings
+            .into_iter()
+            .chain([vehicle, harvester, tank, infantry])
+        {
+            writeln!(
+                rules,
+                "[{id}]\nImage=FIXTURE\nOwner={}",
+                Country::America.id()
+            )
+            .unwrap();
+            if id == harvester {
+                writeln!(rules, "Harvester=yes").unwrap();
+            }
+        }
+        fs::write(game.join("RULESMD.INI"), rules).unwrap();
+        fs::write(game.join("ARTMD.INI"), b"[General]\n").unwrap();
+        let mut sprite = [0; 32];
+        sprite[..8].copy_from_slice(&[0, 0, 1, 0, 1, 0, 1, 0]);
+        fs::write(game.join("FIXTURE.SHP"), sprite).unwrap();
+        fs::write(
+            game.join("TEMPERATMD.INI"),
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n",
+        )
+        .unwrap();
+        let mut palette = [0; 768];
+        palette[3..6].copy_from_slice(&[10, 42, 20]);
+        fs::write(game.join("ISOTEM.PAL"), palette).unwrap();
+        let mut tile = Vec::new();
+        for value in [1u32, 1, 60, 30, 20] {
+            tile.extend(value.to_le_bytes());
+        }
+        tile.extend([0; 52]);
+        tile[61] = 13;
+        tile.extend([1; 900]);
+        fs::write(game.join("CLEAR01.TEM"), tile).unwrap();
+
+        let save = scratch.0.join("match.oyrsave");
+        let game = game.to_str().unwrap();
+        let save = save.to_str().unwrap();
+        let export = |flags: &[&str]| {
+            let args = [game, map].into_iter().chain(flags.iter().copied());
+            run(&args.map(str::to_owned).collect::<Vec<_>>())
+        };
+        export(&["--save", save]).unwrap();
+        let saved = fs::read(save).unwrap();
+        let existing = scratch.0.join("existing");
+        let absent = scratch.0.join("absent");
+        fs::create_dir(&existing).unwrap();
+        let outputs = ["audio.wav", "audio-cues.tsv", "frame-00001.png"];
+        for name in outputs {
+            fs::write(existing.join(name), name).unwrap();
+        }
+        for dir in [&existing, &absent] {
+            let error =
+                export(&["--load", save, "--frames", dir.to_str().unwrap(), "0", "1"]).unwrap_err();
+            assert_eq!(error, "requested tick precedes loaded tick 1");
+        }
+        for name in outputs {
+            assert_eq!(
+                fs::read(existing.join(name)).unwrap(),
+                name.as_bytes(),
+                "{name}"
+            );
+        }
+        assert_eq!(fs::read_dir(&existing).unwrap().count(), outputs.len());
+        assert!(!absent.exists());
+        println!(
+            "Tick 0 rejected before touching the destination, existing audio, cue log or frame."
+        );
+
+        export(&["--load", save, "--frames", absent.to_str().unwrap(), "1"]).unwrap();
+        assert!(fs::read(absent.join("frame-00001.png"))
+            .unwrap()
+            .starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(fs::read(absent.join("audio.wav"))
+            .unwrap()
+            .starts_with(b"RIFF"));
+        assert_eq!(
+            fs::read(absent.join("audio-cues.tsv")).unwrap(),
+            b"tick\tbus\tevent\tsample\n"
+        );
+        assert_eq!(fs::read(save).unwrap(), saved);
+        println!("Tick 1 accepted with a PNG, WAV and cue log, and the source save stayed byte-identical.");
     }
 
     #[test]
