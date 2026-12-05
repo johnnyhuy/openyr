@@ -2,6 +2,8 @@ use crate::match_config::{Country, GameSpeed, MatchConfig, COLOR_LABELS};
 use crate::session::StartOptions;
 use yr_formats::IniFile;
 
+pub(crate) const THUMB_WIDTH: i32 = 12;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Credits,
@@ -291,7 +293,7 @@ impl Setup {
         let thumb = self.thumb_x(field);
         self.focus = Some(field);
         self.touched[usize::from(field == Field::Units)] = true;
-        if !(thumb..thumb + 12).contains(&x) {
+        if !(thumb..thumb + THUMB_WIDTH).contains(&x) {
             let (min, max, step) = self.range(field);
             let travel = i64::from(x.saturating_sub(411).clamp(0, 66));
             let value = if travel == 66 {

@@ -1,4 +1,4 @@
-use crate::{cursor, sidebar::art::Image};
+use crate::{cursor, menu::setup::THUMB_WIDTH, sidebar::art::Image};
 use yr_assets::AssetFs;
 use yr_formats::{CsfFile, MixArchive, Palette, PcxImage, ShpFile, UnicodeFont};
 #[derive(Default)]
@@ -18,7 +18,8 @@ pub struct Art {
     pub(super) button_back: Option<Image>,
     pub(super) start_markers: Vec<Image>,
     pub(super) scrollbar: Vec<Image>,
-    pub(super) setup_widgets: Vec<Image>,
+    pub(super) setup_thumb: Option<Image>,
+    pub(super) setup_checkbox: Option<Image>,
     pub(super) setup_well: Option<Image>,
 }
 impl Art {
@@ -40,6 +41,24 @@ impl Art {
             strings: fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok()),
             ..Self::default()
         };
+        if let Some(mix) = fs
+            .read("LOCALMD.MIX")
+            .and_then(|bytes| MixArchive::parse(bytes).ok())
+        {
+            let widget = |id, width, height| {
+                let image = PcxImage::parse(mix.get_by_id(id)?).ok()?;
+                if (image.width, image.height) != (width, height) {
+                    return None;
+                }
+                Some(Image {
+                    width,
+                    height,
+                    pixels: image.to_rgba(),
+                })
+            };
+            art.setup_thumb = widget(0x5c26a605, THUMB_WIDTH as u32, 22);
+            art.setup_checkbox = widget(0x429d62c3, 18, 18);
+        }
         let Some(shell) = fs.read("SHELL.PAL").and_then(Palette::parse) else {
             return art;
         };
@@ -130,26 +149,6 @@ impl Art {
                     })
                 })
                 .collect::<Option<Vec<_>>>()
-            })
-            .unwrap_or_default();
-        art.setup_widgets = fs
-            .read("LOCALMD.MIX")
-            .and_then(|bytes| MixArchive::parse(bytes).ok())
-            .and_then(|mix| {
-                [(0x5c26a605, 12, 22), (0x429d62c3, 18, 18)]
-                    .into_iter()
-                    .map(|(id, width, height)| {
-                        let image = PcxImage::parse(mix.get_by_id(id)?).ok()?;
-                        if (image.width, image.height) != (width, height) {
-                            return None;
-                        }
-                        Some(Image {
-                            width,
-                            height,
-                            pixels: image.to_rgba(),
-                        })
-                    })
-                    .collect::<Option<Vec<_>>>()
             })
             .unwrap_or_default();
         art.setup_well = setup_well(fs);

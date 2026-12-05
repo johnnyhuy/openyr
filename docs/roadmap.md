@@ -985,6 +985,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #96). Track clicks and drags reach either limit even with a partial
       final increment. Native input checks retain interior rounding and
       thumb grabs (`docs/formats/skirmish-setup.md`).
+- [x] Draw Skirmish slider thumbs without the stock image (#653, #96).
+      The fallback uses the existing grab geometry at both endpoints and
+      the midpoint. Valid thumb artwork remains available independently
+      (`docs/formats/skirmish-setup.md`).
 - [x] Retain Skirmish slider choices through matching map defaults (#652, #96).
       Authored Battle chooser checks keep explicit credits and unit counts
       and let untouched sliders follow the map (`docs/formats/skirmish-setup.md`).

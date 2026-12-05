@@ -56,6 +56,11 @@ at (436,314) and the unit thumb at (438,340). Values use GAME.FNT at the
 observed baseline and center. Bevels and track backing use the measured RGB565
 composition already verified for the chooser.
 
+When the thumb PCX is missing or invalid, the compositor draws a gray beveled
+thumb at the same position and size used to start a drag (#653). A valid
+thumb uses its own embedded palette even when other widget art is missing.
+Authored frames cover both endpoints, the midpoint and the valid PCX path.
+
 Five safe original crops at `(300,310,236,54)` cover both controls. Their UTC
 receipts and source PNG hashes are in the proof bundle:
 
