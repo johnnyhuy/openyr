@@ -165,12 +165,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             c.rect((404, y + 21), (79, 1), YELLOW);
         }
     }
-    let title = state
-        .maps
-        .entries
-        .iter()
-        .find(|m| m.asset.eq_ignore_ascii_case(&state.map_name))
-        .map_or(state.map_name.as_str(), |m| m.title.as_str());
+    let title = state.maps.display_title(&state.map_name);
     for (text, y) in [(art.label("GUI:Battle", "Battle"), 167), (title, 189)] {
         let text = super::draw::fit(c.face, text, 136);
         let width = c.face.width(&text);

@@ -66,6 +66,21 @@ pub struct MapList {
 }
 
 impl MapList {
+    pub fn display_title<'a>(&'a self, asset: &'a str) -> &'a str {
+        self.entries
+            .iter()
+            .find(|map| map.asset.eq_ignore_ascii_case(asset))
+            .map_or_else(
+                || {
+                    std::path::Path::new(asset)
+                        .file_name()
+                        .and_then(std::ffi::OsStr::to_str)
+                        .unwrap_or(asset)
+                },
+                |map| map.title.as_str(),
+            )
+    }
+
     pub fn open(&mut self, asset: &str) {
         self.selected = self
             .entries

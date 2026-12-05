@@ -287,7 +287,9 @@ Skirmish preview lookup follows the match loader (#642). It searches installed
 assets first and accepts the explicit map path from a command-line launch.
 Returning to Skirmish can use that map's thumbnail, waypoints and setup defaults.
 If the file has disappeared, the preview reports its path and read error.
-The Battle catalog still comes from the installed packet.
+The Battle catalog still comes from the installed packet. Skirmish and the
+loading screens show the catalog title when available and use the map filename
+otherwise (#643). Preview and match lookup still use the full reference.
 
 For EB1, 356 ore cells were projected into the authored thumbnail during the
 channel-order probe. Of those, 251 samples carry gold-like RGB values and none
