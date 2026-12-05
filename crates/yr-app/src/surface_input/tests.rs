@@ -224,6 +224,55 @@ fn menu_wheel_accumulates_pixel_and_fractional_line_motion() {
 }
 
 #[test]
+fn battle_scrollbar_remains_visible_without_stock_art() {
+    let mut app = chooser();
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.maps.selected = 7;
+    app.menu.maps.ready = Some(7);
+    let initial_top = app.menu.maps.top;
+    let initial_thumb = app.menu.maps.thumb().0;
+    let pixel = |app: &App, x: usize, y: usize| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        app.compose(&mut frame, 800, 600);
+        let offset = (y * 800 + x) * 4;
+        <[u8; 4]>::try_from(&frame[offset..offset + 4]).unwrap()
+    };
+    let click = |app: &mut App, y: f64| {
+        app.pointer_moved((525.5, y));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+    };
+
+    menu_wheel_proof(&app, "scrollbar-initial");
+    let glyph = [216, 232, 240, 255];
+    assert_eq!(pixel(&app, 524, 136), glyph, "up arrow tip");
+    assert_eq!(pixel(&app, 521, 140), glyph, "up arrow base");
+    assert_eq!(pixel(&app, 524, 461), glyph, "down arrow tip");
+    assert_eq!(pixel(&app, 521, 457), glyph, "down arrow base");
+    let track = pixel(&app, 525, 420);
+    let thumb = pixel(&app, 525, initial_thumb as usize + 12);
+    assert_ne!(thumb, track, "thumb must contrast with the track");
+
+    click(&mut app, 139.5);
+    assert_eq!(app.menu.maps.top, initial_top - 1);
+    click(&mut app, 460.5);
+    assert_eq!(app.menu.maps.top, initial_top);
+    app.pointer_moved((525.5, f64::from(initial_thumb + 12) + 0.5));
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert!(app.menu.maps.drag.is_some());
+    app.pointer_moved((525.5, 420.5));
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert_eq!(app.menu.maps.top, app.menu.maps.last_top());
+    assert_eq!(pixel(&app, 525, 420), thumb);
+    assert_eq!(pixel(&app, 525, initial_thumb as usize + 12), track);
+    assert_eq!(app.menu.maps.selected, 7);
+    assert_eq!(app.menu.maps.ready, Some(7));
+    assert!(app.menu.maps.drag.is_none() && app.chooser_job.is_none());
+    menu_wheel_proof(&app, "scrollbar-last-page");
+    println!("Both scrollbar arrows are visible and clickable. Dragging the visible thumb from row {initial_top} shows the last page at row {} and keeps the selected preview.", app.menu.maps.top);
+}
+
+#[test]
 fn battle_map_thumb_reaches_the_drawn_track_ends() {
     for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
         for (length, start) in [(40, 4), (91, 37), (320, 1)] {

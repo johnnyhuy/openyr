@@ -407,7 +407,7 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         }
         c.text((341, y), &fit(c.face, &entry.title, 171), YELLOW, 128);
     }
-    // Leave the track transparent so the page backdrop shows through.
+    // The stock track uses the page backdrop inside this border.
     c.rect((515, 127), (1, 345), shadow);
     c.rect((534, 127), (1, 345), edge);
     c.rect((515, 127), (19, 1), shadow);
@@ -421,10 +421,10 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     for point in [(515, 126), (514, 127), (515, 471)] {
         c.pixel(point.0, point.1, corner);
     }
+    let (y, height) = state.maps.thumb();
     if let [up, down, body, top, bottom] = art.scrollbar.as_slice() {
         c.image((516, 128), up);
         c.image((516, 449), down);
-        let (y, height) = state.maps.thumb();
         for row in 0..height {
             for x in 0..18 {
                 let at = (((row as u32 % body.height) * 18 + x) * 4) as usize;
@@ -437,6 +437,17 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         }
         c.image((516, y), top);
         c.image((516, y + height - 2), bottom);
+    } else {
+        c.rect((516, 150), (18, 299), [24, 28, 32, 255]);
+        for (button_y, up) in [(128, true), (449, false)] {
+            c.rect((516, button_y), (18, 22), shadow);
+            for row in 0..5 {
+                let glyph_y = if up { 8 + row } else { 12 - row };
+                c.rect((524 - row, button_y + glyph_y), (2 * row + 2, 1), WHITE);
+            }
+        }
+        c.rect((516, y), (18, height), edge);
+        c.rect((517, y + 1), (16, height - 2), shadow);
     }
     if let Some(error) = &state.maps.error {
         c.text((116, 492), &fit(c.face, error, 419), YELLOW, 128);
