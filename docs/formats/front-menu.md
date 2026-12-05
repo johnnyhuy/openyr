@@ -213,6 +213,13 @@ has been accepted. An empty catalog or a deliberate preview cancellation
 retains the Single Player route. An authored test exercises the actual workers
 with a missing map and a small alternate map, then captures the diagnostic,
 chooser and accepted setup with `OPENYR_FRONT_PROOF`.
+Front reload clears the previous installation's catalog, art, and previews
+before opening the selected directory (#640). If opening fails, the menu uses
+fallback visuals and a failed Skirmish preview returns to Single Player. Once
+the directory opens, its current catalog and art load before the movie. An
+authored directory test takes the install offline, restores it with a different
+map, and verifies that the restored map's preview can be accepted.
+
 A movie failure can be dismissed while the other controls remain usable.
 
 The first Tab on Main Menu selects Single Player, and the first Shift+Tab

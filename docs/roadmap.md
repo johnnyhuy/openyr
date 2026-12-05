@@ -1149,6 +1149,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       commits only a ready preview. Cancel without an accepted preview returns
       to Single Player. Authored loader and compositor checks preserve the
       save target (`docs/formats/front-menu.md`).
+- [x] Clear the old Battle catalog and menu artwork when the game directory
+      cannot be opened (#640, #96). Skirmish preview errors return to Single
+      Player. A readable directory restores its current maps and art even
+      when the front movie is missing (`docs/formats/front-menu.md`).
 - [x] Render a terrain preview when an optional map thumbnail is invalid
       (#628, #96). Skirmish setup and the Battle chooser keep valid maps
       selectable. Failed terrain previews still show a diagnostic
