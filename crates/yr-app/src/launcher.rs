@@ -1,6 +1,5 @@
 //! Finder launch defaults and remembered retail-data location.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_MAP: &str = "EB1.MMX";
@@ -21,16 +20,7 @@ fn preferences(home: &Path) -> PathBuf {
 }
 
 fn remembered(home: &Path) -> Option<PathBuf> {
-    let mut bytes = Vec::new();
-    // Preferences are user-editable. Bound reads before parsing JSON.
-    std::fs::File::open(preferences(home))
-        .ok()?
-        .take(16 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() > 16 * 1024 {
-        return None;
-    }
+    let bytes = crate::preferences_storage::read(&preferences(home)).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -519,6 +509,12 @@ mod tests {
             std::fs::write(preferences(&home), bytes).unwrap();
             assert_eq!(discover(Some(&home), None).unwrap(), Some(standard.clone()));
         }
+        let preference_path = preferences(&home);
+        std::fs::remove_file(&preference_path).unwrap();
+        std::fs::create_dir(&preference_path).unwrap();
+        assert_eq!(discover(Some(&home), None).unwrap(), Some(standard.clone()));
+        assert!(preference_path.is_dir());
+        println!("A directory at the remembered preference path also falls through.");
         std::fs::remove_file(standard.join("ra2md.mix")).unwrap();
         assert_eq!(discover(Some(&home), None).unwrap(), None);
         assert_eq!(discover(None, None).unwrap(), None);

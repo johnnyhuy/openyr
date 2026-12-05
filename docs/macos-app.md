@@ -47,7 +47,9 @@ preferences (#362). At most 32 process/serial candidates are attempted with
 `create_new`; occupied files, directories and symlinks are skipped. The owned
 file is written and synced before rename, and removed on publication failure.
 Legacy `game-directory.<pid>.tmp` siblings are left untouched. Existing JSON
-path strings and the 16 KiB read limit are unchanged. Linux scratch-file tests
+path strings and the 16 KiB read limit are unchanged. Discovery reads through
+the shared regular-file preference reader (#660). A nonregular preference
+falls through to the standard install. Linux scratch-file tests
 verify occupied file and Unix symlink-target preservation, failed publication,
 cleanup and retry. They do not establish native macOS chooser behavior or safety
 against a concurrent actor who can replace entries in the containing directory.

@@ -1,5 +1,4 @@
 use super::*;
-use std::io::Read;
 use yr_app::menu::{Effect, Intent, Layout, Page};
 mod loading;
 use crate::preferences_storage;
@@ -744,18 +743,11 @@ impl App {
     fn read_preferences_file(&mut self, path: PathBuf) {
         self.preferences_path = Some(path.clone());
         let result = (|| {
-            let file = match std::fs::File::open(path) {
-                Ok(f) => f,
+            let bytes = match preferences_storage::read(&path) {
+                Ok(bytes) => bytes,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(e) => return Err(e.to_string()),
             };
-            let mut bytes = Vec::new();
-            file.take(16 * 1024 + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|e| e.to_string())?;
-            if bytes.len() > 16 * 1024 {
-                return Err("Interface preferences exceed 16 KiB".into());
-            }
             let preferences: Preferences =
                 serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
             if !(25..=400).contains(&preferences.zoom) {

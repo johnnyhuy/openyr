@@ -1,11 +1,46 @@
-//! Exclusive sibling replacement for the app's JSON preferences.
+//! Bounded reads and exclusive sibling replacement for the app's JSON preferences.
 use std::ffi::OsStr;
-use std::io::Write;
+use std::fs::{File, Metadata};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 const TEMP_ATTEMPTS: usize = 32;
+const MAX_BYTES: u64 = 16 * 1024;
+
+pub(super) fn read(path: &Path) -> io::Result<Vec<u8>> {
+    let require_regular = |metadata: Metadata| {
+        if metadata.is_file() {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Preferences must be a regular file: {}", path.display()),
+            ))
+        }
+    };
+    require_regular(path.metadata()?)?;
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A special file can replace the path after the metadata check.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    require_regular(file.metadata()?)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Preferences exceed 16 KiB: {}", path.display()),
+        ));
+    }
+    Ok(bytes)
+}
 
 fn temporary(
     parent: &Path,
