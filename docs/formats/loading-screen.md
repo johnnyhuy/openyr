@@ -97,6 +97,9 @@ One local progress row represents this process preparing the match for both
 participants. A computer opponent does not have an independent loading client.
 Completed stages advance the bar without a measured percentage, remote status
 or artificial delay. The row uses the selected human name, color and badge.
+An empty loading art cache uses neutral gray for the name, bar border and
+stage fill, matching the missing-rules player palette (#647). Loaded colors
+still come from the rules.
 `GAME.FNT`, the selected specialty `Name:` key and full `LoadBrief:` value,
 `GUI:LoadingEx` and the selected country's `Name:` key supply the retail text.
 The specialty keys are `para`, `beagle`, `gtgcan`, `tnkd`, `snipe`, `dtruck`,

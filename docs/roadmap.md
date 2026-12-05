@@ -1177,6 +1177,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       loading art (#645, #96). The authored compositor checks the same glyph
       pixels on the dark fallback and an image-backed screen
       (`docs/formats/loading-screen.md`).
+- [x] Keep the player row readable with default loading art (#647, #96).
+      Authored compositor checks cover the name, bar border, stage fill and
+      supplied rules colors (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.

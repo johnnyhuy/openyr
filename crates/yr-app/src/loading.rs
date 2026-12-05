@@ -13,9 +13,9 @@ use yr_formats::{CsfFile, Palette, PcxImage, ShpFile, UnicodeFont};
 
 const PREVIEW: (i32, i32, i32, i32) = (500, 380, 216, 166);
 const FALLBACK_CAPTION: [u8; 4] = [248, 232, 96, 255];
+const FALLBACK_PLAYER_COLOR: [u8; 3] = [170; 3];
 const WHITE: [u8; 4] = [224, 232, 240, 255];
 
-#[derive(Default)]
 pub struct Art {
     pub cursor: cursor::Art,
     backgrounds: Vec<(Country, Image)>,
@@ -24,6 +24,20 @@ pub struct Art {
     captions: [[u8; 3]; 2],
     font: Option<UnicodeFont>,
     strings: Option<CsfFile>,
+}
+
+impl Default for Art {
+    fn default() -> Self {
+        Self {
+            cursor: Default::default(),
+            backgrounds: Vec::new(),
+            flags: Vec::new(),
+            colors: [FALLBACK_PLAYER_COLOR; 8],
+            captions: [[0; 3]; 2],
+            font: None,
+            strings: None,
+        }
+    }
 }
 
 impl Art {
@@ -166,7 +180,7 @@ pub fn draw(
             .colors
             .get(usize::from(player.color))
             .copied()
-            .unwrap_or([170; 3]);
+            .unwrap_or(FALLBACK_PLAYER_COLOR);
         let flag = art
             .flags
             .iter()

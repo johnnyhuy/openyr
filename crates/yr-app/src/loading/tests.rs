@@ -151,6 +151,69 @@ fn specialty_title_stays_legible_without_matching_country_art() {
 }
 
 #[test]
+fn default_loading_art_keeps_player_name_and_progress_visible() {
+    let state = state();
+    let player = &state.loading.config.players[0];
+    let color_key = COLOR_NAMES[usize::from(player.color)];
+    let rules = |hsv| {
+        let rules = format!("[Colors]\n{color_key}={hsv}\n");
+        let mut art = Art::load(&AssetFs::from_files(vec![(
+            "RULESMD.INI".into(),
+            rules.into_bytes(),
+        )]));
+        art.backgrounds.push((
+            player.country,
+            Image {
+                width: 800,
+                height: 600,
+                pixels: [184, 208, 232, 255].repeat(800 * 600),
+            },
+        ));
+        art
+    };
+    let render = |name, art: &Art| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(&mut frame, 800, 600, art, &state, Some(&tiny_preview()));
+        if let Some(out) = std::env::var_os("OPENYR_LOADING_PLAYER_PROOF") {
+            std::fs::write(
+                std::path::PathBuf::from(out).join(format!("{name}.png")),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+        frame
+    };
+    let fallback = render("default-art", &Art::default());
+    let authored_red = render("rules-red", &rules("0,255,255"));
+    let authored_black = render("rules-black", &rules("0,0,0"));
+    let pixel = |frame: &[u8], x: usize, y: usize| -> [u8; 4] {
+        frame[(y * 800 + x) * 4..][..4].try_into().unwrap()
+    };
+    let border = pixel(&fallback, 21, 329);
+    let fill = pixel(&fallback, 23, 331);
+    println!("Default player row border {border:?}, Terrain stage fill {fill:?}.");
+    let gray = [168, 168, 168, 255];
+    assert_eq!(border, gray);
+    assert_eq!(fill, [120, 120, 120, 255]);
+    assert_eq!(pixel(&fallback, 50, 331), [0, 0, 0, 255]);
+    assert_eq!(pixel(&authored_red, 21, 329), [248, 0, 0, 255]);
+    assert_eq!(pixel(&authored_red, 23, 331), [176, 0, 0, 255]);
+    assert_eq!(pixel(&authored_black, 21, 329), [0, 0, 0, 255]);
+    let mut name_pixels = 0;
+    for y in 326..340 {
+        for x in 174..290 {
+            if pixel(&authored_red, x, y) == [248, 0, 0, 255] {
+                name_pixels += 1;
+                assert_eq!(pixel(&fallback, x, y), gray);
+                assert_eq!(pixel(&authored_black, x, y), [0, 0, 0, 255]);
+            }
+        }
+    }
+    assert!(name_pixels > 0);
+    println!("All {name_pixels} name glyph pixels use the expected default, red, or black color.");
+}
+
+#[test]
 fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
     let art = Art::default();
     let state = state();
