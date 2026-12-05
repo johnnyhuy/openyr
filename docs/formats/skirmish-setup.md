@@ -15,6 +15,9 @@ MaxUnitCount from MultiplayerDialogSettings. This install gives credits
 5000 through 10000 in steps of 100, and unit count 0 through 10.
 The app bounds malformed limits and values before starting any allocation.
 Starting a match captures the displayed values, including clamped defaults.
+Switching maps keeps explicit slider choices even when they match the new
+map's defaults (#652). The new ranges still clamp those values. Sliders
+without an active override use each map's own defaults.
 
 Tab and Shift+Tab navigate the two sliders and enabled buttons. Arrows adjust
 one step; Home/End select endpoints. Mouse presses select a track value or
