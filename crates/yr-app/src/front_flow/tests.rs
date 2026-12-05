@@ -823,14 +823,97 @@ fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
     assert!(app.session.is_none() && app.load_job.is_none());
 }
 
+const BATTLE_PREVIEW_MAP: &str = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n\
+[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n\
+[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
+
+#[test]
+fn unavailable_game_directory_discards_the_old_battle_catalog() {
+    use crate::menu_flow::Scratch;
+
+    let scratch = Scratch::new();
+    let install = scratch.0.join("install");
+    let offline = scratch.0.join("offline");
+    std::fs::create_dir(&install).unwrap();
+    let catalog = |map| {
+        format!("[MultiMaps]\n0={map}\n[{map}]\nGameMode=standard\nDescription={map} Battle\n")
+    };
+    std::fs::write(install.join("MISSIONSMD.PKT"), catalog("FIRST")).unwrap();
+    std::fs::write(install.join("FIRST.MAP"), BATTLE_PREVIEW_MAP).unwrap();
+    std::fs::write(
+        install.join("RULESMD.INI"),
+        "[Colors]\nAlliedLoad=0,255,255\nSovietLoad=0,255,255\n",
+    )
+    .unwrap();
+
+    let has_authored_loading_color = |app: &App| {
+        let mut menu = yr_app::menu::State::default();
+        menu.set(Page::Loading);
+        menu.loading.battle = true;
+        menu.loading.map_name = "FIRST.MAP".into();
+        let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
+        yr_app::loading::draw(&mut frame, WIN_W, WIN_H, &app.loading_art, &menu, None);
+        frame.as_chunks::<4>().0.contains(&[248, 0, 0, 255])
+    };
+
+    let mut app = new_app(install.to_string_lossy().into(), "MISSING.MAP".into(), 1);
+    app.enter_front();
+    assert!(matches!(&app.menu.page, Page::Message { text, .. } if text.contains("RA2TS_L.BIK")));
+    assert_eq!(app.menu.maps.entries[0].asset, "FIRST.MAP");
+    assert!(has_authored_loading_color(&app));
+
+    std::fs::rename(&install, &offline).unwrap();
+    app.enter_front();
+    assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == Page::Main));
+    proof(&app, "offline-01-directory-error");
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    let retained_old_color = has_authored_loading_color(&app);
+    proof(&app, "offline-02-preview-loading");
+    wait(&mut app);
+    proof(&app, "offline-03-preview-error");
+    println!("Skirmish error while data is offline: {:?}", app.menu.page);
+    assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == Page::SinglePlayer));
+    assert!(!retained_old_color, "old install loading color survived");
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::SinglePlayer);
+    assert!(app.menu.maps.entries.is_empty() && app.chooser_job.is_none());
+
+    std::fs::write(offline.join("MISSIONSMD.PKT"), catalog("SECOND")).unwrap();
+    std::fs::rename(offline.join("FIRST.MAP"), offline.join("SECOND.MAP")).unwrap();
+    std::fs::rename(&offline, &install).unwrap();
+    app.enter_front();
+    assert!(matches!(&app.menu.page, Page::Message { text, .. } if text.contains("RA2TS_L.BIK")));
+    assert_eq!(app.menu.maps.entries.len(), 1);
+    assert_eq!(app.menu.maps.entries[0].asset, "SECOND.MAP");
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    assert!(has_authored_loading_color(&app));
+    wait(&mut app);
+    assert!(matches!(&app.menu.page, Page::Message { back, .. } if **back == Page::ChooseMap));
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.menu.maps.ready != Some(0) {
+        app.poll_front_presentation();
+        assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+        assert!(Instant::now() < deadline, "map preview did not settle");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    proof(&app, "offline-04-recovered-catalog");
+    click(&mut app, Button::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "SECOND.MAP");
+    println!("Restored game directory lists only SECOND.MAP and accepts its preview");
+}
+
 #[test]
 fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     use crate::menu_flow::Scratch;
     let scratch = Scratch::new();
-    let map = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n\
-[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n\
-[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
-    std::fs::write(scratch.0.join("ALTERNATE.MAP"), map).unwrap();
+    std::fs::write(scratch.0.join("ALTERNATE.MAP"), BATTLE_PREVIEW_MAP).unwrap();
     std::fs::write(
         scratch.0.join("MISSIONSMD.PKT"),
         "[MultiMaps]\n0=ALTERNATE\n[ALTERNATE]\nGameMode=standard\nDescription=Alternate Battle\n",

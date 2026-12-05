@@ -37,16 +37,10 @@ impl App {
         self.groups = Default::default();
         self.type_press = None;
         self.pending.clear();
-        self.front_preview = None;
-        self.loading_preview = None;
-        self.chooser_preview = None;
-        self.chooser_epoch = self.chooser_epoch.wrapping_add(1);
         self.menu.map_name = self.map_name.clone();
         self.menu.setup.options.shared_forces = true;
         self.menu.setup.touched = [false; 2];
         self.menu.front = true;
-        self.movie = None;
-        self.front_art = Default::default();
         self.front_epoch = Instant::now();
         self.front_phase = 0;
         self.open_menu(Page::Main);
@@ -76,17 +70,22 @@ impl App {
         }
     }
     fn load_front_art(&mut self) -> Result<(), String> {
+        self.movie = None;
+        self.front_preview = None;
+        self.loading_preview = None;
+        self.chooser_preview = None;
+        self.chooser_epoch = self.chooser_epoch.wrapping_add(1);
+        self.front_art = Default::default();
+        self.loading_art = Default::default();
+        self.menu_art = Default::default();
+        self.menu.maps = Default::default();
+
         let fs = yr_assets::AssetFs::open(std::path::Path::new(&self.gamedir))
             .map_err(|e| e.to_string())?;
         self.front_art = yr_app::frontend::Art::load(&fs);
         self.loading_art = yr_app::loading::Art::load(&fs);
         self.menu_art = yr_app::menu::Art::load(&fs);
-        self.menu.maps = yr_app::menu::maps::MapList {
-            entries: yr_app::menu::maps::catalog(&fs),
-            ..Default::default()
-        };
-        self.chooser_epoch = self.chooser_epoch.wrapping_add(1);
-        self.chooser_preview = None;
+        self.menu.maps.entries = yr_app::menu::maps::catalog(&fs);
         let bytes = fs
             .read("RA2TS_L.BIK")
             .ok_or("Menu movie RA2TS_L.BIK is missing")?;
@@ -114,8 +113,6 @@ impl App {
         match launcher::choose_and_remember_install() {
             Ok(Some(directory)) => {
                 self.gamedir = directory;
-                self.movie = None;
-                self.front_preview = None;
                 if let Err(e) = self.load_front_art() {
                     self.menu.message(e, Page::Controls);
                 } else {
