@@ -38,9 +38,7 @@ pub struct SoundBank {
 }
 
 pub fn read_ini(fs: &AssetFs, name: &str) -> IniFile {
-    fs.read(name)
-        .map(|b| IniFile::parse(&String::from_utf8_lossy(b)))
-        .unwrap_or_default()
+    fs.read_ini(name).unwrap_or_default()
 }
 
 fn tokens(value: &str) -> impl Iterator<Item = &str> {

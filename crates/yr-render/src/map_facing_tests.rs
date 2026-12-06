@@ -142,6 +142,38 @@ fn map(objects: &str) -> String {
 }
 
 #[test]
+fn addon_ini_registers_original_art_in_static_and_live_rendering() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    fs::write(
+        dir.0.join("PACK.MAP"),
+        map("[Units]\n0=Neutral,FIXBOT,256,20,20,0\n[FIXBOT]\nImage=MAPMODEL\n"),
+    )
+    .unwrap();
+    let base = render_map(root, "PACK.MAP", 1).unwrap();
+    let pack = dir.0.join("addons/fixture");
+    fs::create_dir_all(pack.join("assets")).unwrap();
+    fs::write(
+        pack.join("rulesmd.ini"),
+        "[VehicleTypes]\n1=FIXBOT\n[FIXBOT]\nStrength=200\nImage=UNUSED\n",
+    )
+    .unwrap();
+    fs::write(pack.join("artmd.ini"), "[MAPMODEL]\nVoxel=yes\n").unwrap();
+    fs::write(pack.join("assets/MAPMODEL.VXL"), vxl()).unwrap();
+
+    let rendered = render_map(root, "PACK.MAP", 1).unwrap();
+    assert_ne!(rendered.rgba, base.rgba);
+    {
+        let mut bank = sprites::SpriteBank::open(root, "PACK.MAP").unwrap();
+        assert!(bank.get("FIXBOT", 0, [170; 3]).is_some());
+    }
+    fs::remove_dir_all(pack).unwrap();
+    assert_eq!(render_map(root, "PACK.MAP", 1).unwrap().rgba, base.rgba);
+    let mut bank = sprites::SpriteBank::open(root, "PACK.MAP").unwrap();
+    assert!(bank.get("FIXBOT", 0, [170; 3]).is_none());
+}
+
+#[test]
 fn map_unit_facing_static_and_live_share_directional_shp_and_voxel_art() {
     let dir = fixture();
     let root = dir.0.to_str().unwrap();

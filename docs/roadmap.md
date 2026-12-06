@@ -1702,7 +1702,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 
 - [x] Load original sprite, voxel, animation and palette files from
       `addons/<pack>/assets/` in deterministic pack order (#22).
-- [ ] Addon packs: data-driven unit definitions (INI overrides + new asset slots)
+- [x] Apply add-on rule and art INI patches in the same pack order. A unit
+      registered by a pack resolves original art in static and live rendering
+      (`docs/formats/vfs.md`, #22).
+- [ ] Prove an original add-on vehicle spawns and fights in the sandbox (#22).
 - [ ] QoL patch layer (widescreen UI, hotkeys, queue controls, resolution)
 - [ ] Docs for adding units
 

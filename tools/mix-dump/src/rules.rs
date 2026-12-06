@@ -14,10 +14,7 @@ pub fn cmd_rules(args: &[&str], stdout: &mut dyn Write) -> crate::CommandResult 
         .split_first()
         .ok_or("usage: mix-dump rules <gamedir> [ID...]")?;
     let fs = AssetFs::open(Path::new(dir)).map_err(|e| format!("{dir}: {e}"))?;
-    let ini = |name: &str| -> Result<IniFile, String> {
-        let data = fs.read(name).ok_or_else(|| format!("{name} not found"))?;
-        Ok(IniFile::parse(&String::from_utf8_lossy(data)))
-    };
+    let ini = |name: &str| fs.read_ini(name).ok_or_else(|| format!("{name} not found"));
     let (rules_ini, art_ini) = (ini("RULESMD.INI")?, ini("ARTMD.INI")?);
     let rules = Rules::load(&rules_ini, &art_ini);
     // Sound data is optional so partial installs still dump their rules.

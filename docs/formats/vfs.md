@@ -33,7 +33,7 @@ Source for steps 2 to 8: ModEnc "MIX" (loading hierarchy table and notes,
 including ECACHE ordering in RA2/YR). Vanilla YR ranks `LANG*.MIX` above
 `EXPANDMD##`; Ares reverses that, and this VFS follows vanilla.
 
-## OpenYR add-on art
+## OpenYR add-on packs
 
 Place original `.shp`, `.vxl`, `.hva` and `.pal` files directly in
 `<gamedir>/addons/<pack>/assets/`. Asset names match without regard to ASCII
@@ -42,8 +42,17 @@ name and a later pack wins when two packs supply the same asset. Loose files
 in the game directory take priority over packs, and packs take priority over
 archives. Restart OpenYR after changing pack files.
 
+Optional `rulesmd.ini` and `artmd.ini` files go directly inside the pack
+directory, alongside `assets/`. Pack INI filenames, section names and keys
+match without regard to ASCII case. Use one file per INI name in each pack.
+Patches merge into the selected base INI, including a loose copy when present.
+Later packs override earlier values for the same key. Map rules apply after
+the pack rules. For a new unit, give it a unique key in the relevant type list
+and add its rules and art sections. An existing list key replaces its value.
+
 `mix-dump vfs <gamedir> <asset>` shows the source directory of the winning
-file. Add-on INI patches and custom unit registration are tracked in #22.
+file. `mix-dump rules <gamedir> <unit>` shows the effective type with pack INIs
+applied.
 
 ## Retail verification
 

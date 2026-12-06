@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
-use yr_formats::{mix_id, mix_id_td, MixArchive, MixVersion};
+use yr_formats::{mix_id, mix_id_td, IniFile, MixArchive, MixVersion};
 
 mod addons;
 
@@ -258,18 +258,20 @@ pub struct AssetFs {
     /// Uppercase filename -> root index, for loose files in the game dir.
     loose: HashMap<String, usize>,
     addon_assets: HashMap<String, addons::AddonAsset>,
+    addon_ini: HashMap<String, IniFile>,
     mounts: Vec<Mount>,
     theater: Option<Theater>,
 }
 
 impl AssetFs {
-    /// Open a game directory, its add-on assets and its base archive cascade.
+    /// Open a game directory, its add-on packs and its base archive cascade.
     /// Keep mapped files unmodified for the lifetime of the asset filesystem.
     pub fn open(dir: &Path) -> io::Result<AssetFs> {
         let mut fs = AssetFs {
             roots: Vec::new(),
             loose: HashMap::new(),
             addon_assets: HashMap::new(),
+            addon_ini: HashMap::new(),
             mounts: Vec::new(),
             theater: None,
         };
@@ -293,7 +295,7 @@ impl AssetFs {
             fs.roots.push(Backing::Mapped(map));
             fs.loose.insert(name, fs.roots.len() - 1);
         }
-        fs.load_addon_assets(dir)?;
+        fs.load_addons(dir)?;
         fs.mount_base();
         Ok(fs)
     }
@@ -305,6 +307,7 @@ impl AssetFs {
             roots: Vec::new(),
             loose: HashMap::new(),
             addon_assets: HashMap::new(),
+            addon_ini: HashMap::new(),
             mounts: Vec::new(),
             theater: None,
         };
@@ -368,6 +371,15 @@ impl AssetFs {
     pub fn read(&self, name: &str) -> Option<&[u8]> {
         self.find(name)
             .map(|(root, start, len, _)| &self.roots[root][start..start + len])
+    }
+
+    /// Parse the base INI and apply any add-on patches in pack order.
+    pub fn read_ini(&self, name: &str) -> Option<IniFile> {
+        let mut ini = IniFile::parse(&String::from_utf8_lossy(self.read(name)?));
+        if let Some(patch) = self.addon_ini.get(&name.to_ascii_uppercase()) {
+            ini.merge_from(patch);
+        }
+        Some(ini)
     }
 
     /// A match map can name an installed asset or a file outside the install.

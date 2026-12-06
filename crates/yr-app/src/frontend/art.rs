@@ -26,9 +26,7 @@ impl Art {
     pub fn load(fs: &AssetFs) -> Self {
         let mut art = Self {
             colors: {
-                let rules = yr_formats::IniFile::parse(&String::from_utf8_lossy(
-                    fs.read("RULESMD.INI").unwrap_or_default(),
-                ));
+                let rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
                 std::array::from_fn(|i| {
                     yr_render::named_color(&rules, crate::match_config::COLOR_NAMES[i])
                 })

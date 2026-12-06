@@ -133,13 +133,9 @@ fn render_map_layers(
         .unwrap_or_else(|| pal.clone());
 
     // Game data for objects: map INI overrides merge into rules, as in game.
-    let mut rules_ini = IniFile::parse(&String::from_utf8_lossy(
-        vfs.read("RULESMD.INI").ok_or("rulesmd.ini not found")?,
-    ));
+    let mut rules_ini = vfs.read_ini("RULESMD.INI").ok_or("rulesmd.ini not found")?;
     rules_ini.merge_from(&map.ini);
-    let art_ini = IniFile::parse(&String::from_utf8_lossy(
-        vfs.read("ARTMD.INI").ok_or("artmd.ini not found")?,
-    ));
+    let art_ini = vfs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;
     let rules = Rules::load(&rules_ini, &art_ini);
     let infantry = sprites::load_infantry_sequences(&vfs, &rules, &art_ini);
     let live_units = if include_map_objects {
