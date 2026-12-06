@@ -38,6 +38,8 @@ pub struct Playback {
     pub playback_rate: u32,
     pub bus: Bus,
     pub gain: f32,
+    /// Report this selection when music reaches its end instead of looping.
+    pub music_end: Option<u64>,
     pub effect_priority: EffectPriority,
     pub effect_limit: Option<EffectLimit>,
 }
@@ -52,6 +54,7 @@ pub struct Mixer {
     rate: u32,
     voices: Vec<Voice>,
     eva: VecDeque<Playback>,
+    music_end: Option<u64>,
 }
 
 impl Mixer {
@@ -61,6 +64,7 @@ impl Mixer {
             rate,
             voices: Vec::with_capacity(MAX_VOICES),
             eva: VecDeque::with_capacity(MAX_EVA),
+            music_end: None,
         }
     }
 
@@ -123,7 +127,7 @@ impl Mixer {
     }
 
     /// One stereo output frame, with linear sample-rate conversion. A mono
-    /// source feeds both speakers; music loops and EVA lines play serially.
+    /// source feeds both speakers. Untagged music loops and EVA lines play serially.
     pub fn next_frame(&mut self) -> [f32; 2] {
         let mut out = [0.0; 2];
         for v in &mut self.voices {
@@ -134,10 +138,11 @@ impl Mixer {
             if v.phase >= end {
                 continue;
             }
+            let looping = v.sound.bus == Bus::Music && v.sound.music_end.is_none();
             let at = (v.phase / u64::from(self.rate)) as usize;
             let next = if at + 1 < frames {
                 at + 1
-            } else if v.sound.bus == Bus::Music {
+            } else if looping {
                 0
             } else {
                 at
@@ -155,8 +160,10 @@ impl Mixer {
                 *output += (a + (b - a) * fraction) / 32768.0 * level;
             }
             v.phase += u64::from(v.sound.playback_rate);
-            if v.sound.bus == Bus::Music {
+            if looping {
                 v.phase %= end;
+            } else if v.phase >= end && v.sound.bus == Bus::Music {
+                self.music_end = v.sound.music_end;
             } else if v.sound.bus == Bus::Eva && v.phase >= end {
                 if let Some(queued) = self.eva.pop_front() {
                     *v = Voice {
@@ -172,6 +179,10 @@ impl Mixer {
                     * u64::from(self.rate)
         });
         out.map(|s| s.clamp(-1.0, 1.0))
+    }
+
+    pub fn take_music_end(&mut self) -> Option<u64> {
+        self.music_end.take()
     }
 }
 
@@ -189,6 +200,7 @@ mod tests {
             }),
             bus,
             gain: 1.0,
+            music_end: None,
             effect_priority: EffectPriority::Normal,
             effect_limit: None,
         }
@@ -215,6 +227,28 @@ mod tests {
         assert!(a[0] > 0.0 && b[0] < 0.0);
         assert_eq!(m.next_frame(), a);
         assert_eq!(m.next_frame(), b);
+    }
+
+    #[test]
+    fn tagged_music_reports_only_the_natural_end_of_its_selection() {
+        let mut mixer = Mixer::new(4);
+        let mut track = sound(Bus::Music, 2, 1, vec![10000, -10000]);
+        track.music_end = Some(1);
+        mixer.play(track.clone());
+        assert!(mixer.next_frame()[0] > 0.0);
+        assert_eq!(mixer.take_music_end(), None);
+
+        track.music_end = Some(2);
+        mixer.play(track);
+        assert!(mixer.next_frame()[0] > 0.0);
+        assert_eq!(mixer.next_frame(), [0.0; 2]);
+        let last = mixer.next_frame();
+        assert!(last[0] < 0.0);
+        assert_eq!(mixer.take_music_end(), None);
+        assert_eq!(mixer.next_frame(), last);
+        assert_eq!(mixer.take_music_end(), Some(2));
+        assert_eq!(mixer.next_frame(), [0.0; 2]);
+        assert_eq!(mixer.take_music_end(), None);
     }
 
     #[test]

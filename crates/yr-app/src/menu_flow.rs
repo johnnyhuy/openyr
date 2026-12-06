@@ -782,6 +782,16 @@ impl App {
         self.audio = audio;
     }
 
+    pub(super) fn poll_match_music(&mut self) {
+        if let (Some(audio), Some(session)) = (&mut self.audio, &self.session) {
+            audio.poll_music(session.sim.tick());
+            if self.menu.music_track.as_deref() != audio.theme_name() {
+                self.menu.music_track = audio.theme_name().map(str::to_owned);
+                self.view.dirty = true;
+            }
+        }
+    }
+
     fn write_preferences(&mut self) {
         let Some(path) = &self.preferences_path else {
             return;

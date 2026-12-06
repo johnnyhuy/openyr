@@ -14,12 +14,14 @@ struct Bank {
     entries: Vec<BagEntry>,
 }
 
+#[derive(Clone)]
 pub struct Cue {
     pub event: String,
     pub sample: String,
     pub playback: Playback,
 }
 
+#[derive(Clone)]
 pub(super) struct MatchTheme {
     pub index: usize,
     pub name: String,
@@ -320,6 +322,7 @@ impl SoundBank {
                 pcm,
                 bus,
                 gain,
+                music_end: None,
                 effect_priority: self.effect_priority(event),
                 effect_limit: if bus == Bus::Effect {
                     self.effect_limit(event)
@@ -357,8 +360,8 @@ impl SoundBank {
                 if current.is_some_and(|track| track.sample.eq_ignore_ascii_case(sample)) {
                     return None;
                 }
-                // Keep long tracks out of the effect cache. Only the selected PCM
-                // and bounded output commands need to own decoded music.
+                // Keep long tracks out of the effect cache. Retain only the
+                // selected and upcoming music and bounded output commands.
                 let pcm = Arc::new(self.decode(sample.trim_start_matches('$'))?);
                 let selection = MatchTheme {
                     index,
@@ -373,6 +376,7 @@ impl SoundBank {
                         pcm,
                         bus: Bus::Music,
                         gain: 1.0,
+                        music_end: None,
                         effect_priority: EffectPriority::Normal,
                         effect_limit: None,
                     },
@@ -392,6 +396,7 @@ impl SoundBank {
                 pcm,
                 bus: Bus::Music,
                 gain: 1.0,
+                music_end: None,
                 effect_priority: EffectPriority::Normal,
                 effect_limit: None,
             },

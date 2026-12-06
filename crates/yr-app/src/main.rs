@@ -1751,6 +1751,7 @@ impl ApplicationHandler for App {
                 self.view.dirty |= self.order_feedback.expire(Instant::now());
                 self.poll_front_presentation();
                 self.poll_menu_load();
+                self.poll_match_music();
                 let stepped = self.advance_clock(Instant::now());
                 self.update_camera(Instant::now(), self.camera_size());
                 if self.view.dirty || stepped {
