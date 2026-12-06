@@ -1,0 +1,36 @@
+Script started on 2026-12-06 00:27:43+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked battle_loading_cancel_shows_hover_and_press_until_pointer_leaves -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261206-0024/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261206-0024/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261206-0024/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261206-0024/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261206-0024/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261206-0024/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.94s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+
+thread 'menu_flow::tests::battle_loading_cancel_shows_hover_and_press_until_pointer_leaves' (221915) panicked at crates/yr-app/src/menu_flow/tests.rs:564:13:
+hover must change the Cancel control
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test menu_flow::tests::battle_loading_cancel_shows_hover_and_press_until_pointer_leaves ... FAILED
+
+failures:
+
+failures:
+    menu_flow::tests::battle_loading_cancel_shows_hover_and_press_until_pointer_leaves
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 306 filtered out; finished in 0.19s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Script done on 2026-12-06 00:28:10+00:00 [COMMAND_EXIT_CODE="101"]
