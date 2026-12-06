@@ -1,0 +1,85 @@
+Script started on 2026-12-06 14:34:42+00:00 [COMMAND="cargo test --locked -p yr-app skirmish_music_advances_at_track_end_without_advancing_the_match -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261206-1429/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261206-1429/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261206-1429/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261206-1429/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261206-1429/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261206-1429/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 33.60s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-app/003b614c9596b7ce/out/yr_app-003b614c9596b7ce)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 168 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar GAREFN has no usable CSF value for <no UIName>; using GAREFN
+OpenYR: sidebar GAWEAP has no usable CSF value for <no UIName>; using GAWEAP
+OpenYR: sidebar GAPILE has no usable CSF value for <no UIName>; using GAPILE
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar GAREFN has no usable CSF value for <no UIName>; using GAREFN
+OpenYR: sidebar GAWEAP has no usable CSF value for <no UIName>; using GAWEAP
+OpenYR: sidebar GAPILE has no usable CSF value for <no UIName>; using GAPILE
+OpenYR: cursor art unavailable; keeping the system pointer
+tick	bus	event	sample
+3	Music	Theme	Warm
+3	Music	Theme	Cool
+3	Music	Theme	Warm
+3	Music	Theme	Cool
+Warm, Cool and Warm played for 735, 1470 and 735 frames without gaps. Controls shows Blue and the match bytes are unchanged.
+test hover_feedback::tests::ownership::menu_click::skirmish_music_advances_at_track_end_without_advancing_the_match ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 311 filtered out; finished in 0.14s
+
+     Running tests/audio.rs (/workspace/openyr-target/debug/build/yr-app/0d932aaef69d6947/out/audio-0d932aaef69d6947)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/participants.rs (/workspace/openyr-target/debug/build/yr-app/7195a1b7d1ec1dd4/out/participants-7195a1b7d1ec1dd4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/retail.rs (/workspace/openyr-target/debug/build/yr-app/cbc309ef3d92013d/out/retail-cbc309ef3d92013d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running tests/services.rs (/workspace/openyr-target/debug/build/yr-app/b0c01fd5fe99efd8/out/services-b0c01fd5fe99efd8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/terrain.rs (/workspace/openyr-target/debug/build/yr-app/2730cdac4ca106d7/out/terrain-2730cdac4ca106d7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+
+Script done on 2026-12-06 14:35:16+00:00 [COMMAND_EXIT_CODE="0"]
