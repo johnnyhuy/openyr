@@ -224,6 +224,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             }
         }
     }
+    if let Some(exploration) = &sim.exploration {
+        exploration.hash(&mut h);
+    }
     h.finish()
 }
 

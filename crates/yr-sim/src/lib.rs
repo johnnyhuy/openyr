@@ -12,6 +12,7 @@
 pub mod ai;
 pub mod building;
 pub mod combat;
+pub mod exploration;
 mod fix;
 mod hash;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub mod terrain;
 
 pub use building::Building;
 pub use combat::WeaponSpec;
+pub use exploration::CellKnowledge;
 pub use fix::Fix;
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, UnitSpec};
 pub use rng::Rng;
@@ -416,6 +418,8 @@ pub struct Sim {
     low_power_speeds: (Fix, Fix),
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     repairs: std::collections::BTreeMap<u32, service::RepairJob>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exploration: Option<exploration::Exploration>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -440,12 +444,14 @@ impl Sim {
             buildings: Vec::new(),
             low_power_speeds: (Fix::from_raw(128), Fix::ONE),
             repairs: Default::default(),
+            exploration: None,
         }
     }
 
     /// Attach the scenario terrain (static; fingerprinted into the hash).
     pub fn set_terrain(&mut self, terrain: TerrainGrid) {
         self.terrain = Some(terrain);
+        self.replace_exploration_terrain();
     }
 
     pub fn terrain(&self) -> Option<&TerrainGrid> {
@@ -737,6 +743,7 @@ impl Sim {
         }
         self.fire_phase();
         self.projectile_phase();
+        self.refresh_exploration();
         self.tick += 1;
     }
 

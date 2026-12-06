@@ -754,6 +754,15 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [ ] Observe valid and blocked MCV deployment in the original game (#693).
       Confirm yard placement, ownership, health and footprint rules.
 
+- [x] Track each skirmish participant's explored and currently visible cells
+      (#694). Integer sight updates after simulation movement and combat.
+      Save/load keeps both viewpoints and seeds older saves from their loaded
+      positions. Authored checks cover scouting, sparse cells and loss of a
+      sight source (`docs/formats/radar.md`, `docs/formats/save.md`).
+- [ ] Calibrate original scouting and consume the shared visibility result in
+      battlefield rendering, radar, hover and orders (#694, #86). Verify
+      radar power cycling and the before/after scouting presentation.
+
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:
       5 escalating attack-move waves from the enemy base, stopping once

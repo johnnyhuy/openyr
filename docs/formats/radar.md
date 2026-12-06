@@ -73,9 +73,17 @@ The painter samples cached terrain colors, then current resource cells,
 current building footprint cells and current unit positions. Owner colors
 use the same rules color conversion as world sprites. Ore/gem marker colors
 are provisional. Resource depletion and unit/building removal do not leave
-stale art. The current sandbox has no shroud, so the minimap shows its full
-playable terrain and visible sim objects. Shroud, fog, radar jamming and
-SpySat reveal behavior remain future work.
+stale art. The current painter shows the full playable terrain and sim objects.
+
+The simulation tracks each participant's visible and previously explored
+cells independently (#694). Sessions with authored `Sight=` rules use
+integer circles around live unit cells and the same distance from a building's
+footprint. Radii are bounded to 0 through 32 cells. A type without a radius
+reveals its own occupied cells. Missing map cells never reveal. Current sight
+rebuilds after each simulation tick while the explored layer accumulates,
+independent of radar power. Authored two-player motion and save/load verify
+this policy. Original sight geometry and terrain occlusion, battlefield and
+radar masking, hover/target filtering, jamming and SpySat remain open.
 
 A camera target now centers its drawn ground point (#129). The app reads
 the target cell's terrain height and applies the same `height * 15 / scale`

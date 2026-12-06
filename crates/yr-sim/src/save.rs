@@ -4,7 +4,8 @@ use crate::{BuildOrder, Product, Sim, UnitSpec, WeaponSpec};
 use std::fmt;
 
 const MAGIC: &[u8; 8] = b"OYRSIM\0\0";
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
+const VERSION_WITHOUT_EXPLORATION: u32 = 4;
 pub const MAX_SAVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_STAT: i64 = i32::MAX as i64;
 const MAX_COORD: i32 = 1 << 24;
@@ -36,6 +37,7 @@ impl Sim {
     /// This projection is only for compatibility keys, never normal snapshots.
     pub fn setup_fingerprint_bytes(&self) -> Result<Vec<u8>, SaveError> {
         let mut setup = self.clone();
+        setup.exploration = None;
         for unit in &mut setup.units {
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
@@ -70,7 +72,12 @@ impl Sim {
     pub fn save_bytes(&self) -> Result<Vec<u8>, SaveError> {
         self.validate_save()?;
         let mut bytes = MAGIC.to_vec();
-        bytes.extend_from_slice(&VERSION.to_le_bytes());
+        let version = if self.exploration.is_some() {
+            VERSION
+        } else {
+            VERSION_WITHOUT_EXPLORATION
+        };
+        bytes.extend_from_slice(&version.to_le_bytes());
         serde_json::to_writer(&mut bytes, self).map_err(|e| SaveError(e.to_string()))?;
         require(bytes.len() <= MAX_SAVE_BYTES, "snapshot exceeds 64 MiB")?;
         Ok(bytes)
@@ -90,6 +97,10 @@ impl Sim {
         }
         let sim: Self = serde_json::from_slice(&bytes[12..])
             .map_err(|e| SaveError(format!("invalid save JSON: {e}")))?;
+        require(
+            (version == VERSION) == sim.exploration.is_some(),
+            "exploration payload does not match simulation save version",
+        )?;
         sim.validate_save()?;
         Ok(sim)
     }
@@ -109,6 +120,14 @@ impl Sim {
         )?;
         if let Some(g) = &self.terrain {
             g.validate_save()?;
+        }
+        if let Some(exploration) = &self.exploration {
+            let Some(grid) = &self.terrain else {
+                return Err(SaveError(
+                    "invalid save: exploration requires terrain".into(),
+                ));
+            };
+            exploration.validate(grid)?;
         }
         let mut ids = std::collections::BTreeSet::new();
         let mut previous = 0;

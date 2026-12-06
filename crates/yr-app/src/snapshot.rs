@@ -199,9 +199,15 @@ pub fn restore(session: &mut Session, bytes: &[u8]) -> Result<(), String> {
     if h.seed != session.seed || h.setup_hash != session.setup_hash {
         return Err("save does not match this map, rules or engine setup; use matching game data and a compatible OpenYR version".into());
     }
-    let sim = yr_sim::Sim::from_save_bytes(&bytes[h.payload_at..]).map_err(|e| e.to_string())?;
+    let mut sim =
+        yr_sim::Sim::from_save_bytes(&bytes[h.payload_at..]).map_err(|e| e.to_string())?;
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
+    }
+    if sim.exploration_sight().is_none() {
+        if let Some(sight) = session.sim.exploration_sight() {
+            sim.enable_exploration(sight.to_vec());
+        }
     }
     session.sim = sim;
     session.radar.reset(&session.sim, &session.kinds);
