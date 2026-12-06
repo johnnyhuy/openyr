@@ -4,6 +4,7 @@ description = "Pure parsers for Westwood Red Alert 2 / Yuri's Revenge file forma
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 blowfish = "0.9"

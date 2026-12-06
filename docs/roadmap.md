@@ -13,6 +13,9 @@ Johnny on 2026-10-31.
 
 ## M0: Research and repo (baseline done)
 
+- [x] Publish the workspace repository URL in Cargo metadata for all eight
+      crate and tool packages (#701).
+
 - [x] Restore retail-backed presentation and setup regressions (#369, #370, #371).
       Exclude fractional live-unit coverage from the building-only pixel mask;
       retain real rear/front overlap, saved-flight and trail checks. Pin the

@@ -4,6 +4,7 @@ description = "Software map renderer shared by mix-dump and the yr-app window"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 yr-assets = { path = "../yr-assets" }
