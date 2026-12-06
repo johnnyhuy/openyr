@@ -1447,10 +1447,10 @@ mod starting_force_tests {
 }
 
 #[cfg(test)]
-mod save_tests {
+pub(crate) mod save_tests {
     use super::*;
 
-    fn fresh(name: &str, cost: i64, cameo: Option<(u32, u32, Vec<u8>)>) -> Session {
+    pub(crate) fn fresh(name: &str, cost: i64, cameo: Option<(u32, u32, Vec<u8>)>) -> Session {
         let sim = Sim::new(42);
         let buildables = vec![Buildable {
             id: "E1".into(),
