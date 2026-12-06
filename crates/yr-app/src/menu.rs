@@ -627,10 +627,10 @@ impl State {
         if self.slots.is_empty() {
             return;
         }
-        let index = self.selected.map_or(0, |i| {
-            i.saturating_add_signed(delta as isize)
-                .min(self.slots.len() - 1)
-        });
+        let index = self
+            .selected
+            .map_or(self.scroll, |i| i.saturating_add_signed(delta as isize))
+            .min(self.slots.len() - 1);
         self.select_slot(index);
         if index < self.scroll {
             self.scroll = index;

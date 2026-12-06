@@ -1478,6 +1478,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and preserve exact confirmation paths and file bytes on cancellation.
       Native dispatch/fallback frames cover compact/default shells; retail
       reconstruction and physical Mac input remain open (`docs/formats/menus.md`).
+- [x] Start Load and Delete keyboard selection on the currently visible page
+      (#679, #96, #97). Wheel and key checks verify the exact confirmation
+      path and preserve file bytes (`docs/formats/menus.md`).
 - [x] Accumulate high-resolution menu wheel input (#268, #96, #97): retain
       fractional pixel/line motion and multi-row magnitude, bound large events
       and discard partial gestures across page/input/focus changes. Dispatch
