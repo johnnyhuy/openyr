@@ -17,6 +17,7 @@ const NOTICE_INTERVAL: Duration = Duration::from_secs(5);
 struct Stats {
     frames: AtomicU64,
     signal_frames: AtomicU64,
+    music_end: AtomicU64,
 }
 
 pub struct LiveOutput {
@@ -59,6 +60,10 @@ impl LiveOutput {
 
     pub fn frames_played(&self) -> u64 {
         self.stats.frames.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn music_end(&self) -> u64 {
+        self.stats.music_end.load(Ordering::Relaxed)
     }
 }
 
@@ -337,6 +342,9 @@ fn build<T: SizedSample + FromSample<f32>>(
             stats
                 .signal_frames
                 .fetch_add(signal_frames, Ordering::Relaxed);
+            if let Some(selection) = mixer.take_music_end() {
+                stats.music_end.store(selection, Ordering::Relaxed);
+            }
         },
         report,
         None,
@@ -358,6 +366,7 @@ mod tests {
                 samples: vec![1000, -1000],
             }),
             gain: 1.0,
+            music_end: None,
             effect_priority: Default::default(),
             effect_limit: None,
         }

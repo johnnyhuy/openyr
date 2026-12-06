@@ -186,10 +186,11 @@ Observed in the retail INIs and archives:
   `Sound=BrainFre`. Its stereo IMA WAV is in `THEMEMD.MIX`. The match starts
   with the first playable normal theme. Pause Controls shows its theme ID and
   lets the player select the next playable normal theme in list order (#697).
+  The same order applies when a track ends, including while the game is paused.
   Selection wraps, skips undecodable samples and excludes Intro, Loading and
   entries marked `Normal=no`. A single playable track keeps looping. An empty
-  list leaves the soundtrack controls hidden. Automatic advance remains open.
-  Menu music keeps its separate intro path.
+  list leaves the soundtrack controls hidden. Menu music keeps its separate
+  looping intro path.
 
 The mixer converts mono/stereo PCM to the output rate using linear
 interpolation. Music runs at 18 percent, voices/EVA at 80 percent and
@@ -202,7 +203,12 @@ callbacks or offline render ticks (#472). At most 32 voices and 64 device
 commands are retained.
 Repeated EVA notifications have cooldowns to avoid a line for every casualty.
 The callback receives decoded PCM only; archive reads and decoding stay on
-the app thread. Spatial attenuation and playlist controls remain open.
+the app thread. The match keeps one upcoming playable track ready. The device
+callback reports the completed selection to the app, which submits the next
+track and updates Controls on redraw. A manual skip supersedes completion of
+the previous selection. The WAV recorder uses the same mixer and starts the
+next track at the frame boundary, including inside one capture tick. Spatial
+attenuation remains open.
 
 `openyr <gamedir> EB1.MMX --frames <dir> 300 900 1500 1800` now writes
 `audio.wav` (44,100 Hz stereo PCM) and `audio-cues.tsv` beside the frames.

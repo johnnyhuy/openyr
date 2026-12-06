@@ -72,6 +72,8 @@ enum Output {
 pub struct AudioScene {
     bank: SoundBank,
     match_theme: Option<MatchTheme>,
+    upcoming_theme: Option<(MatchTheme, Cue)>,
+    theme_selection: u64,
     output: Output,
     entities: BTreeMap<u32, Entity>,
     cooldowns: BTreeMap<String, u64>,
@@ -119,14 +121,33 @@ impl AudioScene {
     }
 
     pub fn next_theme(&mut self, tick: u64) -> bool {
-        let Some((track, cue)) = self.bank.theme_after(self.match_theme.as_ref()) else {
+        let candidate = if self.match_theme.is_some() {
+            self.upcoming_theme.clone()
+        } else {
+            self.bank.theme_after(None)
+        };
+        let Some((track, mut cue)) = candidate else {
             return false;
         };
-        if self.emit(tick, cue) {
-            self.match_theme = Some(track);
-            true
-        } else {
-            false
+        let upcoming = self.bank.theme_after(Some(&track));
+        let selection = self.theme_selection.wrapping_add(1).max(1);
+        cue.playback.music_end = upcoming.as_ref().map(|_| selection);
+        if !self.emit(tick, cue) {
+            return false;
+        }
+        self.match_theme = Some(track);
+        self.upcoming_theme = upcoming;
+        self.theme_selection = selection;
+        true
+    }
+
+    pub fn poll_music(&mut self, tick: u64) {
+        if let Output::Live(output) = &self.output {
+            // A manual change can already be queued when the old voice ends.
+            // The worker keeps the notification available if submission is full.
+            if self.upcoming_theme.is_some() && output.music_end() == self.theme_selection {
+                self.next_theme(tick);
+            }
         }
     }
 
@@ -197,6 +218,8 @@ impl AudioScene {
         let scene = Self {
             bank: SoundBank::new(fs, map, side),
             match_theme: None,
+            upcoming_theme: None,
+            theme_selection: 0,
             output,
             entities: BTreeMap::new(),
             cooldowns: BTreeMap::new(),
@@ -451,11 +474,24 @@ impl AudioScene {
         }
         self.entities
             .retain(|id, _| session.sim.target_pos(*id).is_some());
-        if let Output::Capture(recorder) = &mut self.output {
-            if let Err(e) = recorder.tick() {
-                self.error.get_or_insert(e.to_string());
+        if let Err(e) = self.record_tick(tick) {
+            self.error.get_or_insert(e.to_string());
+        }
+    }
+
+    fn record_tick(&mut self, tick: u64) -> std::io::Result<()> {
+        let mut remaining = CAPTURE_RATE / crate::session::TICKS_PER_SEC as u32;
+        while remaining > 0 {
+            let Output::Capture(recorder) = &mut self.output else {
+                break;
+            };
+            let (rendered, ended) = recorder.render(remaining)?;
+            remaining -= rendered;
+            if ended == Some(self.theme_selection) && !self.next_theme(tick) {
+                break;
             }
         }
+        Ok(())
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -530,20 +566,23 @@ impl Recorder {
         Ok(())
     }
 
-    fn tick(&mut self) -> std::io::Result<()> {
-        let count = CAPTURE_RATE / crate::session::TICKS_PER_SEC as u32;
-        self.bytes = self
-            .bytes
+    fn render(&mut self, count: u32) -> std::io::Result<(u32, Option<u64>)> {
+        self.bytes
             .checked_add(count * 4)
             .filter(|n| *n <= u32::MAX - 36)
             .ok_or_else(|| std::io::Error::other("audio proof exceeds RIFF size limit"))?;
-        for _ in 0..count {
+        for rendered in 1..=count {
             for sample in self.mixer.next_frame() {
                 self.wav
                     .write_all(&((sample * 32767.0) as i16).to_le_bytes())?;
             }
+            if let Some(selection) = self.mixer.take_music_end() {
+                self.bytes += rendered * 4;
+                return Ok((rendered, Some(selection)));
+            }
         }
-        Ok(())
+        self.bytes += count * 4;
+        Ok((count, None))
     }
 
     fn finish(mut self) -> std::io::Result<()> {

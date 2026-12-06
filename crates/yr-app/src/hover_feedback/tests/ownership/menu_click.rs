@@ -214,31 +214,40 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
     println!("Mouse and keyboard each played ButtonPress (press.wav). A missing setting played MenuClick. Empty and unavailable events stayed silent.");
 }
 
-#[test]
-fn skirmish_controls_cycle_playable_themes_without_advancing_the_match() {
-    use crate::menu_flow::Scratch;
-    use yr_app::audio::AudioScene;
-    use yr_formats::audio::{decode_wav, encode_wav, Pcm};
-
-    let scratch = Scratch::new();
-    let install = &scratch.0;
-    let out = install.join("capture");
-    std::fs::create_dir(&out).unwrap();
+fn write_soundtrack(install: &std::path::Path, warm_frames: usize, cool_frames: usize) {
+    use yr_formats::audio::{encode_wav, Pcm};
     std::fs::write(
         install.join("THEMEMD.INI"),
         b"[Themes]\n0=Intro\n1=Loading\n2=Missing\n3=Amber\n4=Hidden\n5=Broken\n6=Blue\n[Intro]\nSound=Special\n[Loading]\nSound=Special\n[Missing]\nSound=Missing\n[Amber]\nSound=Warm\n[Hidden]\nSound=Special\nNormal=no\n[Broken]\nSound=Broken\n[Blue]\nSound=Cool\n",
     )
     .unwrap();
-    for (name, sample) in [("Warm", 6000), ("Cool", -6000), ("Special", 14000)] {
+    for (name, sample, frames) in [
+        ("Warm", 6000, warm_frames),
+        ("Cool", -6000, cool_frames),
+        ("Special", 14000, 128),
+    ] {
         let bytes = encode_wav(&Pcm {
             sample_rate: 44100,
             channels: 1,
-            samples: vec![sample; 128],
+            samples: vec![sample; frames],
         })
         .unwrap();
         std::fs::write(install.join(format!("{name}.wav")), bytes).unwrap();
     }
     std::fs::write(install.join("Broken.wav"), b"RIFFbad").unwrap();
+}
+
+#[test]
+fn skirmish_controls_cycle_playable_themes_without_advancing_the_match() {
+    use crate::menu_flow::Scratch;
+    use yr_app::audio::AudioScene;
+    use yr_formats::audio::decode_wav;
+
+    let scratch = Scratch::new();
+    let install = &scratch.0;
+    let out = install.join("capture");
+    std::fs::create_dir(&out).unwrap();
+    write_soundtrack(install, 4096, 4096);
     let (mut app, _, _) = scene((800, 600));
     let capture = |app: &App| {
         AudioScene::capture(
@@ -323,9 +332,18 @@ fn skirmish_controls_cycle_playable_themes_without_advancing_the_match() {
     position(&mut app, Button::NextTrack);
     click(&mut app);
     assert_eq!(app.menu.music_track.as_deref(), Some("Amber"));
+    for _ in 0..2 {
+        app.audio
+            .as_mut()
+            .unwrap()
+            .update(app.session.as_ref().unwrap(), &[]);
+    }
     app.audio.take().unwrap().finish().unwrap();
     let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
     assert_eq!(log.lines().count(), 2);
+    let pcm = decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
+    assert_eq!(pcm.samples.len(), frames_per_tick * 2 * 2);
+    assert!(pcm.samples.iter().all(|&sample| sample > 0));
     std::fs::remove_file(install.join("Warm.wav")).unwrap();
     app.set_match_audio(Some(capture(&app)));
     assert!(app.menu.music_track.is_none());
@@ -334,5 +352,91 @@ fn skirmish_controls_cycle_playable_themes_without_advancing_the_match() {
         .buttons()
         .iter()
         .all(|&(button, _)| button != Button::NextTrack));
+    app.audio
+        .as_mut()
+        .unwrap()
+        .update(app.session.as_ref().unwrap(), &[]);
+    app.audio.take().unwrap().finish().unwrap();
+    let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+    assert_eq!(log.lines().count(), 1);
+    let pcm = decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
+    assert_eq!(pcm.samples.len(), frames_per_tick * 2);
+    assert!(pcm.samples.iter().all(|&sample| sample == 0));
     println!("A single playable song keeps looping and an empty playlist hides Next track.");
+}
+
+#[test]
+fn skirmish_music_advances_at_track_end_without_advancing_the_match() {
+    use crate::menu_flow::Scratch;
+    use yr_app::audio::AudioScene;
+    use yr_formats::audio::decode_wav;
+
+    let scratch = Scratch::new();
+    let out = scratch.0.join("capture");
+    std::fs::create_dir(&out).unwrap();
+    let frames_per_tick = 44100 / yr_app::session::TICKS_PER_SEC as usize;
+    let warm_frames = frames_per_tick / 4;
+    let cool_frames = frames_per_tick / 2;
+    write_soundtrack(&scratch.0, warm_frames, cool_frames);
+    let (mut app, _, _) = scene((800, 600));
+    let session = app.session.as_ref().unwrap();
+    let tick = session.sim.tick();
+    let before = yr_app::snapshot::encode(session).unwrap();
+    app.set_match_audio(Some(
+        AudioScene::capture(
+            scratch.0.to_str().unwrap(),
+            "",
+            session,
+            out.to_str().unwrap(),
+        )
+        .unwrap(),
+    ));
+    app.open_menu(Page::Pause);
+    position(&mut app, Button::Controls);
+    click(&mut app);
+    assert_eq!(app.menu.page, Page::Controls);
+    assert_eq!(app.menu.music_track.as_deref(), Some("Amber"));
+    assert!(!app.advance_clock(Instant::now() + Duration::from_secs(2)));
+    app.audio
+        .as_mut()
+        .unwrap()
+        .update(app.session.as_ref().unwrap(), &[]);
+    app.poll_match_music();
+    // Warm, Cool and Warm end in one render tick. Cool is queued at the
+    // boundary so Controls already shows it before its first output frame.
+    assert_eq!(app.menu.music_track.as_deref(), Some("Blue"));
+    app.audio.take().unwrap().finish().unwrap();
+
+    let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+    assert_eq!(
+        log,
+        format!(
+            "tick\tbus\tevent\tsample\n{tick}\tMusic\tTheme\tWarm\n{tick}\tMusic\tTheme\tCool\n{tick}\tMusic\tTheme\tWarm\n{tick}\tMusic\tTheme\tCool\n"
+        )
+    );
+    let pcm = decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
+    assert_eq!((pcm.sample_rate, pcm.channels), (44100, 2));
+    assert_eq!(pcm.samples.len(), frames_per_tick * 2);
+    let (warm, rest) = pcm.samples.split_at(warm_frames * 2);
+    let (cool, wrap) = rest.split_at(cool_frames * 2);
+    assert!(warm.iter().chain(wrap).all(|&sample| sample > 0));
+    assert!(cool.iter().all(|&sample| sample < 0));
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        before
+    );
+    println!("{log}Warm, Cool and Warm played for {warm_frames}, {cool_frames} and {warm_frames} frames without gaps. Controls shows Blue and the match bytes are unchanged.");
+    if let Some(proof) = std::env::var_os("OPENYR_THEME_ADVANCE_PROOF").map(PathBuf::from) {
+        std::fs::create_dir_all(&proof).unwrap();
+        let mut frame = vec![0; 800 * 600 * 4];
+        app.compose(&mut frame, 800, 600);
+        std::fs::write(
+            proof.join("controls-after-advance.png"),
+            yr_render::png::encode_rgba(800, 600, &frame),
+        )
+        .unwrap();
+        for file in ["audio.wav", "audio-cues.tsv"] {
+            std::fs::copy(out.join(file), proof.join(file)).unwrap();
+        }
+    }
 }
