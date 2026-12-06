@@ -1,0 +1,25 @@
+Script started on 2026-12-06 10:30:59+00:00 [COMMAND="cargo test -p yr-app --lib --locked pause_art_uses_each_available_palette_independently -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261206-1026/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.31s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-app/003b614c9596b7ce/out/yr_app-003b614c9596b7ce)
+
+running 1 test
+complete: plate, control, chrome = [[85, 125, 166, 255], [162, 97, 48, 255], [162, 97, 48, 255]]
+plate-only: plate, control, chrome = [[85, 125, 166, 255], [24, 64, 100, 255], [5, 9, 24, 255]]
+controls-only: plate, control, chrome = [[5, 9, 24, 255], [162, 97, 48, 255], [162, 97, 48, 255]]
+plain: plate, control, chrome = [[5, 9, 24, 255], [24, 64, 100, 255], [5, 9, 24, 255]]
+test menu::art::tests::pause_art_uses_each_available_palette_independently ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 165 filtered out; finished in 0.21s
+
+
+Script done on 2026-12-06 10:31:02+00:00 [COMMAND_EXIT_CODE="0"]
