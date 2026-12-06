@@ -130,6 +130,7 @@ Keys read for buildings, with retail evidence from `rulesmd.ini`:
 | `FreeUnit=` | Unit that rolls out once the building is placed | `GAREFN`: `CMIN`, `NAREFN`: `HARV` |
 | `Refinery=` | Takes harvester deliveries | `GAREFN`, `NAREFN` |
 | `ConstructionYard=`, `Factory=BuildingType` | Hosts the structure queue | `GACNST` (also `TechLevel=-1`: deployed from an MCV, never built) |
+| `DeploysInto=` | Building type created by a vehicle deployment | #693 authored fixtures map `AMCV` to `GACNST` and `SMCV` to `NACNST` |
 | `Wall=`, `WaterBound=` | Walls (overlay-like) and shipyards | `GAWALL`, `GAYARD` |
 | `RequiredHouses=`, `ForbiddenHouses=` | Country gates | `AMRADR` Americans only, `GAAIRC` not Americans, `SNIPE` British only |
 
@@ -155,6 +156,17 @@ and the `PlaceProduced` command:
   building the same owner has with `BaseNormal=` not `no`. `Adjacent=0`
   therefore means touching, the ModEnc reading; the exact radius and the
   ore and slope rules are not yet verified against the Wine oracle.
+
+The OpenYR Deploy key (`D`) uses the selected side's vehicle and yard pair.
+The vehicle must be owned by the player and resolve `DeploysInto=` to a defined
+`Factory=BuildingType` target with an art foundation. The yard footprint is
+centered on the vehicle's current cell using integer half-width and half-height.
+Deployment shares the normal ground checks, exempts the deploying vehicle from
+occupancy and needs no nearby base. The simulation checks the footprint again
+when the order executes. A successful order replaces the vehicle with one
+owned yard, preserving its health fraction. A blocked order leaves the vehicle
+available to move and retry. Authored Allied and Soviet scenarios verify these
+rules. Original-game anchor, health transfer and footprint behavior remain open.
 
 A structure costs and builds like a unit (gradual payment, `BuildSpeed`
 time, low-power slowdown), one at a time, then waits at the head of its

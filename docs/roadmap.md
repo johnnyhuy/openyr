@@ -740,8 +740,16 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       AMCV/CMIN/MTNK/E1 forces (#124). Validate required types, country
       eligibility and body art, honor the configured force count, and
       return setup errors instead of substituting Soviet types. Authored
-      map objects keep their types. Deployment, Chrono Miner teleportation
-      and original starting-force calibration remain future work.
+      map objects keep their types. Chrono Miner teleportation and original
+      starting-force calibration remain future work.
+
+- [x] Deploy selected Allied and Soviet MCVs into working yards (#693).
+      Authored fixtures cover blocked placement, move and retry, the first
+      active structure queue and disk restore on both sides of deployment.
+      The starting forces and Short Game elimination policy stay as before.
+      See `docs/formats/rules.md` and `docs/formats/save.md`.
+- [ ] Observe valid and blocked MCV deployment in the original game (#693).
+      Confirm yard placement, ownership, health and footprint rules.
 
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:

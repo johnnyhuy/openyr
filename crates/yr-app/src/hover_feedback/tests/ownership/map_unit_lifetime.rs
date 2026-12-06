@@ -2,13 +2,13 @@ use super::*;
 use std::fs;
 use yr_formats::ShpFile;
 
-struct Fixture(PathBuf);
+pub(super) struct Fixture(pub(super) PathBuf);
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-fn shp(body: usize) -> Vec<u8> {
+pub(super) fn shp(body: usize) -> Vec<u8> {
     let frames = body * 2;
     let mut bytes = Vec::new();
     for v in [0u16, 9, 9, frames as u16] {
@@ -93,7 +93,7 @@ fn vxl() -> Vec<u8> {
     assert!(yr_formats::VxlFile::parse(&bytes).is_ok());
     bytes
 }
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let path = std::env::temp_dir().join(format!(
         "openyr-unit-life-{}-{}",
         std::process::id(),
@@ -141,7 +141,7 @@ fn fixture() -> Fixture {
     fs::write(path.join("CLEAR01.TEM"), tmp).unwrap();
     Fixture(path)
 }
-fn map(objects: &str) -> String {
+pub(super) fn map(objects: &str) -> String {
     format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=uAC0AMUUABQAAAAAAAAAABUAFAAAAAAAAAAAFgAUAAAAAAAAAAAXABQAAAAAAAAAABQAFQAAAAAAAAAAFQAVAAAAAAAAAAAWABUAAAAAAAAAABcAFQAAAAAAAAAAFAAWAAAAAAAAAAAVABYAAAAAAAAAABYAFgAAAAAAAAAAFwAWAAAAAAAAAAAUABcAAAAAAAAAABUAFwAAAAAAAAAAFgAXAAAAAAAAAAAXABcAAAAAAAAAAAAAAAARAAA=\n{objects}")
 }
 

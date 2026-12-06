@@ -884,6 +884,7 @@ mod hover_health;
 mod unit_follow;
 
 mod building_idle;
+mod deploy;
 mod map_health;
 mod map_unit_facing;
 mod map_unit_health;

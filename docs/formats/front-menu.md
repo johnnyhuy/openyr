@@ -190,9 +190,10 @@ MCV and miner, then repeat groups of four tanks and four infantry. Negative
 counts, counts larger than the map rectangle, or insufficient nearby space
 return a setup error instead of silently reducing the force. This is the
 native sandbox composition, pending original starting-force observations.
-MCV deployment, Chrono Miner teleportation, GI deployment and country
-special abilities remain unimplemented. CMIN uses the shared harvesting
-and unloading loop; its presence does not imply those abilities work.
+Press D in a match to deploy a selected Allied or Soviet MCV on a clear
+footprint (#693). The generated starting bases remain part of the sandbox.
+Chrono Miner teleportation, GI deployment and country special abilities
+remain unimplemented. CMIN uses the shared harvesting and unloading loop.
 
 One loader handles preview and replacement-match jobs. It keeps the current
 page's return route, shows loading, retains the old match until successful

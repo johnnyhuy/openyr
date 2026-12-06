@@ -1,0 +1,286 @@
+use super::map_unit_lifetime::{fixture, map, shp};
+use super::*;
+use std::fmt::Write;
+use std::fs;
+use yr_app::match_config::{Country, MatchConfig};
+use yr_app::{session, snapshot};
+use yr_sim::{Role, OWNER_PLAYER};
+
+const MAP: &str = "DEPLOY.MAP";
+const SIZE: (u32, u32) = (640, 480);
+
+#[test]
+fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
+    for country in [Country::America, Country::Russia] {
+        let side = country.side();
+        let [vehicle, harvester, tank, infantry] = side.force();
+        let buildings = side.buildings();
+        let [yard, power, ..] = buildings;
+        let dir = fixture();
+        let root = dir.0.to_str().unwrap();
+        let mut rules = format!(
+            "[MultiplayerDialogSettings]\nUnitCount=0\n[General]\nBuildSpeed=0.001\n[VehicleTypes]\n0={vehicle}\n1={harvester}\n2={tank}\n[InfantryTypes]\n0={infantry}\n[BuildingTypes]\n"
+        );
+        let mut art = String::new();
+        for (index, id) in buildings.iter().enumerate() {
+            writeln!(rules, "{index}={id}").unwrap();
+        }
+        for id in buildings
+            .into_iter()
+            .chain([vehicle, harvester, tank, infantry])
+        {
+            writeln!(
+                rules,
+                "[{id}]\nOwner={}\nStrength=200\nCost=100\nTechLevel=1\nSpeed=8",
+                country.id(),
+            )
+            .unwrap();
+            if id == yard {
+                rules.push_str("Factory=BuildingType\nConstructionYard=yes\nStrength=800\n");
+            }
+            if id == power {
+                writeln!(rules, "Prerequisite={yard}\nPower=100").unwrap();
+            }
+            if id == harvester {
+                rules.push_str("Harvester=yes\n");
+            }
+            writeln!(
+                art,
+                "[{id}]\nFoundation={}x{}",
+                if id == yard { 3 } else { 1 },
+                if id == yard { 3 } else { 1 }
+            )
+            .unwrap();
+            let body = match id {
+                id if id == yard => building_shp(64, 36, 48),
+                id if id == power => building_shp(24, 28, 44),
+                _ => shp(8),
+            };
+            fs::write(dir.0.join(format!("{id}.SHP")), body).unwrap();
+        }
+        fs::write(dir.0.join("ARTMD.INI"), art).unwrap();
+        fs::write(
+            dir.0.join(MAP),
+            map(&format!("[Units]\n0=FixtureHouse,{vehicle},128,20,20,0\n")),
+        )
+        .unwrap();
+        let rules_path = dir.0.join("RULESMD.INI");
+        fs::write(&rules_path, &rules).unwrap();
+        let mut config = MatchConfig::default();
+        for player in &mut config.players {
+            player.country = country;
+        }
+        let mut session =
+            session::load_with_config(root, MAP, 42, Default::default(), config).unwrap();
+        let id = session.sim.units()[0].id;
+        let mut commands: Vec<_> = session
+            .sim
+            .buildings()
+            .iter()
+            .map(|b| Command::Destroy { id: b.id })
+            .collect();
+        commands.push(Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        });
+        session.step(&commands);
+        assert!(session.sim.buildings().is_empty());
+        assert!(session.deploy(id).is_none());
+        let legacy = dir.0.join("legacy.oyrsave");
+        snapshot::save(&session, &legacy).unwrap();
+        let rules = rules.replace(
+            &format!("[{vehicle}]\n"),
+            &format!("[{vehicle}]\nDeploysInto={yard}\n"),
+        );
+        fs::write(&rules_path, rules).unwrap();
+
+        let mut app = new_app(root.into(), MAP.into(), 1);
+        app.frame_size = SIZE;
+        app.pointer.focused = true;
+        app.session = Some(snapshot::load(root, MAP, &legacy).unwrap());
+        assert_eq!(
+            snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            fs::read(&legacy).unwrap()
+        );
+        app.map = Some(yr_render::render_map_background(root, MAP, 1).unwrap());
+        app.sprites = load_sprites(root, MAP);
+        app.selected.insert(id);
+        point_cell(&mut app, (21.5, 21.5), SIZE);
+
+        // The MCV begins on the authored map edge. Its wider foundation
+        // would extend into missing tiles, so it must remain available.
+        press_key(&mut app, KeyCode::KeyD);
+        assert!(app.pending.is_empty());
+        app.tick_session();
+        assert_eq!(app.selected, [id].into());
+        assert!(app.session.as_ref().unwrap().sim.buildings().is_empty());
+        assert_eq!(
+            app.order_feedback.message(Instant::now()),
+            Some("No selected MCV can deploy here")
+        );
+        let proof = std::env::var_os("OPENYR_DEPLOY_PROOF").map(PathBuf::from);
+        capture(&mut app, proof.as_deref(), country, "blocked");
+
+        let destination = Fix::from_int(21) + Fix::from_raw(128);
+        app.pending.push(Command::Move {
+            id,
+            x: destination,
+            y: destination,
+        });
+        for _ in 0..24 {
+            app.tick_session();
+        }
+        let session = app.session.as_ref().unwrap();
+        assert_eq!(
+            (session.sim.units()[0].x, session.sim.units()[0].y),
+            (destination, destination)
+        );
+        let blocker = session.sim.next_id_peek();
+        let stale = session.deploy(id).unwrap();
+        app.pending.extend([
+            Command::Spawn {
+                kind: session.sim.units()[0].kind,
+                x: Fix::from_int(22),
+                y: Fix::from_int(22),
+                loco: yr_sim::terrain::Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            stale,
+        ]);
+        app.tick_session();
+        assert!(app.session.as_ref().unwrap().sim.buildings().is_empty());
+        assert_eq!(app.session.as_ref().unwrap().sim.units().len(), 2);
+        assert!(app.selected.contains(&id));
+        app.pending.push(Command::Destroy { id: blocker });
+        app.tick_session();
+
+        let before = dir.0.join("before-deploy.oyrsave");
+        snapshot::save(app.session.as_ref().unwrap(), &before).unwrap();
+
+        for restored in [false, true] {
+            if restored {
+                app.session = Some(snapshot::load(root, MAP, &before).unwrap());
+                app.selected.insert(id);
+            }
+            app.super_key = true;
+            press_key(&mut app, KeyCode::KeyD);
+            app.super_key = false;
+            assert!(app.pending.is_empty());
+            press_key(&mut app, KeyCode::KeyD);
+            assert!(
+                matches!(app.pending.as_slice(), [Command::Deploy { id: target, .. }] if *target == id)
+            );
+            // Duplicated or stale deployment commands consume the vehicle once.
+            app.pending.push(app.pending[0]);
+            app.tick_session();
+            let session = app.session.as_ref().unwrap();
+            assert!(session.sim.units().is_empty());
+            assert!(app.selected.is_empty());
+            let [building] = session.sim.buildings() else {
+                panic!("expected one deployed yard")
+            };
+            assert_eq!(session.kinds[usize::from(building.kind)], yard);
+            assert_eq!(
+                (building.cell, building.size, building.role, building.owner),
+                ((20, 20), (3, 3), Role::ConstructionYard, OWNER_PLAYER)
+            );
+            assert_eq!((building.hp, building.max_hp), (400, 800));
+
+            let after = dir.0.join("after-deploy.oyrsave");
+            if restored {
+                assert_eq!(
+                    snapshot::encode(session).unwrap(),
+                    fs::read(&after).unwrap()
+                );
+            } else {
+                snapshot::save(session, &after).unwrap();
+                capture(&mut app, proof.as_deref(), country, "yard");
+            }
+            let session = build_power(&mut app, power);
+            let complete = dir.0.join("complete.oyrsave");
+            if restored {
+                assert_eq!(
+                    snapshot::encode(session).unwrap(),
+                    fs::read(complete).unwrap()
+                );
+            } else {
+                snapshot::save(session, &complete).unwrap();
+            }
+        }
+        app.session = Some(snapshot::load(root, MAP, &dir.0.join("after-deploy.oyrsave")).unwrap());
+        let session = build_power(&mut app, power);
+        assert_eq!(
+            snapshot::encode(session).unwrap(),
+            fs::read(dir.0.join("complete.oyrsave")).unwrap()
+        );
+        capture(&mut app, proof.as_deref(), country, "power");
+        println!("{vehicle} stayed mobile at the blocked edge, deployed one owned {yard} at (20,20), and built {power}. Pre-deploy and post-deploy restores matched exact save bytes.");
+        if let Some(out) = std::env::var_os("OPENYR_DEPLOY_RUNTIME_FIXTURE")
+            .filter(|_| country == Country::America)
+        {
+            fs::create_dir_all(&out).unwrap();
+            for file in fs::read_dir(&dir.0).unwrap().map(Result::unwrap) {
+                fs::copy(file.path(), PathBuf::from(&out).join(file.file_name())).unwrap();
+            }
+        }
+    }
+}
+
+fn build_power<'a>(app: &'a mut App, power: &str) -> &'a Session {
+    let session = app.session.as_ref().unwrap();
+    let slot = session
+        .buildables
+        .iter()
+        .position(|slot| slot.id == power)
+        .unwrap();
+    app.pending.push(session.produce(slot).unwrap());
+    app.tick_session();
+    let session = app.session.as_ref().unwrap();
+    assert_eq!(session.ready_structure(), Some(slot));
+    app.pending.push(session.place(slot, (23, 21)).unwrap());
+    app.tick_session();
+    let session = app.session.as_ref().unwrap();
+    assert_eq!(session.sim.buildings().len(), 2);
+    assert_eq!(session.sim.power().0, 100);
+    session
+}
+
+// Authored block of color to make the two buildings legible in proof frames.
+fn building_shp(w: u16, h: u16, color: u8) -> Vec<u8> {
+    let mut data = Vec::new();
+    for v in [0u16, w, h, 1, 0, 0, w, h] {
+        data.extend(v.to_le_bytes());
+    }
+    data.extend(1u32.to_le_bytes());
+    data.extend([0; 8]);
+    data.extend(32u32.to_le_bytes());
+    for y in 0..h {
+        let inset = (h / 3).saturating_sub(y) * 2;
+        for x in 0..w {
+            data.push(if x < inset || x + inset >= w {
+                0
+            } else if y < h / 3 || x < w / 2 {
+                color
+            } else {
+                color - 3
+            });
+        }
+    }
+    data
+}
+
+fn capture(app: &mut App, dir: Option<&std::path::Path>, country: Country, label: &str) {
+    let Some(dir) = dir else { return };
+    fs::create_dir_all(dir).unwrap();
+    let (w, h) = SIZE;
+    let mut frame = vec![0; (w * h * 4) as usize];
+    app.compose(&mut frame, w, h);
+    fs::write(
+        dir.join(format!("{}-{label}.png", country.name())),
+        yr_render::png::encode_rgba(w, h, &frame),
+    )
+    .unwrap();
+}

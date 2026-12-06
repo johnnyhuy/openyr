@@ -157,6 +157,13 @@ pub enum Command {
         x: u16,
         y: u16,
     },
+    /// Convert a player-owned MCV into its rules-defined construction yard.
+    Deploy {
+        id: u32,
+        vehicle_kind: u16,
+        yard_kind: u16,
+        yard: BuildingSpec,
+    },
     /// Toggle repair of a player-owned structure using a rules recipe.
     Repair {
         id: u32,
@@ -558,6 +565,12 @@ impl Sim {
                 Command::PlaceProduced { kind, x, y } => {
                     self.place_produced(OWNER_PLAYER, kind, x, y);
                 }
+                Command::Deploy {
+                    id,
+                    vehicle_kind,
+                    yard_kind,
+                    yard,
+                } => self.deploy(id, vehicle_kind, yard_kind, yard),
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
@@ -1430,6 +1443,55 @@ impl Sim {
         id
     }
 
+    /// Inspect a deployment at the vehicle's current cell. The vehicle is the
+    /// only ground occupant allowed inside the yard footprint.
+    fn deploy_site(&self, unit: &Unit, kind: u16, yard: &BuildingSpec) -> Option<(u16, u16)> {
+        if unit.kind != kind
+            || unit.owner != OWNER_PLAYER
+            || unit.loco != terrain::Loco::Track
+            || unit.hp <= 0
+            || unit.max_hp <= 0
+            || yard.role != Role::ConstructionYard
+            || yard.w == 0
+            || yard.h == 0
+        {
+            return None;
+        }
+        let x = u16::try_from(unit.x.to_int_floor() - i32::from(yard.w / 2)).ok()?;
+        let y = u16::try_from(unit.y.to_int_floor() - i32::from(yard.h / 2)).ok()?;
+        self.clear_foundation(yard, x, y, Some(unit.id))?;
+        Some((x, y))
+    }
+
+    pub fn can_deploy(&self, id: u32, vehicle_kind: u16, yard: &BuildingSpec) -> bool {
+        self.units
+            .iter()
+            .find(|unit| unit.id == id)
+            .and_then(|unit| self.deploy_site(unit, vehicle_kind, yard))
+            .is_some()
+    }
+
+    fn deploy(&mut self, id: u32, vehicle_kind: u16, yard_kind: u16, mut yard: BuildingSpec) {
+        let Some(index) = self.units.iter().position(|unit| unit.id == id) else {
+            return;
+        };
+        let unit = &self.units[index];
+        let Some((x, y)) = self.deploy_site(unit, vehicle_kind, &yard) else {
+            return;
+        };
+        yard.hp = yard.hp.clamp(1, i64::from(i32::MAX));
+        let hp =
+            i128::from(yard.hp) * i128::from(unit.hp.min(unit.max_hp)) / i128::from(unit.max_hp);
+        let owner = unit.owner;
+        self.units.remove(index);
+        let id = self.place_structure(yard_kind, x, y, &yard, owner);
+        self.buildings.last_mut().unwrap().hp = (hp as i64).max(1);
+        self.events.push(Event::Placed {
+            id,
+            kind: yard_kind,
+        });
+    }
+
     /// Whether `owner` may put `spec`'s footprint with its top-left cell
     /// at `(x, y)`. Every cell must be on the grid, flat (no ramp, one
     /// height level), open land a tracked unit could enter (no water,
@@ -1438,42 +1500,18 @@ impl Sim {
     /// `spec.adjacent` empty cells of a base building `owner` already has
     /// (`BaseNormal=` buildings only). The UI asks this for its ghost.
     pub fn can_place(&self, owner: u8, spec: &BuildingSpec, x: u16, y: u16) -> bool {
-        let Some(grid) = &self.terrain else {
+        let Some((x1, y1)) = self.clear_foundation(spec, x, y, None) else {
             return false;
         };
-        let (w, h) = (spec.w.max(1), spec.h.max(1));
-        let (Some(x1), Some(y1)) = (x.checked_add(w), y.checked_add(h)) else {
-            return false;
-        };
-        let Some(level) = grid.cell(x, y).map(|c| c.height) else {
-            return false;
-        };
-        for cy in y..y1 {
-            for cx in x..x1 {
-                let Some(c) = grid.cell(cx, cy) else {
-                    return false;
-                };
-                if c.ramp != 0
-                    || c.height != level
-                    || c.overlay != terrain::Overlay::None
-                    || !grid.passable(terrain::Loco::Track, cx, cy)
-                {
-                    return false;
-                }
-            }
-        }
-        let (x0, y0, x1, y1) = (i32::from(x), i32::from(y), i32::from(x1), i32::from(y1));
-        let blocked = self.units.iter().any(|u| {
-            let (ux, uy) = (u.x.to_int_floor(), u.y.to_int_floor());
-            u.loco != terrain::Loco::Fly && ux >= x0 && ux < x1 && uy >= y0 && uy < y1
-        });
-        if blocked {
-            return false;
-        }
         // Gap of up to `adjacent` cells: grow the footprint by adjacent + 1
         // and look for an overlapping base building.
         let reach = i32::from(spec.adjacent) + 1;
-        let (ax0, ay0, ax1, ay1) = (x0 - reach, y0 - reach, x1 + reach, y1 + reach);
+        let (ax0, ay0, ax1, ay1) = (
+            i32::from(x) - reach,
+            i32::from(y) - reach,
+            i32::from(x1) + reach,
+            i32::from(y1) + reach,
+        );
         self.buildings.iter().any(|b| {
             let (bx, by) = (i32::from(b.cell.0), i32::from(b.cell.1));
             let (bw, bh) = (i32::from(b.size.0), i32::from(b.size.1));
@@ -1484,6 +1522,39 @@ impl Sim {
                 && by < ay1
                 && by + bh > ay0
         })
+    }
+
+    fn clear_foundation(
+        &self,
+        spec: &BuildingSpec,
+        x: u16,
+        y: u16,
+        occupant: Option<u32>,
+    ) -> Option<(u16, u16)> {
+        let grid = self.terrain.as_ref()?;
+        let (w, h) = (spec.w.max(1), spec.h.max(1));
+        let (x1, y1) = (x.checked_add(w)?, y.checked_add(h)?);
+        let level = grid.cell(x, y)?.height;
+        for cy in y..y1 {
+            for cx in x..x1 {
+                let c = grid.cell(cx, cy)?;
+                if c.ramp != 0
+                    || c.height != level
+                    || c.overlay != terrain::Overlay::None
+                    || !grid.passable(terrain::Loco::Track, cx, cy)
+                {
+                    return None;
+                }
+            }
+        }
+        let blocked = self.units.iter().any(|u| {
+            let (ux, uy) = (u.x.to_int_floor(), u.y.to_int_floor());
+            Some(u.id) != occupant
+                && u.loco != terrain::Loco::Fly
+                && (i32::from(x)..i32::from(x1)).contains(&ux)
+                && (i32::from(y)..i32::from(y1)).contains(&uy)
+        });
+        (!blocked).then_some((x1, y1))
     }
 
     /// Free standable cell around a footprint, scanning rings outward

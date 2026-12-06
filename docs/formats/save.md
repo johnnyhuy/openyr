@@ -107,6 +107,14 @@ outside the derived applied-damage domain are still rejected.
 
 The JSON fields and version are unchanged. Existing valid snapshots retain
 their bytes and acceptance, including legacy versions with absent provenance.
+
+MCV deployment (#693) persists the resulting yard as an ordinary owned
+building with its footprint, health and factory role. The session resolves the
+deployment order from the merged rules when it starts or loads. If the starting
+setup has a supported MCV kind and no yard kind, it appends the faction yard
+after computing the setup fingerprint. Earlier tags and setup keys remain
+valid. Authored Allied and Soviet scenarios compare exact saves across
+deployment and the first produced structure.
 Newly saveable extreme flights require a reader with the wider validation
 bound; older readers reject them. No existing file is migrated or rewritten.
 Authored tests exercise signed extrema, post-launch restoration, delivered

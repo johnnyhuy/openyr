@@ -74,12 +74,63 @@ pub struct Session {
     pub kinds: Vec<String>,
     /// Rules class at each sim kind tag, including the opponent's units.
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
+    deployment: Option<Deployment>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
     pub(crate) seed: u64,
     pub(crate) setup_hash: u64,
     /// Named installed map for menu loads; absent for unlabelled setup or paths.
     pub(crate) source_map: Option<String>,
+}
+
+struct Deployment {
+    vehicle_kind: u16,
+    yard_kind: u16,
+    yard: BuildingSpec,
+}
+
+impl Deployment {
+    fn load(rules: &Rules, kinds: &mut Vec<String>, side: Side) -> Option<Self> {
+        let vehicle = rules.techno(side.force()[0])?;
+        if !vehicle.defined || vehicle.kind != TechnoKind::Vehicle {
+            return None;
+        }
+        let yard = rules.techno(side.buildings()[0])?;
+        if !yard.defined
+            || yard.kind != TechnoKind::Building
+            || building_role(yard) != Role::ConstructionYard
+        {
+            return None;
+        }
+        let (w, h) = yard.art.as_ref()?.foundation?;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let vehicle_index = kinds
+            .iter()
+            .position(|id| id.eq_ignore_ascii_case(&vehicle.id))?;
+        let vehicle_kind = u16::try_from(vehicle_index).ok()?;
+        let yard_index = kinds
+            .iter()
+            .position(|id| id.eq_ignore_ascii_case(&yard.id))
+            .unwrap_or(kinds.len());
+        let yard_kind = u16::try_from(yard_index).ok()?;
+        if yard_index == kinds.len() {
+            kinds.push(yard.id.clone());
+        }
+        if !vehicle
+            .deploys_into
+            .as_deref()
+            .is_some_and(|target| target.eq_ignore_ascii_case(&yard.id))
+        {
+            return None;
+        }
+        Some(Self {
+            vehicle_kind,
+            yard_kind,
+            yard: building_spec(yard, w, h),
+        })
+    }
 }
 
 /// One sidebar slot: a rules unit or structure the player can build.
@@ -247,6 +298,20 @@ fn building_role(t: &yr_rules::TechnoType) -> Role {
         Some(f) if f.eq_ignore_ascii_case("InfantryType") => Role::Barracks,
         _ if t.refinery == Some(true) => Role::Refinery,
         _ => Role::Combat,
+    }
+}
+
+fn building_spec(t: &yr_rules::TechnoType, w: u8, h: u8) -> BuildingSpec {
+    BuildingSpec {
+        w: u16::from(w),
+        h: u16::from(h),
+        hp: t.strength.unwrap_or(500),
+        armor: armor_idx(t),
+        power: t.power.unwrap_or(0),
+        role: building_role(t),
+        adjacent: t.adjacent.unwrap_or(2).clamp(0, 255) as u8,
+        base_normal: t.base_normal.unwrap_or(true),
+        free_unit: None,
     }
 }
 
@@ -881,6 +946,9 @@ fn setup_profile(
         &kinds,
         &rules.globals.prerequisite_groups,
     )?;
+    // A match without a starting yard may need one extra kind. Append it
+    // after hashing the initial setup so existing saves keep their keys.
+    let deployment = Deployment::load(rules, &mut kinds, player_side);
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules);
     radar.reset(&sim, &kinds);
     let mut color_rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
@@ -905,6 +973,7 @@ fn setup_profile(
         outcome: Outcome::Ongoing,
         had_enemy,
         buildables,
+        deployment,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
         cursor_art: crate::cursor::Art::load(fs),
         kind_classes: kinds
@@ -1002,17 +1071,7 @@ fn catalog_buildables(
             if let Some(free) = &t.free_unit {
                 free_units.push((out.len(), free.clone()));
             }
-            Product::Building(BuildingSpec {
-                w: u16::from(w),
-                h: u16::from(h),
-                hp: t.strength.unwrap_or(500),
-                armor: armor_idx(t),
-                power: t.power.unwrap_or(0),
-                role: building_role(t),
-                adjacent: t.adjacent.unwrap_or(2).clamp(0, 255) as u8,
-                base_normal: t.base_normal.unwrap_or(true),
-                free_unit: None,
-            })
+            Product::Building(building_spec(t, w, h))
         } else {
             Product::Unit(unit_spec(rules, t))
         };
@@ -1062,6 +1121,18 @@ fn decode_cameo(
 }
 
 impl Session {
+    pub fn deploy(&self, id: u32) -> Option<Command> {
+        let deployment = self.deployment.as_ref()?;
+        self.sim
+            .can_deploy(id, deployment.vehicle_kind, &deployment.yard)
+            .then_some(Command::Deploy {
+                id,
+                vehicle_kind: deployment.vehicle_kind,
+                yard_kind: deployment.yard_kind,
+                yard: deployment.yard,
+            })
+    }
+
     /// Original map-house identity follows a unit id through movement/load.
     /// Never apply it to a different kind occupying a caller-supplied id.
     pub fn map_unit_house(&self, unit: &yr_sim::Unit) -> Option<&str> {
@@ -1395,6 +1466,7 @@ mod save_tests {
             outcome: Outcome::Ongoing,
             had_enemy: false,
             buildables,
+            deployment: None,
             sidebar_art: Default::default(),
             radar: Default::default(),
             cursor_art: Default::default(),

@@ -105,6 +105,7 @@ The workspace defaults to `yr-app`. Use `-p mix-dump` for asset inspection or
 | F | Toggle camera follow for a selected owned unit |
 | H | Center the camera on an owned construction yard |
 | S / Ctrl+H | Stop / harvest with eligible selected units |
+| D | Deploy selected mobile construction vehicles on clear ground |
 | Q / W / E / R | Structures / defences / infantry / vehicles tab |
 | K / L | Repair / sell mode |
 | M | Toggle mute |
