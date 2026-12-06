@@ -757,15 +757,18 @@ impl Layout {
         }
     }
     pub fn local(self, pos: (f64, f64)) -> Option<(i32, i32)> {
-        if self.scale <= 0.0 || !pos.0.is_finite() || !pos.1.is_finite() {
+        let (x, y) = self.drag_local(pos)?;
+        (x >= 0 && y >= 0 && (x as u32) < self.width && (y as u32) < self.height).then_some((x, y))
+    }
+
+    /// Project an active framebuffer position for a control that owns the drag.
+    pub fn drag_local(self, pos: (f64, f64)) -> Option<(i32, i32)> {
+        if self.scale <= 0.0 {
             return None;
         }
-        let p = (
-            (pos.0 - self.origin.0) / self.scale,
-            (pos.1 - self.origin.1) / self.scale,
-        );
-        (p.0 >= 0.0 && p.1 >= 0.0 && p.0 < f64::from(self.width) && p.1 < f64::from(self.height))
-            .then_some((p.0.floor() as i32, p.1.floor() as i32))
+        let x = (pos.0 - self.origin.0) / self.scale;
+        let y = (pos.1 - self.origin.1) / self.scale;
+        (x.is_finite() && y.is_finite()).then_some((x.floor() as i32, y.floor() as i32))
     }
     pub fn button(self, index: usize, button: Button) -> (i32, i32, i32, i32) {
         if self.battle_loading {

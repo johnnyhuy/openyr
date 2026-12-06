@@ -51,15 +51,12 @@ impl App {
         }
         if self.menu.visible() {
             let size = self.camera_size();
-            let local = Layout::for_state(&self.menu, size.0, size.1).local(position);
-            if self.menu.front && self.menu.page == Page::Skirmish {
-                if let Some((x, _)) = local {
-                    self.menu.setup.drag_to(x);
-                }
-            }
-            if self.menu.page == Page::ChooseMap {
-                if let Some((_, y)) = local {
-                    self.menu.maps.drag_to(y);
+            let layout = Layout::for_state(&self.menu, size.0, size.1);
+            if let Some((x, y)) = layout.drag_local(position) {
+                match self.menu.page {
+                    Page::Skirmish if self.menu.front => self.menu.setup.drag_to(x),
+                    Page::ChooseMap => self.menu.maps.drag_to(y),
+                    _ => {}
                 }
             }
             return;

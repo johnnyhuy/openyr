@@ -273,6 +273,84 @@ fn battle_scrollbar_remains_visible_without_stock_art() {
 }
 
 #[test]
+fn battle_thumb_drag_tracks_through_menu_margins() {
+    for size in [(WIN_W, WIN_H), (1000, 700)] {
+        let mut app = chooser();
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.maps.selected = 7;
+        app.menu.maps.ready = Some(7);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let margin_x = layout.origin.0 - 10.0;
+        let to_y = |y| layout.origin.1 + y * layout.scale;
+        let start = app.menu.maps.top;
+        let grab_y = to_y(f64::from(app.menu.maps.thumb().0) + 12.5);
+
+        app.pointer_moved((margin_x, grab_y));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.maps.top, start);
+        assert!(app.menu.maps.drag.is_none());
+
+        app.pointer_moved((layout.origin.0 + 525.5 * layout.scale, grab_y));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert!(app.menu.maps.drag.is_some());
+        app.pointer_moved((margin_x, to_y(420.5)));
+        println!(
+            "{size:?} Battle side margin: row {start} to {}",
+            app.menu.maps.top
+        );
+        if size == (WIN_W, WIN_H) {
+            menu_wheel_proof(&app, "battle-margin");
+        }
+        assert_eq!(app.menu.maps.top, app.menu.maps.last_top());
+        assert_eq!(app.menu.maps.selected, 7);
+        assert_eq!(app.menu.maps.ready, Some(7));
+
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        app.pointer_moved((margin_x, to_y(155.0)));
+        assert!(app.menu.maps.drag.is_none());
+        assert_eq!(app.menu.maps.top, app.menu.maps.last_top());
+        assert_eq!(app.menu.page, Page::ChooseMap);
+    }
+}
+
+#[test]
+fn skirmish_slider_drag_tracks_through_menu_margins() {
+    use yr_app::menu::setup::Field;
+    for size in [(WIN_W, WIN_H), (1000, 700)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.menu.set(Page::Skirmish);
+        app.menu.setup.set(Field::Credits, 7500);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let margin_y = layout.origin.1 - 10.0;
+        let to_x = |x| layout.origin.0 + x * layout.scale;
+        let grab_x = to_x(f64::from(app.menu.setup.thumb_x(Field::Credits)) + 5.5);
+        app.pointer_moved((grab_x, layout.origin.1 + 320.5 * layout.scale));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert!(app.menu.setup.drag.is_some());
+
+        app.pointer_moved((to_x(600.5), margin_y));
+        let credits = app.menu.setup.value(Field::Credits);
+        println!("{size:?} Skirmish top margin: 7500 to {credits} credits");
+        if size == (WIN_W, WIN_H) {
+            menu_wheel_proof(&app, "skirmish-margin");
+        }
+        assert_eq!(credits, 10000);
+        app.pointer_moved((to_x(300.5), margin_y));
+        assert_eq!(app.menu.setup.value(Field::Credits), 5000);
+
+        app.pointer_moved((to_x(300.5), -1.0));
+        app.pointer_moved((to_x(600.5), margin_y));
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(app.menu.setup.drag.is_none());
+        assert_eq!(app.menu.setup.value(Field::Credits), 5000);
+        assert_eq!(app.menu.page, Page::Skirmish);
+    }
+}
+
+#[test]
 fn battle_map_thumb_reaches_the_drawn_track_ends() {
     for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
         for (length, start) in [(40, 4), (91, 37), (320, 1)] {

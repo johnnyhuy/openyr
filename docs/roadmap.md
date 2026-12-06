@@ -1492,6 +1492,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Reveal the first Battle map when the thumb reaches the top of its
       track (#621, #96, #97). Three chooser sizes check both ends of travel,
       interior movement and preview selection (`docs/window-input.md`).
+- [x] Keep held Skirmish sliders and the Battle thumb moving through the
+      menu margins (#671, #96, #97). Two authored layouts check drag
+      limits, release and framebuffer invalidation (`docs/window-input.md`).
 - [x] Show the Battle chooser scrollbar without stock artwork (#664, #96,
       #97). The fallback arrows and thumb align with existing hit targets.
       Authored compositor and drag checks preserve the selected preview

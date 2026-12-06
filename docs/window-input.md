@@ -142,6 +142,9 @@ carry fractional motion past release. Fresh wheel input then scrolls normally.
 Dragging the thumb to the top of its drawn travel reveals the first map
 (#621). The calculation uses the thumb's displayed pixel offset at the top
 edge. A stationary grab and interior motion retain the existing row positions.
+Held Skirmish sliders and the Battle thumb track their own axis through the
+menu margins inside the active framebuffer (#671). A fresh press still needs
+a control hit, and motion outside the framebuffer clears the drag.
 
 Page transitions, pointer/focus/surface invalidation, keyboard input and a new
 menu pointer press discard the partial gesture. Scrolling does not change a
