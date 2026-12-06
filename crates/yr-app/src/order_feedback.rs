@@ -332,7 +332,7 @@ impl App {
         repeat: bool,
         now: Instant,
     ) -> bool {
-        if !matches!(code, KeyCode::KeyS | KeyCode::KeyH) {
+        if !matches!(code, KeyCode::KeyS | KeyCode::KeyH | KeyCode::KeyD) {
             return false;
         }
         if state != ElementState::Pressed || repeat || self.menu.visible() || !self.pointer.focused
@@ -341,6 +341,9 @@ impl App {
         }
         // Bare H belongs to base navigation; Ctrl+H retains the native order.
         if code == KeyCode::KeyH && (!self.control || self.shift || self.super_key) {
+            return true;
+        }
+        if code == KeyCode::KeyD && (self.control || self.shift) {
             return true;
         }
         let Some(session) = &self.session else {
@@ -360,28 +363,31 @@ impl App {
                     && self.selected.contains(&u.id)
                     && (!harvest || u.role == yr_sim::Role::Harvester)
             })
-            .map(|u| {
-                if harvest {
-                    Command::Harvest { id: u.id }
-                } else {
-                    Command::Stop { id: u.id }
-                }
+            .filter_map(|u| match code {
+                KeyCode::KeyH => Some(Command::Harvest { id: u.id }),
+                KeyCode::KeyD => session.deploy(u.id),
+                _ => Some(Command::Stop { id: u.id }),
             })
             .collect();
         let text = if commands.is_empty() {
-            if harvest {
-                "Select a harvester to harvest"
-            } else {
-                "Select a unit to stop"
+            match code {
+                KeyCode::KeyH => "Select a harvester to harvest",
+                KeyCode::KeyD => "No selected MCV can deploy here",
+                _ => "Select a unit to stop",
             }
             .into()
         } else {
-            if !harvest && !self.menu.muted {
+            if code == KeyCode::KeyS && !self.menu.muted {
                 if let Some(audio) = &mut self.audio {
                     audio.stop_order(session.sim.tick());
                 }
             }
-            order_text(if harvest { "Harvest" } else { "Stop" }, commands.len())
+            let order = match code {
+                KeyCode::KeyH => "Harvest",
+                KeyCode::KeyD => "Deploy",
+                _ => "Stop",
+            };
+            order_text(order, commands.len())
         };
         self.groups.interrupt();
         self.cancel_pointer_action();
