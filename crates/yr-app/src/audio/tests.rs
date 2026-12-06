@@ -304,14 +304,17 @@ fn retail_eva_announces_applied_production_controls() {
 }
 
 #[test]
-fn retail_base_damage_warns_again_after_a_gap_in_hits() {
+fn retail_base_and_miner_attacks_rearm_independently_after_a_gap_in_hits() {
     let install = super::retail_directory();
     if !install.is_dir() {
         return;
     }
     let dir = CaptureDir::new();
     let gamedir = install.to_str().unwrap();
-    for (country, sample) in [(Country::America, "ceva054"), (Country::Russia, "csof054")] {
+    for (country, base_sample, miner_sample) in [
+        (Country::America, "ceva054", "ceva037"),
+        (Country::Russia, "csof054", "csof037"),
+    ] {
         let mut config = MatchConfig::default();
         config.players[0].country = country;
         let mut session = crate::session::load_with_config(
@@ -322,7 +325,7 @@ fn retail_base_damage_warns_again_after_a_gap_in_hits() {
             config,
         )
         .unwrap();
-        let out = dir.0.join(sample);
+        let out = dir.0.join(base_sample);
         std::fs::create_dir(&out).unwrap();
         let mut audio =
             AudioScene::capture(gamedir, "EB1.MMX", &session, out.to_str().unwrap()).unwrap();
@@ -332,13 +335,19 @@ fn retail_base_damage_warns_again_after_a_gap_in_hits() {
             damage: 1,
             building_owner,
         };
-        for step in 0..=121 {
+        let miner_hit = |owner| Event::HarvesterDamaged { owner };
+        for step in 0..=165 {
             let hits = match step {
                 0 => vec![
                     hit(None),
                     hit(Some(yr_sim::OWNER_ENEMY)),
                     hit(Some(yr_sim::OWNER_NEUTRAL)),
+                    miner_hit(yr_sim::OWNER_ENEMY),
+                    miner_hit(yr_sim::OWNER_NEUTRAL),
                 ],
+                2 | 40 | 80 => vec![miner_hit(OWNER_PLAYER); 2],
+                139 => vec![miner_hit(yr_sim::OWNER_ENEMY)],
+                140 => vec![miner_hit(OWNER_PLAYER)],
                 1 | 60 | 61 | 121 => vec![hit(Some(OWNER_PLAYER)); 2],
                 _ => vec![],
             };
@@ -348,17 +357,31 @@ fn retail_base_damage_warns_again_after_a_gap_in_hits() {
         audio.finish().unwrap();
         let log = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
         let warnings: Vec<_> = log.lines().filter(|l| l.contains("UnderAttack")).collect();
-        let expected: Vec<_> = [start + 1, start + 121]
-            .into_iter()
-            .flat_map(|t| {
-                [
-                    format!("{t}\tEffect\tBaseUnderAttackSiren\tubase"),
-                    format!("{t}\tEva\tEVA_OurBaseIsUnderAttack\t{sample}"),
-                ]
-            })
-            .collect();
-        assert_eq!(warnings, expected);
-        println!("{country:?} base damage warnings: {warnings:?}");
+        let base = |step: u64| {
+            format!(
+                "{}\tEva\tEVA_OurBaseIsUnderAttack\t{base_sample}",
+                start + step
+            )
+        };
+        let siren = |step: u64| format!("{}\tEffect\tBaseUnderAttackSiren\tubase", start + step);
+        let miner = |step: u64| {
+            format!(
+                "{}\tEva\tEVA_OreMinerUnderAttack\t{miner_sample}",
+                start + step
+            )
+        };
+        assert_eq!(
+            warnings,
+            [
+                siren(1),
+                base(1),
+                miner(2),
+                siren(121),
+                base(121),
+                miner(140)
+            ]
+        );
+        println!("{country:?} attack warnings: {warnings:?}");
     }
 }
 

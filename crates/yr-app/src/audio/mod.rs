@@ -35,6 +35,13 @@ impl Entity {
     }
 }
 
+/// Announce the first hit after four seconds without damage to this target group.
+fn attack_warning_due(next_warning: &mut u64, tick: u64) -> bool {
+    let due = tick >= *next_warning;
+    *next_warning = tick.saturating_add(60);
+    due
+}
+
 enum Output {
     Live(LiveOutput),
     Capture(Recorder),
@@ -48,6 +55,7 @@ pub struct AudioScene {
     entities: BTreeMap<u32, Entity>,
     cooldowns: BTreeMap<String, u64>,
     next_base_warning: u64,
+    next_miner_warning: u64,
     credits: i64,
     radar_enabled: bool,
     low_power: bool,
@@ -157,6 +165,7 @@ impl AudioScene {
             entities: BTreeMap::new(),
             cooldowns: BTreeMap::new(),
             next_base_warning: 0,
+            next_miner_warning: 0,
             credits: 0,
             radar_enabled: false,
             low_power: false,
@@ -285,13 +294,18 @@ impl AudioScene {
                     building_owner: Some(OWNER_PLAYER),
                     ..
                 } => {
-                    let warn = tick >= self.next_base_warning;
-                    self.next_base_warning = tick.saturating_add(60);
-                    if !warn {
+                    if !attack_warning_due(&mut self.next_base_warning, tick) {
                         continue;
                     }
                     self.audio_visual_effect(tick, "BaseUnderAttackSound");
                     self.event(tick, "EVA_OurBaseIsUnderAttack", Bus::Eva, 0);
+                }
+                Event::HarvesterDamaged {
+                    owner: OWNER_PLAYER,
+                } => {
+                    if attack_warning_due(&mut self.next_miner_warning, tick) {
+                        self.event(tick, "EVA_OreMinerUnderAttack", Bus::Eva, 0);
+                    }
                 }
                 Event::BuildingDamaged { kind } => {
                     let rules = &self.bank.rules;

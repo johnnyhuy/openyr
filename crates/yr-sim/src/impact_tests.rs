@@ -343,3 +343,34 @@ fn building_damage_event_needs_a_surviving_half_health_crossing() {
         check_hit(&mut sim, max_hp, false);
     }
 }
+
+#[test]
+fn harvester_damage_records_the_owner_at_impact_even_for_lethal_hits() {
+    let mut sim = duel(Fix::ZERO, yr_rules::Decimal::ZERO);
+    let id = 2;
+    sim.drain_events();
+    for (role, owner, damage, expected) in [
+        (Role::Combat, OWNER_PLAYER, 1, None),
+        (Role::Harvester, OWNER_ENEMY, 0, None),
+        (Role::Harvester, OWNER_ENEMY, 1, Some(OWNER_ENEMY)),
+        (Role::Harvester, OWNER_NEUTRAL, 1, Some(OWNER_NEUTRAL)),
+        (Role::Harvester, OWNER_PLAYER, 500, Some(OWNER_PLAYER)),
+    ] {
+        sim.step(&[
+            Command::AssignRole { id, role },
+            Command::AssignOwner { id, owner },
+        ]);
+        sim.apply_impact(id, damage, None);
+        sim.reap_dead();
+        let owners: Vec<_> = sim
+            .drain_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::HarvesterDamaged { owner } => Some(owner),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(owners, expected.into_iter().collect::<Vec<_>>());
+    }
+    assert!(sim.target_pos(id).is_none());
+}

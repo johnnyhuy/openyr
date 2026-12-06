@@ -243,6 +243,10 @@ pub enum Event {
     BuildingDamaged {
         kind: u16,
     },
+    /// A harvester took positive damage, including a lethal hit.
+    HarvesterDamaged {
+        owner: u8,
+    },
     /// A harvester finished unloading; `total` is the sim credit pool.
     Unloaded {
         id: u32,
@@ -1073,6 +1077,9 @@ impl Sim {
                     damage,
                     building_owner: None,
                 });
+                if u.role == Role::Harvester {
+                    self.events.push(Event::HarvesterDamaged { owner: u.owner });
+                }
                 if u.hp <= 0 {
                     self.events.push(Event::FatalHit {
                         target,

@@ -763,6 +763,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Warn the player when an ore miner takes damage (#668). Allied and Soviet
+      miners trigger their faction's EVA line, including on a lethal hit.
 - [x] Play the building's damage sound when a hit leaves it at half health
       or below for the first time since it was last above half (#631).
 - [x] Play the local faction's EVA warning when a building placement click
