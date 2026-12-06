@@ -1,0 +1,78 @@
+Script started on 2026-12-06 18:35:31+00:00 [COMMAND="cargo test --locked -p yr-sim exploration::tests -- --nocapture" <not executed on terminal>]
+    Blocking waiting for file lock on build directory
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261206-1827/crates/yr-sim)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.95s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-sim/b133d9b243ed7660/out/yr_sim-b133d9b243ed7660)
+
+running 2 tests
+before scouting, owner 0, tick 4
+##V###############
+#VVV##############
+VVV V#############
+#VVV##############
+##V###############
+##################
+##################
+before scouting, owner 1, tick 4
+##############VV##
+##################
+### ##############
+##############V###
+#############VVV##
+##############V###
+##################
+after scouting, owner 0, tick 16
+##.###############
+#......V##########
+... ..VVV#########
+.....VVVVV########
+#.....VVV#########
+##.....V##########
+##################
+after scouting, owner 1, tick 16
+##############VV##
+##################
+### ##############
+##############.###
+#############V..##
+############VVV###
+#############V####
+test exploration::tests::snapshot_rejects_invalid_exploration_layers_and_sight ... ok
+Both players restored the same visible and explored cells. Tracking consumed no RNG and changed no orders or movement.
+Removing the enemy generator cleared its current sight and preserved explored terrain.
+test exploration::tests::two_players_keep_independent_exploration_across_movement_and_save ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 84 filtered out; finished in 0.04s
+
+     Running tests/decimal_arithmetic.rs (/workspace/openyr-target/debug/build/yr-sim/a904b94050329af0/out/decimal_arithmetic-a904b94050329af0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/projectile_damage.rs (/workspace/openyr-target/debug/build/yr-sim/a7eac59c055e7c94/out/projectile_damage-a7eac59c055e7c94)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.02s
+
+     Running tests/retail.rs (/workspace/openyr-target/debug/build/yr-sim/700ebb2a78f644db/out/retail-700ebb2a78f644db)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/weapon_range.rs (/workspace/openyr-target/debug/build/yr-sim/3259e59ba1a1e533/out/weapon_range-3259e59ba1a1e533)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/weapon_stats.rs (/workspace/openyr-target/debug/build/yr-sim/c08353f6f5f37c32/out/weapon_stats-c08353f6f5f37c32)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+
+Script done on 2026-12-06 18:35:56+00:00 [COMMAND_EXIT_CODE="0"]
