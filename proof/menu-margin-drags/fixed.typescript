@@ -1,0 +1,26 @@
+Script started on 2026-12-06 02:26:41+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked drag_tracks_through_menu_margins -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261206-0222/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.32s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 2 tests
+(1280, 800) Battle side margin: row 4 to 22
+(1280, 800) Skirmish top margin: 7500 to 10000 credits
+(1000, 700) Skirmish top margin: 7500 to 10000 credits
+test surface_input::tests::skirmish_slider_drag_tracks_through_menu_margins ... ok
+(1000, 700) Battle side margin: row 4 to 22
+test surface_input::tests::battle_thumb_drag_tracks_through_menu_margins ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 307 filtered out; finished in 0.20s
+
+
+Script done on 2026-12-06 02:26:48+00:00 [COMMAND_EXIT_CODE="0"]
