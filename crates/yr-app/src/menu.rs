@@ -98,6 +98,7 @@ pub enum Button {
     ZoomOut,
     ZoomIn,
     EdgeScroll,
+    NextTrack,
     Accept,
     Decline,
 }
@@ -115,6 +116,7 @@ pub enum Effect {
     Mute,
     Zoom(i16),
     EdgeScroll,
+    NextTrack,
     Commit(Intent),
     CancelLoad,
     MainMenu,
@@ -157,6 +159,7 @@ pub struct State {
     pub muted: bool,
     pub zoom: u16,
     pub edge_scroll: bool,
+    pub music_track: Option<String>,
     pub map_name: String,
     pub maps: maps::MapList,
     pub setup: setup::Setup,
@@ -186,6 +189,7 @@ impl Default for State {
             muted: false,
             zoom: 100,
             edge_scroll: false,
+            music_track: None,
             map_name: "EB1.MMX".into(),
             maps: Default::default(),
             setup: Default::default(),
@@ -310,6 +314,8 @@ impl State {
                 ];
                 if self.front {
                     controls.push((Folder, true));
+                } else if self.music_track.is_some() {
+                    controls.push((NextTrack, true));
                 }
                 controls.push((Back, true));
                 controls
@@ -514,6 +520,7 @@ impl State {
             (Page::Controls, ZoomOut) => Effect::Zoom(-25),
             (Page::Controls, ZoomIn) => Effect::Zoom(25),
             (Page::Controls, EdgeScroll) => Effect::EdgeScroll,
+            (Page::Controls, NextTrack) => Effect::NextTrack,
             (Page::Abort | Page::Result(_), Quit) => Effect::Quit,
             (Page::Abort | Page::Result(_), Restart) => Effect::Restart,
             (Page::Pause | Page::Abort, Resume) => {

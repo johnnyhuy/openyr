@@ -27,7 +27,7 @@ impl App {
             job.cancel();
         }
         self.report_audio();
-        self.audio = None;
+        self.set_match_audio(None);
         self.session = None;
         self.map = None;
         self.sprites = None;

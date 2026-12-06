@@ -41,8 +41,8 @@ impl LiveOutput {
         Ok(Self { tx, muted, stats })
     }
 
-    pub fn play(&self, sound: Playback) {
-        let _ = self.tx.try_send(sound);
+    pub fn play(&self, sound: Playback) -> bool {
+        self.tx.try_send(sound).is_ok()
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -178,6 +178,7 @@ impl Connection<cpal::Stream> {
 struct Recovery<S> {
     connection: Option<Connection<S>>,
     music: Option<Playback>,
+    music_pending: bool,
     next_attempt: Option<Instant>,
     delay: Duration,
     notice_after: Instant,
@@ -189,6 +190,7 @@ impl<S> Recovery<S> {
         Self {
             connection: None,
             music: None,
+            music_pending: false,
             next_attempt: Some(now),
             delay: RETRY_MIN,
             notice_after: now,
@@ -198,12 +200,21 @@ impl<S> Recovery<S> {
 
     fn play(&mut self, sound: Playback) {
         if sound.bus == Bus::Music {
-            self.music = Some(sound.clone());
-        }
-        if let Some(connection) = &self.connection {
+            self.music = Some(sound);
+            self.music_pending = true;
+            self.send_music();
+        } else if let Some(connection) = &self.connection {
             let _ = connection.tx.try_send(sound);
         }
         // Expired effects and speech are discarded during an outage.
+    }
+
+    fn send_music(&mut self) {
+        if self.music_pending {
+            if let (Some(connection), Some(music)) = (&self.connection, &self.music) {
+                self.music_pending = connection.tx.try_send(music.clone()).is_err();
+            }
+        }
     }
 
     fn failed(&mut self, now: Instant, error: Error) {
@@ -243,10 +254,8 @@ impl<S> Recovery<S> {
             self.next_attempt = None;
             match open() {
                 Ok(connection) => {
-                    if let Some(music) = &self.music {
-                        let _ = connection.tx.try_send(music.clone());
-                    }
                     self.connection = Some(connection);
+                    self.music_pending = self.music.is_some();
                     self.delay = RETRY_MIN;
                     if self.opened {
                         println!("OpenYR: audio restored; music restarted, mute preserved");
@@ -256,6 +265,7 @@ impl<S> Recovery<S> {
                 Err(error) => self.failed(now, error),
             }
         }
+        self.send_music();
     }
 }
 
@@ -429,6 +439,30 @@ mod tests {
     }
 
     #[test]
+    fn a_full_callback_queue_retains_the_latest_music_selection() {
+        let now = Instant::now();
+        let mut recovery = Recovery::new(now);
+        let (stream, rx, _report) = connection();
+        recovery.poll(now, || Ok(stream));
+        for _ in 0..64 {
+            recovery.play(sound(Bus::Effect));
+        }
+        recovery.play(sound(Bus::Music));
+        let latest = sound(Bus::Music);
+        recovery.play(latest.clone());
+        for _ in 0..64 {
+            assert_eq!(rx.try_recv().unwrap().bus, Bus::Effect);
+        }
+        recovery.poll(now, || panic!("healthy stream should remain open"));
+        let played = rx.try_recv().unwrap();
+        assert_eq!(played.bus, Bus::Music);
+        assert!(Arc::ptr_eq(&played.pcm, &latest.pcm));
+        recovery.poll(now, || panic!("healthy stream should remain open"));
+        assert!(rx.try_recv().is_err());
+        println!("A full callback queue delivers the latest selected theme when it can accept music again.");
+    }
+
+    #[test]
     fn startup_outage_uses_capped_backoff_and_permanent_errors_stop_retries() {
         let mut now = Instant::now();
         let mut recovery = Recovery::<()>::new(now);
@@ -512,7 +546,7 @@ mod tests {
             "retail install not present: {}",
             dir.display()
         );
-        let mut bank = super::super::SoundBank::new(
+        let bank = super::super::SoundBank::new(
             yr_assets::AssetFs::open(&dir).unwrap(),
             "EB1.MMX",
             crate::match_config::Side::Allied,

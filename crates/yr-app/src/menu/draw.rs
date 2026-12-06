@@ -149,6 +149,12 @@ pub fn draw(
             c.text((40, 72 + i as i32 * 22), &line, WHITE, 50);
         }
     }
+    if state.page == Page::Controls {
+        if let Some(track) = &state.music_track {
+            let label = fit(c.face, &format!("Track: {track}"), world - 80);
+            c.text((40, 100), &label, WHITE, 160);
+        }
+    }
     if state.page == Page::Loading {
         for (text, y) in [
             (state.loading.name.as_str(), 72),
@@ -233,6 +239,7 @@ pub fn draw(
             Button::Back => art.label("GUI:Back", "Return"),
             Button::Quit => art.label("GUI:Quit", "Exit"),
             Button::Restart => art.label("GUI:Restart", "Start again"),
+            Button::NextTrack => "Next track",
             Button::Mute => {
                 if state.muted {
                     "Enable audio"
