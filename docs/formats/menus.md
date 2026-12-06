@@ -40,7 +40,9 @@ does not wire a Yuri sidebar into a match.
 `GAME.FNT` supplies glyphs; `RA2MD.CSF` supplies available labels and tooltips.
 Native flow and error messages use short fallback text. Optional assets with
 unexpected canvas/frame counts are rejected before allocating decoded canvases.
-Missing optional art falls back to a usable plain panel.
+The background plates and sidebar art load independently through their scoped
+palettes (#683). When one palette is unavailable, the other group still draws
+and the affected region uses the plain fallback.
 
 The source backgrounds and button RGBA are checked against independently decoded
 SHP indices and their scoped palettes. A rendered pause frame also checks
