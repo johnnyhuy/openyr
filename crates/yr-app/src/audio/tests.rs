@@ -762,6 +762,25 @@ fn retail_building_damage_uses_the_type_sound_or_the_general_effect() {
 }
 
 #[test]
+fn factory_creation_sound_uses_the_registered_unit_class() {
+    let rules = yr_formats::IniFile::parse(concat!(
+        "[AudioVisual]\nCreateInfantrySound=Foot\nCreateUnitSound=Tracks\nCreateAircraftSound=Air\n",
+        "[Quiet]\nCreateSound=\n[Named]\nCreateSound=Custom\n",
+    ));
+    for (class, expected) in [
+        (Some(TechnoKind::Infantry), Some("Foot")),
+        (Some(TechnoKind::Vehicle), Some("Tracks")),
+        (Some(TechnoKind::Aircraft), Some("Air")),
+        (Some(TechnoKind::Building), None),
+        (None, None),
+    ] {
+        assert_eq!(creation_sound(&rules, "Ordinary", class), expected);
+        assert_eq!(creation_sound(&rules, "Quiet", class), None);
+        assert_eq!(creation_sound(&rules, "Named", class), Some("Custom"));
+    }
+}
+
+#[test]
 fn retail_factory_rollout_plays_the_configured_creation_sound() {
     let install = super::retail_directory();
     if !install.is_dir() {
@@ -778,7 +797,8 @@ fn retail_factory_rollout_plays_the_configured_creation_sound() {
     map_bytes.extend_from_slice(
         concat!(
             "\n[GGI]\nCost=20\nCreateSound=SealCreated\n",
-            "[E1]\nCost=20\nCreateSound=KirovCreated\n",
+            "[AudioVisual]\nCreateInfantrySound=KirovCreated\nCreateUnitSound=DemoTruckCreated\n",
+            "[E1]\nCost=20\n",
             "[MTNK]\nCost=20\nCreateSound=\n",
         )
         .as_bytes(),

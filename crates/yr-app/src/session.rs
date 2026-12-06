@@ -72,6 +72,8 @@ pub struct Session {
     /// Rules ids by sim `kind` tag (units and buildings); the first
     /// entries are the sidebar slots, so a `Produce` kind indexes here too.
     pub kinds: Vec<String>,
+    /// Rules class at each sim kind tag, including the opponent's units.
+    pub(crate) kind_classes: Vec<Option<TechnoKind>>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
     pub(crate) seed: u64,
@@ -905,6 +907,10 @@ fn setup_profile(
         buildables,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
         cursor_art: crate::cursor::Art::load(fs),
+        kind_classes: kinds
+            .iter()
+            .map(|id| rules.techno(id).map(|t| t.kind))
+            .collect(),
         kinds,
         prerequisite_groups: rules.globals.prerequisite_groups.clone(),
         seed,
@@ -1393,6 +1399,7 @@ mod save_tests {
             radar: Default::default(),
             cursor_art: Default::default(),
             services: Default::default(),
+            kind_classes: vec![None; kinds.len()],
             kinds,
             prerequisite_groups: Vec::new(),
             seed: 42,
