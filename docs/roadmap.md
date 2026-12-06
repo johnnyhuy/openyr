@@ -124,8 +124,10 @@ Johnny on 2026-10-31.
       diagnostics before failing; intentionally closed output pipes still
       exit successfully. Synthetic CLI tests cover malformed archives,
       nested assets and the uncapped error total.
-- [x] Use an actual closed pipe for CLI output tests (#202), avoiding an
-      intermittent macOS socket fixture failure in the required workspace suite.
+- [x] Isolate closed-stdout CLI tests in their own integration-test process
+      (#202). No sibling test can spawn a child while the pipe's reader is
+      open. The case with parser errors and the ordinary output, input-error,
+      extraction and non-BrokenPipe checks all stay in the workspace suite.
 - [x] PCX reader (8-bit paletted + 24-bit planar; all 271 retail files)
 - [x] Reject PCX RLE runs exceeding the declared complete image (#367),
       retaining padding and cross-row/plane runs. Authored boundary and native

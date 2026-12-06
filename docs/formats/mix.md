@@ -196,6 +196,13 @@ the report before its validation result is returned. Other output failures
 still fail the command. Synthetic CLI tests in `tools/mix-dump/tests/cli.rs`
 exercise malformed archives, nested WAV/CSF failures, continued census
 collection, the diagnostic limit and closed-pipe behavior (#111, #113).
+The always-closed pipe cases run serially in a separate
+`tools/mix-dump/tests/closed_stdout.rs` test target (#202). On macOS, Rust
+opens the pipe before setting close-on-exec. Another spawn in the same
+process can inherit a reader during that interval. Isolating the fixture
+lets the small malformed-archive report hit an already closed pipe without
+depending on concurrent launches.
+[Rust Unix pipe implementation](https://github.com/rust-lang/rust/blob/20ddd0171/library/std/src/sys/pipe/unix.rs)
 
 ## Resolved questions
 
