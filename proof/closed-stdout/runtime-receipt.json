@@ -1,0 +1,28 @@
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "944f37c5acff98bef356840ed01d687de0306f58",
+    "tree": "91aa9523ddae4db097ad08f77a66884e25547db7"
+  },
+  "package": "mix-dump",
+  "binary": "mix-dump",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261206-2222/Cargo.toml",
+    "--package",
+    "mix-dump",
+    "--bin",
+    "mix-dump",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261206-2222/.tmp/proof-build-closed-stdout/target-vb00ldj_",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "a6f1eb70de4cbf236c7c2cb210f00fbddfcf8b7feabc15b76f2c8be9128c2236",
+  "bytes": 1471448
+}
