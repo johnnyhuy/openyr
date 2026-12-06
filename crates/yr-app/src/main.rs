@@ -354,10 +354,11 @@ impl App {
         self.sidebar_view.clear_press();
         self.menu.wheel_remainder = 0.0;
         self.menu.maps.drag = None;
+        self.menu.slider_drag = None;
+        self.menu.awaiting_key = false;
         self.menu.setup.drag = None;
         self.menu.setup.popup = None;
         self.menu.pressed = None;
-        self.menu.press_phase = None;
         self.menu.activation = None;
     }
 
@@ -1373,7 +1374,9 @@ impl App {
                 ];
                 session.radar.draw_viewport(frame, fw, fh, corners);
             }
-            sidebar::draw_tooltip(frame, fw, fh, session, self.sidebar_view, self.cursor);
+            if self.menu.settings.tooltips {
+                sidebar::draw_tooltip(frame, fw, fh, session, self.sidebar_view, self.cursor);
+            }
             if let Some(message) = self
                 .order_feedback
                 .message(now)

@@ -4,7 +4,7 @@
 use super::mixer::{Bus, Mixer, Playback};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Error, ErrorKind, FromSample, SampleFormat, SizedSample};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,8 @@ struct Stats {
     frames: AtomicU64,
     signal_frames: AtomicU64,
     music_end: AtomicU64,
+    // Zero attenuation preserves the original balance on a fresh output.
+    attenuation: AtomicU32,
 }
 
 pub struct LiveOutput {
@@ -48,6 +50,14 @@ impl LiveOutput {
 
     pub fn set_muted(&self, muted: bool) {
         self.muted.store(muted, Ordering::Relaxed);
+    }
+
+    pub fn set_volumes(&self, levels: [u8; 3]) {
+        let [music, sound, voice] = levels.map(|v| 10u8.saturating_sub(v));
+        self.stats.attenuation.store(
+            u32::from_le_bytes([music, sound, voice, 0]),
+            Ordering::Relaxed,
+        );
     }
 
     pub fn toggle_mute(&self) -> bool {
@@ -318,6 +328,8 @@ fn build<T: SizedSample + FromSample<f32>>(
                     Err(_) => break,
                 }
             }
+            let [music, sound, voice, _] = stats.attenuation.load(Ordering::Relaxed).to_le_bytes();
+            mixer.set_volumes([music, sound, voice].map(|v| 10 - v));
             let mute = muted.load(Ordering::Relaxed);
             let mut signal_frames = 0;
             for frame in data.chunks_exact_mut(channels) {

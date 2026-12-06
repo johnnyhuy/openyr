@@ -19,6 +19,7 @@ pub struct Art {
     pub(super) start_markers: Vec<Image>,
     pub(super) scrollbar: Vec<Image>,
     pub(super) setup_thumb: Option<Image>,
+    pub(super) checked_box: Option<Image>,
     pub(super) setup_checkbox: Option<Image>,
     pub(super) setup_well: Option<Image>,
 }
@@ -55,6 +56,7 @@ impl Art {
                 })
             };
             art.setup_thumb = widget(0x5c26a605, THUMB_WIDTH as u32, 22);
+            art.checked_box = widget(0x04de6c4b, 18, 18);
             art.setup_checkbox = widget(0x429d62c3, 18, 18);
         }
         let shell = fs.read("SHELL.PAL").and_then(Palette::parse);

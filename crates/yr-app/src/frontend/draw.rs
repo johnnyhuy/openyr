@@ -87,7 +87,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         Page::ChooseMap => art.label("GUI:ChooseMap", "Choose Map"),
         Page::Load => art.label("GUI:LoadGame", "Saved matches"),
         Page::Delete => art.label("GUI:DeleteGame", "Delete saved match"),
-        Page::Controls => art.label("GUI:Options", "Controls"),
+        Page::Options => art.label("GUI:OptionsMenu", "Options"),
+        Page::Keyboard => art.label("GUI:KeyboardOptions", "Keyboard Options"),
+        Page::Controls => "OpenYR controls",
         _ => "OpenYR",
     };
     let (title_x, title_width) = if s.page == Page::ChooseMap {
@@ -101,7 +103,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         if map_top { 3 } else { 9 },
         title_width,
         title,
-        s.heading_refreshed,
+        s.heading_refreshed || matches!(s.page, Page::Options | Page::Keyboard),
     );
     if s.page == Page::Skirmish {
         super::setup::draw(&mut c, art, s, scene.preview);
@@ -123,6 +125,8 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         }
     }
     match &s.page {
+        Page::Options => super::options::draw(&mut c, art, s),
+        Page::Keyboard => super::options::keyboard(&mut c, art, s),
         Page::Controls => {
             c.text(
                 (32, 80),
@@ -196,8 +200,41 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Page::ChooseMap => !s.maps.list_focus,
             _ => true,
         };
+    let mut moving = [false; 9];
+    if let Some(transition) = &s.transition {
+        for (row, active) in moving.iter_mut().enumerate() {
+            if let Some(image) = transition
+                .frame(row, scene.phase)
+                .and_then(|i| art.buttons.get(i))
+            {
+                c.image((644, 199 + row as i32 * 42), image);
+                *active = true;
+            }
+        }
+    }
     for (index, (button, enabled)) in s.buttons().into_iter().enumerate() {
         let (x, y, w, h) = l.button(index, button);
+        if matches!(
+            button,
+            Button::Slider(_)
+                | Button::Tooltips
+                | Button::NewKey
+                | Button::AssignKey
+                | Button::ResetKeys
+        ) {
+            if button_focus && s.focus == index && enabled {
+                c.rect((x, y + h - 1), (w, 1), YELLOW);
+            }
+            continue;
+        }
+        if x == 644
+            && (199..=535).contains(&y)
+            && moving[((y - 199) / 42) as usize]
+            && s.pressed != Some(button)
+            && !(button_focus && s.focus == index)
+        {
+            continue;
+        }
         let phase = s.button_phase(button, scene.phase, hovered == Some(button));
         if let Some(im) = art
             .buttons
@@ -225,6 +262,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Button::UseMap => art.label("GUI:UseMap", "Use Map"),
             Button::GenerateMap => art.label("GUI:RandomMap", "Random Map"),
             Button::Folder => "Game data folder",
+            Button::Keyboard => art.label("GUI:Keyboard", "Keyboard"),
+            Button::Controls if s.page == Page::Options => "OpenYR controls",
+            Button::Back if s.page == Page::Options => art.label("GUI:MainMenu", "Main Menu"),
             Button::Controls => art.label("GUI:Options", "Controls"),
             Button::Load => art.label("GUI:LoadGame", "Restore"),
             Button::Delete => art.label("GUI:DeleteGame", "Delete saved match"),
@@ -268,10 +308,28 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             c.rect((x + 12, y + h - 6), (w - 24, 1), YELLOW);
         }
     }
-    centered(&mut c, 638, 581, 156, "OpenYR 0.1", YELLOW);
+    if !matches!(s.page, Page::Options | Page::Keyboard) {
+        centered(&mut c, 638, 581, 156, "OpenYR 0.1", YELLOW);
+    }
     let message_status;
     let setup_status;
     let status = match &s.page {
+        Page::Options => match hovered {
+            Some(Button::Keyboard) => "Customize your keyboard game commands.",
+            Some(Button::Controls) => {
+                "Mute audio, change world zoom, toggle edge scrolling or choose game data."
+            }
+            Some(Button::Slider(_)) => {
+                "Drag to adjust. Use the Left and Right keys for single steps."
+            }
+            Some(Button::Back) => "Return to the Main Menu.",
+            _ => "",
+        },
+        Page::Keyboard if s.awaiting_key => "Press a letter for Attack Move. Escape cancels.",
+        Page::Keyboard if s.reserved_key => {
+            "Choose A, G, I, O, U or Y. Other shortcuts are reserved."
+        }
+        Page::Keyboard => "",
         Page::Main if hovered.is_some() => "Select a mode. Gray actions are unavailable.",
         Page::SinglePlayer if hovered.is_some() => "Saved matches or supported skirmish setup.",
         Page::Main | Page::SinglePlayer => "",

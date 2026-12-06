@@ -140,7 +140,10 @@ fn failed_save_catalog_refresh_invalidates_old_load_rows_and_selection() {
         );
         assert_eq!(app.menu.page, home);
         click(&mut app, Button::Controls);
-        assert_eq!(app.menu.page, Page::Controls);
+        assert_eq!(
+            app.menu.page,
+            if front { Page::Options } else { Page::Controls }
+        );
         click(&mut app, Button::Back);
         assert_eq!(app.menu.page, home);
         if !front {

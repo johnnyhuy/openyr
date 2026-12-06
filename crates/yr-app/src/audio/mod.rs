@@ -494,6 +494,13 @@ impl AudioScene {
         Ok(())
     }
 
+    pub fn set_volumes(&mut self, levels: [u8; 3]) {
+        match &mut self.output {
+            Output::Live(output) => output.set_volumes(levels),
+            Output::Capture(recorder) => recorder.mixer.set_volumes(levels),
+        }
+    }
+
     pub fn set_muted(&self, muted: bool) {
         if let Output::Live(output) = &self.output {
             output.set_muted(muted);

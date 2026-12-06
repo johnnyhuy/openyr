@@ -30,6 +30,8 @@ pub(super) struct LoadJob {
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Preferences {
+    #[serde(default)]
+    settings: yr_app::menu::options::Settings,
     muted: bool,
     zoom: u16,
     #[serde(default)]
@@ -146,6 +148,10 @@ impl App {
         stepped
     }
     fn activate_menu_button(&mut self, button: yr_app::menu::Button) {
+        let previous = self
+            .menu
+            .front
+            .then(|| (self.menu.page.clone(), self.menu.shell_rows()));
         let Some(effect) = self.menu.activate_feedback(button, self.front_phase) else {
             return;
         };
@@ -155,6 +161,47 @@ impl App {
             }
         }
         self.apply_menu_effect(effect);
+        self.animate_shell_change(previous);
+    }
+
+    fn animate_shell_change(
+        &mut self,
+        previous: Option<(Page, [Option<yr_app::menu::Button>; 9])>,
+    ) {
+        if let Some((page, rows)) = previous {
+            if self.menu.front && self.menu.page != page {
+                self.menu.transition = Some(yr_app::menu::ShellTransition::new(
+                    self.front_phase,
+                    rows,
+                    self.menu.shell_rows(),
+                ));
+            }
+        }
+    }
+
+    fn escape_menu(&mut self) {
+        let previous = self
+            .menu
+            .front
+            .then(|| (self.menu.page.clone(), self.menu.shell_rows()));
+        let effect = self.menu.escape();
+        self.apply_menu_effect(effect);
+        self.animate_shell_change(previous);
+    }
+
+    fn set_option_slider(&mut self, slider: yr_app::menu::options::Slider, value: u8) {
+        let old = self.menu.settings.value_mut(slider);
+        if *old != value {
+            *old = value;
+            self.apply_menu_effect(Effect::SaveSettings);
+            self.view.dirty = true;
+        }
+    }
+
+    pub(super) fn drag_option_slider(&mut self, x: i32) {
+        if let Some((slider, grab)) = self.menu.slider_drag {
+            self.set_option_slider(slider, slider.value_at(x.saturating_sub(grab)));
+        }
     }
 
     pub(super) fn menu_mouse(&mut self, state: ElementState, button: MouseButton) {
@@ -178,10 +225,31 @@ impl App {
         if button == MouseButton::Left {
             match state {
                 ElementState::Pressed => {
+                    self.menu.awaiting_key = false;
+                    self.menu.slider_drag = None;
                     self.menu.name_selected = false;
                     self.menu.keyboard_focus = false;
-                    self.menu
-                        .press_button(layout.hit(&self.menu, self.cursor), self.front_phase);
+                    self.menu.press_button(layout.hit(&self.menu, self.cursor));
+                    if self.menu.page == Page::Options {
+                        if let Some(index) = self
+                            .menu
+                            .buttons()
+                            .iter()
+                            .position(|&(button, _)| Some(button) == self.menu.pressed)
+                        {
+                            self.menu.focus = index;
+                        }
+                    }
+                    if let Some(yr_app::menu::Button::Slider(slider)) = self.menu.pressed {
+                        if let Some((x, _)) = layout.local(self.cursor) {
+                            let thumb = slider.thumb(*self.menu.settings.value_mut(slider));
+                            let offset = x - thumb;
+                            let grab = if (0..12).contains(&offset) { offset } else { 6 };
+                            self.menu.pressed = None;
+                            self.menu.slider_drag = Some((slider, grab));
+                            self.drag_option_slider(x);
+                        }
+                    }
                     if self.menu.front && self.menu.page == Page::Skirmish {
                         self.menu.setup.focus = None;
                         if let Some((x, y)) = layout.local(self.cursor) {
@@ -222,6 +290,7 @@ impl App {
                     }
                 }
                 ElementState::Released => {
+                    self.menu.slider_drag = None;
                     self.menu.maps.drag = None;
                     self.menu.setup.drag = None;
                     let hit = layout.hit(&self.menu, self.cursor);
@@ -231,8 +300,7 @@ impl App {
                 }
             }
         } else if button == MouseButton::Right && state == ElementState::Pressed {
-            let effect = self.menu.escape();
-            self.apply_menu_effect(effect);
+            self.escape_menu();
         }
         self.reset_menu_clock();
     }
@@ -241,7 +309,46 @@ impl App {
         self.menu.pressed = None;
         self.menu.setup.drag = None;
         self.menu.maps.drag = None;
+        self.menu.slider_drag = None;
         let shortcut = self.control || self.super_key;
+        if self.menu.page == Page::Keyboard && self.menu.awaiting_key {
+            if !repeat && !shortcut && !self.alt_key && !self.shift {
+                if code == KeyCode::Escape {
+                    self.menu.awaiting_key = false;
+                } else {
+                    self.menu.proposed_key = yr_app::menu::options::AttackKey::from_code(code);
+                    self.menu.reserved_key = self.menu.proposed_key.is_none();
+                    self.menu.awaiting_key = false;
+                    if self.menu.proposed_key.is_some() {
+                        self.menu.focus = 1;
+                        self.menu.keyboard_focus = true;
+                    }
+                }
+            }
+            self.reset_menu_clock();
+            return;
+        }
+        if self.menu.page == Page::Options {
+            if let Some((yr_app::menu::Button::Slider(field), _)) =
+                self.menu.buttons().get(self.menu.focus).copied()
+            {
+                let current = *self.menu.settings.value_mut(field);
+                let value = match code {
+                    KeyCode::ArrowLeft => Some(current.saturating_sub(1)),
+                    KeyCode::ArrowRight => Some(current.saturating_add(1).min(field.max())),
+                    KeyCode::Home => Some(0),
+                    KeyCode::End => Some(field.max()),
+                    _ => None,
+                };
+                if let Some(value) = value {
+                    if !shortcut && !self.alt_key {
+                        self.menu.keyboard_focus = true;
+                        self.set_option_slider(field, value);
+                    }
+                    return;
+                }
+            }
+        }
         if self.menu.page == Page::Save && shortcut && code == KeyCode::KeyA {
             self.menu.name_selected = true;
             self.reset_menu_clock();
@@ -334,8 +441,7 @@ impl App {
         }
         match code {
             KeyCode::Escape if !repeat => {
-                let e = self.menu.escape();
-                self.apply_menu_effect(e);
+                self.escape_menu();
             }
             KeyCode::ArrowDown
             | KeyCode::ArrowUp
@@ -417,6 +523,12 @@ impl App {
     pub(super) fn apply_menu_effect(&mut self, effect: Effect) {
         match effect {
             Effect::None => {}
+            Effect::SaveSettings => {
+                if let Some(audio) = &mut self.audio {
+                    audio.set_volumes(self.menu.settings.volume);
+                }
+                self.write_preferences();
+            }
             Effect::MainMenu => self.enter_front(),
             Effect::PrepareSkirmish => self.start_front_preview(),
             Effect::StartMatch => self.start_menu_load(None),
@@ -758,10 +870,16 @@ impl App {
             if !(25..=400).contains(&preferences.zoom) {
                 return Err("Invalid saved world zoom".into());
             }
+            if preferences.settings.scroll > 6
+                || preferences.settings.volume.iter().any(|&v| v > 10)
+            {
+                return Err("Invalid saved Options slider value".into());
+            }
             Ok(Some(preferences))
         })();
         match result {
             Ok(Some(p)) => {
+                self.menu.settings = p.settings;
                 self.menu.muted = p.muted;
                 self.menu.zoom = p.zoom;
                 self.menu.edge_scroll = p.edge_scroll;
@@ -771,8 +889,9 @@ impl App {
             Err(e) => self.menu.message(e, Page::Pause),
         }
     }
-    pub(super) fn set_match_audio(&mut self, audio: Option<yr_app::audio::AudioScene>) {
-        if let Some(audio) = &audio {
+    pub(super) fn set_match_audio(&mut self, mut audio: Option<yr_app::audio::AudioScene>) {
+        if let Some(audio) = &mut audio {
+            audio.set_volumes(self.menu.settings.volume);
             audio.set_muted(self.menu.muted);
         }
         self.menu.music_track = audio
@@ -798,6 +917,7 @@ impl App {
         };
         let result = (|| {
             let bytes = serde_json::to_vec(&Preferences {
+                settings: self.menu.settings,
                 muted: self.menu.muted,
                 zoom: self.menu.zoom,
                 edge_scroll: self.menu.edge_scroll,
@@ -808,7 +928,10 @@ impl App {
         if let Err(e) = result {
             self.open_menu(Page::Message {
                 text: e,
-                back: Box::new(Page::Controls),
+                back: Box::new(match self.menu.page {
+                    Page::Options | Page::Keyboard => self.menu.page.clone(),
+                    _ => Page::Controls,
+                }),
             });
         }
     }

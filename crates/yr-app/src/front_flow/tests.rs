@@ -1881,11 +1881,14 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     assert_eq!(app.menu.page, Page::Main);
     proof(&app, "08-returned-main");
     click(&mut app, Button::Controls);
+    proof(&app, "09-options");
+    click(&mut app, Button::Controls);
     click(&mut app, Button::Mute);
     click(&mut app, Button::ZoomIn);
     assert!(app.menu.muted && app.menu.zoom == 125);
     proof(&app, "09-front-options");
     assert!(app.menu.buttons().contains(&(Button::Folder, true)));
+    click(&mut app, Button::Back);
     click(&mut app, Button::Back);
     click(&mut app, Button::SinglePlayer);
     app.menu_key_code(KeyCode::Enter, None, false);
@@ -2200,3 +2203,55 @@ fn retail_participant_controls_reach_loading_match_and_restart() {
 }
 
 mod movie_failure;
+
+#[test]
+fn retail_options_navigation_animates_drawers_and_accepts_input_during_motion() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let mut app = new_app(dir.to_string_lossy().into(), "EB1.MMX".into(), 1);
+    app.enter_front();
+    app.menu.settings.volume = [0, 7, 7];
+    click(&mut app, Button::Controls);
+    assert_eq!(app.menu.page, Page::Options);
+    let transition = app.menu.transition.as_ref().unwrap();
+    // Row zero swaps Single Player for Keyboard. Row three closes Movies.
+    for (tick, outgoing, incoming) in [(0, 5, 5), (5, 10, 10), (6, 16, 10), (11, 11, 5)] {
+        assert_eq!(transition.frame(3, tick), Some(outgoing));
+        assert_eq!(transition.frame(0, tick), Some(incoming));
+    }
+    assert_eq!(transition.frame(0, 12), None);
+    let proof_dir = std::env::var_os("OPENYR_OPTIONS_PROOF").map(PathBuf::from);
+    if let Some(dir) = &proof_dir {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let capture = |app: &mut App, name: &str| {
+        if let Some(dir) = &proof_dir {
+            let mut frame = vec![0; 800 * 600 * 4];
+            app.compose(&mut frame, 800, 600);
+            std::fs::write(
+                dir.join(name),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+    };
+    for phase in 0..=17 {
+        app.front_phase = phase;
+        capture(&mut app, &format!("options-{phase:02}.png"));
+    }
+    app.front_phase = 18;
+    click(&mut app, Button::Keyboard);
+    for phase in 18..=35 {
+        app.front_phase = phase;
+        capture(&mut app, &format!("keyboard-{phase:02}.png"));
+    }
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Options);
+    click(&mut app, Button::Keyboard);
+    assert_eq!(app.menu.page, Page::Keyboard);
+    app.menu_key_code(KeyCode::Escape, None, false);
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert_eq!(app.menu.page, Page::Main);
+}

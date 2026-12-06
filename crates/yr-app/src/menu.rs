@@ -6,6 +6,7 @@ pub use confirmation::scroll_confirmation;
 mod draw;
 pub mod maps;
 pub(crate) mod message;
+pub mod options;
 pub mod setup;
 pub use art::Art;
 pub use draw::draw;
@@ -25,6 +26,8 @@ pub enum Page {
     Load,
     Delete,
     Controls,
+    Options,
+    Keyboard,
     Abort,
     Confirm(Intent),
     Loading,
@@ -85,6 +88,12 @@ pub enum Button {
     UseMap,
     GenerateMap,
     Folder,
+    Keyboard,
+    Tooltips,
+    Slider(options::Slider),
+    NewKey,
+    AssignKey,
+    ResetKeys,
     Controls,
     Load,
     Save,
@@ -106,6 +115,7 @@ pub enum Button {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     None,
+    SaveSettings,
     Resume,
     OpenSaveList(Page),
     RequestSave,
@@ -135,6 +145,40 @@ pub struct Slot {
 }
 
 #[derive(Debug, Clone)]
+pub struct ShellTransition {
+    start: u64,
+    from: [Option<Button>; 9],
+    to: [Option<Button>; 9],
+}
+
+impl ShellTransition {
+    pub fn new(start: u64, from: [Option<Button>; 9], to: [Option<Button>; 9]) -> Self {
+        Self { start, from, to }
+    }
+
+    pub fn frame(&self, row: usize, now: u64) -> Option<usize> {
+        let old = self.from[row];
+        let new = self.to[row];
+        if old == new {
+            return None;
+        }
+        let elapsed = usize::try_from(now.saturating_sub(self.start)).ok()?;
+        // Tray frames 5..10 withdraw the switch. Cover frames 16..11 close the bay.
+        const OUT: [usize; 6] = [5, 6, 7, 8, 9, 10];
+        const IN: [usize; 6] = [10, 9, 8, 7, 6, 5];
+        const OPEN: [usize; 6] = [11, 12, 13, 14, 15, 16];
+        const CLOSE: [usize; 6] = [16, 15, 14, 13, 12, 11];
+        let first = if old.is_some() { OUT } else { OPEN };
+        let second = if new.is_some() { IN } else { CLOSE };
+        if elapsed < first.len() {
+            first.get(elapsed).copied()
+        } else {
+            second.get(elapsed - first.len()).copied()
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct State {
     pub front: bool,
     pub page: Page,
@@ -154,8 +198,13 @@ pub struct State {
     pub wheel_remainder: f64,
     pub pressed: Option<Button>,
     /// Front-shell presentation clock only; never included in match saves.
-    pub press_phase: Option<u64>,
+    pub transition: Option<ShellTransition>,
     pub activation: Option<(Button, u64)>,
+    pub settings: options::Settings,
+    pub slider_drag: Option<(options::Slider, i32)>,
+    pub awaiting_key: bool,
+    pub proposed_key: Option<options::AttackKey>,
+    pub reserved_key: bool,
     pub muted: bool,
     pub zoom: u16,
     pub edge_scroll: bool,
@@ -184,8 +233,13 @@ impl Default for State {
             message_scroll: 0,
             wheel_remainder: 0.0,
             pressed: None,
-            press_phase: None,
+            transition: None,
             activation: None,
+            settings: Default::default(),
+            slider_drag: None,
+            awaiting_key: false,
+            proposed_key: None,
+            reserved_key: false,
             muted: false,
             zoom: 100,
             edge_scroll: false,
@@ -217,7 +271,12 @@ impl State {
         }
         self.name_selected = false;
         self.heading_refreshed = self.page == Page::ChooseMap && page == Page::Skirmish;
+        self.transition = None;
         self.page = page;
+        self.slider_drag = None;
+        self.awaiting_key = false;
+        self.proposed_key = None;
+        self.reserved_key = false;
         self.message_scroll = 0;
         self.wheel_remainder = 0.0;
         self.focus = 0;
@@ -226,13 +285,26 @@ impl State {
             self.focus = 1;
         }
         self.pressed = None;
-        self.press_phase = None;
         self.activation = None;
         self.setup.focus = None;
         self.setup.drag = None;
         self.setup.popup = None;
         self.setup.name_selected = false;
     }
+    pub fn shell_rows(&self) -> [Option<Button>; 9] {
+        let mut rows = [None; 9];
+        let layout = Layout::for_state(self, 800, 600);
+        if self.front && layout.front && !layout.battle_loading {
+            for (i, (button, _)) in self.buttons().into_iter().enumerate() {
+                let (x, y, _, _) = layout.button(i, button);
+                if x == 644 && (199..=535).contains(&y) {
+                    rows[((y - 199) / 42) as usize] = Some(button);
+                }
+            }
+        }
+        rows
+    }
+
     pub fn refresh_heading(&mut self) {
         if self.front && matches!(self.page, Page::Skirmish | Page::ChooseMap) {
             self.heading_refreshed = true;
@@ -303,6 +375,23 @@ impl State {
             ],
             Page::Delete => vec![
                 (Delete, self.selected.is_some_and(|i| i < self.slots.len())),
+                (Back, true),
+            ],
+            Page::Options => vec![
+                (Keyboard, true),
+                (Network, false),
+                (Controls, true),
+                (Tooltips, true),
+                (Slider(options::Slider::Scroll), true),
+                (Slider(options::Slider::Music), true),
+                (Slider(options::Slider::Sound), true),
+                (Slider(options::Slider::Voice), true),
+                (Back, true),
+            ],
+            Page::Keyboard => vec![
+                (NewKey, true),
+                (AssignKey, self.proposed_key.is_some()),
+                (ResetKeys, true),
                 (Back, true),
             ],
             Page::Controls => {
@@ -394,7 +483,13 @@ impl State {
         if n == 0 {
             return;
         }
-        if self.front && matches!(self.page, Page::Main | Page::SinglePlayer) && !had_focus {
+        if self.front
+            && matches!(
+                self.page,
+                Page::Main | Page::SinglePlayer | Page::Options | Page::Keyboard
+            )
+            && !had_focus
+        {
             let first = if delta >= 0 {
                 buttons.iter().position(|button| button.1)
             } else {
@@ -414,27 +509,27 @@ impl State {
     }
     /// Native bounded press sequence; exact original cadence remains uncalibrated.
     pub fn button_phase(&self, button: Button, phase: u64, hovered: bool) -> usize {
-        let start = if self.pressed == Some(button) {
-            self.press_phase
-        } else {
-            self.activation
-                .filter(|(id, at)| *id == button && phase.saturating_sub(*at) < 13)
-                .map(|(_, at)| at)
-        };
-        if let Some(start) = start {
-            4 + phase.saturating_sub(start).min(12) as usize
-        } else if self.pressed == Some(button) {
-            4
-        } else if hovered {
+        if self.pressed == Some(button) {
+            return 4;
+        }
+        if let Some((id, at)) = self.activation {
+            if id == button {
+                match phase.saturating_sub(at) {
+                    0 => return 4,
+                    1 => return 3,
+                    _ => {}
+                }
+            }
+        }
+        if hovered {
             3
         } else {
             2
         }
     }
 
-    pub fn press_button(&mut self, button: Option<Button>, phase: u64) {
+    pub fn press_button(&mut self, button: Option<Button>) {
         self.pressed = button;
-        self.press_phase = button.map(|_| phase);
         self.activation = None;
     }
 
@@ -447,13 +542,14 @@ impl State {
         {
             return None;
         }
+        let page = std::mem::discriminant(&self.page);
         let effect = self.activate(button);
-        self.press_phase = None;
-        self.activation = self
-            .buttons()
-            .iter()
-            .any(|&(id, enabled)| id == button && enabled)
-            .then_some((button, phase));
+        self.activation = (page == std::mem::discriminant(&self.page)
+            && self
+                .buttons()
+                .iter()
+                .any(|&(id, enabled)| id == button && enabled))
+        .then_some((button, phase));
         Some(effect)
     }
 
@@ -472,7 +568,40 @@ impl State {
                 Effect::None
             }
             (Page::Main, Controls) => {
+                self.set(Page::Options);
+                Effect::None
+            }
+            (Page::Options, Controls) => {
                 self.set(Page::Controls);
+                Effect::None
+            }
+            (Page::Options, Keyboard) => {
+                self.set(Page::Keyboard);
+                Effect::None
+            }
+            (Page::Options, Tooltips) => {
+                self.settings.tooltips = !self.settings.tooltips;
+                Effect::SaveSettings
+            }
+            (Page::Keyboard, NewKey) => {
+                self.awaiting_key = true;
+                self.proposed_key = None;
+                self.reserved_key = false;
+                Effect::None
+            }
+            (Page::Keyboard, AssignKey) => {
+                if let Some(key) = self.proposed_key.take() {
+                    self.settings.attack_key = key;
+                }
+                Effect::SaveSettings
+            }
+            (Page::Keyboard, ResetKeys) => {
+                self.settings.attack_key = Default::default();
+                self.set(Page::Keyboard);
+                Effect::SaveSettings
+            }
+            (Page::Keyboard | Page::Controls, Back) if self.front => {
+                self.set(Page::Options);
                 Effect::None
             }
             (Page::Main, Quit) => {
@@ -782,6 +911,14 @@ impl Layout {
             return (16, 568, 160, 25);
         }
         if self.front {
+            match button {
+                Button::Slider(field) => return field.rect(),
+                Button::Tooltips => return (140, 306, 196, 18),
+                Button::NewKey => return (96, 398, 187, 24),
+                Button::AssignKey => return (336, 398, 126, 25),
+                Button::ResetKeys => return (336, 452, 126, 25),
+                _ => {}
+            }
             let y = if matches!(button, Button::MainMenu | Button::Back | Button::Quit) {
                 535
             } else if matches!(button, Button::Start | Button::GenerateMap) {
