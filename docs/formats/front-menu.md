@@ -158,9 +158,11 @@ blank-only values. Duplicate colors, starts or matching nonzero teams are
 unavailable. Teams identify opposing participants in this 1v1 setup; this is
 not cooperative AI. Start selection retains authored waypoint indices even
 when they are sparse. Auto chooses a different point from an explicit opponent.
-Changing maps clears positions absent from the accepted map. Drop-downs support
-mouse and arrow/Enter selection, Escape dismissal and Tab navigation. With a
-closed selector focused, Home and End choose the first and last available
+Changing maps clears positions absent from the accepted map. Narrow Start and
+Team fields use a compact arrow when the label needs more room (#677). This
+keeps Auto and the no-team value readable with fallback font metrics.
+Drop-downs support mouse and arrow/Enter selection, Escape dismissal and Tab
+navigation. With a closed selector focused, Home and End choose the first and last available
 value (#612). They skip missing waypoint indices and values reserved by the
 other player. In an open dropdown, Home and End move the highlight to the
 first or last available item (#614). Enter accepts the highlighted value and

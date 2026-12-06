@@ -1497,6 +1497,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep held Skirmish sliders and the Battle thumb moving through the
       menu margins (#671, #96, #97). Two authored layouts check drag
       limits, release and framebuffer invalidation (`docs/window-input.md`).
+- [x] Keep Start and Team labels readable in the compact Skirmish controls
+      (#677, #96). Shared compositor checks cover complete default
+      labels and explicit choices (`docs/formats/front-menu.md`).
 - [x] Preserve available menu artwork when a shell palette is unavailable
       (#673, #96). Authored Skirmish and Battle frames verify independent
       backdrops, scrollbar and value wells (`docs/formats/front-backdrop.md`).
