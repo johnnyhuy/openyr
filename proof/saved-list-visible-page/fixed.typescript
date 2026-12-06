@@ -1,0 +1,53 @@
+Script started on 2026-12-06 08:25:20+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked saved_list_keyboard_selection_starts_on_the_visible_page -- --nocapture" <not executed on terminal>]
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:10:1
+   |
+10 | repository = "https://github.com/johnnyhuy/openyr"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 1 warning
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261206-0822/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.71s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+(640, 480) front=true Load ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=true Load ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=true Load PageDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=true Load PageUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=true Delete ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=true Delete ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=true Delete PageDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=true Delete PageUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Load ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Load ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Load PageDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Load PageUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Delete ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Delete ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Delete PageDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=true Delete PageUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Load ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Load ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Load PageDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Load PageUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Delete ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Delete ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Delete PageDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(640, 480) front=false Delete PageUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Load ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Load ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Load PageDown: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Load PageUp: scroll 12, selected Some(12), confirmation Confirm(Load("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Delete ArrowDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Delete ArrowUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Delete PageDown: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+(1280, 800) front=false Delete PageUp: scroll 12, selected Some(12), confirmation Confirm(Delete("/tmp/openyr-menu-flow-248744-0/Match 12.oyrsave"))
+test menu_flow::tests::list_keys::saved_list_keyboard_selection_starts_on_the_visible_page ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 309 filtered out; finished in 0.14s
+
+
+Script done on 2026-12-06 08:25:25+00:00 [COMMAND_EXIT_CODE="0"]
