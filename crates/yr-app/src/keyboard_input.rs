@@ -140,7 +140,10 @@ impl App {
             }
             KeyCode::Equal => self.zoom_camera((self.view.zoom * 1.2).min(4.0)),
             KeyCode::Minus => self.zoom_camera((self.view.zoom / 1.2).max(0.25)),
-            KeyCode::KeyA if !repeat => {
+            key if !repeat
+                && yr_app::menu::options::AttackKey::from_code(key)
+                    == Some(self.menu.settings.attack_key) =>
+            {
                 self.order_feedback.clear();
                 self.cancel_pointer_action();
                 self.placing = None;

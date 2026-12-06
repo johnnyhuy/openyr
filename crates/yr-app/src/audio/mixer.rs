@@ -52,6 +52,7 @@ struct Voice {
 
 pub struct Mixer {
     rate: u32,
+    volumes: [f32; 3],
     voices: Vec<Voice>,
     eva: VecDeque<Playback>,
     music_end: Option<u64>,
@@ -62,10 +63,15 @@ impl Mixer {
         assert!(rate > 0);
         Self {
             rate,
+            volumes: [1.0; 3],
             voices: Vec::with_capacity(MAX_VOICES),
             eva: VecDeque::with_capacity(MAX_EVA),
             music_end: None,
         }
+    }
+
+    pub fn set_volumes(&mut self, levels: [u8; 3]) {
+        self.volumes = levels.map(|v| f32::from(v.min(10)) / 10.0);
     }
 
     pub fn play(&mut self, sound: Playback) {
@@ -149,9 +155,9 @@ impl Mixer {
             };
             let fraction = (v.phase % u64::from(self.rate)) as f32 / self.rate as f32;
             let level = match v.sound.bus {
-                Bus::Music => 0.18,
-                Bus::Response | Bus::Eva => 0.8,
-                Bus::Effect => 0.5,
+                Bus::Music => 0.18 * self.volumes[0],
+                Bus::Response | Bus::Eva => 0.8 * self.volumes[2],
+                Bus::Effect => 0.5 * self.volumes[1],
             } * v.sound.gain.clamp(0.0, 1.0);
             for (channel, output) in out.iter_mut().enumerate() {
                 let c = channel.min(channels - 1);
@@ -215,6 +221,27 @@ mod tests {
         assert_eq!(m.next_frame(), [8000.0 / 32768.0, 0.0]);
         assert_eq!(m.next_frame(), [8000.0 / 32768.0, 0.0]);
         assert_eq!(m.next_frame(), [0.0; 2]);
+    }
+
+    #[test]
+    fn settings_adjust_already_playing_music_effects_and_speech_independently() {
+        for (bus, channel) in [
+            (Bus::Music, 0),
+            (Bus::Effect, 1),
+            (Bus::Response, 2),
+            (Bus::Eva, 2),
+        ] {
+            let mut mixer = Mixer::new(4);
+            mixer.play(sound(bus, 4, 1, vec![12000; 4]));
+            let reference = mixer.next_frame();
+            let mut levels = [10; 3];
+            levels[channel] = 0;
+            mixer.set_volumes(levels);
+            assert_eq!(mixer.next_frame(), [0.0; 2]);
+            levels[channel] = 5;
+            mixer.set_volumes(levels);
+            assert_eq!(mixer.next_frame(), reference.map(|s| s * 0.5));
+        }
     }
 
     #[test]

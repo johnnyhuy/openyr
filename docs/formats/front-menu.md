@@ -255,7 +255,29 @@ Typing replaces the selected name and Backspace clears it; field navigation and
 focus loss clear selection. Command is tracked separately from Control, so world
 command/control-group routing is unchanged. See [name editing](menus.md).
 
-Front options use actual mute and world zoom preferences. Game Data Folder
+## Options and Keyboard
+
+The local original renderer exported Options and Keyboard at 800x600.
+Their capture SHA256 values are
+`a0c209f5a576b851c1e2c8ceebebaa8b58876af924d81145e25b4575010d87a1`
+and `50f9c319954600966164e666857dbadcb099f3bb8bab11c6e2127775137733ee`.
+The native pages use MNSCRNL.SHP and the existing shell, GAME.FNT and CSF
+strings. The lit checkbox matches LOCALMD.MIX PCX entry `04de6c4b`. The unlit
+box uses `429d62c3`. The three volume tracks begin at x=123, 269 and 416 on
+y=470. The scroll control starts at (357,330). Fifteen original crop hashes
+cover both headings, the backdrop, labels, buttons, the lit Tooltips control
+and the three complete volume controls at original values 0, 7 and 7.
+
+Music, sound effects and voices have independent levels from 0 to 10.
+Existing installations start at 10 on each control to preserve their mix.
+The scroll rate applies to edge and keyboard panning. Tooltips controls
+the battlefield sidebar. Keyboard can assign Attack Move to an available
+letter and restore A. The native preferences file stores these choices.
+The display, campaign difficulty, target lines, hidden objects and network
+controls remain unavailable. OpenYR controls opens mute, zoom, edge
+scrolling and game data selection.
+
+Game Data Folder
 opens the existing macOS picker, restores the system pointer for the dialog,
 validates both root MIX archives before remembering the directory, then reloads
 front art, pause-menu art and audio. The pause-menu font, labels and backgrounds
@@ -325,19 +347,14 @@ under #96. In-match message layout is unchanged by this slice.
 
 ## Native click feedback (#344)
 
-Front buttons now keep a transient press clock. The existing SDBTNANM sheet
-supplies a bounded native press sequence from frames 4 through 16, one frame per
-front presentation phase. A held press stops at frame 16; a completed activation
-can play the same thirteen-phase sequence while that control remains visible.
-Then normal hover/idle drawing resumes. Missing late frames fall back to the
-existing pressed frame 4, then normal frame 2, then the plain-control fallback.
-Disabled controls and cancelled pointer releases do not activate or pulse.
-
-Page/effect activation remains immediate. An old button is not drawn over a
-replacement control after navigation, so this does not implement the original
-page entry/exit transition. The ordering/cadence of this native feedback is a
-presentation policy, not calibrated original-game timing. The separately
-verified idle frame 2 and menu layout remain unchanged.
+An enabled button uses SDBTNANM frame 2 at rest, 3 on hover and 4 while
+held. A persistent action flashes frames 4 and 3 on release. The other
+frames show mechanical parts. Frames 5 through 10 withdraw the switch
+tray and frames 16 through 11 close the metal cover. Changing pages now
+retracts, reveals or replaces the affected sidebar rows. Unchanged rows
+stay visible. Navigation takes effect immediately, including during motion.
+The twelve presentation steps use the existing 15 Hz shell clock. Original
+wall-clock transition timing remains open in #96.
 
 An accepted left-click or Enter press plays the event named by
 `[AudioVisual] GUIMainButtonSound` in the active rules. Retail RULESMD.INI

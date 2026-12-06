@@ -1310,3 +1310,68 @@ fn compact_skirmish_fields_show_complete_start_and_team_labels() {
         }
     }
 }
+
+#[test]
+fn retail_options_and_keyboard_match_original_menu_regions() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let art = Art::load(&yr_assets::AssetFs::open(&dir).unwrap());
+    let mut state = State {
+        front: true,
+        ..State::default()
+    };
+    state.settings.volume = [0, 7, 7];
+    for (page, regions) in [
+        (
+            Page::Options,
+            vec![
+                ((0, 495, 632, 73), 0x26751a5507db91b1u64),
+                ((29, 29, 170, 18), 0xd941bc244dd21061),
+                ((140, 306, 95, 18), 0xe913ef6702c78461),
+                ((121, 468, 133, 26), 0x217e6f0015514555),
+                ((267, 468, 133, 26), 0x974645de4f178b81),
+                ((414, 468, 133, 26), 0xb8609560ca6d48f1),
+                ((644, 199, 156, 42), 0x5b9d1827ba0487ed),
+                ((644, 535, 156, 42), 0x84ab987638a33ca5),
+                ((635, 9, 163, 18), 0x4b47a71d3d88ce69),
+            ],
+        ),
+        (
+            Page::Keyboard,
+            vec![
+                ((0, 495, 632, 73), 0x26751a5507db91b1),
+                ((95, 111, 200, 16), 0x346592de174a4a11),
+                ((336, 111, 205, 16), 0x427e987afe20efbd),
+                ((104, 73, 439, 19), 0x7cc98cdb99d6bc68),
+                ((644, 535, 156, 42), 0x7b9b2a941af571b1),
+                ((635, 9, 163, 18), 0x4106dc031e341c49),
+            ],
+        ),
+    ] {
+        state.set(page);
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(
+            &mut frame,
+            800,
+            600,
+            &art,
+            Scene {
+                state: &state,
+                phase: 0,
+                movie: None,
+                preview: None,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        for ((x, y, w, h), expected) in regions {
+            let hash = (y..y + h)
+                .flat_map(|row| &frame[(row * 800 + x) * 4..(row * 800 + x + w) * 4])
+                .fold(0xcbf29ce484222325u64, |v, b| {
+                    (v ^ u64::from(*b)).wrapping_mul(0x100000001b3)
+                });
+            assert_eq!(hash, expected, "{:?} at ({x},{y},{w},{h})", state.page);
+        }
+    }
+}

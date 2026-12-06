@@ -63,3 +63,85 @@ fn preferences_storage_publication_error_returns_to_controls_and_allows_retry() 
     assert!(!reopened.menu.edge_scroll);
     println!("Actual failed EdgeScroll write preserves the destination, recovers to Controls, and retries successfully after the owned obstruction is removed.");
 }
+
+#[test]
+fn original_options_controls_persist_and_route_the_attack_shortcut() {
+    use yr_app::menu::{
+        options::{AttackKey, Slider},
+        Button,
+    };
+    let temp = Scratch::new();
+    let path = temp.0.join("interface.json");
+    std::fs::write(&path, br#"{"muted":false,"zoom":100}"#).unwrap();
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.read_preferences_file(path.clone());
+    app.menu.front = true;
+    app.menu.set(Page::Main);
+    click(&mut app, Button::Controls);
+    assert_eq!(app.menu.page, Page::Options);
+    click(&mut app, Button::Tooltips);
+    let layout = Layout::for_state(&app.menu, app.camera_size().0, app.camera_size().1);
+    let point = |x: i32, y: i32| {
+        (
+            layout.origin.0 + f64::from(x) * layout.scale,
+            layout.origin.1 + f64::from(y) * layout.scale,
+        )
+    };
+    app.cursor = point(125, 478);
+    app.menu_mouse(ElementState::Pressed, MouseButton::Left);
+    assert_eq!(app.menu.settings.volume, [0, 10, 10]);
+    app.pointer_moved(point(175, 478));
+    app.menu_mouse(ElementState::Released, MouseButton::Left);
+    assert!(app.menu.settings.volume[0] > 0 && app.menu.settings.volume[0] < 10);
+    app.menu.focus = app
+        .menu
+        .buttons()
+        .iter()
+        .position(|&(b, _)| b == Button::Slider(Slider::Sound))
+        .unwrap();
+    app.menu.keyboard_focus = true;
+    app.menu_key_code(KeyCode::ArrowLeft, None, false);
+    assert_eq!(app.menu.settings.volume[1], 9);
+    click(&mut app, Button::Keyboard);
+    click(&mut app, Button::NewKey);
+    app.menu_key_code(KeyCode::F5, None, false);
+    assert!(app.menu.reserved_key && !app.menu.buttons().contains(&(Button::AssignKey, true)));
+    click(&mut app, Button::NewKey);
+    app.menu_key_code(KeyCode::KeyU, Some("u"), false);
+    click(&mut app, Button::AssignKey);
+    assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+    let mut reopened = new_app(String::new(), String::new(), 1);
+    reopened.read_preferences_file(path);
+    assert!(!reopened.menu.settings.tooltips);
+    assert_eq!(reopened.menu.settings.volume, app.menu.settings.volume);
+    assert_eq!(reopened.menu.settings.attack_key, AttackKey::U);
+    reopened.menu.set(Page::Save);
+    let key = |app: &mut App, code, repeat| {
+        app.keyboard_input(
+            PhysicalKey::Code(code),
+            ElementState::Pressed,
+            Some("u"),
+            repeat,
+            false,
+        )
+    };
+    key(&mut reopened, KeyCode::KeyU, false);
+    assert!(reopened.menu.name.ends_with('u') && !reopened.attack_move);
+    reopened.suppress_held_keys();
+    reopened.menu.set(Page::Closed);
+    key(&mut reopened, KeyCode::KeyU, true);
+    assert!(!reopened.attack_move);
+    key(&mut reopened, KeyCode::KeyA, false);
+    assert!(!reopened.attack_move);
+    reopened.super_key = true;
+    key(&mut reopened, KeyCode::KeyU, false);
+    assert!(!reopened.attack_move);
+    reopened.super_key = false;
+    key(&mut reopened, KeyCode::KeyU, false);
+    assert!(reopened.attack_move);
+    click(&mut app, Button::ResetKeys);
+    assert_eq!(app.menu.settings.attack_key, AttackKey::A);
+    click(&mut app, Button::Back);
+    click(&mut app, Button::Back);
+    assert_eq!(app.menu.page, Page::Main);
+}

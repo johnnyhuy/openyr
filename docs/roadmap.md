@@ -1129,6 +1129,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #97). The front and pause skins use their actual wrapped text range,
       so the first full reversed event moves a row at either boundary
       (`docs/window-input.md`, `docs/formats/menus.md`).
+- [x] Rebuild the front Options and Keyboard pages from original renderer
+      captures (#96). The shell animates switch trays and covers on navigation.
+      Music, sound, voice, scrolling and sidebar tooltips use persistent settings.
 - [ ] Native menu and match flow (#96): original-style main menu, skirmish
       setup/map preview, saved matches, pause/resume, save/load, restart,
       options and quit. Add Won/Lost screens, loading/error feedback and
@@ -1746,6 +1749,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       registered by a pack resolves original art in static and live rendering
       (`docs/formats/vfs.md`, #22).
 - [ ] Prove an original add-on vehicle spawns and fights in the sandbox (#22).
+- [x] Rebind Attack Move and restore its default in Keyboard Options (#696).
 - [ ] QoL patch layer (widescreen UI, hotkeys, queue controls, resolution)
 - [ ] Docs for adding units
 

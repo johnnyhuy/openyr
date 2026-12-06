@@ -55,6 +55,7 @@ impl App {
             if let Some((x, y)) = layout.drag_local(position) {
                 match self.menu.page {
                     Page::Skirmish if self.menu.front => self.menu.setup.drag_to(x),
+                    Page::Options => self.drag_option_slider(x),
                     Page::ChooseMap => self.menu.maps.drag_to(y),
                     _ => {}
                 }

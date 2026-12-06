@@ -1,0 +1,227 @@
+use super::{setup::bevel, Art};
+use crate::{
+    menu::{options::Slider, setup::THUMB_WIDTH, State},
+    sidebar::Canvas,
+};
+
+const YELLOW: [u8; 4] = [255, 255, 0, 255];
+const DISABLED: [u8; 4] = [140, 140, 140, 255];
+
+// The track darkens the background by one RGB565 quantum.
+pub(super) fn slider(
+    c: &mut Canvas<'_>,
+    art: &Art,
+    (x, y, width): (i32, i32, i32),
+    thumb: i32,
+    value: Option<i64>,
+) {
+    bevel(
+        c,
+        x - 2,
+        y - 2,
+        width + 4 + if value.is_some() { 50 } else { 0 },
+        26,
+    );
+    for py in y..y + 22 {
+        for px in x..x + width {
+            let at = ((py as u32 * c.width + px as u32) * 4) as usize;
+            for (channel, (mask, step)) in [(248, 8), (252, 4), (248, 8)].into_iter().enumerate() {
+                c.frame[at + channel] = (c.frame[at + channel] & mask).saturating_sub(step);
+            }
+        }
+    }
+    if let Some(im) = &art.setup_thumb {
+        c.image((thumb, y), im);
+    } else {
+        c.rect((thumb, y), (THUMB_WIDTH, 22), [128, 128, 128, 255]);
+        bevel(c, thumb, y, THUMB_WIDTH, 22);
+    }
+    if let Some(value) = value {
+        let end = x + width;
+        c.rect((end, y - 1), (1, 24), [160, 188, 192, 255]);
+        c.rect((end + 1, y - 1), (1, 24), [104, 120, 128, 255]);
+        c.pixel(end + 1, y + 22, [128, 156, 160, 255]);
+        c.pixel(end, y + 23, [128, 156, 160, 255]);
+        if let Some(im) = &art.setup_well {
+            c.image((end + 2, y), im);
+        }
+        let label = value.to_string();
+        c.text(
+            (end + 1 + (48 - c.face.width(&label)) / 2, y + 2),
+            &label,
+            YELLOW,
+            16,
+        );
+    }
+}
+
+fn caption(
+    c: &mut Canvas<'_>,
+    art: &Art,
+    at: (i32, i32),
+    key: &str,
+    fallback: &str,
+    enabled: bool,
+) {
+    c.text(
+        at,
+        art.label(key, fallback),
+        if enabled { YELLOW } else { DISABLED },
+        80,
+    );
+}
+
+pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
+    for (y, key, label) in [
+        (29, "GUI:DisplayOptions", "Display Options"),
+        (151, "GUI:GameOptions", "Game Options"),
+        (273, "GUI:UIOptions", "UI Options"),
+        (413, "GUI:AudioOptions", "Audio Options"),
+    ] {
+        caption(c, art, (30, y), key, label, true);
+    }
+    for (x, y, key, label) in [
+        (134, 62, "GUI:VisualDetails", "Visual Details"),
+        (351, 62, "GUI:SetResolution", "Set Game Resolution"),
+        (138, 184, "GUI:Difficulty", "Difficulty"),
+    ] {
+        caption(c, art, (x, y), key, label, false);
+    }
+    for (x, y, value) in [(134, 86, 169), (138, 208, 84)] {
+        slider(c, art, (x, y, 181), x + value, None);
+        c.shade((x, y), (181, 22));
+    }
+    for (right, y, key, label) in [
+        (315, 62, "GUI:High", "High"),
+        (319, 184, "GUI:Normal", "Normal"),
+    ] {
+        let text = art.label(key, label);
+        c.text((right - c.face.width(text), y), text, DISABLED, 24);
+    }
+    bevel(c, 349, 84, 185, 29);
+    if let Some(im) = art.scrollbar.get(1) {
+        c.image((513, 87), im);
+    }
+    c.text((354, 88), "Window size", DISABLED, 24);
+    for (y, key, label, checked, enabled) in [
+        (
+            306,
+            "GUI:Tooltips",
+            "Tooltips",
+            state.settings.tooltips,
+            true,
+        ),
+        (330, "GUI:TargetLines", "Target Lines", false, false),
+        (354, "GUI:ShowHidden", "See Hidden Objects", false, false),
+    ] {
+        let image = if checked {
+            art.checked_box.as_ref()
+        } else {
+            art.setup_checkbox.as_ref()
+        };
+        if let Some(im) = image {
+            c.image((140, y), im);
+        } else {
+            bevel(c, 140, y, 18, 18);
+            if checked {
+                c.text((144, y), "X", YELLOW, 1);
+            }
+        }
+        if !enabled {
+            c.shade((140, y), (18, 18));
+        }
+        caption(c, art, (166, y), key, label, enabled);
+    }
+    caption(c, art, (357, 306), "GUI:ScrollRate", "Scroll Rate", true);
+    let speed = match state.settings.scroll {
+        0..=2 => "Slow",
+        3 => "Medium",
+        _ => "Fast",
+    };
+    c.text((538 - c.face.width(speed), 306), speed, YELLOW, 16);
+    slider(
+        c,
+        art,
+        (357, 330, 181),
+        Slider::Scroll.thumb(state.settings.scroll),
+        None,
+    );
+    for ((field, key, label), value) in [
+        (Slider::Music, "GUI:MusicVolume", "Music Volume"),
+        (Slider::Sound, "GUI:SoundVolume", "Sound Volume"),
+        (Slider::Voice, "GUI:VoiceVolume", "Voice Volume"),
+    ]
+    .into_iter()
+    .zip(state.settings.volume)
+    {
+        let (x, y, w, _) = field.rect();
+        let label = art.label(key, label);
+        c.text(
+            (x + (129 - c.face.width(label)) / 2, 445),
+            label,
+            YELLOW,
+            40,
+        );
+        slider(c, art, (x, y, w), field.thumb(value), Some(value.into()));
+    }
+}
+
+pub(super) fn keyboard(c: &mut Canvas<'_>, art: &Art, state: &State) {
+    let title = art.label("GUI:CustomizeKeyboard", "Customize Keyboard");
+    c.text(
+        (104 + (439 - c.face.width(title)) / 2, 73),
+        title,
+        YELLOW,
+        64,
+    );
+    for (x, y, key, label) in [
+        (95, 111, "GUI:Category", "Category"),
+        (336, 111, "GUI:Commands", "Commands"),
+        (95, 330, "GUI:CurrentShortcut", "Current Hotkey"),
+        (96, 379, "GUI:PressShortcut", "Assign new Hotkey"),
+        (95, 432, "GUI:CurAssignedTo", "Currently assigned to"),
+    ] {
+        caption(c, art, (x, y), key, label, true);
+    }
+    bevel(c, 93, 133, 212, 29);
+    c.text((97, 137), "Control", YELLOW, 40);
+    bevel(c, 95, 167, 208, 147);
+    caption(c, art, (104, 159), "GUI:Description", "Description", true);
+    c.text((105, 178), "Move and attack enemies", YELLOW, 40);
+    c.text((105, 197), "along the way.", YELLOW, 40);
+    bevel(c, 334, 131, 209, 183);
+    c.rect((337, 134), (203, 19), [144, 0, 0, 255]);
+    c.text((339, 134), "Attack Move", YELLOW, 40);
+    c.text((95, 349), state.settings.attack_key.label(), YELLOW, 8);
+    bevel(c, 94, 396, 191, 28);
+    let proposed = if state.awaiting_key {
+        "Press a key"
+    } else {
+        state
+            .proposed_key
+            .map_or("Select to edit", |key| key.label())
+    };
+    c.text((99, 400), proposed, YELLOW, 32);
+    let assigned = if state.reserved_key {
+        "Reserved"
+    } else if state.proposed_key == Some(state.settings.attack_key) {
+        "Attack Move"
+    } else {
+        " "
+    };
+    c.text((95, 452), assigned, YELLOW, 32);
+    for (y, key, label, enabled) in [
+        (398, "GUI:Assign", "Assign", state.proposed_key.is_some()),
+        (452, "GUI:ResetAll", "Reset All", true),
+    ] {
+        c.rect((336, y), (126, 25), [96, 12, 4, 255]);
+        bevel(c, 336, y, 126, 25);
+        let text = art.label(key, label);
+        c.text(
+            (336 + (126 - c.face.width(text)) / 2, y + 3),
+            text,
+            if enabled { YELLOW } else { DISABLED },
+            32,
+        );
+    }
+}
