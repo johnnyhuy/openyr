@@ -128,11 +128,13 @@ Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test
 `retail_skirmish_settings_start_save_restore_and_restart_both_participants`
 checks 5000 credits and six units per owner through Start, saved loading,
-malformed-option recovery, restart and front-menu return. Tick-1 hash
-`b3b7b060c10d0b7d` is retained through the custom match flow. A freshly
-constructed legacy-force-profile EB1 match with seed 42 now has tick-1 hash
-`4601c68d2468f7dc` (#370). The test retains exact complete save bytes across
-loading that profile, in addition to its participant and state-hash checks.
+malformed-option recovery, restart and front-menu return. With exploration
+enabled, the custom match retains tick-1 hash `2d9c3fe39aafed73` through
+save/load and restart. A fresh legacy-force-profile EB1 match with seed 42 has
+tick-1 hash `33c1b175b491f88e` (#705). The test checks exact save bytes across
+loading that profile, along with participant and state-hash checks. Before
+#703 added exploration, the respective hashes were `b3b7b060c10d0b7d` and
+`4601c68d2468f7dc` (#370).
 
 The three participant integration checks use the shared `OPENYR_GAMEDIR`
 lookup (#608). They cover retail countries, starting forces, AI production,

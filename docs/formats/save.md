@@ -86,10 +86,10 @@ loaded at EB1 tick 1, seed 42, hash `57dac47c915b074a`. That historical EB1 setu
 is intentionally incompatible after the initial map health/heading corrections
 below. The optional `OPENYR_LEGACY_SETUP_PROOF` fixture now verifies both old
 files reject with a setup mismatch, preserving their source bytes and exact
-raw simulation snapshots (#370). Fresh legacy-profile EB1 saves round-trip complete bytes at
-hash `4601c68d2468f7dc`. The historical-state comparison is described in
-[skirmish-setup.md](skirmish-setup.md). Save files remain outside Git and are
-not distributed proof assets.
+raw simulation snapshots (#370). Fresh legacy-profile EB1 saves round-trip
+complete bytes at hash `33c1b175b491f88e` with exploration enabled (#705).
+The historical-state comparison is described in [skirmish-setup.md](skirmish-setup.md).
+Save files remain outside Git and are not distributed proof assets.
 
 The simulation snapshot starts with `OYRSIM\0\0` (8 bytes), then a
 little-endian u32 version (4 without exploration, 5 with it), then UTF-8 JSON of `Sim`.
