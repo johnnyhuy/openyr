@@ -276,17 +276,17 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
         legacy_options,
     )
     .unwrap();
+    let legacy_hash = old.sim.state_hash();
     assert_eq!(
-        old.sim.state_hash(),
-        0x4601c68d2468f7dc,
-        "fresh legacy-profile EB1 includes corrected map health and headings"
+        legacy_hash, 0x33c1b175b491f88e,
+        "fresh legacy-profile EB1 includes corrected map state and exploration"
     );
     let path = temp.join("Legacy.oyrsave");
     yr_app::snapshot::save(&old, &path).unwrap();
     let legacy = yr_app::snapshot::load_from_menu(directory.to_str().unwrap(), "EB1.MMX", &path)
         .unwrap()
         .0;
-    assert_eq!(legacy.sim.state_hash(), old.sim.state_hash());
+    assert_eq!(legacy.sim.state_hash(), legacy_hash);
     assert_eq!(
         yr_app::snapshot::encode(&legacy).unwrap(),
         std::fs::read(&path).unwrap(),
@@ -324,7 +324,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
             println!("Pre-correction {name} rejected; source file and raw snapshot retained.");
         }
     }
-    println!("Configured credits=5000 units=6 for both owners; tick1 hash={initial_hash:016x}; fresh legacy-profile EB1 seed42 hash=4601c68d2468f7dc; saved state retained.");
+    println!("Configured credits=5000 units=6 for both owners; tick1 hash={initial_hash:016x}; fresh legacy-profile EB1 seed42 hash={legacy_hash:016x}; saved state retained.");
     drop(app);
     std::fs::remove_dir_all(temp).unwrap();
 }

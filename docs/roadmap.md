@@ -759,6 +759,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Save/load keeps both viewpoints and seeds older saves from their loaded
       positions. Authored checks cover scouting, sparse cells and loss of a
       sight source (`docs/formats/radar.md`, `docs/formats/save.md`).
+      The retail setup test records the resulting fresh-match hashes and
+      checks exact save bytes on restore (#705).
 - [x] Paint powered radar from the player's exploration state (#694, #86).
       Authored scouting checks shroud, remembered terrain, current contacts,
       footprint clipping, save/load and radar power cycling
