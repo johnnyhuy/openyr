@@ -1055,3 +1055,176 @@ fn retail_setup_sliders_match_complete_original_captures() {
         "Complete original sliders: {mismatches:?}"
     );
 }
+
+#[test]
+fn front_art_groups_survive_unrelated_shell_palette_failures() {
+    fn solid_shp(width: u16, height: u16, frames: u16) -> Vec<u8> {
+        let mut bytes: Vec<u8> = [0, width, height, frames]
+            .into_iter()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let offset = 8 + 24 * u32::from(frames);
+        for _ in 0..frames {
+            bytes.extend([0, 0, width, height].into_iter().flat_map(u16::to_le_bytes));
+            bytes.extend([1, 0, 0, offset].into_iter().flat_map(u32::to_le_bytes));
+        }
+        bytes.resize(
+            offset as usize + usize::from(width) * usize::from(height),
+            1,
+        );
+        bytes
+    }
+
+    fn palette(rgb: [u8; 3]) -> Vec<u8> {
+        let mut palette = vec![0; 768];
+        palette[3..6].copy_from_slice(&rgb);
+        palette
+    }
+
+    fn widget(width: u16, height: u16) -> Vec<u8> {
+        let mut pcx = vec![0; 128];
+        pcx[..4].copy_from_slice(&[0x0a, 5, 1, 8]);
+        pcx[8..10].copy_from_slice(&(width - 1).to_le_bytes());
+        pcx[10..12].copy_from_slice(&(height - 1).to_le_bytes());
+        pcx[65] = 1;
+        pcx[66..68].copy_from_slice(&width.to_le_bytes());
+        for _ in 0..height {
+            let mut remaining = width;
+            while remaining > 0 {
+                let run = remaining.min(63);
+                pcx.extend([0xc0 | run as u8, 1]);
+                remaining -= run;
+            }
+        }
+        pcx.push(0x0c);
+        pcx.extend(palette([64, 144, 216]));
+        pcx
+    }
+
+    fn mix(entries: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
+        let size: usize = entries.iter().map(|(_, data)| data.len()).sum();
+        let mut mix = (entries.len() as u16).to_le_bytes().to_vec();
+        mix.extend((size as u32).to_le_bytes());
+        let mut offset = 0;
+        for (id, data) in &entries {
+            let size = data.len() as u32;
+            mix.extend([*id, offset, size].into_iter().flat_map(u32::to_le_bytes));
+            offset += size;
+        }
+        mix.extend(entries.into_iter().flat_map(|(_, data)| data));
+        mix
+    }
+
+    let files = [
+        ("MNSCRNL.SHP", solid_shp(632, 568, 1)),
+        ("SDBTNBKGD.SHP", solid_shp(168, 42, 1)),
+        ("SDBTNANM.SHP", solid_shp(156, 42, 17)),
+        (
+            "NTRLMD.MIX",
+            mix(vec![
+                (0x1fb68421, solid_shp(632, 568, 1)),
+                (0xd833dd7e, palette([8, 12, 16])),
+                (0x2eec89db, solid_shp(632, 568, 1)),
+                (0x78a45e31, palette([16, 12, 8])),
+            ]),
+        ),
+        (
+            "LOCALMD.MIX",
+            mix([
+                (0xeec2554b, 22),
+                (0x85ff1b15, 22),
+                (0x145c99ef, 30),
+                (0x3085cabc, 2),
+                (0xe50a2b3a, 2),
+            ]
+            .map(|(id, h)| (id, widget(18, h)))
+            .to_vec()),
+        ),
+        (
+            "LOCAL.MIX",
+            mix([(0x4c8719b4, 8), (0x802d192a, 114), (0x25b63aad, 10)]
+                .map(|(id, w)| (id, widget(w, 24)))
+                .to_vec()),
+        ),
+    ];
+    let palettes = ["SHELL.PAL", "SHELL2.PAL", "SDBTNANM.PAL"];
+    for (case, omitted, invalid) in [
+        ("complete", None, false),
+        ("missing-shell", Some(0), false),
+        ("missing-shell2", Some(1), false),
+        ("missing-buttons", Some(2), false),
+        ("invalid-buttons", Some(2), true),
+    ] {
+        let mut input = files.to_vec();
+        for (index, name) in palettes.into_iter().enumerate() {
+            if omitted != Some(index) {
+                input.push((name, palette([24, 20, 16])));
+            } else if invalid {
+                input.push((name, vec![1]));
+            }
+        }
+        let fs = yr_assets::AssetFs::from_files(
+            input
+                .into_iter()
+                .map(|(name, data)| (name.into(), data))
+                .collect(),
+        );
+        let art = Art::load(&fs);
+        let render = |page, name| {
+            let state = State {
+                front: true,
+                page,
+                ..Default::default()
+            };
+            let mut frame = vec![0; 800 * 600 * 4];
+            draw(
+                &mut frame,
+                800,
+                600,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            if case == "missing-shell" {
+                if let Some(out) = std::env::var_os("OPENYR_PARTIAL_ART_PROOF") {
+                    std::fs::create_dir_all(&out).unwrap();
+                    std::fs::write(
+                        std::path::PathBuf::from(out).join(format!("{name}.png")),
+                        yr_render::png::encode_rgba(800, 600, &frame),
+                    )
+                    .unwrap();
+                }
+            }
+            frame
+        };
+        let pixel = |frame: &[u8], x: usize, y: usize| {
+            let at = (y * 800 + x) * 4;
+            <[u8; 4]>::try_from(&frame[at..at + 4]).unwrap()
+        };
+        let setup = render(Page::Skirmish, "skirmish");
+        let chooser = render(Page::ChooseMap, "chooser");
+        println!(
+            "{case}: setup {:?}, chooser {:?}, scrollbar {:?}, value well {:?}",
+            pixel(&setup, 10, 10),
+            pixel(&chooser, 10, 10),
+            pixel(&chooser, 517, 129),
+            pixel(&setup, 487, 316),
+        );
+        assert_eq!(pixel(&setup, 10, 10), [32, 48, 64, 255], "{case}");
+        assert_eq!(pixel(&chooser, 10, 10), [64, 48, 32, 255], "{case}");
+        assert_eq!(pixel(&chooser, 517, 129), [64, 144, 216, 255], "{case}");
+        assert_eq!(pixel(&setup, 487, 316), [64, 144, 216, 255], "{case}");
+        assert_eq!(art.background.is_some(), omitted != Some(0), "{case}");
+        assert_eq!(art.button_back.is_some(), omitted != Some(1), "{case}");
+        assert_eq!(
+            art.buttons.len(),
+            if omitted == Some(2) { 0 } else { 17 },
+            "{case}"
+        );
+    }
+}

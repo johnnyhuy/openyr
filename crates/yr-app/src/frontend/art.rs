@@ -39,10 +39,10 @@ impl Art {
             strings: fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok()),
             ..Self::default()
         };
-        if let Some(mix) = fs
+        let localmd = fs
             .read("LOCALMD.MIX")
-            .and_then(|bytes| MixArchive::parse(bytes).ok())
-        {
+            .and_then(|bytes| MixArchive::parse(bytes).ok());
+        if let Some(mix) = &localmd {
             let widget = |id, width, height| {
                 let image = PcxImage::parse(mix.get_by_id(id)?).ok()?;
                 if (image.width, image.height) != (width, height) {
@@ -57,16 +57,13 @@ impl Art {
             art.setup_thumb = widget(0x5c26a605, THUMB_WIDTH as u32, 22);
             art.setup_checkbox = widget(0x429d62c3, 18, 18);
         }
-        let Some(shell) = fs.read("SHELL.PAL").and_then(Palette::parse) else {
-            return art;
-        };
-        let Some(shell2) = fs.read("SHELL2.PAL").and_then(Palette::parse) else {
-            return art;
-        };
-        let Some(button) = fs.read("SDBTNANM.PAL").and_then(Palette::parse) else {
-            return art;
-        };
-        let read = |name, w, h, n, palette: &Palette| -> Vec<Image> {
+        let shell = fs.read("SHELL.PAL").and_then(Palette::parse);
+        let shell2 = fs.read("SHELL2.PAL").and_then(Palette::parse);
+        let button = fs.read("SDBTNANM.PAL").and_then(Palette::parse);
+        let read = |name, w, h, n, palette: Option<&Palette>| -> Vec<Image> {
+            let Some(palette) = palette else {
+                return Vec::new();
+            };
             let Some(s) = fs.read(name).and_then(|b| ShpFile::parse(b).ok()) else {
                 return Vec::new();
             };
@@ -91,14 +88,13 @@ impl Art {
         };
         // LOCALMD.MIX entry 3b7f5065 is the observed 18x18 marker background.
         // Its filename is unresolved; formats/front-preview.md records the evidence.
-        let marker = fs
-            .read("LOCALMD.MIX")
-            .and_then(|bytes| MixArchive::parse(bytes).ok())
+        let marker = localmd
+            .as_ref()
             .and_then(|mix| mix.get_by_id(0x3b7f5065))
             .and_then(|bytes| ShpFile::parse(bytes).ok())
             .filter(|s| (s.width, s.height, s.frames.len()) == (18, 18, 1))
             .and_then(|s| s.decode_frame_canvas(0).ok());
-        if let (Some(indices), Some(font)) = (marker, &art.font) {
+        if let (Some(indices), Some(font), Some(shell)) = (marker, &art.font, &shell) {
             art.start_markers = ('1'..='8')
                 .map(|ch| {
                     let mut pixels: Vec<u8> = indices
@@ -123,9 +119,8 @@ impl Art {
                 .collect::<Option<Vec<_>>>()
                 .unwrap_or_default();
         }
-        art.scrollbar = fs
-            .read("LOCALMD.MIX")
-            .and_then(|bytes| MixArchive::parse(bytes).ok())
+        art.scrollbar = localmd
+            .as_ref()
             .and_then(|mix| {
                 [
                     (0xeec2554b, 22),
@@ -150,15 +145,15 @@ impl Art {
             })
             .unwrap_or_default();
         art.setup_well = setup_well(fs);
-        art.top = read("SDTP.SHP", 168, 199, 2, &shell);
-        art.warning = read("SDWRNANM.SHP", 92, 53, 91, &shell2);
-        art.bottom = read("SDBTM.SHP", 168, 65, 1, &shell).pop();
-        art.status = read("LWSCRNL.SHP", 632, 32, 1, &shell).pop();
-        art.background = read("MNSCRNL.SHP", 632, 568, 1, &shell).pop();
+        art.top = read("SDTP.SHP", 168, 199, 2, shell.as_ref());
+        art.warning = read("SDWRNANM.SHP", 92, 53, 91, shell2.as_ref());
+        art.bottom = read("SDBTM.SHP", 168, 65, 1, shell.as_ref()).pop();
+        art.status = read("LWSCRNL.SHP", 632, 32, 1, shell.as_ref()).pop();
+        art.background = read("MNSCRNL.SHP", 632, 568, 1, shell.as_ref()).pop();
         art.setup_background = backdrop(fs, 0x1fb68421, 0xd833dd7e);
         art.chooser_background = backdrop(fs, 0x2eec89db, 0x78a45e31);
-        art.buttons = read("SDBTNANM.SHP", 156, 42, 17, &button);
-        art.button_back = read("SDBTNBKGD.SHP", 168, 42, 1, &shell2).pop();
+        art.buttons = read("SDBTNANM.SHP", 156, 42, 17, button.as_ref());
+        art.button_back = read("SDBTNBKGD.SHP", 168, 42, 1, shell2.as_ref()).pop();
         art
     }
     pub(super) fn label<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
