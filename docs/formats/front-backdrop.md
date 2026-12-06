@@ -12,6 +12,9 @@ unresolved. Matching index patterns first identified the image independently
 of palette choice, then observed renderer colors identified its palette.
 The app validates the one-frame 632x568 canvas before decoding it. A missing
 optional image falls back to the existing shell art.
+The two backdrops, the chooser's PCX scrollbar and the Skirmish value wells
+load independently of the three shell palettes (#673). An unavailable shell
+palette affects only the images that use it.
 
 | Page | SHP entry | Palette entry |
 | --- | --- | --- |
