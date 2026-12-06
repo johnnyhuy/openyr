@@ -186,9 +186,7 @@ impl Radar {
             eprintln!("OpenYR: radar unavailable ({e})");
             Terrain::default()
         });
-        let mut ini = IniFile::parse(&String::from_utf8_lossy(
-            fs.read("RULESMD.INI").unwrap_or(&[]),
-        ));
+        let mut ini = fs.read_ini("RULESMD.INI").unwrap_or_default();
         ini.merge_from(&map.ini);
         Self {
             terrain,

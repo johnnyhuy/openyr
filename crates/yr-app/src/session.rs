@@ -532,13 +532,9 @@ pub fn load_with_config(
     let mut fs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
     let raw = fs.read_map(map_name)?;
     let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
-    let mut rules_ini = yr_formats::IniFile::parse(&String::from_utf8_lossy(
-        fs.read("RULESMD.INI").ok_or("rulesmd.ini not found")?,
-    ));
+    let mut rules_ini = fs.read_ini("RULESMD.INI").ok_or("rulesmd.ini not found")?;
     rules_ini.merge_from(&map.ini);
-    let art_ini = yr_formats::IniFile::parse(&String::from_utf8_lossy(
-        fs.read("ARTMD.INI").ok_or("artmd.ini not found")?,
-    ));
+    let art_ini = fs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;
     let mut rules = Rules::load(&rules_ini, &art_ini);
     if let Some(credits) = options.credits {
         rules.skirmish.money = Some(credits);
@@ -885,9 +881,7 @@ fn setup_profile(
     )?;
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules);
     radar.reset(&sim, &kinds);
-    let mut color_rules = yr_formats::IniFile::parse(&String::from_utf8_lossy(
-        fs.read("RULESMD.INI").unwrap_or_default(),
-    ));
+    let mut color_rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
     color_rules.merge_from(&map.ini);
     let color_palette =
         std::array::from_fn(|i| yr_render::named_color(&color_rules, COLOR_NAMES[i]));

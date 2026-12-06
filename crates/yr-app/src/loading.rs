@@ -42,9 +42,7 @@ impl Default for Art {
 
 impl Art {
     pub fn load(fs: &AssetFs) -> Self {
-        let rules = yr_formats::IniFile::parse(&String::from_utf8_lossy(
-            fs.read("RULESMD.INI").unwrap_or_default(),
-        ));
+        let rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
         Self {
             colors: std::array::from_fn(|i| yr_render::named_color(&rules, COLOR_NAMES[i])),
             captions: ["AlliedLoad", "SovietLoad"].map(|name| yr_render::named_color(&rules, name)),

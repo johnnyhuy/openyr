@@ -175,3 +175,57 @@ fn addon_assets_reject_case_collisions_within_a_pack() {
     assert!(error.to_string().contains("FIXTURE.SHP"));
     assert!(error.to_string().contains("addons/fixture/assets"));
 }
+
+#[test]
+fn addon_ini_merges_patches_in_pack_order_and_preserves_base_reads() {
+    let dir = Install::new();
+    let base = b"[Fixture]\nStrength=100\nCost=750\n";
+    dir.write("RULESMD.INI", base);
+    dir.write(
+        "RA2MD.MIX",
+        &mix(&[("ARTMD.INI", b"[Fixture]\nVoxel=no\n")]),
+    );
+    let first = dir.0.join("addons/01-first");
+    let last = dir.0.join("addons/02-last");
+    fs::create_dir_all(&last).unwrap();
+    fs::create_dir_all(&first).unwrap();
+    dir.write("addons/01-first/rulesmd.ini", b"[Fixture]\nSTRENGTH=200\n");
+    dir.write("addons/01-first/artmd.ini", b"[Fixture]\nVoxel=yes\n");
+    dir.write("addons/02-last/RuLeSmD.iNi", b"[fixture]\nstrength=300\n");
+    fs::create_dir(last.join("artmd.ini")).unwrap();
+
+    for (strength, voxel, remove) in [
+        ("300", "yes", Some(last)),
+        ("200", "yes", Some(first)),
+        ("100", "no", None),
+    ] {
+        let assets = AssetFs::open(&dir.0).unwrap();
+        let rules = assets.read_ini("rulesmd.ini").unwrap();
+        let art = assets.read_ini("artmd.ini").unwrap();
+        assert_eq!(rules.value("Fixture", "Strength"), Some(strength));
+        assert_eq!(rules.value("Fixture", "Cost"), Some("750"));
+        assert_eq!(art.value("Fixture", "Voxel"), Some(voxel));
+        assert_eq!(assets.read("RULESMD.INI"), Some(base.as_slice()));
+        assert_eq!(assets.locate("ARTMD.INI").unwrap().source, "RA2MD.MIX");
+        if let Some(pack) = remove {
+            fs::remove_dir_all(pack).unwrap();
+        }
+    }
+}
+
+#[test]
+fn addon_ini_rejects_case_collisions_within_a_pack() {
+    let dir = Install::new();
+    fs::create_dir_all(dir.0.join("addons/fixture")).unwrap();
+    dir.write("addons/fixture/rulesmd.ini", b"[Fixture]\nStrength=100\n");
+    if !dir.second_case("addons/fixture/RULESMD.INI", b"[Fixture]\nStrength=200\n") {
+        println!("Case-insensitive filesystem cannot create both INI names.");
+        return;
+    }
+    let Err(error) = AssetFs::open(&dir.0) else {
+        panic!("case collisions within a pack must be rejected");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().contains("RULESMD.INI"));
+    assert!(error.to_string().contains("addons/fixture"));
+}
