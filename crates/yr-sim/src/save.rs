@@ -55,7 +55,9 @@ impl Sim {
         setup.events.retain(|event| {
             !matches!(
                 event,
-                crate::Event::Impact { .. } | crate::Event::ProjectileMoved { .. }
+                crate::Event::Impact { .. }
+                    | crate::Event::ProjectileMoved { .. }
+                    | crate::Event::HarvesterDamaged { .. }
             )
         });
         let mut bytes = setup.save_bytes()?;

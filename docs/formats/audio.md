@@ -257,6 +257,15 @@ also triggers the warning. Unit hits, hits on other owners' structures and
 zero-damage impacts stay quiet. Further hits on any local structure stay quiet until 60 ticks (four seconds)
 have passed since the previous hit. Original warning timing remains unmeasured.
 
+## Ore miner attack warnings (#668)
+
+Retail `EVAMD.INI` assigns `EVA_OreMinerUnderAttack` to `ceva037` for
+Allied players and `csof037` for Soviet players. A hit that damages a
+player harvester queues the line, even when the hit destroys the miner.
+OpenYR shares one warning across the player's miners and rearms it after
+60 ticks without damage to any of them. Base attacks use a separate timer.
+The original game's repeat interval remains unmeasured.
+
 ## Unit loss announcements (#598)
 
 Retail `EVAMD.INI` gives `EVA_UnitLost` the text "Unit lost." and the
