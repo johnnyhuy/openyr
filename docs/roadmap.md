@@ -759,9 +759,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Save/load keeps both viewpoints and seeds older saves from their loaded
       positions. Authored checks cover scouting, sparse cells and loss of a
       sight source (`docs/formats/radar.md`, `docs/formats/save.md`).
+- [x] Paint powered radar from the player's exploration state (#694, #86).
+      Authored scouting checks shroud, remembered terrain, current contacts,
+      footprint clipping, save/load and radar power cycling
+      (`docs/formats/radar.md`).
 - [ ] Calibrate original scouting and consume the shared visibility result in
-      battlefield rendering, radar, hover and orders (#694, #86). Verify
-      radar power cycling and the before/after scouting presentation.
+      battlefield rendering, hover and orders (#694, #86). Verify the original
+      radar shades and the before/after scouting presentation.
 
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, TileSetIndex, TmpFile};
 use yr_rules::Rules;
-use yr_sim::{Sim, OWNER_PLAYER};
+use yr_sim::{CellKnowledge, Sim, OWNER_PLAYER};
 
 const LAST_FRAME: u8 = 32;
 const FRAME_TICKS: u64 = 2;
@@ -290,7 +290,7 @@ impl Radar {
         [rgb[0], rgb[1], rgb[2], 255]
     }
 
-    fn visible(&self, session: &Session, kind: u16) -> bool {
+    fn shows_kind(&self, session: &Session, kind: u16) -> bool {
         session
             .kinds
             .get(usize::from(kind))
@@ -318,11 +318,31 @@ impl Radar {
             (INTERIOR.2, INTERIOR.3),
             [0, 0, 0, 255],
         );
+        let tracks_sight = session.sim.exploration_sight().is_some();
+        let knowledge = |(x, y)| session.sim.cell_knowledge(OWNER_PLAYER, x, y);
+        let in_sight = |x, y| {
+            !tracks_sight
+                || u16::try_from(x)
+                    .ok()
+                    .zip(u16::try_from(y).ok())
+                    .and_then(knowledge)
+                    == Some(CellKnowledge::Visible)
+        };
         for y in 0..rect.h {
             for x in 0..rect.w {
                 let sx = x as usize * self.terrain.width / rect.w as usize;
                 let sy = y as usize * self.terrain.height / rect.h as usize;
-                let rgb = self.terrain.colors[sy * self.terrain.width + sx];
+                let sample = sy * self.terrain.width + sx;
+                let color = self.terrain.colors[sample];
+                let rgb = if tracks_sight {
+                    match self.terrain.cells[sample].and_then(knowledge) {
+                        Some(CellKnowledge::Visible) => color,
+                        Some(CellKnowledge::Explored) => color.map(|channel| channel / 2),
+                        _ => continue,
+                    }
+                } else {
+                    color
+                };
                 canvas.pixel(rect.x + x, rect.y + y, [rgb[0], rgb[1], rgb[2], 255]);
             }
         }
@@ -340,6 +360,9 @@ impl Radar {
         // metadata stays cached and never captures building/unit artwork.
         if let Some(grid) = session.sim.terrain() {
             for (x, y) in self.terrain.cells.iter().flatten() {
+                if !in_sight(i32::from(*x), i32::from(*y)) {
+                    continue;
+                }
                 if let Some(cell) = grid.cell(*x, *y).filter(|c| c.resource > 0) {
                     let color = match cell.overlay {
                         yr_sim::terrain::Overlay::Ore => [220, 200, 32, 255],
@@ -354,27 +377,25 @@ impl Radar {
             .sim
             .buildings()
             .iter()
-            .filter(|b| self.visible(session, b.kind))
+            .filter(|b| self.shows_kind(session, b.kind))
         {
             for y in 0..b.size.1 {
                 for x in 0..b.size.0 {
-                    plot(
-                        canvas,
-                        (
-                            f32::from(b.cell.0) + f32::from(x) + 0.5,
-                            f32::from(b.cell.1) + f32::from(y) + 0.5,
-                        ),
-                        self.object_color(b.owner),
-                    );
+                    let x = i32::from(b.cell.0) + i32::from(x);
+                    let y = i32::from(b.cell.1) + i32::from(y);
+                    if in_sight(x, y) {
+                        plot(
+                            canvas,
+                            (x as f32 + 0.5, y as f32 + 0.5),
+                            self.object_color(b.owner),
+                        );
+                    }
                 }
             }
         }
-        for u in session
-            .sim
-            .units()
-            .iter()
-            .filter(|u| self.visible(session, u.kind))
-        {
+        for u in session.sim.units().iter().filter(|u| {
+            self.shows_kind(session, u.kind) && in_sight(u.x.to_int_floor(), u.y.to_int_floor())
+        }) {
             plot(
                 canvas,
                 (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0),

@@ -75,6 +75,188 @@ fn letterboxing_targets_only_painted_cells() {
     }
 }
 
+#[test]
+fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
+    use crate::{session::save_tests::fresh, snapshot};
+    use yr_sim::{
+        terrain::{Loco, Overlay},
+        Fix, TerrainGrid,
+    };
+
+    const CELL: [u8; 3] = [80, 144, 96];
+    const GROUND: [u8; 4] = [80, 144, 96, 255];
+    const DIM: [u8; 4] = [40, 72, 48, 255];
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    const ENEMY: [u8; 4] = [220, 50, 60, 255];
+
+    let mut session = fresh("Scout", 100, None);
+    let mut terrain = Terrain {
+        width: 31,
+        height: 16,
+        offset: (0, -9),
+        map_width: 16,
+        colors: vec![[0; 3]; 31 * 16],
+        cells: vec![None; 31 * 16],
+    };
+    for y in 0..16 {
+        for x in 0..16 {
+            let (rx, ry) = terrain.project((f32::from(x), f32::from(y)));
+            let index = terrain.index(rx as i32, ry.floor() as i32).unwrap();
+            terrain.cells[index] = Some((x, y));
+            terrain.colors[index] = CELL;
+        }
+    }
+    session.radar = Radar {
+        terrain,
+        providers: ["E1".into()].into(),
+        colors: [[72, 160, 250], [220, 50, 60], [170; 3]],
+        ..Radar::default()
+    };
+    let mut grid = TerrainGrid::new(0, 0, 16, 16);
+    grid.set_resource(7, 6, Overlay::Ore, 10);
+    session.sim.set_terrain(grid);
+    let building = |x, y, w, power, owner| Command::PlaceBuilding {
+        kind: 0,
+        x,
+        y,
+        w,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power,
+        owner,
+        role: Role::Combat,
+    };
+    let unit = |x, y| Command::Spawn {
+        kind: 0,
+        x: Fix::from_int(x),
+        y: Fix::from_int(y),
+        loco: Loco::Track,
+        speed: Fix::ONE,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    };
+    let plant = building(0, 1, 1, 100, OWNER_PLAYER);
+    const SCOUT: u32 = 4;
+    session.step(&[
+        plant,
+        building(2, 1, 1, -25, OWNER_PLAYER),
+        building(8, 6, 2, 0, OWNER_ENEMY),
+        unit(2, 6),
+        Command::AssignOwner {
+            id: SCOUT,
+            owner: OWNER_PLAYER,
+        },
+        unit(6, 7),
+        Command::AssignOwner {
+            id: 5,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    session.radar.reset(&session.sim, &session.kinds);
+
+    let frame = |session: &Session, name| {
+        let mut frame = vec![0; WIDTH as usize * 200 * 4];
+        sidebar::draw(&mut frame, WIDTH, 200, session, Category::Structures, None);
+        if let Some(dir) = std::env::var_os("OPENYR_RADAR_EXPLORATION_PROOF") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                PathBuf::from(dir).join(format!("{name}.png")),
+                yr_render::png::encode_rgba(WIDTH, 200, &frame),
+            )
+            .unwrap();
+        }
+        println!(
+            "Radar {name}, tick {}, power {:?}",
+            session.sim.tick(),
+            session.sim.power()
+        );
+        frame
+    };
+    let pixel = |session: &Session, frame: &[u8], x, y| -> [u8; 4] {
+        let rect = session.radar.terrain.fit(WIDTH).unwrap();
+        let (x, y) = session
+            .radar
+            .point(rect, (f32::from(x) + 0.5, f32::from(y) + 0.5));
+        let at = (y as usize * WIDTH as usize + x as usize) * 4;
+        frame[at..at + 4].try_into().unwrap()
+    };
+    let full = frame(&session, "untracked");
+    assert_eq!(pixel(&session, &full, 6u16, 7u16), ENEMY);
+    session.sim.enable_exploration(vec![2]);
+    let before = frame(&session, "before-scouting");
+    assert_eq!(pixel(&session, &before, 3, 6), GROUND);
+    assert_eq!(pixel(&session, &before, 6, 7), BLACK);
+    assert_eq!(pixel(&session, &before, 7, 6), BLACK);
+    assert_eq!(pixel(&session, &before, 8, 6), BLACK);
+    assert_eq!(
+        session.sim.cell_knowledge(OWNER_ENEMY, 6, 7),
+        Some(CellKnowledge::Visible)
+    );
+
+    session.step(&[Command::Move {
+        id: SCOUT,
+        x: Fix::from_int(6),
+        y: Fix::from_int(6),
+    }]);
+    for _ in 0..12 {
+        session.step(&[]);
+    }
+    let scouting = frame(&session, "scouting");
+    assert_eq!(pixel(&session, &scouting, 3, 6), DIM);
+    assert_eq!(pixel(&session, &scouting, 6, 7), ENEMY);
+    assert_eq!(pixel(&session, &scouting, 7, 6), [220, 200, 32, 255]);
+    assert_eq!(pixel(&session, &scouting, 8, 6), ENEMY);
+    assert_eq!(
+        pixel(&session, &scouting, 9, 6),
+        BLACK,
+        "only one footprint cell is visible"
+    );
+
+    session.step(&[Command::Destroy { id: 1 }]);
+    assert!(!session.radar.ready());
+    session.step(&[Command::Move {
+        id: SCOUT,
+        x: Fix::from_int(6),
+        y: Fix::from_int(12),
+    }]);
+    for _ in 0..64 {
+        session.step(&[]);
+    }
+    let powered_off = frame(&session, "power-off");
+    assert_ne!(pixel(&session, &powered_off, 6, 7), ENEMY);
+    assert_eq!(
+        session.sim.cell_knowledge(OWNER_PLAYER, 6, 7),
+        Some(CellKnowledge::Explored)
+    );
+    assert_eq!(
+        session.sim.cell_knowledge(OWNER_PLAYER, 6, 13),
+        Some(CellKnowledge::Visible)
+    );
+    let saved = snapshot::encode(&session).unwrap();
+    snapshot::restore(&mut session, &saved).unwrap();
+    assert!(!session.radar.ready());
+    assert_eq!(snapshot::encode(&session).unwrap(), saved);
+
+    session.step(&[plant]);
+    for _ in 0..64 {
+        session.step(&[]);
+    }
+    assert!(session.radar.ready());
+    let recovered = frame(&session, "power-restored");
+    for (x, y) in [(3, 6), (6, 7), (7, 6), (8, 6)] {
+        assert_eq!(pixel(&session, &recovered, x, y), DIM);
+    }
+    assert_eq!(pixel(&session, &recovered, 9, 6), BLACK);
+    assert_eq!(pixel(&session, &recovered, 6, 13), GROUND);
+    assert_eq!(
+        session.sim.cell_knowledge(OWNER_ENEMY, 6, 7),
+        Some(CellKnowledge::Visible)
+    );
+    println!("Radar power recovery preserved both players' exploration and hid stale resource and enemy markers.");
+}
+
 fn capture(session: &Session, name: &str) {
     if let Some(dir) = std::env::var_os("OPENYR_RADAR_DUMP") {
         std::fs::create_dir_all(&dir).unwrap();
