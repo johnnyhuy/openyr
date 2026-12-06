@@ -20,6 +20,12 @@ pub struct Cue {
     pub playback: Playback,
 }
 
+pub(super) struct MatchTheme {
+    pub index: usize,
+    pub name: String,
+    pub sample: String,
+}
+
 pub struct SoundBank {
     fs: AssetFs,
     pub rules: IniFile,
@@ -324,24 +330,44 @@ impl SoundBank {
         })
     }
 
-    /// Loop the first available normal theme in retail list order.
-    pub fn theme(&mut self) -> Option<Cue> {
-        let candidates: Vec<String> = self
-            .themes
-            .section("Themes")?
-            .entries
+    /// The first playable match theme in the declared order.
+    pub fn theme(&self) -> Option<Cue> {
+        self.theme_after(None).map(|(_, cue)| cue)
+    }
+
+    pub(super) fn theme_after(&self, current: Option<&MatchTheme>) -> Option<(MatchTheme, Cue)> {
+        let entries = &self.themes.section("Themes")?.entries;
+        let start = current.map_or(0, |track| track.index + 1);
+        let count = entries.len().saturating_sub(usize::from(current.is_some()));
+        entries
             .iter()
-            .filter_map(|(_, id)| {
-                let s = self.themes.section(id)?;
-                (s.get_bool("Normal") != Some(false))
-                    .then(|| s.get("Sound").unwrap_or(id).to_string())
-            })
-            .collect();
-        for sample in candidates {
-            if let Some(pcm) = self.sample(&sample) {
-                return Some(Cue {
+            .enumerate()
+            .cycle()
+            .skip(start)
+            .take(count)
+            .find_map(|(index, (_, id))| {
+                let theme = self.themes.section(id)?;
+                if id.eq_ignore_ascii_case("Intro")
+                    || id.eq_ignore_ascii_case("Loading")
+                    || theme.get_bool("Normal") == Some(false)
+                {
+                    return None;
+                }
+                let sample = theme.get("Sound").unwrap_or(id);
+                if current.is_some_and(|track| track.sample.eq_ignore_ascii_case(sample)) {
+                    return None;
+                }
+                // Keep long tracks out of the effect cache. Only the selected PCM
+                // and bounded output commands need to own decoded music.
+                let pcm = Arc::new(self.decode(sample.trim_start_matches('$'))?);
+                let selection = MatchTheme {
+                    index,
+                    name: id.clone(),
+                    sample: sample.to_owned(),
+                };
+                let cue = Cue {
                     event: "Theme".into(),
-                    sample,
+                    sample: selection.sample.clone(),
                     playback: Playback {
                         playback_rate: pcm.sample_rate,
                         pcm,
@@ -350,10 +376,9 @@ impl SoundBank {
                         effect_priority: EffectPriority::Normal,
                         effect_limit: None,
                     },
-                });
-            }
-        }
-        None
+                };
+                Some((selection, cue))
+            })
     }
 
     pub fn menu_theme(&mut self) -> Option<Cue> {

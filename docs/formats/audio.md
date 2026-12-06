@@ -183,8 +183,13 @@ Observed in the retail INIs and archives:
   lookup continues. The cache stores the first playable copy or a miss
   after all candidates fail (#482).
 - `thememd.ini` lists `BrainFreeze` as the first normal theme, with
-  `Sound=BrainFre`. Its stereo IMA WAV is in `THEMEMD.MIX`. The app loops
-  the first normal theme whose PCM decodes, skipping menu/loading themes.
+  `Sound=BrainFre`. Its stereo IMA WAV is in `THEMEMD.MIX`. The match starts
+  with the first playable normal theme. Pause Controls shows its theme ID and
+  lets the player select the next playable normal theme in list order (#697).
+  Selection wraps, skips undecodable samples and excludes Intro, Loading and
+  entries marked `Normal=no`. A single playable track keeps looping. An empty
+  list leaves the soundtrack controls hidden. Automatic advance remains open.
+  Menu music keeps its separate intro path.
 
 The mixer converts mono/stereo PCM to the output rate using linear
 interpolation. Music runs at 18 percent, voices/EVA at 80 percent and
@@ -447,8 +452,9 @@ without joining it on the app thread. Initial device absence follows the
 same retry path, retaining the sound bank and scene for later playback.
 
 Each replacement stream starts a fresh mixer at its newly queried sample
-rate. The current theme restarts from the beginning, mute and cumulative
-callback counters survive, and effects/speech from the outage expire.
+rate. The selected theme restarts from the beginning, mute and cumulative
+callback counters survive, and effects/speech from the outage expire. If the
+callback queue is full, the worker retries the latest theme selection.
 The app-to-worker and worker-to-callback queues each hold at most 64
 commands. Regression tests inject notices, disconnects and busy devices,
 check retry deadlines and permanent failures, and hold device discovery

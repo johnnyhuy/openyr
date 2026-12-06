@@ -1667,10 +1667,7 @@ impl ApplicationHandler for App {
                     s.sim.credits()
                 );
                 match yr_app::audio::AudioScene::live(&self.gamedir, &self.map_name, &s) {
-                    Ok(audio) => {
-                        audio.set_muted(self.menu.muted);
-                        self.audio = Some(audio);
-                    }
+                    Ok(audio) => self.set_match_audio(Some(audio)),
                     Err(e) => eprintln!("OpenYR: audio unavailable ({e}); continuing silently"),
                 }
                 self.session = Some(s);

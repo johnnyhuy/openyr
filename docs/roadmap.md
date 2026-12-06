@@ -763,6 +763,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Show and cycle playable normal themes in match Controls (#697).
+      An authored shared-mixer capture checks exact track cues, skipped
+      entries and unchanged match bytes (`docs/formats/audio.md`).
+- [ ] Advance to the next playable match track when playback ends (#697).
 - [x] Play the unit's configured creation sound when a factory rolls it out
       for either side. Unit-ready EVA stays local to the player (#675).
 - [x] Use the class creation sound when the produced type omits its own.

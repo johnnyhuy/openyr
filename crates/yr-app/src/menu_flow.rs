@@ -521,6 +521,13 @@ impl App {
                 self.camera.edge_armed = false;
                 self.write_preferences();
             }
+            Effect::NextTrack => {
+                if let (Some(audio), Some(session)) = (&mut self.audio, &self.session) {
+                    if audio.next_theme(session.sim.tick()) {
+                        self.menu.music_track = audio.theme_name().map(str::to_owned);
+                    }
+                }
+            }
             Effect::CancelLoad => {
                 if let Some(job) = &mut self.load_job {
                     job.cancel();
@@ -690,22 +697,20 @@ impl App {
                 self.announced = false;
                 if let Some(session) = &self.session {
                     self.animations.update(&session.sim);
-                    self.audio = None;
+                    let mut audio_scene = None;
                     if self.window.is_some() {
                         match yr_app::audio::AudioScene::live(
                             &self.gamedir,
                             &self.map_name,
                             session,
                         ) {
-                            Ok(audio) => {
-                                audio.set_muted(self.menu.muted);
-                                self.audio = Some(audio);
-                            }
+                            Ok(audio) => audio_scene = Some(audio),
                             Err(e) => {
                                 eprintln!("OpenYR: audio unavailable ({e}); continuing silently")
                             }
                         }
                     }
+                    self.set_match_audio(audio_scene);
                 }
                 self.center_match_view();
                 self.menu.set(Page::Closed);
@@ -766,6 +771,17 @@ impl App {
             Err(e) => self.menu.message(e, Page::Pause),
         }
     }
+    pub(super) fn set_match_audio(&mut self, audio: Option<yr_app::audio::AudioScene>) {
+        if let Some(audio) = &audio {
+            audio.set_muted(self.menu.muted);
+        }
+        self.menu.music_track = audio
+            .as_ref()
+            .and_then(yr_app::audio::AudioScene::theme_name)
+            .map(str::to_owned);
+        self.audio = audio;
+    }
+
     fn write_preferences(&mut self) {
         let Some(path) = &self.preferences_path else {
             return;

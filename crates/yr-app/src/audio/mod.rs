@@ -10,7 +10,7 @@ pub use output::LiveOutput;
 
 use crate::match_config::Side;
 use crate::session::{Outcome, Session};
-use bank::Cue;
+use bank::{Cue, MatchTheme};
 use mixer::{Bus, Mixer};
 use std::collections::BTreeMap;
 use std::io::{Seek, SeekFrom, Write};
@@ -71,6 +71,7 @@ enum Output {
 /// and dies in the same tick still resolves its weapon report and death sound.
 pub struct AudioScene {
     bank: SoundBank,
+    match_theme: Option<MatchTheme>,
     output: Output,
     entities: BTreeMap<u32, Entity>,
     cooldowns: BTreeMap<String, u64>,
@@ -109,10 +110,24 @@ impl AudioScene {
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
         scene.remember(session);
-        if let Some(theme) = scene.bank.theme() {
-            scene.emit(session.sim.tick(), theme);
-        }
+        scene.next_theme(session.sim.tick());
         Ok(scene)
+    }
+
+    pub fn theme_name(&self) -> Option<&str> {
+        self.match_theme.as_ref().map(|track| track.name.as_str())
+    }
+
+    pub fn next_theme(&mut self, tick: u64) -> bool {
+        let Some((track, cue)) = self.bank.theme_after(self.match_theme.as_ref()) else {
+            return false;
+        };
+        if self.emit(tick, cue) {
+            self.match_theme = Some(track);
+            true
+        } else {
+            false
+        }
     }
 
     /// Play the configured sound for an accepted menu button activation.
@@ -181,6 +196,7 @@ impl AudioScene {
         let fs = AssetFs::open(Path::new(dir)).map_err(|e| e.to_string())?;
         let scene = Self {
             bank: SoundBank::new(fs, map, side),
+            match_theme: None,
             output,
             entities: BTreeMap::new(),
             cooldowns: BTreeMap::new(),
@@ -223,13 +239,15 @@ impl AudioScene {
         }
     }
 
-    fn emit(&mut self, tick: u64, cue: Cue) {
+    fn emit(&mut self, tick: u64, cue: Cue) -> bool {
         match &mut self.output {
             Output::Live(output) => output.play(cue.playback),
             Output::Capture(recorder) => {
                 if let Err(e) = recorder.cue(tick, cue) {
                     self.error.get_or_insert(e.to_string());
+                    return false;
                 }
+                true
             }
         }
     }
