@@ -73,6 +73,63 @@ fn saved_list_keys_page_and_reveal_exact_confirmation_targets() {
 }
 
 #[test]
+fn saved_list_keyboard_selection_starts_on_the_visible_page() {
+    let temp = Scratch::new();
+    let path = |index| temp.0.join(format!("Match {index:02}.oyrsave"));
+    for index in 0..25 {
+        std::fs::write(path(index), [index]).unwrap();
+    }
+    for front in [true, false] {
+        for size in [(640, 480), (1280, 800)] {
+            for page in [Page::Load, Page::Delete] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.save_path = temp.0.join("active.oyrsave");
+                app.frame_size = size;
+                app.menu.front = front;
+                for code in [
+                    KeyCode::ArrowDown,
+                    KeyCode::ArrowUp,
+                    KeyCode::PageDown,
+                    KeyCode::PageUp,
+                ] {
+                    app.open_menu(page.clone());
+                    app.pointer_moved((f64::from(size.0) / 2.0, f64::from(size.1) / 2.0));
+                    app.pointer_wheel(MouseScrollDelta::LineDelta(0.0, -12.0));
+                    assert_eq!(app.menu.scroll, 12);
+                    assert!(app.menu.selected.is_none());
+                    let capture_case = code == KeyCode::ArrowDown;
+                    if capture_case {
+                        capture(&app, "wheel-page");
+                    }
+
+                    key(&mut app, code);
+                    let selected = app.menu.selected;
+                    let scroll = app.menu.scroll;
+                    if capture_case {
+                        capture(&app, "keyboard-selection");
+                    }
+                    key(&mut app, KeyCode::Enter);
+                    println!("{size:?} front={front} {page:?} {code:?}: scroll {scroll}, selected {selected:?}, confirmation {:?}", app.menu.page);
+                    assert_eq!((selected, scroll), (Some(12), 12));
+                    let expected = if page == Page::Load {
+                        Intent::Load(path(12))
+                    } else {
+                        Intent::Delete(path(12))
+                    };
+                    assert_eq!(app.menu.page, Page::Confirm(expected));
+                    key(&mut app, KeyCode::Escape);
+                    assert_eq!(app.menu.page, page);
+                    assert!(app.load_job.is_none() && app.pending.is_empty());
+                }
+            }
+        }
+    }
+    for index in 0..25 {
+        assert_eq!(std::fs::read(path(index)).unwrap(), [index]);
+    }
+}
+
+#[test]
 fn saved_list_keys_handle_short_empty_and_unselected_lists() {
     for count in [0usize, 1, 7, 10, 11] {
         for page in [Page::Load, Page::Delete] {

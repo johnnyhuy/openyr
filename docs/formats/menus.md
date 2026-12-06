@@ -409,8 +409,9 @@ saves or establish original-game or physical Mac/Retina behavior.
 Load and Delete lists support Page Up/Page Down by ten slots, matching their
 visible row count, and Home/End for the first/last slot (#270, #96, #97).
 The selection remains visible through the same scrolling helper as Up/Down.
-With no selection, the first arrow/page key selects the first slot; Home/End
-select their respective endpoints. Empty lists remain unselected and disabled.
+With no selection, the first arrow or page key selects the first visible slot
+(#679). Home and End select the full list's endpoints. Empty lists remain
+unselected and disabled.
 Native footer hints name the page/endpoint keys. Tab still navigates action
 buttons; Enter uses the selected file's exact path
 through the existing confirmation flow. Save name editing is unchanged.
