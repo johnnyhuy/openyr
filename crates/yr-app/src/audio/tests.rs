@@ -760,3 +760,93 @@ fn retail_building_damage_uses_the_type_sound_or_the_general_effect() {
     assert_eq!(effects[1][2], "BuildingMetalDamaged");
     assert!(effects[1][3].starts_with("bmetdam"));
 }
+
+#[test]
+fn retail_factory_rollout_plays_the_configured_creation_sound() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let gamedir = install.to_str().unwrap();
+    let map = dir.0.join("rollout.map");
+    let mut map_bytes = AssetFs::open(&install)
+        .unwrap()
+        .read_map("EB1.MMX")
+        .unwrap()
+        .into_owned();
+    map_bytes.extend_from_slice(
+        concat!(
+            "\n[GGI]\nCost=20\nCreateSound=SealCreated\n",
+            "[E1]\nCost=20\nCreateSound=KirovCreated\n",
+            "[MTNK]\nCost=20\nCreateSound=\n",
+        )
+        .as_bytes(),
+    );
+    std::fs::write(&map, map_bytes).unwrap();
+    let map = map.to_str().unwrap();
+    let options = StartOptions {
+        units: Some(2),
+        ..Default::default()
+    };
+    let mut session = crate::session::load_with_options(gamedir, map, 42, options).unwrap();
+    let mut audio = AudioScene::capture(gamedir, map, &session, dir.0.to_str().unwrap()).unwrap();
+    let slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "GGI")
+        .unwrap();
+    let order = session.produce(slot).unwrap();
+    session.step(&[order]);
+    let events = session.sim.drain_events();
+    audio.update(&session, &events);
+    if dir.1 {
+        snapshot::save(&session, &dir.0.join("queued.oyrsave")).unwrap();
+    }
+
+    // Stop after both enemy factories roll out their first unit.
+    let mut rollouts = BTreeMap::new();
+    while rollouts.len() < 3 {
+        session.step(&[]);
+        let events = session.sim.drain_events();
+        audio.update(&session, &events);
+        for event in events {
+            if let Event::Produced { id, kind } = event {
+                let owner = session
+                    .sim
+                    .units()
+                    .iter()
+                    .find(|u| u.id == id)
+                    .unwrap()
+                    .owner;
+                rollouts.insert(
+                    (owner, session.kinds[usize::from(kind)].clone()),
+                    session.sim.tick(),
+                );
+            }
+        }
+        assert!(session.sim.tick() < 120, "{rollouts:?}");
+    }
+    audio.finish().unwrap();
+    let local = rollouts[&(OWNER_PLAYER, "GGI".into())];
+    let enemy = rollouts[&(yr_sim::OWNER_ENEMY, "E1".into())];
+    assert!(rollouts.contains_key(&(yr_sim::OWNER_ENEMY, "MTNK".into())));
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let creation: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("Created\t"))
+        .collect();
+    assert_eq!(
+        creation,
+        [
+            format!("{local}\tEffect\tSealCreated\tiseasea"),
+            format!("{enemy}\tEffect\tKirovCreated\tvkirsea"),
+        ]
+    );
+    let ready: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("\tEVA_UnitReady\t"))
+        .collect();
+    assert_eq!(ready, [format!("{local}\tEva\tEVA_UnitReady\tceva062")]);
+    println!("Factory rollouts {rollouts:?}, creation cues {creation:?}, local EVA {ready:?}");
+}

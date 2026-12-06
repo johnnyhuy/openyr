@@ -154,6 +154,12 @@ Observed in the retail INIs and archives:
   the default second. 166 of the 819 registered retail sound events declare
   no volume, including `GrizzlyTankAttack`, `PlaceBuilding` and
   `PowerPlantDie`.
+- Eight retail unit types set `CreateSound` in `RULESMD.INI`, including
+  the SEAL (`GHOST`) and Kirov (`ZEP`). All eight events declare
+  `Type=Global` in `SOUNDMD.INI`. For example, `SealCreated` plays
+  `iseasea` and `KirovCreated` plays `vkirsea`. OpenYR submits the
+  configured effect when either factory owner rolls out the unit. Only
+  the player's own factory also triggers unit-ready EVA (#675).
 - `evamd.ini` maps event names directly to side-specific samples. The local
   player country selects `Allied` or `Russian` (the retail key for Soviet
   speech), including after disk save reconstruction (#398). Allied
