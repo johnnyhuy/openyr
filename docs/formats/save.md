@@ -92,7 +92,7 @@ hash `4601c68d2468f7dc`. The historical-state comparison is described in
 not distributed proof assets.
 
 The simulation snapshot starts with `OYRSIM\0\0` (8 bytes), then a
-little-endian u32 version (currently 4), then UTF-8 JSON of `Sim`.
+little-endian u32 version (4 without exploration, 5 with it), then UTF-8 JSON of `Sim`.
 Fixed-point values are raw i32 integers with 256 units per cell; rule
 decimals are raw i64 millionths. No floating point enters the payload.
 JSON's integer text preserves all bits of the u64 RNG and tick fields.
@@ -126,6 +126,16 @@ per-owner credits and paid queue progress; AI build choices, scout and
 attack clocks; id allocation, tick, RNG and queued output events.
 The terrain hash cache is omitted and recomputed. Events are preserved
 but, as before, do not participate in the authoritative state hash.
+
+Version 5 adds a bounded sight table and two pairs of packed terrain
+bitsets, one explored and one currently visible layer per player (#694).
+Both layers and the sight table participate in the state hash. Shape and
+padding checks use the validated terrain dimensions, and every visible cell
+must also be explored. Version 1 through 4 saves validate with their
+historical hash. On load into a sight-enabled session, they start tracking
+from the loaded positions. Earlier scouting history is unavailable in those
+files. The setup fingerprint excludes exploration, and sessions without
+configured sight retain the version 4 payload.
 
 The compatibility fingerprint is FNV-1a over the starting sim snapshot
 and the serialized sidebar definitions, kind table and prerequisite

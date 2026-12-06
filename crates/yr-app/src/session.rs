@@ -949,6 +949,22 @@ fn setup_profile(
     // A match without a starting yard may need one extra kind. Append it
     // after hashing the initial setup so existing saves keep their keys.
     let deployment = Deployment::load(rules, &mut kinds, player_side);
+    let sight: Vec<_> = kinds
+        .iter()
+        .map(|id| rules.techno(id).and_then(|ty| ty.sight))
+        .collect();
+    if sight.iter().any(Option::is_some) {
+        sim.enable_exploration(
+            sight
+                .into_iter()
+                .map(|n| {
+                    n.unwrap_or(0)
+                        .clamp(0, i64::from(yr_sim::exploration::MAX_SIGHT))
+                        as u8
+                })
+                .collect(),
+        );
+    }
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules);
     radar.reset(&sim, &kinds);
     let mut color_rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
