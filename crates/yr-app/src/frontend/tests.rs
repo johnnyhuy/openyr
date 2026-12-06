@@ -1228,3 +1228,85 @@ fn front_art_groups_survive_unrelated_shell_palette_failures() {
         );
     }
 }
+
+#[test]
+fn compact_skirmish_fields_show_complete_start_and_team_labels() {
+    use crate::{
+        menu::setup::Field,
+        sidebar::{text::Typeface, Canvas},
+    };
+
+    let art = Art::default();
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let mut starts = [None; 8];
+    starts[2] = Some((1, 1));
+    state.setup.set_starts(&starts);
+    let face = Typeface(None);
+    let gray = [128, 128, 128, 255];
+    for explicit in [false, true] {
+        if explicit {
+            state.setup.set(Field::Start(0), 3);
+            state.setup.set(Field::Team(0), 2);
+        }
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(
+            &mut frame,
+            800,
+            600,
+            &art,
+            Scene {
+                state: &state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        let name = if explicit { "explicit" } else { "default" };
+        if let Some(out) = std::env::var_os("OPENYR_COMPACT_LABEL_PROOF") {
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(
+                std::path::PathBuf::from(out).join(format!("{name}.png")),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+
+        for row in 0..2 {
+            let chosen = explicit && row == 0;
+            for (field, label) in [
+                (Field::Start(row), if chosen { "3" } else { "Auto" }),
+                (Field::Team(row), if chosen { "2" } else { "---" }),
+            ] {
+                let (x, y, w, _) = field.rect();
+                let width = face.width(label);
+                let label_x = if chosen { x + 4 } else { x + 2 };
+                let mut expected = vec![0; (width * 8 * 4) as usize];
+                Canvas {
+                    frame: &mut expected,
+                    width: width as u32,
+                    height: 8,
+                    face,
+                }
+                .text((0, 0), label, gray, 4);
+                let matches = (0..8).all(|row| {
+                    (0..width).all(|col| {
+                        let src = ((row * width + col) * 4) as usize;
+                        let at = (((y + 3 + row) * 800 + label_x + col) * 4) as usize;
+                        (expected[src..src + 4] == gray) == (frame[at..at + 4] == gray)
+                    })
+                });
+                println!("{name} {field:?} {label}: full glyph mask {matches}");
+                assert!(matches);
+                if !chosen {
+                    let arrow = (((y + 9) * 800 + x + w - 5) * 4) as usize;
+                    assert_eq!(frame[arrow..arrow + 4], gray, "{field:?} dropdown cue");
+                }
+            }
+        }
+    }
+}

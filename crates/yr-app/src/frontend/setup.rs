@@ -57,7 +57,13 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
                     [16, 16, 16, 255]
                 },
             );
-            let width = w - if name_field { 10 } else { 20 };
+            let compact_label =
+                matches!(field, Field::Start(_) | Field::Team(_)) && c.face.width(label) > w - 20;
+            let (label_x, width) = if compact_label {
+                (x + 2, w - 7)
+            } else {
+                (x + 4, w - if name_field { 10 } else { 20 })
+            };
             let editing = focused && name_field && !selected;
             let fitted = if editing {
                 c.face
@@ -67,13 +73,18 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
                 super::draw::fit(c.face, label, width)
             };
             c.text(
-                (x + 4, y + 3),
+                (label_x, y + 3),
                 &fitted,
                 if focused { YELLOW } else { GRAY },
                 if editing { 34 } else { 32 },
             );
             if player.is_some() && !name_field {
-                c.text((x + w - 10, y + 4), "v", GRAY, 1);
+                if compact_label {
+                    c.rect((x + w - 5, y + 9), (3, 1), GRAY);
+                    c.pixel(x + w - 4, y + 10, GRAY);
+                } else {
+                    c.text((x + w - 10, y + 4), "v", GRAY, 1);
+                }
             }
             if state.keyboard_focus && focused {
                 c.rect((x + 3, y + 23), (w - 6, 1), YELLOW);
