@@ -1,0 +1,17 @@
+Script started on 2026-12-06 16:34:50+00:00 [COMMAND="bash .tmp/run-live-proof.sh" <not executed on terminal>]
+
+xwininfo: Window id: 0x200002 "OpenYR: DEPLOY.MAP | $10000 | tick 54 | AI groups 0 | 0 selected | Ongoing"
+
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Relative upper-left X:  0
+  Relative upper-left Y:  0
+  Width: 1280
+  Height: 800
+  Depth: 24
+  Visual: 0x21
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+
+Script done on 2026-12-06 16:34:52+00:00 [COMMAND_EXIT_CODE="0"]

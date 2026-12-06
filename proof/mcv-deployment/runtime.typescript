@@ -1,0 +1,71 @@
+Script started on 2026-12-06 16:34:42+00:00 [COMMAND="bash .tmp/run-deploy-proof.sh" <not executed on terminal>]
+Verified: /workspace/openyr-core-20261206-1622/.tmp/proof-build-deploy/program
+Verified: /workspace/openyr-core-20261206-1622/.tmp/proof-build-deploy/program
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded .tmp/runtime-install/before-deploy.oyrsave at tick 29, hash 9475bd0707d9e764, Ongoing
+.tmp/runtime-mobile/frame-00029.png: Structures tab
+.tmp/runtime-mobile/frame-00029-defences.png: Defences tab
+.tmp/runtime-mobile/frame-00029-infantry.png: Infantry tab
+.tmp/runtime-mobile/frame-00029-vehicles.png: Vehicles tab
+AI: $0, queue 0, groups 0, scout false, hash 9475bd0707d9e764
+.tmp/runtime-mobile/frame-00029.png: tick 29 $10000 player 1 units / 0 buildings / enemy 0 units, 0 enemy buildings, power (0, 0), queue 0, Ongoing
+.tmp/runtime-mobile/audio.wav: stereo 44100 Hz, 0 ticks; cues in .tmp/runtime-mobile/audio-cues.tsv
+OpenYR: headless tick 29, hash 9475bd0707d9e764, Ongoing
+OpenYR: saved .tmp/mobile-round-trip.oyrsave at tick 29, hash 9475bd0707d9e764, Ongoing
+Verified: /workspace/openyr-core-20261206-1622/.tmp/proof-build-deploy/program
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded .tmp/runtime-install/after-deploy.oyrsave at tick 30, hash 0e027c348d14fb5e, Ongoing
+.tmp/runtime-yard/frame-00030.png: Structures tab
+.tmp/runtime-yard/frame-00030-defences.png: Defences tab
+.tmp/runtime-yard/frame-00030-infantry.png: Infantry tab
+.tmp/runtime-yard/frame-00030-vehicles.png: Vehicles tab
+AI: $0, queue 0, groups 0, scout false, hash 0e027c348d14fb5e
+.tmp/runtime-yard/frame-00030.png: tick 30 $10000 player 0 units / 1 buildings / enemy 0 units, 0 enemy buildings, power (0, 0), queue 0, Ongoing
+.tmp/runtime-yard/audio.wav: stereo 44100 Hz, 0 ticks; cues in .tmp/runtime-yard/audio-cues.tsv
+OpenYR: headless tick 30, hash 0e027c348d14fb5e, Ongoing
+OpenYR: saved .tmp/yard-round-trip.oyrsave at tick 30, hash 0e027c348d14fb5e, Ongoing
+Verified: /workspace/openyr-core-20261206-1622/.tmp/proof-build-deploy/program
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded .tmp/runtime-install/complete.oyrsave at tick 32, hash 1337a849db50b71f, Ongoing
+.tmp/runtime-power/frame-00032.png: Structures tab
+.tmp/runtime-power/frame-00032-defences.png: Defences tab
+.tmp/runtime-power/frame-00032-infantry.png: Infantry tab
+.tmp/runtime-power/frame-00032-vehicles.png: Vehicles tab
+AI: $0, queue 0, groups 0, scout false, hash 1337a849db50b71f
+.tmp/runtime-power/frame-00032.png: tick 32 $9900 player 0 units / 2 buildings / enemy 0 units, 0 enemy buildings, power (100, 0), queue 0, Ongoing
+.tmp/runtime-power/audio.wav: stereo 44100 Hz, 0 ticks; cues in .tmp/runtime-power/audio-cues.tsv
+OpenYR: headless tick 32, hash 1337a849db50b71f, Ongoing
+OpenYR: saved .tmp/power-round-trip.oyrsave at tick 32, hash 1337a849db50b71f, Ongoing
+Mobile, deployed-yard and powered-yard saves all round-trip byte-for-byte.
+
+Script done on 2026-12-06 16:34:43+00:00 [COMMAND_EXIT_CODE="0"]
