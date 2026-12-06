@@ -870,7 +870,15 @@ impl App {
                     .then_some(self.front_preview.as_ref())
                     .flatten()
             });
-            yr_app::loading::draw(frame, fw, fh, &self.loading_art, &self.menu, preview);
+            yr_app::loading::draw(
+                frame,
+                fw,
+                fh,
+                &self.loading_art,
+                &self.menu,
+                preview,
+                self.cursor,
+            );
             self.draw_menu_cursor(frame, (fw, fh));
             return;
         }

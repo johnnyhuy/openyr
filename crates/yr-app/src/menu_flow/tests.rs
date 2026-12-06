@@ -520,6 +520,79 @@ fn capture_recovery(app: &App, name: &str) {
 }
 
 #[test]
+fn battle_loading_cancel_shows_hover_and_press_until_pointer_leaves() {
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        for front in [true, false] {
+            let mut app = new_app(String::new(), "EB1.MMX".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = front;
+            app.menu.loading.battle = true;
+            app.menu.loading.name = "EB1.MMX".into();
+            app.menu.loading.map_name = "EB1.MMX".into();
+            let back = if front { Page::Skirmish } else { Page::Pause };
+            let (job, sender, _) = LoadJob::channel(back.clone());
+            app.load_job = Some(job);
+            app.open_menu(Page::Loading);
+
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let (x, y, w, h) = layout.button(0, Button::Back);
+            let point = |x, y| {
+                (
+                    layout.origin.0 + f64::from(x) * layout.scale,
+                    layout.origin.1 + f64::from(y) * layout.scale,
+                )
+            };
+            let inside = point(x + w - 8, y + h / 2);
+            let outside = point(x + w + 8, y + h / 2);
+            let render = |app: &App| {
+                let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+                app.compose(&mut frame, size.0, size.1);
+                frame
+            };
+            let capture = |app: &App, name| {
+                if front && size == (640, 480) {
+                    capture_recovery(app, name);
+                }
+            };
+
+            app.pointer_moved(outside);
+            let idle = render(&app);
+            capture(&app, "cancel-idle");
+            app.pointer_moved(inside);
+            let hover = render(&app);
+            capture(&app, "cancel-hover");
+            assert!(hover != idle, "hover must change the Cancel control");
+
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.menu.pressed, Some(Button::Back));
+            let pressed = render(&app);
+            capture(&app, "cancel-pressed");
+            assert!(
+                pressed != hover && pressed != idle,
+                "press must have its own cue"
+            );
+            app.pointer_moved(outside);
+            assert!(render(&app) == idle, "moving out must restore the idle cue");
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(app.menu.page, Page::Loading);
+            assert!(app.menu.pressed.is_none() && !app.load_job.as_ref().unwrap().cancelled);
+
+            app.pointer_moved(inside);
+            assert!(render(&app) == hover, "fresh hover after abandoned press");
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(app.menu.page, back);
+            assert!(app.load_job.as_ref().unwrap().cancelled);
+            sender.send(Err("cancelled fixture".into())).unwrap();
+            app.poll_menu_load();
+            assert_eq!(app.menu.page, back);
+            assert!(app.load_job.is_none());
+            println!("{size:?}, front={front}: hover and press differ, release outside preserves loading, fresh click returns to {back:?}");
+        }
+    }
+}
+
+#[test]
 fn preferences_are_bounded_and_errors_remain_recoverable() {
     let temp = Scratch::new();
     let path = temp.0.join("interface.json");

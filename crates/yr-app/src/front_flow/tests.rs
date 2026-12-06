@@ -1186,7 +1186,15 @@ fn unavailable_game_directory_discards_the_old_battle_catalog() {
         menu.loading.battle = true;
         menu.loading.map_name = "FIRST.MAP".into();
         let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
-        yr_app::loading::draw(&mut frame, WIN_W, WIN_H, &app.loading_art, &menu, None);
+        yr_app::loading::draw(
+            &mut frame,
+            WIN_W,
+            WIN_H,
+            &app.loading_art,
+            &menu,
+            None,
+            (-1.0, -1.0),
+        );
         frame.as_chunks::<4>().0.contains(&[248, 0, 0, 255])
     };
 

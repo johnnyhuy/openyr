@@ -1206,6 +1206,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep the player row readable with default loading art (#647, #96).
       Authored compositor checks cover the name, bar border, stage fill and
       supplied rules colors (`docs/formats/loading-screen.md`).
+- [x] Show hover and press feedback on battle loading Cancel (#666, #96,
+      #97). Shared compositor checks cover both loading surfaces at
+      three sizes, release outside and a fresh cancel click
+      (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.

@@ -120,6 +120,7 @@ pub fn draw(
     art: &Art,
     state: &State,
     preview: Option<&Preview>,
+    cursor: (f64, f64),
 ) {
     if (width as usize)
         .checked_mul(height as usize)
@@ -208,8 +209,24 @@ pub fn draw(
     if let Some(preview) = preview {
         picture(&mut canvas, preview);
     }
-    let (x, y, _, _) = layout.button(0, Button::Back);
-    text(&mut canvas, (x + 8, y + 5), 144, "Esc: Cancel", caption);
+    let (x, y, w, h) = layout.button(0, Button::Back);
+    let hovered = layout.hit(state, cursor) == Some(Button::Back);
+    if hovered {
+        let fill = if state.pressed == Some(Button::Back) {
+            [48, 76, 104, 255]
+        } else {
+            [24, 44, 64, 255]
+        };
+        canvas.rect((x, y), (w, h), fill);
+    }
+    let cancel_color = if hovered { WHITE } else { caption };
+    text(
+        &mut canvas,
+        (x + 8, y + 5),
+        w - 16,
+        "Esc: Cancel",
+        cancel_color,
+    );
     if state.keyboard_focus {
         canvas.rect((x + 8, y + 22), (100, 1), caption);
     }
