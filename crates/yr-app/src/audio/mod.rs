@@ -341,14 +341,23 @@ impl AudioScene {
                         }
                     }
                 }
-                Event::Produced { id, .. }
-                    if session
-                        .sim
-                        .units()
-                        .iter()
-                        .any(|u| u.id == id && u.owner == yr_sim::OWNER_PLAYER) =>
-                {
-                    self.event(tick, "EVA_UnitReady", Bus::Eva, 15)
+                Event::Produced { id, kind } => {
+                    let sound = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|kind| self.bank.rules.value(kind, "CreateSound"))
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned);
+                    if let Some(name) = sound {
+                        self.effect(tick, &name);
+                    }
+                    if self
+                        .entities
+                        .get(&id)
+                        .is_some_and(|e| e.owner == OWNER_PLAYER)
+                    {
+                        self.event(tick, "EVA_UnitReady", Bus::Eva, 15);
+                    }
                 }
                 Event::Ready { .. } => {
                     self.event(tick, "EVA_ConstructionComplete", Bus::Eva, 15);
