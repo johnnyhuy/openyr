@@ -765,6 +765,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       fidelity work (`docs/formats/audio.md`).
 - [x] Play the unit's configured creation sound when a factory rolls it out
       for either side. Unit-ready EVA stays local to the player (#675).
+- [x] Use the class creation sound when the produced type omits its own.
+      Map overrides can set a default or silence an individual type (#681).
 - [x] Warn the player when an ore miner takes damage (#668). Allied and Soviet
       miners trigger their faction's EVA line, including on a lethal hit.
 - [x] Play the building's damage sound when a hit leaves it at half health

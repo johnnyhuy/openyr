@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 use yr_assets::AssetFs;
+use yr_rules::TechnoKind;
 use yr_sim::{Command, Event, Factory, OWNER_PLAYER};
 
 const CAPTURE_RATE: u32 = 44100;
@@ -33,6 +34,25 @@ impl Entity {
             sound => sound,
         }
     }
+}
+
+fn creation_sound<'a>(
+    rules: &'a yr_formats::IniFile,
+    id: &str,
+    class: Option<TechnoKind>,
+) -> Option<&'a str> {
+    rules
+        .value(id, "CreateSound")
+        .or_else(|| {
+            let key = match class? {
+                TechnoKind::Infantry => "CreateInfantrySound",
+                TechnoKind::Vehicle => "CreateUnitSound",
+                TechnoKind::Aircraft => "CreateAircraftSound",
+                TechnoKind::Building => return None,
+            };
+            rules.value("AudioVisual", key)
+        })
+        .filter(|name| !name.is_empty())
 }
 
 /// Announce the first hit after four seconds without damage to this target group.
@@ -342,11 +362,14 @@ impl AudioScene {
                     }
                 }
                 Event::Produced { id, kind } => {
+                    let index = usize::from(kind);
                     let sound = session
                         .kinds
-                        .get(usize::from(kind))
-                        .and_then(|kind| self.bank.rules.value(kind, "CreateSound"))
-                        .filter(|name| !name.is_empty())
+                        .get(index)
+                        .and_then(|id| {
+                            let class = session.kind_classes.get(index).copied().flatten();
+                            creation_sound(&self.bank.rules, id, class)
+                        })
                         .map(str::to_owned);
                     if let Some(name) = sound {
                         self.effect(tick, &name);

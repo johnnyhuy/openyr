@@ -160,6 +160,10 @@ Observed in the retail INIs and archives:
   `iseasea` and `KirovCreated` plays `vkirsea`. OpenYR submits the
   configured effect when either factory owner rolls out the unit. Only
   the player's own factory also triggers unit-ready EVA (#675).
+  When a unit omits `CreateSound`, infantry inherit `CreateInfantrySound`,
+  vehicles inherit `CreateUnitSound` and aircraft inherit `CreateAircraftSound`
+  from `[AudioVisual]`. All three are empty in the stock install. Maps can supply them. An explicitly empty per-unit key keeps
+  that rollout silent (#681).
 - `evamd.ini` maps event names directly to side-specific samples. The local
   player country selects `Allied` or `Russian` (the retail key for Soviet
   speech), including after disk save reconstruction (#398). Allied
