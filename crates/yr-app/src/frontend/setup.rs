@@ -1,7 +1,7 @@
 use super::{Art, Preview};
 use crate::{
     menu::{
-        setup::{Field, Setup, THUMB_WIDTH},
+        setup::{Field, Setup},
         State,
     },
     sidebar::Canvas,
@@ -147,40 +147,12 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             YELLOW,
             40,
         );
-        bevel(c, 402, y - 2, 133, 26);
-        // The track reveals the page beneath it. The shared palette quantum
-        // matches the observed owner-drawn control's backing.
-        for py in y..y + 22 {
-            for px in 404..483 {
-                let at = ((py as u32 * c.width + px as u32) * 4) as usize;
-                for (channel, (mask, step)) in
-                    [(248, 8), (252, 4), (248, 8)].into_iter().enumerate()
-                {
-                    c.frame[at + channel] = (c.frame[at + channel] & mask).saturating_sub(step);
-                }
-            }
-        }
-        c.rect((483, y - 1), (1, 24), [160, 188, 192, 255]);
-        c.rect((484, y - 1), (1, 24), [104, 120, 128, 255]);
-        c.pixel(484, y + 22, [128, 156, 160, 255]);
-        c.pixel(483, y + 23, [128, 156, 160, 255]);
-        if let Some(image) = &art.setup_well {
-            c.image((485, y), image);
-        }
-        let thumb_x = state.setup.thumb_x(field);
-        if let Some(image) = &art.setup_thumb {
-            c.image((thumb_x, y), image);
-        } else {
-            let height = field.rect().3;
-            c.rect((thumb_x, y), (THUMB_WIDTH, height), GRAY);
-            bevel(c, thumb_x, y, THUMB_WIDTH, height);
-        }
-        let value = state.setup.value(field).to_string();
-        c.text(
-            (484 + (48 - c.face.width(&value)) / 2, y + 2),
-            &value,
-            YELLOW,
-            16,
+        super::options::slider(
+            c,
+            art,
+            (404, y, 79),
+            state.setup.thumb_x(field),
+            Some(state.setup.value(field)),
         );
         if state.keyboard_focus && state.setup.focus == Some(field) {
             c.rect((404, y + 21), (79, 1), YELLOW);
@@ -213,7 +185,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         c.rect((x, y + h - 1), (w, 1), [104, 120, 128, 255]);
     }
 }
-fn bevel(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, h: i32) {
+pub(super) fn bevel(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, h: i32) {
     let edge = [160, 188, 192, 255];
     let shadow = [104, 120, 128, 255];
     let corner = [128, 156, 160, 255];

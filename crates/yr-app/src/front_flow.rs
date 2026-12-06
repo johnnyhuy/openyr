@@ -61,7 +61,8 @@ impl App {
         self.audio = None;
         if self.window.is_some() {
             match yr_app::audio::AudioScene::front_live(&self.gamedir) {
-                Ok(audio) => {
+                Ok(mut audio) => {
+                    audio.set_volumes(self.menu.settings.volume);
                     audio.set_muted(self.menu.muted);
                     self.audio = Some(audio);
                 }

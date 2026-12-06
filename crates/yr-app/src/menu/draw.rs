@@ -111,6 +111,8 @@ pub fn draw(
         | Page::SinglePlayer
         | Page::Skirmish
         | Page::ChooseMap
+        | Page::Options
+        | Page::Keyboard
         | Page::Exit => ("", String::new()),
     };
     let title = fit(c.face, title, world - 48);
@@ -229,6 +231,12 @@ pub fn draw(
             | Button::ChooseMap
             | Button::UseMap
             | Button::GenerateMap
+            | Button::Keyboard
+            | Button::Tooltips
+            | Button::Slider(_)
+            | Button::NewKey
+            | Button::AssignKey
+            | Button::ResetKeys
             | Button::Folder => "",
             Button::Controls => art.label("GUI:GameControls", "Controls"),
             Button::Load => art.label("GUI:LoadGame", "Restore"),

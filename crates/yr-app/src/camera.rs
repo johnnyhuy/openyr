@@ -199,7 +199,10 @@ impl App {
         } else {
             (0.0, 0.0)
         };
-        self.view.pan(direction, elapsed);
+        self.view.pan(
+            direction,
+            elapsed.mul_f32((f32::from(self.menu.settings.scroll) + 1.0) / 4.0),
+        );
         self.bound_camera(size);
         self.follow_camera(size);
     }
