@@ -154,9 +154,10 @@ by #148; this public reference unblocks static measurements without an
 unsandboxed original-game run.
 
 The native cancel control occupies `(16,568,160,25)`. Its painted text and
-mouse target use the same 800x600 transform as the background. Escape and
-right-click keep the existing cancellation route. Front and pause loading use
-the same coordinates; there is no invisible shell-sidebar hit target.
+mouse target use the same 800x600 transform as the background. The shared
+hit test supplies hover and pressed highlights on front and pause loading
+screens (#666). Moving away clears the highlight, and releasing outside
+leaves the load active. Escape and right-click also cancel.
 
 Battle loading uses its own cursor cache for both drawing the pointer and
 deciding whether to hide the system pointer (#504). When that cache is empty,

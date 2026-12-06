@@ -74,7 +74,7 @@ fn loading_rejects_overflowing_pcx_flags_and_recovers_with_complete_art() {
     let state = state();
     for (width, height) in [(640, 480), (800, 600), (1280, 800)] {
         let mut frame = vec![0; (width * height * 4) as usize];
-        draw(&mut frame, width, height, &art, &state, None);
+        draw(&mut frame, width, height, &art, &state, None, (-1.0, -1.0));
         assert!(frame.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
         if let Some(out) = std::env::var_os("OPENYR_PCX_RUN_PROOF") {
             std::fs::create_dir_all(&out).unwrap();
@@ -111,7 +111,15 @@ fn specialty_title_stays_legible_without_matching_country_art() {
             ..Art::default()
         };
         let mut frame = vec![0; 800 * 600 * 4];
-        draw(&mut frame, 800, 600, &art, &state, Some(&tiny_preview()));
+        draw(
+            &mut frame,
+            800,
+            600,
+            &art,
+            &state,
+            Some(&tiny_preview()),
+            (-1.0, -1.0),
+        );
         if let Some(out) = std::env::var_os("OPENYR_LOADING_TITLE_PROOF") {
             std::fs::write(
                 std::path::PathBuf::from(out).join(format!("{name}.png")),
@@ -173,7 +181,15 @@ fn default_loading_art_keeps_player_name_and_progress_visible() {
     };
     let render = |name, art: &Art| {
         let mut frame = vec![0; 800 * 600 * 4];
-        draw(&mut frame, 800, 600, art, &state, Some(&tiny_preview()));
+        draw(
+            &mut frame,
+            800,
+            600,
+            art,
+            &state,
+            Some(&tiny_preview()),
+            (-1.0, -1.0),
+        );
         if let Some(out) = std::env::var_os("OPENYR_LOADING_PLAYER_PROOF") {
             std::fs::write(
                 std::path::PathBuf::from(out).join(format!("{name}.png")),
@@ -219,7 +235,15 @@ fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
     let state = state();
     let mut preview = tiny_preview();
     let mut frame = vec![0; 800 * 600 * 4];
-    draw(&mut frame, 800, 600, &art, &state, Some(&preview));
+    draw(
+        &mut frame,
+        800,
+        600,
+        &art,
+        &state,
+        Some(&preview),
+        (-1.0, -1.0),
+    );
     let pixel =
         |frame: &[u8], x: usize, y: usize| frame[(y * 800 + x) * 4..(y * 800 + x) * 4 + 4].to_vec();
     assert_eq!(pixel(&frame, 500, 408), [0, 0, 0, 255]);
@@ -236,7 +260,15 @@ fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
         preview.width = width;
         preview.height = height;
         preview.rgba = rgba;
-        draw(&mut frame, 800, 600, &art, &state, Some(&preview));
+        draw(
+            &mut frame,
+            800,
+            600,
+            &art,
+            &state,
+            Some(&preview),
+            (-1.0, -1.0),
+        );
         assert_eq!(pixel(&frame, 608, 450), [0, 0, 0, 255]);
     }
     assert!(decode_background(&[], &[0; 768]).is_none());
@@ -256,7 +288,7 @@ fn loading_cancel_hit_matches_the_visible_control_on_front_and_pause_surfaces() 
         state.front = front;
         for (width, height) in [(1, 1), (400, 300), (640, 480), (800, 600), (1280, 800)] {
             let mut frame = vec![17; (width * height * 4) as usize];
-            draw(&mut frame, width, height, &art, &state, None);
+            draw(&mut frame, width, height, &art, &state, None, (-1.0, -1.0));
             assert!(frame.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
             let layout = Layout::for_state(&state, width, height);
             let (x, y, w, h) = layout.button(0, Button::Back);
@@ -270,9 +302,9 @@ fn loading_cancel_hit_matches_the_visible_control_on_front_and_pause_surfaces() 
         }
     }
     let mut invalid = [23; 3];
-    draw(&mut invalid, 800, 600, &art, &state, None);
+    draw(&mut invalid, 800, 600, &art, &state, None, (-1.0, -1.0));
     assert_eq!(invalid, [23; 3]);
-    draw(&mut [], 0, 0, &art, &state, None);
+    draw(&mut [], 0, 0, &art, &state, None, (-1.0, -1.0));
 }
 
 #[test]
@@ -298,7 +330,15 @@ fn retail_loading_preserves_the_stock_country_map_and_uses_the_selected_preview(
         let mut frame = vec![0; 800 * 600 * 4];
         for stage in [LoadStage::Session, LoadStage::Terrain, LoadStage::Artwork] {
             state.loading.stage = stage;
-            draw(&mut frame, 800, 600, &art, &state, Some(&preview));
+            draw(
+                &mut frame,
+                800,
+                600,
+                &art,
+                &state,
+                Some(&preview),
+                (-1.0, -1.0),
+            );
             // Independent receipt: raw 802-byte SHP rows, source MPLSU.PAL,
             // RGB565 output. This is a source-art check, not original runtime parity.
             let country = hash(&frame, (450, 32, 316, 268));
@@ -378,7 +418,7 @@ fn retail_country_choices_preserve_each_source_map_and_selected_bar_color() {
         let palette = fs.read(pal).unwrap();
         assert_eq!(bytes.len(), 481232);
         let mut frame = vec![0; 800 * 600 * 4];
-        draw(&mut frame, 800, 600, &art, &state, None);
+        draw(&mut frame, 800, 600, &art, &state, None, (-1.0, -1.0));
         // Independent compression-2 row traversal, without the SHP decoder.
         for y in 32..300usize {
             let row = &bytes[32 + y * 802..32 + (y + 1) * 802];
@@ -435,7 +475,7 @@ fn unresolved_saved_identity_does_not_show_the_previous_country_or_names() {
     let mut state = state();
     state.loading.map_name.clear();
     let mut frame = vec![0; 800 * 600 * 4];
-    draw(&mut frame, 800, 600, &art, &state, None);
+    draw(&mut frame, 800, 600, &art, &state, None, (-1.0, -1.0));
     assert_eq!(
         &frame[(90 * 800 + 24) * 4..(90 * 800 + 24) * 4 + 4],
         &[0, 8, 24, 255]
