@@ -797,6 +797,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       paused and WAV captures advance at the frame boundary. Authored tracks
       cover selection order, wraparound and unchanged match bytes
       (`docs/formats/audio.md`).
+- [x] Play the MCV's configured deployment sound once when its yard is placed.
+      Sidebar placements use the building placement sound (#707).
 - [x] Play the unit's configured creation sound when a factory rolls it out
       for either side. Unit-ready EVA stays local to the player (#675).
 - [x] Use the class creation sound when the produced type omits its own.

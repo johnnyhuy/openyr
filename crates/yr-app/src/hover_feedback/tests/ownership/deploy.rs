@@ -35,6 +35,9 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
                 country.id(),
             )
             .unwrap();
+            if id == vehicle {
+                rules.push_str("DeploySound=Place\n");
+            }
             if id == yard {
                 rules.push_str("Factory=BuildingType\nConstructionYard=yes\nStrength=800\n");
             }
@@ -58,10 +61,30 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             };
             fs::write(dir.0.join(format!("{id}.SHP")), body).unwrap();
         }
+        let deploy_sound = if country == Country::America {
+            "Unpack"
+        } else {
+            ""
+        };
+        writeln!(rules, "[AudioVisual]\nBuildingSlam=Place").unwrap();
+        fs::write(
+            dir.0.join("SOUNDMD.INI"),
+            "[Unpack]\nSounds=unpack\n[Place]\nSounds=place\n",
+        )
+        .unwrap();
+        for (sample, level) in [("unpack", 8000), ("place", -8000)] {
+            let wave = yr_formats::audio::encode_wav(&yr_formats::audio::Pcm {
+                sample_rate: 22050,
+                channels: 1,
+                samples: vec![level; 256],
+            })
+            .unwrap();
+            fs::write(dir.0.join(format!("{sample}.wav")), wave).unwrap();
+        }
         fs::write(dir.0.join("ARTMD.INI"), art).unwrap();
         fs::write(
             dir.0.join(MAP),
-            map(&format!("[Units]\n0=FixtureHouse,{vehicle},128,20,20,0\n")),
+            map(&format!("[Units]\n0=FixtureHouse,{vehicle},128,20,20,0\n[{vehicle}]\nDeploySound={deploy_sound}\n")),
         )
         .unwrap();
         let rules_path = dir.0.join("RULESMD.INI");
@@ -104,6 +127,10 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
         );
         app.map = Some(yr_render::render_map_background(root, MAP, 1).unwrap());
         app.sprites = load_sprites(root, MAP);
+        app.audio = Some(
+            yr_app::audio::AudioScene::capture(root, MAP, app.session.as_ref().unwrap(), root)
+                .unwrap(),
+        );
         app.selected.insert(id);
         point_cell(&mut app, (21.5, 21.5), SIZE);
 
@@ -217,6 +244,23 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             fs::read(dir.0.join("complete.oyrsave")).unwrap()
         );
         capture(&mut app, proof.as_deref(), country, "power");
+        app.audio.take().unwrap().finish().unwrap();
+        let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        let effects: Vec<_> = log
+            .lines()
+            .skip(1)
+            .map(|row| row.split_once('\t').unwrap().1)
+            .collect();
+        let mut expected = Vec::new();
+        for _ in 0..2 {
+            if !deploy_sound.is_empty() {
+                expected.push("Effect\tUnpack\tunpack");
+            }
+            expected.push("Effect\tPlace\tplace");
+        }
+        expected.push("Effect\tPlace\tplace");
+        assert_eq!(effects, expected, "{vehicle}: {log}");
+        println!("{vehicle} cue log:\n{log}");
         println!("{vehicle} stayed mobile at the blocked edge, deployed one owned {yard} at (20,20), and built {power}. Pre-deploy and post-deploy restores matched exact save bytes.");
         if let Some(out) = std::env::var_os("OPENYR_DEPLOY_RUNTIME_FIXTURE")
             .filter(|_| country == Country::America)

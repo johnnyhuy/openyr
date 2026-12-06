@@ -37,6 +37,12 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
         .unwrap()
         .to_owned();
     assert_eq!(button, "MenuClick");
+    for vehicle in ["AMCV", "SMCV"] {
+        assert_eq!(
+            bank.rules.value(vehicle, "DeploySound"),
+            Some("PlaceBuilding")
+        );
+    }
     let click = bank.cue(&button, Bus::Effect).unwrap();
     assert_eq!(click.sample, "umenucl1");
     assert_eq!(click.playback.gain, 0.6);
@@ -247,10 +253,12 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
             Event::Placed {
                 id: first.id,
                 kind: first.kind,
+                deployed_from: None,
             },
             Event::Placed {
                 id: second.id,
                 kind: second.kind,
+                deployed_from: None,
             },
             Event::RepairCompleted { id: first.id },
             Event::RepairCompleted { id: second.id },

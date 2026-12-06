@@ -426,7 +426,18 @@ impl AudioScene {
                 Event::Ready { .. } => {
                     self.event(tick, "EVA_ConstructionComplete", Bus::Eva, 15);
                 }
-                Event::Placed { .. } => self.audio_visual_effect(tick, "BuildingSlam"),
+                Event::Placed { deployed_from, .. } => {
+                    let sound = match deployed_from {
+                        Some(kind) => session
+                            .kinds
+                            .get(usize::from(kind))
+                            .and_then(|id| self.bank.rules.value(id, "DeploySound")),
+                        None => self.bank.rules.value("AudioVisual", "BuildingSlam"),
+                    };
+                    if let Some(name) = sound.filter(|name| !name.is_empty()).map(str::to_owned) {
+                        self.effect(tick, &name);
+                    }
+                }
                 Event::Died { id } => {
                     let sound = self
                         .entities
