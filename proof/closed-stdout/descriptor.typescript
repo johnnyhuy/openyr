@@ -1,7 +1,0 @@
-Script started on 2026-12-06 22:26:05+00:00 [COMMAND="python3 .tmp/check-closed-stdout.py probe" <not executed on terminal>]
-Verified: /workspace/openyr-core-20261206-2222/.tmp/proof-build-closed-stdout/program
-Normal scan reported the parser error and wrote 278 bytes.
-An unrelated child held the only reader. The scan reached the reported parser error.
-The same scan exited 0 with empty stderr after the only reader was closed.
-
-Script done on 2026-12-06 22:26:06+00:00 [COMMAND_EXIT_CODE="0"]
