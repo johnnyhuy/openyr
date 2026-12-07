@@ -242,6 +242,7 @@ fn retail_service_hover_previews_match_clicks_without_changing_saves() {
         .find(|b| b.owner == yr_sim::OWNER_ENEMY)
         .unwrap()
         .id;
+    scout_contacts_for_fixture(app.session.as_mut().unwrap(), &[enemy]);
     let full = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     // Damage the plant through the public validated snapshot format.
     let sim = &mut app.session.as_mut().unwrap().sim;
@@ -306,7 +307,7 @@ fn retail_service_hover_previews_match_clicks_without_changing_saves() {
                 app.service_mode = ServiceMode::Repair;
                 proof(&mut app, size, "service-repair");
             }
-            // Enemy buildings are never serviceable.
+            // A visible enemy building shows a blocked preview in both modes.
             point_at(&mut app, enemy, size);
             for mode in [ServiceMode::Repair, ServiceMode::Sell] {
                 app.service_mode = mode;
