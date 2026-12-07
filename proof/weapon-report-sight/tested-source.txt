@@ -1,0 +1,4 @@
+Tested source 11cf248b1b523e8f2a62f83fe35a2099b76b3906
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+892 passed, 0 failed, 4 ignored
+test hover_feedback::tests::ownership::weapon_audio::weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units ... ok

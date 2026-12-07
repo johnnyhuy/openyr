@@ -1,0 +1,5 @@
+Wide sight recorded 8 reports. Restricted sight recorded 4.
+OpenYR: headless tick 12, hash 04c225cde52cee50, Ongoing
+OpenYR: headless tick 12, hash 8856c05961541dd0, Ongoing
+The preceding isolated build recorded eight reports in each fixture.
+Each tick-12 simulation hash matches its pre-fix control.
