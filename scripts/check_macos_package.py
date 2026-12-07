@@ -72,20 +72,70 @@ def main() -> None:
             metadata.get("CFBundleExecutable") == launcher.name and os.access(launcher, os.X_OK),
             "The bundle launcher is missing or cannot run.",
         )
-        actual_arch = subprocess.check_output(["lipo", "-archs", binary], text=True).strip()
-        require(actual_arch == architecture, f"Expected architecture {architecture}, found {actual_arch}.")
+        for executable in (binary, launcher):
+            actual_arch = subprocess.check_output(["lipo", "-archs", executable], text=True).strip()
+            require(
+                actual_arch == architecture,
+                f"Expected {architecture} for {executable.name}, found {actual_arch}.",
+            )
         subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose", app], check=True)
         print(f"Verified the signature, version {version} and architecture {architecture}.", flush=True)
 
-        help_output = subprocess.check_output(
-            [binary, "--help"],
-            cwd=root,
-            env=os.environ | {"OPENYR_GAMEDIR": str(root / "missing-game-data")},
-            text=True,
-        )
+        env = os.environ | {"OPENYR_GAMEDIR": str(root / "missing-game-data")}
+        help_output = subprocess.check_output([binary, "--help"], cwd=root, env=env, text=True)
         require(help_output.startswith("openyr "), "The extracted engine did not print its usage.")
         print("Extracted engine help ran from outside the checkout with no game data.")
         print(help_output.splitlines()[0])
+
+        home = root / "Launcher home"
+        log_dir = home / "Library/Logs/OpenYR"
+        log_dir.mkdir(parents=True)
+        old_log = "Earlier launch\n"
+        (log_dir / "openyr.log").write_text(old_log)
+        launch = subprocess.run(
+            [launcher, "--help"],
+            cwd=root,
+            env=env | {"HOME": str(home)},
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        require(not launch.stdout and not launch.stderr, "The launcher did not redirect output.")
+        require(
+            (log_dir / "openyr.log").read_text() == help_output,
+            "The launch log differs from engine help.",
+        )
+        require(
+            (log_dir / "previous.log").read_text() == old_log,
+            "The launcher did not rotate the previous log.",
+        )
+        print("Verified launcher argument forwarding, output redirection and log rotation.")
+
+        bad_args = [str(root / "Missing game"), "--invalid-option"]
+        engine_error = subprocess.run([binary, *bad_args], cwd=root, env=env, text=True, capture_output=True)
+        launch_error = subprocess.run(
+            [launcher, *bad_args], cwd=root, env=env | {"HOME": str(home)}, text=True, capture_output=True
+        )
+        require(
+            engine_error.returncode == launch_error.returncode == 1 and bool(engine_error.stderr),
+            "The launcher did not preserve the engine's failure exit status.",
+        )
+        require(
+            not launch_error.stderr and (log_dir / "openyr.log").read_text() == engine_error.stderr,
+            "The launcher did not log the engine's error.",
+        )
+        print("Verified launcher error logging and engine exit status.")
+
+        blocked_home = root / "Blocked home"
+        blocked_home.touch()
+        fallback_output = subprocess.check_output(
+            [launcher, "--help"],
+            cwd=root,
+            env=env | {"HOME": str(blocked_home)},
+            text=True,
+        )
+        require(fallback_output == help_output, "The launcher did not fall back to inherited output.")
+        print("Verified launcher fallback when the log directory is unavailable.")
 
 
 if __name__ == "__main__":

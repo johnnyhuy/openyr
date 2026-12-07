@@ -952,6 +952,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Smoke-test the extracted macOS ZIP in CI (#685). Check the signature,
       bundle contents, version, architecture and standalone `--help` without
       game data (`docs/macos-app.md`).
+- [x] Use a Mach-O Finder launcher in the macOS bundle (#685). Check argument
+      forwarding, launch log rotation and fallback from the extracted ZIP
+      (`docs/macos-app.md`).
 - [ ] Sign, notarise and verify a downloadable macOS build in Finder (#685).
       Publish it with the game-data setup steps and corresponding source.
 - [x] Preserve occupied files when remembering the game-data folder (#362,
