@@ -97,7 +97,7 @@ mod raster_bounds;
 /// Render `map_name` (a loose file in the game dir, or a path) at
 /// downscale `scale` (1, 2 or 4).
 pub fn render_map(gamedir: &str, map_name: &str, scale: u32) -> Result<RenderedMap, String> {
-    render_map_layers(gamedir, map_name, scale, true)
+    render_map_with_cancel(gamedir, map_name, scale, MapLayers::Full, &|| false)
 }
 
 /// Match background. Reconstructable buildings and map units are drawn live
@@ -108,21 +108,47 @@ pub fn render_map_background(
     map_name: &str,
     scale: u32,
 ) -> Result<RenderedMap, String> {
-    render_map_layers(gamedir, map_name, scale, false)
+    render_map_with_cancel(
+        gamedir,
+        map_name,
+        scale,
+        MapLayers::MatchBackground,
+        &|| false,
+    )
 }
 
-fn render_map_layers(
+pub enum MapLayers {
+    Full,
+    MatchBackground,
+}
+
+fn check_render_cancel(cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    if cancelled() {
+        Err("Map rendering cancelled".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Render the selected map layers and stop at the next rendering checkpoint
+/// when the caller cancels. Cancellation never returns a partial raster.
+pub fn render_map_with_cancel(
     gamedir: &str,
     map_name: &str,
     scale: u32,
-    include_map_objects: bool,
+    layers: MapLayers,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<RenderedMap, String> {
     if !matches!(scale, 1 | 2 | 4) {
         return Err("scale must be 1, 2 or 4".into());
     }
+    check_render_cancel(cancelled)?;
+    let include_map_objects = matches!(layers, MapLayers::Full);
     let mut vfs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
+    check_render_cancel(cancelled)?;
     let raw = vfs.read_map(map_name)?;
     let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
+    check_render_cancel(cancelled)?;
     let theater = Theater::from_map_name(&map.theater)
         .ok_or_else(|| format!("unknown theater {}", map.theater))?;
     vfs.set_theater(theater);
@@ -157,6 +183,7 @@ fn render_map_layers(
     let art_ini = vfs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;
     let rules = Rules::load(&rules_ini, &art_ini);
     let infantry = sprites::load_infantry_sequences(&vfs, &rules, &art_ini);
+    check_render_cancel(cancelled)?;
     let live_units = if include_map_objects {
         Default::default()
     } else {
@@ -167,6 +194,7 @@ fn render_map_layers(
     // Load every template the map references (clear cells use tile 0).
     let mut tmps: HashMap<u32, Option<TmpFile>> = HashMap::new();
     for t in &map.tiles {
+        check_render_cancel(cancelled)?;
         let id = t.tile.unwrap_or(0);
         tmps.entry(id).or_insert_with(|| {
             let name = index.file_for(id)?;
@@ -190,6 +218,7 @@ fn render_map_layers(
         y1 = y1.max(by);
     };
     for t in &map.tiles {
+        check_render_cancel(cancelled)?;
         let Some(Some(tmp)) = tmps.get(&t.tile.unwrap_or(0)) else {
             continue;
         };
@@ -208,6 +237,7 @@ fn render_map_layers(
             grow(ox, oy, ox + i64::from(e.width), oy + i64::from(e.height));
         }
     }
+    check_render_cancel(cancelled)?;
     let layout = raster_bounds::Layout::from_bounds(x0, y0, x1, y1)?;
     let (x0, y0, w, h) = (
         layout.origin_x,
@@ -231,13 +261,18 @@ fn render_map_layers(
     } else {
         None
     };
+    check_render_cancel(cancelled)?;
     let mut rgba = vec![0u8; layout.bytes];
-    for px in rgba.as_chunks_mut::<4>().0 {
-        px[3] = 255;
+    for row in rgba.chunks_exact_mut(w * 4) {
+        check_render_cancel(cancelled)?;
+        for px in row.as_chunks_mut::<4>().0 {
+            px[3] = 255;
+        }
     }
     let mut sorted: Vec<_> = map.tiles.iter().collect();
     sorted.sort_by_key(|t| (u32::from(t.x) + u32::from(t.y), t.x));
     for t in sorted {
+        check_render_cancel(cancelled)?;
         let Some(Some(tmp)) = tmps.get(&t.tile.unwrap_or(0)) else {
             continue;
         };
@@ -279,6 +314,9 @@ fn render_map_layers(
             let (ox, oy) = raster_bounds::extra_origin(i64::from(cx), i64::from(cy), tile, e);
             let (ox, oy) = (ox - i64::from(x0), oy - i64::from(y0));
             for (p, &index) in e.pixels.iter().enumerate() {
+                if p.is_multiple_of(4096) {
+                    check_render_cancel(cancelled)?;
+                }
                 put(
                     ox + (p % e.width as usize) as i64,
                     oy + (p / e.width as usize) as i64,
@@ -338,6 +376,9 @@ fn render_map_layers(
         });
     };
     for (i, &o) in map.overlay.iter().enumerate() {
+        if i.is_multiple_of(512) {
+            check_render_cancel(cancelled)?;
+        }
         if o == yr_formats::map::NO_OVERLAY {
             continue;
         }
@@ -364,6 +405,7 @@ fn render_map_layers(
         }
     }
     for (x, y, kind) in &map.terrain {
+        check_render_cancel(cancelled)?;
         let (image, theater_art, _) = art_image(&art_ini, kind);
         let file = art_file(&image, theater_art, theater);
         if load_shp(&vfs, &file, &mut shps) {
@@ -488,12 +530,14 @@ fn render_map_layers(
         .chain(map.infantry.iter().filter(include_unit))
         .chain(map.aircraft.iter().filter(include_unit))
     {
+        check_render_cancel(cancelled)?;
         object(&mut jobs, obj, &mut shps, &vfs);
     }
     let drawn_jobs = jobs.iter().filter(|j| j.file.is_some()).count();
     let voxel_light = voxels::light_table(&vfs);
     jobs.sort_by_key(|j| j.key);
     for job in &jobs {
+        check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
         if let Some(color) = job.marker {
             // Filled 60x30 diamond centred on the cell.
@@ -560,6 +604,9 @@ fn render_map_layers(
                 if let Ok(shadow) = shp.decode_frame_canvas(shadow_frame) {
                     let (ox, oy) = (cx - shp.width as i32 / 2, cy - shp.height as i32 / 2);
                     for (p, &index) in shadow.iter().enumerate() {
+                        if p.is_multiple_of(4096) {
+                            check_render_cancel(cancelled)?;
+                        }
                         if index == 0 {
                             continue;
                         }
@@ -586,6 +633,9 @@ fn render_map_layers(
         };
         let (ox, oy) = (cx - shp.width as i32 / 2, cy - shp.height as i32 / 2);
         for (p, &index) in canvas.iter().enumerate() {
+            if p.is_multiple_of(4096) {
+                check_render_cancel(cancelled)?;
+            }
             if index == 0 {
                 continue;
             }
@@ -601,11 +651,13 @@ fn render_map_layers(
     }
 
     // Optional nearest-neighbour downscale for eyeball-sized output.
+    check_render_cancel(cancelled)?;
     let rgba = if stride == 1 {
         rgba
     } else {
         let mut out = vec![0u8; raster_bounds::rgba_len(ow, oh)?];
         for y in 0..oh {
+            check_render_cancel(cancelled)?;
             for x in 0..ow {
                 let src = ((y * stride) * w + x * stride) * 4;
                 out[(y * ow + x) * 4..(y * ow + x) * 4 + 4].copy_from_slice(&rgba[src..src + 4]);
@@ -613,6 +665,7 @@ fn render_map_layers(
         }
         out
     };
+    check_render_cancel(cancelled)?;
     Ok(RenderedMap {
         width: ow as u32,
         height: oh as u32,

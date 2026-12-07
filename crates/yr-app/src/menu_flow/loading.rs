@@ -148,7 +148,7 @@ impl App {
         let spawned = std::thread::Builder::new()
             .name("openyr-menu-load".into())
             .spawn(move || {
-                let result = request.prepare(&progress, &stop);
+                let result = request.prepare(&progress, &|| stop.load(Ordering::Relaxed));
                 let _ = sender.send(result);
             });
         match spawned {
@@ -165,10 +165,10 @@ impl LoadRequest {
     fn prepare(
         self,
         progress: &mpsc::Sender<LoadProgress>,
-        stop: &AtomicBool,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Prepared, String> {
         let report = |stage, map_name: &str, config: &yr_app::match_config::MatchConfig| {
-            if stop.load(Ordering::Relaxed) {
+            if cancelled() {
                 return Err("Loading cancelled".to_string());
             }
             let _ = progress.send(LoadProgress::Status(LoadStatus {
@@ -183,8 +183,13 @@ impl LoadRequest {
         match self.kind {
             LoadKind::Preview => {
                 report(LoadStage::Preview, &self.map, &self.config)?;
-                yr_app::frontend::load_preview(&self.directory, &self.map, self.scale)
-                    .map(Prepared::Preview)
+                yr_app::frontend::load_preview_with_cancel(
+                    &self.directory,
+                    &self.map,
+                    self.scale,
+                    cancelled,
+                )
+                .map(Prepared::Preview)
             }
             LoadKind::Match(path) => {
                 report(LoadStage::Session, &self.status.map_name, &self.config)?;
@@ -207,13 +212,22 @@ impl LoadRequest {
                     ),
                 };
                 report(LoadStage::Terrain, &map_name, &session.match_config)?;
-                if let Ok(preview) =
-                    yr_app::frontend::load_preview(&self.directory, &map_name, self.scale)
-                {
+                if let Ok(preview) = yr_app::frontend::load_preview_with_cancel(
+                    &self.directory,
+                    &map_name,
+                    self.scale,
+                    cancelled,
+                ) {
                     let _ = progress.send(LoadProgress::Preview(Box::new(preview)));
                 }
                 report(LoadStage::Terrain, &map_name, &session.match_config)?;
-                let map = yr_render::render_map_background(&self.directory, &map_name, self.scale)?;
+                let map = yr_render::render_map_with_cancel(
+                    &self.directory,
+                    &map_name,
+                    self.scale,
+                    yr_render::MapLayers::MatchBackground,
+                    cancelled,
+                )?;
                 report(LoadStage::Artwork, &map_name, &session.match_config)?;
                 let sprites = load_sprites(&self.directory, &map_name).map(Box::new);
                 Ok(Prepared::Match {
@@ -435,3 +449,6 @@ mod tests {
         assert_eq!(app.map_name, "EB1.MMX");
     }
 }
+
+#[cfg(test)]
+mod render_cancel_tests;

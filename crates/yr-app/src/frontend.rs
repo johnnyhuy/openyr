@@ -24,9 +24,27 @@ pub struct Preview {
     pub local_rect: (i32, i32, i32, i32),
 }
 pub fn load_preview(directory: &str, map_name: &str, scale: u32) -> Result<Preview, String> {
+    load_preview_with_cancel(directory, map_name, scale, &|| false)
+}
+
+pub fn load_preview_with_cancel(
+    directory: &str,
+    map_name: &str,
+    scale: u32,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Preview, String> {
+    let check_cancel = || {
+        if cancelled() {
+            Err("Preview loading cancelled".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    check_cancel()?;
     let (image, starts, map_rect, local_rect, setup) = {
         let fs =
             yr_assets::AssetFs::open(std::path::Path::new(directory)).map_err(|e| e.to_string())?;
+        check_cancel()?;
         let bytes = fs.read_map(map_name)?;
         let map = yr_formats::MapFile::parse(&String::from_utf8_lossy(&bytes))
             .map_err(|e| e.to_string())?;
@@ -40,6 +58,7 @@ pub fn load_preview(directory: &str, map_name: &str, scale: u32) -> Result<Previ
             crate::menu::setup::Profile::from_ini(&rules),
         )
     };
+    check_cancel()?;
     let thumbnail_error = match image {
         Ok(Some(image)) => {
             return Ok(Preview {
@@ -62,7 +81,14 @@ pub fn load_preview(directory: &str, map_name: &str, scale: u32) -> Result<Previ
         Ok(None) => None,
         Err(error) => Some(error),
     };
-    let map = yr_render::render_map(directory, map_name, scale).map_err(|error| {
+    let map = yr_render::render_map_with_cancel(
+        directory,
+        map_name,
+        scale,
+        yr_render::MapLayers::Full,
+        cancelled,
+    )
+    .map_err(|error| {
         if let Some(thumbnail_error) = thumbnail_error {
             format!("Could not render terrain: {error}. Invalid map thumbnail ({thumbnail_error})")
         } else {
