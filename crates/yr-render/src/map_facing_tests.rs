@@ -391,3 +391,76 @@ fn vehicle_light_table_recolours_static_and_live_bodies() {
     fs::write(dir.0.join("VOXELS.VPL"), &vpl[..800]).unwrap();
     assert_eq!(render_map(root, "TEST.MAP", 1).unwrap().rgba, baseline.rgba);
 }
+
+#[test]
+fn baked_voxel_keeps_its_coverage_over_scenery() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    fs::write(
+        dir.0.join("RULESMD.INI"),
+        "[BuildingTypes]\n0=VEH\n[VEH]\nStrength=100\n",
+    )
+    .unwrap();
+    let (w, h) = (40u16, 20u16);
+    let mut tree = Vec::new();
+    for v in [0u16, w, h, 1, 0, 0, w, h] {
+        tree.extend(v.to_le_bytes());
+    }
+    tree.extend(1u32.to_le_bytes());
+    tree.extend([0; 8]);
+    tree.extend(32u32.to_le_bytes());
+    tree.extend(vec![48u8; usize::from(w) * usize::from(h)]);
+    fs::write(dir.0.join("TREE.SHP"), tree).unwrap();
+    let scenery = "[Terrain]\n20020=TREE\n";
+    let building = "[Structures]\n0=Neutral,VEH,256,20,20,0\n";
+    for (name, objects) in [
+        ("GROUND.MAP", String::new()),
+        ("TREE.MAP", scenery.to_string()),
+        ("VOXEL.MAP", building.to_string()),
+        ("BOTH.MAP", format!("{scenery}{building}")),
+    ] {
+        fs::write(dir.0.join(name), map(&objects)).unwrap();
+    }
+
+    for scale in [1, 2, 4] {
+        let ground = render_map_background(root, "GROUND.MAP", scale).unwrap();
+        let tree = render_map_background(root, "TREE.MAP", scale).unwrap();
+        let voxel = render_map_background(root, "VOXEL.MAP", scale).unwrap();
+        let both = render_map_background(root, "BOTH.MAP", scale).unwrap();
+        let tree_coverage = tree.terrain_coverage.as_ref().unwrap();
+        let both_coverage = both.terrain_coverage.as_ref().unwrap();
+        let mut replaced = 0;
+        let mut unchanged = 0;
+        let mut partial = 0;
+        for (i, &scene) in tree_coverage.scenery().iter().enumerate() {
+            if scene == 0 {
+                continue;
+            }
+            let pixel = i * 4..i * 4 + 4;
+            if both.rgba[pixel.clone()] == voxel.rgba[pixel.clone()]
+                && both.rgba[pixel.clone()] != tree.rgba[pixel.clone()]
+            {
+                assert_eq!(both_coverage.scenery()[i], 0, "scale {scale}, pixel {i}");
+                replaced += 1;
+            } else if both.rgba[pixel.clone()] == tree.rgba[pixel.clone()] {
+                assert_eq!(both_coverage.scenery()[i], scene);
+                unchanged += 1;
+            } else {
+                assert_eq!(both_coverage.scenery()[i], scene);
+                assert_eq!(
+                    both_coverage.ground()[pixel.clone()],
+                    voxel.rgba[pixel],
+                    "scale {scale}, partially covered pixel {i}"
+                );
+                partial += 1;
+            }
+        }
+        assert!(
+            replaced > 0 && partial > 0 && unchanged > 0,
+            "scale {scale}: {replaced} opaque, {partial} partial, {unchanged} unchanged"
+        );
+        println!("Scale {scale}: {replaced} opaque voxel samples, {partial} partially covered samples, {unchanged} unchanged scenery samples");
+        assert_ne!(ground.rgba, voxel.rgba);
+        assert_eq!(tree_coverage.owners(), both_coverage.owners());
+    }
+}

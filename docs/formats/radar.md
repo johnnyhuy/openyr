@@ -105,8 +105,10 @@ keeps shading aligned with raised terrain and transparent pixels at every
 render scale. Baked overlays and terrain objects record their own cell
 (#727). A sprite that overhangs a neighbour uses that object cell, including
 its shadow. An unexplored object reveals the terrain colour underneath.
-Later non-scenery SHP and marker bakes clear the object cell. Baked voxel
-bodies do not update the mask. Original sight geometry,
+Later non-scenery SHP and marker bakes clear the object cell. An opaque
+baked voxel sample also clears it. Partially covered voxel samples preserve
+the scenery cell and blend the voxel edge over the fallback colour for
+unexplored scenery (#729). Original sight geometry,
 terrain occlusion, jamming and SpySat remain open.
 
 A camera target now centers its drawn ground point (#129). The app reads
