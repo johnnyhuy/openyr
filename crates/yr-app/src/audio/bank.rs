@@ -365,7 +365,12 @@ impl SoundBank {
                 let pcm = Arc::new(self.decode(sample.trim_start_matches('$'))?);
                 let selection = MatchTheme {
                     index,
-                    name: id.clone(),
+                    name: theme
+                        .get("Name")
+                        .and_then(|label| self.csf.as_ref()?.get(label))
+                        .filter(|title| !title.trim().is_empty())
+                        .unwrap_or(id)
+                        .to_owned(),
                     sample: sample.to_owned(),
                 };
                 let cue = Cue {
@@ -833,6 +838,49 @@ mod tests {
             assert!(bank.sample("missing").is_none());
         }
     }
+    #[test]
+    fn playlist_titles_use_the_declared_translation_and_fall_back_to_the_section_id() {
+        let wave = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![100],
+        })
+        .unwrap();
+        let themes = concat!(
+            "[Themes]\n1=FirstTrack\n2=SecondTrack\n",
+            "[FirstTrack]\nName=Theme:First\nSound=warm\n",
+            "[SecondTrack]\nSound=cool\n",
+        );
+        let fs = AssetFs::from_files(vec![
+            ("THEMEMD.INI".into(), themes.as_bytes().to_vec()),
+            ("warm.wav".into(), wave.clone()),
+            ("cool.wav".into(), wave),
+        ]);
+        let mut bank = SoundBank::new(fs, "", Side::Allied);
+        assert_eq!(bank.theme_after(None).unwrap().0.name, "FirstTrack");
+        for (label, value, expected) in [
+            ("theme:first", Some("First Track"), "First Track"),
+            ("theme:other", Some("Other Track"), "FirstTrack"),
+            ("theme:first", Some("  "), "FirstTrack"),
+            ("theme:first", None, "FirstTrack"),
+        ] {
+            bank.csf = Some(CsfFile {
+                version: 3,
+                entries: vec![yr_formats::CsfEntry {
+                    label: label.into(),
+                    value: value.map(str::to_owned),
+                    sound: None,
+                }],
+            });
+            let (first, cue) = bank.theme_after(None).unwrap();
+            assert_eq!(first.name, expected);
+            assert_eq!(cue.sample, "warm");
+            let (next, cue) = bank.theme_after(Some(&first)).unwrap();
+            assert_eq!(next.name, "SecondTrack");
+            assert_eq!(cue.sample, "cool");
+        }
+    }
+
     #[test]
     fn retail_menu_uses_the_declared_intro_theme_even_when_not_in_the_normal_playlist() {
         let dir = crate::audio::retail_directory();

@@ -184,8 +184,11 @@ Observed in the retail INIs and archives:
   after all candidates fail (#482).
 - `thememd.ini` lists `BrainFreeze` as the first normal theme, with
   `Sound=BrainFre`. Its stereo IMA WAV is in `THEMEMD.MIX`. The match starts
-  with the first playable normal theme. Pause Controls shows its theme ID and
-  lets the player select the next playable normal theme in list order (#697).
+  with the first playable normal theme. Match Controls resolves the theme's `Name` label
+  in `RA2MD.CSF`. The English table gives `Brain Freeze` for
+  `THEME:BrainFreeze`. A missing or blank translation falls back to the
+  theme ID (#720). The player can select the next playable normal theme in
+  list order (#697).
   The same order applies when a track ends, including while the game is paused.
   Selection wraps, skips undecodable samples and excludes Intro, Loading and
   entries marked `Normal=no`. A single playable track keeps looping. An empty
