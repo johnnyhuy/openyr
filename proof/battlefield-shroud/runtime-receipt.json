@@ -1,0 +1,28 @@
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "f632cf816ff999592cf78ecc1ae3a0decdbd6da5",
+    "tree": "1d30e00a33d4d7d370372aee1ef79818dba82d8d"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261207-0225/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261207-0225/.tmp/proof-build-shroud/target-paxd89n1",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "24347c03425f758f8e6da97246fa1825603856f583008624c55d68c65f2c3c6b",
+  "bytes": 14528920
+}

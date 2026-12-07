@@ -1,0 +1,2 @@
+Full-bright terrain pixels: 493064 with radius 32, 2796 with radius 0.
+Black battlefield pixels: 378276 with radius 32, 877674 with radius 0.

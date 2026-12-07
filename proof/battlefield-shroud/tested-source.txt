@@ -1,0 +1,5 @@
+Tested source f632cf816ff999592cf78ecc1ae3a0decdbd6da5
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+888 passed, 0 failed, 4 ignored
+test hover_feedback::tests::ownership::terrain_shroud::battlefield_terrain_shroud_tracks_opaque_raised_tiles_and_save_restore ... ok
+Remembered and restored compositor frames match byte-for-byte.
