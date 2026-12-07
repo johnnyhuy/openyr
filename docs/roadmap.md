@@ -1056,6 +1056,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       LTNK and INIT. EVA reads the `Yuri` speech key. Authored checks cover
       production of an Initiate, a move order and save reload. Slave gathering
       and mind control stay open (`docs/formats/front-menu.md`).
+- [x] Allow a mobile Slave Miner to satisfy player production's PROC
+      prerequisite (#738, #686). Authored checks cover owner changes, loss,
+      a real queue order and exact saved-session restoration
+      (`docs/formats/rules.md`).
 - [x] Use Yuri's authored pause plates and radar in Yuri matches (#734, #686).
       Fixture checks cover all three plate canvases and all 33 radar frames
       with their independent palettes (`docs/formats/menus.md`,

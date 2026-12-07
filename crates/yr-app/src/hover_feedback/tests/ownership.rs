@@ -3,6 +3,7 @@ use yr_app::menu::Page;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
 
+mod mobile_proc;
 mod terrain_shroud;
 mod visibility;
 mod weapon_audio;
@@ -19,6 +20,10 @@ fn session_with_map_structures(structures: &str) -> Session {
 }
 
 fn session_with_map_objects(objects: &str) -> Session {
+    session_with_rules(objects, "")
+}
+
+fn session_with_rules(objects: &str, overrides: &str) -> Session {
     let buildings = ["GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE"];
     let vehicles = ["AMCV", "CMIN", "MTNK"];
     let mut text = "[MultiplayerDialogSettings]\nUnitCount=0\n[General]\nRepairRate=0.01\nRepairPercent=0.2\nRepairStep=5\nRefundPercent=0.5\nBuildSpeed=0.001\n[BuildingTypes]\n".to_string();
@@ -66,6 +71,8 @@ fn session_with_map_objects(objects: &str) -> Session {
         assert!(yr_formats::ShpFile::parse(&shp).is_ok());
         files.push((format!("{id}.SHP"), shp));
     }
+    let mut rules_ini = IniFile::parse(&text);
+    rules_ini.merge_from(&IniFile::parse(overrides));
     files.push(("RULESMD.INI".into(), text.as_bytes().to_vec()));
     // One 8x4 diamond, type 13 (clear), with sixteen authored pixels.
     let mut tmp = Vec::new();
@@ -77,7 +84,7 @@ fn session_with_map_objects(objects: &str) -> Session {
     tmp.extend([1; 16]);
     files.push(("CLEAR01.TEM".into(), tmp));
     let mut fs = AssetFs::from_files(files);
-    let rules = yr_rules::Rules::load(&IniFile::parse(&text), &IniFile::parse(&art));
+    let rules = yr_rules::Rules::load(&rules_ini, &IniFile::parse(&art));
     let mut map = MapFile::parse(&format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n{objects}")).unwrap();
     map.tiles = (0..32)
         .flat_map(|y| {
