@@ -147,6 +147,7 @@ fn attack_move_key_removes_the_old_rubber_band_before_stale_release() {
             .cycle()
             .take(640 * 480 * 4)
             .collect(),
+        terrain_coverage: None,
         summary: "Synthetic gesture canvas".into(),
         origin_x: 0,
         origin_y: 0,

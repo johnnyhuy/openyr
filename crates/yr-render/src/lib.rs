@@ -36,6 +36,8 @@ pub struct RenderedMap {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// Last opaque terrain tile at each sampled background pixel.
+    pub terrain_coverage: Option<TerrainCoverage>,
     pub summary: String,
     /// Iso origin: map pixel `(0, 0)` is cell-space `(-origin_x, -origin_y)`
     /// before downscaling. Kept so the app can map sim cells <-> pixels.
@@ -43,6 +45,23 @@ pub struct RenderedMap {
     pub origin_y: i32,
     /// Downscale factor the buffer was rendered at (1, 2 or 4).
     pub scale: u32,
+}
+
+/// Terrain coverage at the final background resolution. Slot zero is padding
+/// or undrawn terrain. Other slots index the cells in painter order.
+pub struct TerrainCoverage {
+    owners: Vec<u32>,
+    cells: Vec<(u16, u16)>,
+}
+
+impl TerrainCoverage {
+    pub fn owners(&self) -> &[u32] {
+        &self.owners
+    }
+
+    pub fn cells(&self) -> &[(u16, u16)] {
+        &self.cells
+    }
 }
 
 impl RenderedMap {
@@ -196,16 +215,26 @@ fn render_map_layers(
         layout.width,
         layout.height,
     );
+    let stride = scale as usize;
+    let (ow, oh) = (w.div_ceil(stride), h.div_ceil(stride));
+    let mut terrain_coverage = if !include_map_objects {
+        let pixels = raster_bounds::rgba_len(ow, oh)? / size_of::<u32>();
+        let mut owners = Vec::new();
+        owners
+            .try_reserve_exact(pixels)
+            .map_err(|e| format!("cannot allocate map tile coverage: {e}"))?;
+        owners.resize(pixels, 0);
+        Some(TerrainCoverage {
+            owners,
+            cells: Vec::with_capacity(map.tiles.len()),
+        })
+    } else {
+        None
+    };
     let mut rgba = vec![0u8; layout.bytes];
     for px in rgba.as_chunks_mut::<4>().0 {
         px[3] = 255;
     }
-    let put = |rgba: &mut [u8], x: i64, y: i64, index: u8| {
-        if index != 0 && x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
-            let at = (y as usize * w + x as usize) * 4;
-            rgba[at..at + 4].copy_from_slice(&pal.rgba(index));
-        }
-    };
     let mut sorted: Vec<_> = map.tiles.iter().collect();
     sorted.sort_by_key(|t| (u32::from(t.x) + u32::from(t.y), t.x));
     for t in sorted {
@@ -217,12 +246,29 @@ fn render_map_layers(
         };
         let (cx, cy) = cell_screen(t.x, t.y, t.level);
         let (dx, dy) = (cx - HALF_W - x0, cy - y0);
+        let slot = terrain_coverage.as_mut().map_or(0, |coverage| {
+            coverage.cells.push((t.x, t.y));
+            coverage.cells.len() as u32
+        });
+        let mut put = |x: i64, y: i64, index: u8| {
+            if index == 0 || x < 0 || y < 0 || x as usize >= w || y as usize >= h {
+                return;
+            }
+            let (x, y) = (x as usize, y as usize);
+            let at = (y * w + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&pal.rgba(index));
+            if let Some(coverage) = terrain_coverage
+                .as_mut()
+                .filter(|_| x.is_multiple_of(stride) && y.is_multiple_of(stride))
+            {
+                coverage.owners[y / stride * ow + x / stride] = slot;
+            }
+        };
         let mut src = tile.pixels.iter();
         for &(row, xs, width) in &tmp.diamond_rows() {
             for ddx in 0..width {
                 let index = *src.next().unwrap_or(&0);
                 put(
-                    &mut rgba,
                     i64::from(dx) + (xs + ddx) as i64,
                     i64::from(dy) + row as i64,
                     index,
@@ -234,7 +280,6 @@ fn render_map_layers(
             let (ox, oy) = (ox - i64::from(x0), oy - i64::from(y0));
             for (p, &index) in e.pixels.iter().enumerate() {
                 put(
-                    &mut rgba,
                     ox + (p % e.width as usize) as i64,
                     oy + (p / e.width as usize) as i64,
                     index,
@@ -556,24 +601,23 @@ fn render_map_layers(
     }
 
     // Optional nearest-neighbour downscale for eyeball-sized output.
-    let (ow, oh, rgba) = if scale == 1 {
-        (w, h, rgba)
+    let rgba = if stride == 1 {
+        rgba
     } else {
-        let s = scale as usize;
-        let (ow, oh) = (w.div_ceil(s), h.div_ceil(s));
         let mut out = vec![0u8; raster_bounds::rgba_len(ow, oh)?];
         for y in 0..oh {
             for x in 0..ow {
-                let src = ((y * s) * w + x * s) * 4;
+                let src = ((y * stride) * w + x * stride) * 4;
                 out[(y * ow + x) * 4..(y * ow + x) * 4 + 4].copy_from_slice(&rgba[src..src + 4]);
             }
         }
-        (ow, oh, out)
+        out
     };
     Ok(RenderedMap {
         width: ow as u32,
         height: oh as u32,
         rgba,
+        terrain_coverage,
         origin_x: x0,
         origin_y: y0,
         scale,
@@ -835,6 +879,7 @@ mod tests {
             width: 10,
             height: 10,
             rgba: vec![0; 400],
+            terrain_coverage: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: -200,

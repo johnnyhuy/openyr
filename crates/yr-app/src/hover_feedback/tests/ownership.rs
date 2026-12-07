@@ -3,6 +3,7 @@ use yr_app::menu::Page;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
 
+mod terrain_shroud;
 mod visibility;
 
 // All bytes below are authored fixtures: one-pixel uncompressed SHPs and one
@@ -99,6 +100,7 @@ fn scene(size: (u32, u32)) -> (App, u32, u32) {
         width: 1600,
         height: 1200,
         rgba: Vec::new(),
+        terrain_coverage: None,
         summary: "Synthetic ownership canvas".into(),
         origin_x: -600,
         origin_y: -200,
