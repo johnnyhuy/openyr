@@ -1051,6 +1051,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Short Game and native speed presets. Choices feed side-specific forces,
       production/AI, sidebar art, radar/remaps, country loading and bounded
       version-4 save metadata. Default/legacy save fingerprints stay compatible.
+- [x] Start a retail skirmish as Yuri (#686). The tenth country uses the
+      retail yard, power, refinery, war factory and barracks, with PCV, SMIN,
+      LTNK and INIT. EVA reads the `Yuri` speech key. Authored checks cover
+      production of an Initiate, a move order and save reload. Slave gathering
+      and mind control stay open (`docs/formats/front-menu.md`).
 - [x] Reject invalid configured data in participant integration tests (#608,
       #96). Country, starting-force, AI, Short Game and version-4 save checks
       share the strict lookup. Incomplete installs fail during setup and
@@ -1080,9 +1085,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep long Skirmish name edits visible (#636, #96, #97). Measured suffix
       fitting keeps the last character in view. Native typing and backspace
       checks cover both player rows (`docs/formats/front-menu.md`).
-- [ ] Complete broader Skirmish modes, Yuri, country special abilities and
-      remaining game rules. Original starting-force composition, speed and
-      timing calibration remain part of #96.
+- [ ] Complete broader Skirmish modes, Yuri slave gathering, mind control,
+      country special abilities and remaining game rules. Original
+      starting-force composition, speed and timing calibration remain part
+      of #96.
 - [ ] Calibrate the chooser start projection without map-specific offsets
       (#164), retaining all exact Skirmish comparisons. Free For All, Team
       Alliance, random generation and the complete Skirmish form remain in #96.

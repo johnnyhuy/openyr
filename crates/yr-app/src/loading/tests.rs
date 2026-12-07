@@ -383,15 +383,20 @@ fn retail_country_choices_preserve_each_source_map_and_selected_bar_color() {
     let art = Art::load(&fs);
     assert_eq!(
         art.backgrounds.len(),
-        9,
+        Country::ALL.len(),
         "retail country artwork should load"
     );
     let rules =
         yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
     assert_eq!(
-        art.captions,
-        ["AlliedLoad", "SovietLoad"].map(|name| yr_render::named_color(&rules, name))
+        art.captions[0],
+        yr_render::named_color(&rules, "AlliedLoad")
     );
+    assert_eq!(
+        art.captions[1],
+        yr_render::named_color(&rules, "SovietLoad")
+    );
+    assert_eq!(art.captions[2], [255, 20, 20]);
     let mut state = state();
     state.loading.config.players[0].name = "Johnny".into();
     state.loading.config.players[0].color = 6;
@@ -443,7 +448,7 @@ fn retail_country_choices_preserve_each_source_map_and_selected_bar_color() {
             &frame[at..at + 4],
             &[rgb[0] & 248, rgb[1] & 252, rgb[2] & 248, 255]
         );
-        assert_eq!(art.flags.len(), 9);
+        assert_eq!(art.flags.len(), Country::ALL.len());
         assert!(art
             .strings
             .as_ref()
@@ -499,8 +504,8 @@ fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
     }
     let fs = AssetFs::open(&directory).unwrap();
     let art = Art::load(&fs);
-    // The published reference uses Yuri. Exercise the shared layout without
-    // exposing an unsupported Yuri gameplay country in the setup menu.
+    // The published reference draws the Yuri plate directly. Selectable
+    // Yuri matches use the same files through Country::loading_art.
     let background = decode_background(
         fs.read("LS800YURI.SHP").expect("missing LS800YURI.SHP"),
         fs.read("MPYLS.PAL").unwrap(),

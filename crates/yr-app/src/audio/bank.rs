@@ -285,6 +285,7 @@ impl SoundBank {
                     match self.eva_side {
                         Side::Allied => "Allied",
                         Side::Soviet => "Russian",
+                        Side::Yuri => "Yuri",
                     },
                 )
                 .map(str::to_string)
@@ -653,11 +654,12 @@ mod tests {
             (Country::Cuba, "soviet", [200, -200]),
             (Country::Libya, "soviet", [200, -200]),
             (Country::Iraq, "soviet", [200, -200]),
+            (Country::Yuri, "yuri", [300, -300]),
         ] {
             let fs = AssetFs::from_files(vec![
                 (
                     "EVAMD.INI".into(),
-                    b"[EVA_Training]\nAllied=allied\nRussian=soviet\n".to_vec(),
+                    b"[EVA_Training]\nAllied=allied\nRussian=soviet\nYuri=yuri\n".to_vec(),
                 ),
                 (
                     "SOUNDMD.INI".into(),
@@ -665,7 +667,8 @@ mod tests {
                 ),
                 ("allied.wav".into(), pcm(100)),
                 ("soviet.wav".into(), pcm(200)),
-                ("click.wav".into(), pcm(300)),
+                ("yuri.wav".into(), pcm(300)),
+                ("click.wav".into(), pcm(400)),
             ]);
             let mut bank = SoundBank::new(fs, "map", country.side());
             let cue = bank.cue("eva_training", Bus::Eva).unwrap();
@@ -674,7 +677,7 @@ mod tests {
             assert_eq!(cue.playback.bus, Bus::Eva);
             assert_eq!(cue.playback.gain, 1.0);
             let click = bank.cue("Click", Bus::Effect).unwrap();
-            assert_eq!(click.playback.pcm.samples, [300, -300]);
+            assert_eq!(click.playback.pcm.samples, [400, -400]);
             assert_eq!(click.playback.gain, 0.5);
         }
     }
@@ -690,6 +693,7 @@ mod tests {
         for (side, definition) in [
             (Side::Allied, "Russian=available"),
             (Side::Soviet, "Allied=available"),
+            (Side::Yuri, "Allied=available"),
         ] {
             let fs = AssetFs::from_files(vec![
                 (

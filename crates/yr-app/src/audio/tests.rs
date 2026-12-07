@@ -42,6 +42,7 @@ fn retail_eva_uses_player_side_for_fresh_and_disk_restored_matches() {
     for (country, opponent, side) in [
         (Country::America, Country::Russia, "Allied"),
         (Country::Russia, Country::America, "Russian"),
+        (Country::Yuri, Country::America, "Yuri"),
     ] {
         let mut config = MatchConfig::default();
         config.players[0].country = country;
@@ -245,6 +246,7 @@ fn retail_eva_announces_applied_production_controls() {
     for (country, hold_sample, cancel_sample) in [
         (Country::America, "ceva056", "ceva051"),
         (Country::Russia, "csof056", "csof051"),
+        (Country::Yuri, "cyur056", "cyur051"),
     ] {
         let mut config = MatchConfig::default();
         config.players[0].country = country;

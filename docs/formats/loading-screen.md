@@ -30,8 +30,12 @@ palette is 768 bytes. No guessed fallback palette substitutes for a country.
 | Cuba | LS800CUBA.SHP | MPLSC.PAL |
 | Libya | LS800LIBYA.SHP | MPLSL.PAL |
 | Iraq | LS800IRAQ.SHP | MPLSI.PAL |
+| Yuri | LS800YURI.SHP | MPYLS.PAL |
 
-The loading-art cache is bounded to these nine known pairs. Country title and
+The loading-art cache is bounded to these ten known pairs. Yuri's badge is
+`YRII.PCX`. `[Colors]` has no Yuri load entry. The caption uses the red from
+the existing Yuri reference composition, `[255, 20, 20]`, which quantizes to
+`[248, 20, 16]`. Country title and
 brief labels use the selected country's CSF keys. Badges are 47x23 PCX files
 with their own palettes and transparent magenta, scoped to the selected country. Caption colors use retail
 [Colors] AlliedLoad=164,255,255 or SovietLoad=0,235,255, interpreted through the
@@ -57,7 +61,7 @@ pixels, RGBA FNV-1a `97061e52e7661e85` after RGB565 quantization. The country
 name now occupies its observed lower-right position inside that panel. The
 current source-art regression checks `(450,32,316,268)`, 84688 untouched pixels,
 with independent raw-row/palette hash `12a2489dceca70f1` for America, at every
-stage. All nine countries also compare every pixel in that untouched region
+stage. All ten countries also compare every pixel in that untouched region
 against their own raw rows. This checks source composition separately from
 the original text measurements below.
 
