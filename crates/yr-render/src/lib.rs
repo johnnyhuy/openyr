@@ -52,6 +52,12 @@ pub struct RenderedMap {
 pub struct TerrainCoverage {
     owners: Vec<u32>,
     cells: Vec<(u16, u16)>,
+    /// Baked overlay or terrain-object cell at each sampled pixel. Zero means
+    /// the sample is still the ground tile, or a later non-scenery bake.
+    scenery: Vec<u32>,
+    /// Terrain colour sampled before overlays and scenery. An unexplored
+    /// object reveals this colour instead of its sprite.
+    ground: Vec<u8>,
 }
 
 impl TerrainCoverage {
@@ -61,6 +67,14 @@ impl TerrainCoverage {
 
     pub fn cells(&self) -> &[(u16, u16)] {
         &self.cells
+    }
+
+    pub fn scenery(&self) -> &[u32] {
+        &self.scenery
+    }
+
+    pub fn ground(&self) -> &[u8] {
+        &self.ground
     }
 }
 
@@ -248,15 +262,28 @@ pub fn render_map_with_cancel(
     let stride = scale as usize;
     let (ow, oh) = (w.div_ceil(stride), h.div_ceil(stride));
     let mut terrain_coverage = if !include_map_objects {
-        let pixels = raster_bounds::rgba_len(ow, oh)? / size_of::<u32>();
+        let bytes = raster_bounds::rgba_len(ow, oh)?;
+        let pixels = bytes / 4;
         let mut owners = Vec::new();
         owners
             .try_reserve_exact(pixels)
             .map_err(|e| format!("cannot allocate map tile coverage: {e}"))?;
         owners.resize(pixels, 0);
+        let mut scenery = Vec::new();
+        scenery
+            .try_reserve_exact(pixels)
+            .map_err(|e| format!("cannot allocate scenery coverage: {e}"))?;
+        scenery.resize(pixels, 0);
+        let mut ground = Vec::new();
+        ground
+            .try_reserve_exact(bytes)
+            .map_err(|e| format!("cannot allocate terrain colours: {e}"))?;
+        ground.resize(bytes, 0);
         Some(TerrainCoverage {
             owners,
             cells: Vec::with_capacity(map.tiles.len()),
+            scenery,
+            ground,
         })
     } else {
         None
@@ -271,6 +298,7 @@ pub fn render_map_with_cancel(
     }
     let mut sorted: Vec<_> = map.tiles.iter().collect();
     sorted.sort_by_key(|t| (u32::from(t.x) + u32::from(t.y), t.x));
+    let mut cell_slots: HashMap<(u16, u16), u32> = HashMap::new();
     for t in sorted {
         check_render_cancel(cancelled)?;
         let Some(Some(tmp)) = tmps.get(&t.tile.unwrap_or(0)) else {
@@ -283,7 +311,9 @@ pub fn render_map_with_cancel(
         let (dx, dy) = (cx - HALF_W - x0, cy - y0);
         let slot = terrain_coverage.as_mut().map_or(0, |coverage| {
             coverage.cells.push((t.x, t.y));
-            coverage.cells.len() as u32
+            let slot = coverage.cells.len() as u32;
+            cell_slots.insert((t.x, t.y), slot);
+            slot
         });
         let mut put = |x: i64, y: i64, index: u8| {
             if index == 0 || x < 0 || y < 0 || x as usize >= w || y as usize >= h {
@@ -325,6 +355,16 @@ pub fn render_map_with_cancel(
             }
         }
     }
+    if let Some(coverage) = terrain_coverage.as_mut() {
+        for y in 0..oh {
+            check_render_cancel(cancelled)?;
+            for x in 0..ow {
+                let src = ((y * stride) * w + x * stride) * 4;
+                let dst = (y * ow + x) * 4;
+                coverage.ground[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+            }
+        }
+    }
     // Object passes in painter order: overlays, [Terrain] objects, placed
     // infantry/aircraft as SHPs; structures and voxel units as markers.
     let levels: HashMap<(u16, u16), u8> = map.tiles.iter().map(|t| ((t.x, t.y), t.level)).collect();
@@ -349,6 +389,9 @@ pub fn render_map_with_cancel(
         shadow: bool,
         remap: Option<[u8; 3]>,
         voxel: Option<(String, u16)>,
+        cell: (u16, u16),
+        /// Overlay or terrain object. Its pixels keep that cell for shroud.
+        scenery: bool,
     }
     let mut jobs: Vec<Job> = Vec::new();
     let mut markers = 0usize;
@@ -373,6 +416,8 @@ pub fn render_map_with_cancel(
             shadow: false,
             remap: None,
             voxel: None,
+            cell: (x, y),
+            scenery: false,
         });
     };
     for (i, &o) in map.overlay.iter().enumerate() {
@@ -398,10 +443,12 @@ pub fn render_map_with_cancel(
                 false,
                 None,
             );
-            jobs.last_mut().unwrap().tiberium = rules_ini
+            let job = jobs.last_mut().unwrap();
+            job.tiberium = rules_ini
                 .section(kind)
                 .and_then(|s| s.get_bool("Tiberium"))
                 .unwrap_or(false);
+            job.scenery = true;
         }
     }
     for (x, y, kind) in &map.terrain {
@@ -415,8 +462,10 @@ pub fn render_map_with_cancel(
                 .and_then(|s| s.get_bool("SpawnsTiberium"))
                 .unwrap_or(false);
             cell_job(&mut jobs, *x, *y, Some(file), 0, ore_drill, None);
-            jobs.last_mut().unwrap().shadow = true;
-            jobs.last_mut().unwrap().key = key;
+            let job = jobs.last_mut().unwrap();
+            job.shadow = true;
+            job.key = key;
+            job.scenery = true;
         }
     }
     let mut object = |jobs: &mut Vec<Job>,
@@ -486,6 +535,8 @@ pub fn render_map_with_cancel(
                         shadow: true,
                         remap: Some(house_color(&rules_ini, &obj.owner)),
                         voxel: None,
+                        cell: (obj.x, obj.y),
+                        scenery: false,
                     });
                 }
                 None => {
@@ -539,6 +590,31 @@ pub fn render_map_with_cancel(
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
+        let scene_slot = if !job.scenery {
+            0
+        } else if let Some(&slot) = cell_slots.get(&job.cell) {
+            slot
+        } else if let Some(coverage) = terrain_coverage.as_mut() {
+            coverage.cells.push(job.cell);
+            let slot = coverage.cells.len() as u32;
+            cell_slots.insert(job.cell, slot);
+            slot
+        } else {
+            0
+        };
+        let mut mark = |x: i32, y: i32| {
+            let Some(coverage) = terrain_coverage.as_mut() else {
+                return;
+            };
+            if x < 0 || y < 0 {
+                return;
+            }
+            let (x, y) = (x as usize, y as usize);
+            if x >= w || y >= h || !x.is_multiple_of(stride) || !y.is_multiple_of(stride) {
+                return;
+            }
+            coverage.scenery[y / stride * ow + x / stride] = scene_slot;
+        };
         if let Some(color) = job.marker {
             // Filled 60x30 diamond centred on the cell.
             for row in 0..30i32 {
@@ -552,6 +628,7 @@ pub fn render_map_with_cancel(
                     if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                         let at = (y as usize * w + x as usize) * 4;
                         rgba[at..at + 4].copy_from_slice(&color);
+                        mark(x, y);
                     }
                 }
             }
@@ -619,6 +696,7 @@ pub fn render_map_with_cancel(
                             rgba[at] /= 2;
                             rgba[at + 1] /= 2;
                             rgba[at + 2] /= 2;
+                            mark(x, y);
                         }
                     }
                 }
@@ -646,6 +724,7 @@ pub fn render_map_with_cancel(
             if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                 let at = (y as usize * w + x as usize) * 4;
                 rgba[at..at + 4].copy_from_slice(&remap_rgba(palette, index, job.remap));
+                mark(x, y);
             }
         }
     }
