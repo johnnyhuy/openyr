@@ -781,6 +781,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       An overhanging sprite uses the object cell. Unexplored objects reveal
       the terrain colour underneath. Authored checks cover a tree crossing a
       raised tile from both viewpoints (`docs/formats/radar.md`).
+- [x] Preserve baked voxels over unexplored scenery (#729, #694).
+      Authored checks cover opaque pixels, blended edges and untouched
+      scenery at all three background render scales.
 - [x] Gate weapon reports on local battlefield sight (#724, #694).
       Authored cue and waveform checks cover scouting, lost sight, owned
       fire, untracked matches and a visible shooter removed on its firing tick.

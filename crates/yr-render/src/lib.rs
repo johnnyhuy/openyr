@@ -56,7 +56,7 @@ pub struct TerrainCoverage {
     /// the sample is still the ground tile, or a later non-scenery bake.
     scenery: Vec<u32>,
     /// Terrain colour sampled before overlays and scenery. An unexplored
-    /// object reveals this colour instead of its sprite.
+    /// object reveals this colour, with any later partial voxel coverage.
     ground: Vec<u8>,
 }
 
@@ -590,6 +590,40 @@ pub fn render_map_with_cancel(
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
+        if let Some((image, facing)) = &job.voxel {
+            if let Some(Some(model)) = vxl_cache.get(image) {
+                voxels::draw_voxel(
+                    &mut rgba,
+                    w,
+                    h,
+                    cx,
+                    cy,
+                    model,
+                    *facing,
+                    &unit_pal,
+                    job.remap,
+                    voxel_light,
+                    |x, y, source| {
+                        let Some(coverage) = terrain_coverage.as_mut() else {
+                            return;
+                        };
+                        if !x.is_multiple_of(stride) || !y.is_multiple_of(stride) {
+                            return;
+                        }
+                        let pixel = y / stride * ow + x / stride;
+                        if coverage.scenery[pixel] == 0 {
+                            return;
+                        }
+                        let at = pixel * 4;
+                        voxels::blend_pixel(&mut coverage.ground[at..at + 4], source);
+                        if source[3] == 255 {
+                            coverage.scenery[pixel] = 0;
+                        }
+                    },
+                );
+            }
+            continue;
+        }
         let scene_slot = if !job.scenery {
             0
         } else if let Some(&slot) = cell_slots.get(&job.cell) {
@@ -631,23 +665,6 @@ pub fn render_map_with_cancel(
                         mark(x, y);
                     }
                 }
-            }
-            continue;
-        }
-        if let Some((image, facing)) = &job.voxel {
-            if let Some(Some(model)) = vxl_cache.get(image) {
-                voxels::draw_voxel(
-                    &mut rgba,
-                    w,
-                    h,
-                    cx,
-                    cy,
-                    model,
-                    *facing,
-                    &unit_pal,
-                    job.remap,
-                    voxel_light,
-                );
             }
             continue;
         }

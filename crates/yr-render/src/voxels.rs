@@ -155,7 +155,15 @@ fn animated_sprite_remap(
     let (w, h, ax, ay) = (w as u32, h as u32, -min[0] as i32, -min[1] as i32);
     let mut rgba = vec![0; w as usize * h as usize * 4];
     raster(
-        &mut rgba, w as usize, h as usize, ax, ay, points, pal, remap,
+        &mut rgba,
+        w as usize,
+        h as usize,
+        ax,
+        ay,
+        points,
+        pal,
+        remap,
+        |_, _, _| {},
     );
     Some(crate::sprites::Sprite { w, h, ax, ay, rgba })
 }
@@ -259,6 +267,7 @@ pub(crate) fn draw_voxel(
     pal: &Palette,
     remap: Option<[u8; 3]>,
     table: Option<VoxelLightTable<'_>>,
+    on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     raster(
         rgba,
@@ -269,6 +278,7 @@ pub(crate) fn draw_voxel(
         projected_points(model, facing, &[], table),
         pal,
         remap,
+        on_pixel,
     );
 }
 
@@ -317,6 +327,7 @@ fn raster(
     mut points: Vec<Point>,
     pal: &Palette,
     remap: Option<[u8; 3]>,
+    mut on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
         return;
@@ -406,21 +417,29 @@ fn raster(
             if alpha == u32::from(crate::sprites::SHADOW_ALPHA) {
                 alpha -= 1;
             }
-            let at = ((top + y) * w + left + x) * 4;
-            let dest = &mut rgba[at..at + 4];
-            let da = u32::from(dest[3]);
-            let weight = alpha * 255 + da * (255 - alpha);
-            for i in 0..3 {
-                let source = (sum[i] + covered / 2) / covered;
-                dest[i] =
-                    ((source * alpha * 255 + u32::from(dest[i]) * da * (255 - alpha) + weight / 2)
-                        / weight) as u8;
-            }
-            dest[3] = ((weight + 127) / 255) as u8;
-            if dest[3] == crate::sprites::SHADOW_ALPHA {
-                dest[3] -= 1;
-            }
+            let [r, g, b] = sum.map(|value| ((value + covered / 2) / covered) as u8);
+            let source = [r, g, b, alpha as u8];
+            let (x, y) = (left + x, top + y);
+            let at = (y * w + x) * 4;
+            blend_pixel(&mut rgba[at..at + 4], source);
+            on_pixel(x, y, source);
         }
+    }
+}
+
+pub(crate) fn blend_pixel(dest: &mut [u8], source: [u8; 4]) {
+    let alpha = u32::from(source[3]);
+    let da = u32::from(dest[3]);
+    let weight = alpha * 255 + da * (255 - alpha);
+    for i in 0..3 {
+        dest[i] = ((u32::from(source[i]) * alpha * 255
+            + u32::from(dest[i]) * da * (255 - alpha)
+            + weight / 2)
+            / weight) as u8;
+    }
+    dest[3] = ((weight + 127) / 255) as u8;
+    if dest[3] == crate::sprites::SHADOW_ALPHA {
+        dest[3] -= 1;
     }
 }
 
@@ -702,7 +721,19 @@ mod tests {
             parts: vec![part(vec![near, far])],
         };
         let mut rgba = vec![0; 32 * 32 * 4];
-        draw_voxel(&mut rgba, 32, 32, 16, 16, &model, 224, &pal, None, None);
+        draw_voxel(
+            &mut rgba,
+            32,
+            32,
+            16,
+            16,
+            &model,
+            224,
+            &pal,
+            None,
+            None,
+            |_, _, _| {},
+        );
         assert!(rgba
             .as_chunks::<4>()
             .0
@@ -728,6 +759,7 @@ mod tests {
             &pal,
             None,
             None,
+            |_, _, _| {},
         );
         assert!(rgba.iter().all(|v| *v == 0));
         assert!(sprite(&model, 0, &pal, [255; 3]).is_none());
@@ -735,7 +767,19 @@ mod tests {
             l.transform[0][3] = 1024.;
         }
         assert!(sprite(&model, 0, &pal, [255; 3]).is_none());
-        draw_voxel(&mut [], 32, 32, 16, 16, &model, 0, &pal, None, None);
+        draw_voxel(
+            &mut [],
+            32,
+            32,
+            16,
+            16,
+            &model,
+            0,
+            &pal,
+            None,
+            None,
+            |_, _, _| {},
+        );
     }
 
     #[test]
@@ -746,7 +790,17 @@ mod tests {
         let remap = Some([220, 30, 30]);
         let points = vec![([2., 2., 0.], 42, 158), ([6., 2., 0.], 24, 158)];
         let mut shaded = vec![0; 10 * 6 * 4];
-        raster(&mut shaded, 10, 6, 0, 0, points.clone(), &pal, remap);
+        raster(
+            &mut shaded,
+            10,
+            6,
+            0,
+            0,
+            points.clone(),
+            &pal,
+            remap,
+            |_, _, _| {},
+        );
         let mut unlit = vec![0; shaded.len()];
         raster(
             &mut unlit,
@@ -757,6 +811,7 @@ mod tests {
             points.into_iter().map(|(p, c, _)| (p, c, 255)).collect(),
             &pal,
             remap,
+            |_, _, _| {},
         );
         let expected = [[158, 77, 37, 255], [72, 10, 10, 255]];
         for (x, expected) in [2, 6].into_iter().zip(expected) {
@@ -867,6 +922,7 @@ mod tests {
                     &pal,
                     Some([220, 30, 30]),
                     None,
+                    |_, _, _| {},
                 );
                 assert_eq!(
                     map, expected,

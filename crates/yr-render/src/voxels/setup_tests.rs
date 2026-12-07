@@ -192,9 +192,29 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
             );
             for remap in [None, Some([220, 30, 30]), Some([30, 80, 220])] {
                 let mut old = vec![0; 256 * 256 * 4];
-                raster(&mut old, 256, 256, 128, 128, expected.clone(), pal, remap);
+                raster(
+                    &mut old,
+                    256,
+                    256,
+                    128,
+                    128,
+                    expected.clone(),
+                    pal,
+                    remap,
+                    |_, _, _| {},
+                );
                 let mut new = vec![0; old.len()];
-                raster(&mut new, 256, 256, 128, 128, actual.clone(), pal, remap);
+                raster(
+                    &mut new,
+                    256,
+                    256,
+                    128,
+                    128,
+                    actual.clone(),
+                    pal,
+                    remap,
+                    |_, _, _| {},
+                );
                 assert_eq!(new, old);
             }
             let sprite = animated_sprite(model, facing, &frames, pal, [220, 30, 30], None);
@@ -228,6 +248,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                         expected,
                         pal,
                         Some([220, 30, 30]),
+                        |_, _, _| {},
                     );
                     assert_eq!(old, sprite.rgba);
                 }
