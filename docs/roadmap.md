@@ -804,6 +804,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show and cycle playable normal themes in match Controls (#697).
       An authored shared-mixer capture checks exact track cues, skipped
       entries and unchanged match bytes (`docs/formats/audio.md`).
+- [x] Show the localised soundtrack title in match Controls, with the
+      theme ID as a fallback (#720).
 - [x] Advance to the next playable match track when playback ends (#697).
       The shared mixer reports natural completion. Controls updates while
       paused and WAV captures advance at the frame boundary. Authored tracks
