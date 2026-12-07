@@ -272,28 +272,28 @@ fn retail_team_keys_preserve_match_state_and_drive_selection_orders_and_camera()
         "team keys and all proof redraws preserve the complete match save"
     );
     // Actual world-order resolver consumes the recalled selection.
-    let enemy = app
-        .session
-        .as_ref()
-        .unwrap()
+    let session = app.session.as_mut().unwrap();
+    let enemy = session
         .sim
         .buildings()
         .iter()
         .find(|b| b.owner == yr_sim::OWNER_ENEMY)
         .unwrap();
+    let (enemy_id, (x, y)) = (enemy.id, enemy.cell);
+    crate::hover_feedback::scout_contacts_for_fixture(session, &[enemy_id]);
     let action = yr_app::interaction::at(
-        app.session.as_ref().unwrap(),
+        session,
         &app.selected,
-        (i32::from(enemy.cell.0), i32::from(enemy.cell.1)),
+        (i32::from(x), i32::from(y)),
         false,
         false,
         ServiceMode::None,
     );
-    assert!(!action.commands.is_empty());
+    assert_eq!(action.commands.len(), app.selected.len());
     assert!(action
         .commands
         .iter()
-        .all(|c| matches!(c, Command::Attack{id,..} if app.selected.contains(id))));
+        .all(|c| matches!(c, Command::Attack { id, target } if app.selected.contains(id) && *target == enemy_id)));
     // Real removal and reassignment invalidate every remembered team member.
     app.session.as_mut().unwrap().sim.step(&[
         Command::Remove { id: ids[0] },

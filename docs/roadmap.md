@@ -124,8 +124,10 @@ Johnny on 2026-10-31.
       diagnostics before failing; intentionally closed output pipes still
       exit successfully. Synthetic CLI tests cover malformed archives,
       nested assets and the uncapped error total.
-- [x] Use an actual closed pipe for CLI output tests (#202), avoiding an
-      intermittent macOS socket fixture failure in the required workspace suite.
+- [x] Isolate closed-stdout CLI tests in their own integration-test process
+      (#202). No sibling test can spawn a child while the pipe's reader is
+      open. The case with parser errors and the ordinary output, input-error,
+      extraction and non-BrokenPipe checks all stay in the workspace suite.
 - [x] PCX reader (8-bit paletted + 24-bit planar; all 271 retail files)
 - [x] Reject PCX RLE runs exceeding the declared complete image (#367),
       retaining padding and cross-row/plane runs. Authored boundary and native
@@ -759,13 +761,18 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Save/load keeps both viewpoints and seeds older saves from their loaded
       positions. Authored checks cover scouting, sparse cells and loss of a
       sight source (`docs/formats/radar.md`, `docs/formats/save.md`).
+      The retail setup test records the resulting fresh-match hashes and
+      checks exact save bytes on restore (#705).
 - [x] Paint powered radar from the player's exploration state (#694, #86).
       Authored scouting checks shroud, remembered terrain, current contacts,
       footprint clipping, save/load and radar power cycling
       (`docs/formats/radar.md`).
-- [ ] Calibrate original scouting and consume the shared visibility result in
-      battlefield rendering, hover and orders (#694, #86). Verify the original
-      radar shades and the before/after scouting presentation.
+- [x] Apply current sight to live battlefield contacts, hover, direct orders
+      and target markers (#694, #86). Authored tests cover scouting, losing
+      sight and restoring a save with explored cells.
+- [ ] Apply shroud and fog to battlefield terrain and calibrate sight geometry
+      against the original game (#694, #86). Verify radar shades and the
+      original before/after scouting presentation.
 
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:
@@ -795,6 +802,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       paused and WAV captures advance at the frame boundary. Authored tracks
       cover selection order, wraparound and unchanged match bytes
       (`docs/formats/audio.md`).
+- [x] Play the MCV's configured deployment sound once when its yard is placed.
+      Sidebar placements use the building placement sound (#707).
 - [x] Play the unit's configured creation sound when a factory rolls it out
       for either side. Unit-ready EVA stays local to the player (#675).
 - [x] Use the class creation sound when the produced type omits its own.

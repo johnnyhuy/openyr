@@ -170,6 +170,7 @@ fn orders(
             && cell.1 >= b.cell.1
             && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
             && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
+            && crate::visibility::building_visible(sim, b)
     });
     let enemy = building.map(|b| b.id).or_else(|| {
         sim.units()
@@ -179,6 +180,7 @@ fn orders(
                     && u.hp > 0
                     && u.x.to_int_floor() == i32::from(cell.0)
                     && u.y.to_int_floor() == i32::from(cell.1)
+                    && crate::visibility::unit_visible(sim, u)
             })
             .map(|u| u.id)
     });
@@ -206,10 +208,11 @@ fn orders(
             Fix::from_int(i32::from(cell.0)) + Fix::from_raw(128),
             Fix::from_int(i32::from(cell.1)) + Fix::from_raw(128),
         );
-        let resource = sim
-            .terrain()
-            .and_then(|g| g.cell(cell.0, cell.1))
-            .is_some_and(|c| c.resource > 0);
+        let resource = crate::visibility::cell_in_sight(sim, i32::from(cell.0), i32::from(cell.1))
+            && sim
+                .terrain()
+                .and_then(|g| g.cell(cell.0, cell.1))
+                .is_some_and(|c| c.resource > 0);
         for unit in units {
             if resource && unit.role == Role::Harvester && !attack_move {
                 action.commands.push(Command::Harvest { id: unit.id });

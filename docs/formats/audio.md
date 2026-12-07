@@ -377,6 +377,14 @@ radar panel starts opening or closing, including a reversal during animation.
 A new audio scene takes its initial state from the sidebar, so opening a
 checkpoint with powered radar does not replay the activation.
 
+## MCV deployment (#707)
+
+In the retail `RULESMD.INI` from `expandmd01.mix`, both `[AMCV]` and
+`[SMCV]` set `DeploySound=PlaceBuilding`. The sidebar's `[AudioVisual]`
+setting `BuildingSlam` names the same effect. OpenYR reads the vehicle's
+`DeploySound` when deployment succeeds. A map can replace or silence it
+independently of ordinary structure placement.
+
 ## Simultaneous sound effects (#496)
 
 The retail `soundmd.ini` header defines `Limit` as the maximum number of

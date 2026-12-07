@@ -279,10 +279,12 @@ pub enum Event {
     Ready {
         kind: u16,
     },
-    /// A produced structure `id` was placed on the map.
+    /// A structure was placed from the production queue or deployed from a vehicle.
     Placed {
         id: u32,
         kind: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deployed_from: Option<u16>,
     },
 }
 
@@ -1316,7 +1318,11 @@ impl Sim {
         }
         self.economies.get_mut(&owner).unwrap().production.remove(i);
         let id = self.place_structure(kind, x, y, &spec, owner);
-        self.events.push(Event::Placed { id, kind });
+        self.events.push(Event::Placed {
+            id,
+            kind,
+            deployed_from: None,
+        });
         if let Some((unit_kind, unit)) = spec.free_unit {
             if let Some(cell) = self.exit_cell(unit.loco, (x, y), (spec.w, spec.h)) {
                 self.spawn_owned(unit_kind, &unit, cell, owner);
@@ -1496,6 +1502,7 @@ impl Sim {
         self.events.push(Event::Placed {
             id,
             kind: yard_kind,
+            deployed_from: Some(vehicle_kind),
         });
     }
 
