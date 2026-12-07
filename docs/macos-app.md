@@ -7,9 +7,37 @@ not depend on the checkout or its working directory after packaging.
 
 The bundle contains the release executable, a small log wrapper, its
 `Info.plist` and the GPL licence. No EA assets are copied. The script uses
-local ad-hoc signing, not Developer ID signing or notarization; downloaded
-distribution builds remain future packaging work. The bundle layout follows
+local ad-hoc signing. The bundle layout follows
 [Apple's bundle structure](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html).
+
+## Preparing a download
+
+Run `./scripts/package-macos.sh --archive` to ZIP an ad-hoc signed app for
+local testing. The script writes to `dist` inside the Cargo target directory
+by default (`target/dist` if `CARGO_TARGET_DIR` is unset). Pass a directory
+after `--archive` to choose another destination. For version 0.1.0 on Apple
+Silicon the output is `OpenYR-0.1.0-macos-arm64.zip`. The script reads the
+architecture from the executable and packages a fresh `OpenYR.app`, so files
+left in a previously built app cannot enter the archive.
+
+The first planned download is a single-architecture ZIP for Apple Silicon.
+The packager also names native Intel builds `macos-x86_64`. Advertise Intel
+support once the downloaded build has passed the same checks on an Intel Mac.
+
+For distribution, the release owner needs an Apple Developer Program team,
+its Developer ID Application signing identity and access to Apple's notary
+service through `notarytool`. Apply hardened runtime and secure timestamps
+when re-signing the executable and then the app. Submit the resulting ZIP
+for notarisation, staple the ticket to the app and recreate the ZIP with
+`ditto -c -k --keepParent`. Make the corresponding GPL source for the exact
+build available alongside the download. [Apple's distribution guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution), [Apple's notarisation workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
+
+Before publishing, download the signed ZIP on a Mac of each advertised
+architecture. Extract it and open the app in Finder with Gatekeeper enabled.
+Start a skirmish with a standard retail install, then test the folder picker
+with an install outside the standard location. Relaunch to check that OpenYR
+remembers the selected path. Publish the game-data and launch steps with the
+download.
 
 ## Starting a match
 

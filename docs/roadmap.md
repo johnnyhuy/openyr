@@ -926,6 +926,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       retail data or a remembered folder chosen through macOS. Startup errors
       appear in a native alert; Finder logs live in `~/Library/Logs/OpenYR`.
       Explicit CLI and headless commands still work (`docs/macos-app.md`).
+- [x] Build a versioned, engine-only macOS ZIP candidate (#685). The packager
+      signs a fresh bundle ad hoc and names the archive from its version and
+      executable architecture. The packaging guide records the release steps.
+- [ ] Sign, notarise and verify a downloadable macOS build in Finder (#685).
+      Publish it with the game-data setup steps and corresponding source.
 - [x] Preserve occupied files when remembering the game-data folder (#362,
       #96): share the interface preference writer's bounded exclusive creation,
       synced replacement and owned cleanup. Actual scratch files verify occupied
