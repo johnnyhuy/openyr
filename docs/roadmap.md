@@ -1072,6 +1072,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Highlights skip unavailable entries. Acceptance, Escape, wrapped arrows
       and desktop modifier guards retain their existing behavior
       (`docs/formats/front-menu.md`).
+- [x] Reach Yuri in both closed Skirmish country fields (#735, #96, #97).
+      The country list sets the keyboard endpoints. Authored input checks
+      cover Home, End, arrow steps and desktop modifier guards at three sizes
+      (`docs/formats/front-menu.md`).
 - [x] Reach exact Credits slider limits with map-defined increments (#618,
       #96). Track clicks and drags reach either limit even with a partial
       final increment. Native input checks retain interior rounding and

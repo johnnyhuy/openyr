@@ -334,9 +334,10 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         Page::SinglePlayer if hovered.is_some() => "Saved matches or supported skirmish setup.",
         Page::Main | Page::SinglePlayer => "",
         Page::Skirmish => {
-            setup_status = s.setup.config.validate().err().unwrap_or_else(|| {
-                "Two-player Allied/Soviet skirmish. Tab selects; Enter opens choices.".into()
-            });
+            setup_status =
+                s.setup.config.validate().err().unwrap_or_else(|| {
+                    "Two-player skirmish. Tab selects. Enter opens choices.".into()
+                });
             setup_status.as_str()
         }
         Page::Load | Page::Delete => "PgUp/PgDn page; Home/End jump; Esc returns.",

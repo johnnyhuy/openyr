@@ -693,6 +693,59 @@ fn skirmish_home_and_end_skip_unavailable_values() {
 }
 
 #[test]
+fn skirmish_closed_country_keys_reach_yuri_in_both_rows() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::{match_config::Country, menu::setup::Field};
+
+    let key = |app: &mut App, code, state, repeat| {
+        app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
+    };
+    let cases = [
+        (Country::America, KeyCode::End, Country::Yuri),
+        (Country::Russia, KeyCode::ArrowRight, Country::Yuri),
+        (Country::Yuri, KeyCode::ArrowLeft, Country::Russia),
+        (Country::Yuri, KeyCode::ArrowRight, Country::Yuri),
+        (Country::Yuri, KeyCode::Home, Country::America),
+    ];
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        for row in 0..2 {
+            app.menu.setup.focus = Some(Field::Country(row));
+            for (initial, code, expected) in cases {
+                app.menu.setup.config.players[row].country = initial;
+                let before = app.menu.setup.config.clone();
+                for modifiers in [ModifiersState::ALT, ModifiersState::SUPER] {
+                    app.modifiers_changed(modifiers);
+                    key(&mut app, code, ElementState::Pressed, false);
+                    assert_eq!(app.menu.setup.config, before);
+                    app.modifiers_changed(ModifiersState::empty());
+                    key(&mut app, code, ElementState::Pressed, true);
+                    assert_eq!(app.menu.setup.config, before);
+                    key(&mut app, code, ElementState::Released, false);
+                }
+                key(&mut app, code, ElementState::Pressed, false);
+                key(&mut app, code, ElementState::Released, false);
+                let mut after = before;
+                after.players[row].country = expected;
+                assert_eq!(
+                    app.menu.setup.config.players[row].country, expected,
+                    "{size:?} row {row}, {code:?} from {initial:?}"
+                );
+                assert_eq!(app.menu.setup.config, after);
+                assert_eq!(app.menu.setup.focus, Some(Field::Country(row)));
+                assert!(app.menu.setup.popup.is_none());
+            }
+        }
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert!(app.session.is_none() && app.load_job.is_none() && app.pending.is_empty());
+    }
+    println!("Both closed country fields reach Yuri at three sizes. Alt/Super and stale repeats preserve the selected values.");
+}
+
+#[test]
 fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
     use crate::menu_flow::Scratch;
     use yr_app::menu::setup::Field;
