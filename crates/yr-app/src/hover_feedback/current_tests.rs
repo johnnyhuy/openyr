@@ -42,6 +42,10 @@ fn retail_current_targets_follow_sim_selection_and_lifecycle_without_changing_sa
         .find(|b| b.owner == yr_sim::OWNER_ENEMY)
         .unwrap()
         .id;
+    crate::hover_feedback::scout_contacts_for_fixture(
+        app.session.as_mut().unwrap(),
+        &[enemy, building],
+    );
     let initial = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     for target in [enemy, building] {
         yr_app::snapshot::restore(app.session.as_mut().unwrap(), &initial).unwrap();

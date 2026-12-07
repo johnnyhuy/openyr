@@ -3,6 +3,8 @@ use yr_app::menu::Page;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
 
+mod visibility;
+
 // All bytes below are authored fixtures: one-pixel uncompressed SHPs and one
 // clear TMP diamond. Public setup builds the normal catalogs, terrain, services,
 // initial bases and snapshot-capable Session without any retail files.

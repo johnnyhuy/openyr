@@ -963,6 +963,9 @@ impl App {
             }
             let building_animations = yr_app::animation::BuildingAnimations::new(sim);
             for b in sim.buildings() {
+                if !yr_app::visibility::building_visible(sim, b) {
+                    continue;
+                }
                 // Only reconstructable neutral buildings were omitted from
                 // the background. Unsupported static art stays baked there.
                 if b.owner == yr_sim::OWNER_NEUTRAL
@@ -1003,6 +1006,9 @@ impl App {
                 });
             }
             for u in sim.units() {
+                if !yr_app::visibility::unit_visible(sim, u) {
+                    continue;
+                }
                 let map_house = session.map_unit_house(u);
                 let map_unit = map_house.is_some()
                     && kind_id(u.kind).is_some_and(|kind| {
@@ -1052,6 +1058,11 @@ impl App {
                 });
             }
             for death in &self.effects.deaths {
+                if death.owner != yr_sim::OWNER_PLAYER
+                    && !yr_app::visibility::point_in_sight(sim, death.x, death.y)
+                {
+                    continue;
+                }
                 let (fx, fy) = (death.x.raw() as f32 / 256.0, death.y.raw() as f32 / 256.0);
                 let (wx, wy) = to_win(fx, fy);
                 markers.push(Marker {
@@ -1099,21 +1110,39 @@ impl App {
             w: 0.0,
             h: 0.0,
         };
-        world.extend(self.effects.trails.iter().map(|trail| {
-            (
-                point(
-                    Fix::from_raw(
-                        ((i64::from(trail.from.0.raw()) + i64::from(trail.to.0.raw())) / 2) as i32,
-                    ),
-                    Fix::from_raw(
-                        ((i64::from(trail.from.1.raw()) + i64::from(trail.to.1.raw())) / 2) as i32,
-                    ),
-                ),
-                WorldArt::Trail(trail),
-            )
-        }));
+        let in_sight = |x, y| {
+            self.session
+                .as_ref()
+                .is_none_or(|session| yr_app::visibility::point_in_sight(&session.sim, x, y))
+        };
+        world.extend(
+            self.effects
+                .trails
+                .iter()
+                .filter(|trail| {
+                    in_sight(trail.from.0, trail.from.1) && in_sight(trail.to.0, trail.to.1)
+                })
+                .map(|trail| {
+                    (
+                        point(
+                            Fix::from_raw(
+                                ((i64::from(trail.from.0.raw()) + i64::from(trail.to.0.raw())) / 2)
+                                    as i32,
+                            ),
+                            Fix::from_raw(
+                                ((i64::from(trail.from.1.raw()) + i64::from(trail.to.1.raw())) / 2)
+                                    as i32,
+                            ),
+                        ),
+                        WorldArt::Trail(trail),
+                    )
+                }),
+        );
         if let Some(session) = &self.session {
             world.extend(session.sim.projectiles().iter().filter_map(|projectile| {
+                if !in_sight(projectile.x, projectile.y) {
+                    return None;
+                }
                 Some((
                     point(projectile.x, projectile.y),
                     WorldArt::Projectile(
@@ -1126,24 +1155,31 @@ impl App {
                 ))
             }));
         }
-        world.extend(self.effects.active.iter().map(|effect| {
-            (
-                effect.foundation.map_or_else(
-                    || point(effect.x, effect.y),
-                    |foundation| yr_render::depth::Footprint {
-                        x: f32::from(foundation.cell.0),
-                        y: f32::from(foundation.cell.1),
-                        w: f32::from(foundation.size.0),
-                        h: f32::from(foundation.size.1),
-                    },
-                ),
-                WorldArt::Effect(effect),
-            )
-        }));
+        world.extend(
+            self.effects
+                .active
+                .iter()
+                .filter(|effect| in_sight(effect.x, effect.y))
+                .map(|effect| {
+                    (
+                        effect.foundation.map_or_else(
+                            || point(effect.x, effect.y),
+                            |foundation| yr_render::depth::Footprint {
+                                x: f32::from(foundation.cell.0),
+                                y: f32::from(foundation.cell.1),
+                                w: f32::from(foundation.size.0),
+                                h: f32::from(foundation.size.1),
+                            },
+                        ),
+                        WorldArt::Effect(effect),
+                    )
+                }),
+        );
         world.extend(
             self.effects
                 .smoke
                 .iter()
+                .filter(|p| in_sight(p.x, p.y))
                 .map(|p| (point(p.x, p.y), WorldArt::Smoke(p))),
         );
         let order = yr_render::depth::painter_order(

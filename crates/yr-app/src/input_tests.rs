@@ -212,9 +212,13 @@ mod retail_pointer_tests {
             .find(|b| b.owner == yr_sim::OWNER_ENEMY)
             .unwrap()
             .clone();
+        crate::hover_feedback::scout_contacts_for_fixture(
+            app.session.as_mut().unwrap(),
+            &[enemy.id],
+        );
         centre(&mut app, (i32::from(enemy.cell.0), i32::from(enemy.cell.1)));
         assert_eq!(app.cursor_kind((WIN_W, WIN_H)), Kind::Attack);
-        proof(&app, "attack-tick-1");
+        proof(&app, "attack");
         app.left_down = Some(app.cursor);
         app.left_release();
         assert!(
@@ -237,7 +241,7 @@ mod retail_pointer_tests {
         centre(&mut app, (i32::from(plant.cell.0), i32::from(plant.cell.1)));
         app.service_mode = ServiceMode::Repair;
         assert_eq!(app.cursor_kind((WIN_W, WIN_H)), Kind::NoRepair);
-        proof(&app, "no-repair-tick-1");
+        proof(&app, "no-repair");
         let session = app.session.as_mut().unwrap();
         let bytes = session.sim.save_bytes().unwrap();
         let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
@@ -250,22 +254,22 @@ mod retail_pointer_tests {
         bytes.extend(serde_json::to_vec(&json).unwrap());
         session.sim = yr_sim::Sim::from_save_bytes(&bytes).unwrap();
         assert_eq!(app.cursor_kind((WIN_W, WIN_H)), Kind::Repair);
-        proof(&app, "repair-tick-1");
+        proof(&app, "repair");
         assert!(
             matches!(app.world_action(app.cursor).unwrap().commands.as_slice(),[Command::Repair {id,..}] if *id==plant.id)
         );
         app.service_mode = ServiceMode::Sell;
         assert_eq!(app.cursor_kind((WIN_W, WIN_H)), Kind::Sell);
-        proof(&app, "sell-tick-1");
+        proof(&app, "sell");
         app.service_click();
         assert!(matches!(app.pending.as_slice(),[Command::Sell {id,..}] if *id==plant.id));
         centre(&mut app, (i32::from(enemy.cell.0), i32::from(enemy.cell.1)));
         assert_eq!(app.cursor_kind((WIN_W, WIN_H)), Kind::NoSell);
-        proof(&app, "no-sell-tick-1");
+        proof(&app, "no-sell");
         // Leave/focus suppression paints no software pointer and retains the hash.
         let hash = app.session.as_ref().unwrap().sim.state_hash();
         app.focus_changed(false);
-        proof(&app, "unfocused-tick-1");
+        proof(&app, "unfocused");
         assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), hash);
         println!("retail input: left select/move/attack, Shift toggle, Ctrl+Shift attack-move, right cancel and drag suppression passed; full-health/repair/sale ownership share cursor validation");
     }

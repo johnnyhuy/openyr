@@ -767,9 +767,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored scouting checks shroud, remembered terrain, current contacts,
       footprint clipping, save/load and radar power cycling
       (`docs/formats/radar.md`).
-- [ ] Calibrate original scouting and consume the shared visibility result in
-      battlefield rendering, hover and orders (#694, #86). Verify the original
-      radar shades and the before/after scouting presentation.
+- [x] Apply current sight to live battlefield contacts, hover, direct orders
+      and target markers (#694, #86). Authored tests cover scouting, losing
+      sight and restoring a save with explored cells.
+- [ ] Apply shroud and fog to battlefield terrain and calibrate sight geometry
+      against the original game (#694, #86). Verify radar shades and the
+      original before/after scouting presentation.
 
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:

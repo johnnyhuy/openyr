@@ -72,6 +72,10 @@ fn retail_hover_previews_match_clicks_and_guard_lifecycle_without_changing_saves
         .find(|b| b.owner == yr_sim::OWNER_ENEMY)
         .unwrap()
         .id;
+    crate::hover_feedback::scout_contacts_for_fixture(
+        app.session.as_mut().unwrap(),
+        &[enemy, building],
+    );
     let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     if let Some(out) = std::env::var_os("OPENYR_HOVER_PROOF") {
         let map = app.map.as_ref().unwrap();

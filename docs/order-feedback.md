@@ -22,8 +22,11 @@ it changes no commands, simulation or save data (`docs/formats/menus.md`).
 Move markers use the requested destination, including terrain height. The
 pathfinder can substitute a nearby standable goal; the marker does not promise
 arrival at the exact cell. Attack markers follow the target's current ground
-position or building center and disappear if the target is removed. A sent
-order can still lose its target or route before the simulation applies it.
+position or building center while the target is visible. They disappear when
+it leaves current sight or is removed. Hover and current attack brackets
+use the same visibility rule. A hidden contact resolves through the existing
+ground-order path, including passability checks. The simulation still applies
+orders and tracks their targets as before.
 
 S sends Stop to living owned selected units. Ctrl+H sends Harvest to selected
 harvesters; their existing economy loop decides whether to start or continue

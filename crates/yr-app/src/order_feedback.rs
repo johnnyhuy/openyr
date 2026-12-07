@@ -413,20 +413,7 @@ impl App {
         };
         let cell = match target {
             Target::Ground(x, y) => Some((x, y)),
-            Target::Entity(id) => session
-                .sim
-                .units()
-                .iter()
-                .find(|u| u.id == id && u.hp > 0)
-                .map(|u| (u.x, u.y))
-                .or_else(|| {
-                    session
-                        .sim
-                        .buildings()
-                        .iter()
-                        .find(|b| b.id == id && b.hp > 0)
-                        .map(|b| b.centre())
-                })
+            Target::Entity(id) => yr_app::visibility::target_position(&session.sim, id)
                 .map(|(x, y)| (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)),
         };
         let Some(cell) = cell else { return };
