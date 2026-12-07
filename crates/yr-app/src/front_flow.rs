@@ -74,8 +74,7 @@ impl App {
         self.movie = None;
         self.front_preview = None;
         self.loading_preview = None;
-        self.chooser_preview = None;
-        self.chooser_epoch = self.chooser_epoch.wrapping_add(1);
+        self.invalidate_map_chooser();
         self.front_art = Default::default();
         self.loading_art = Default::default();
         self.menu_art = Default::default();

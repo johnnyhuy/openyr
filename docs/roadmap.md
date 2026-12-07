@@ -1157,6 +1157,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Source palette and font-backed checks cover pause, save names,
       confirmations and scrolling diagnostics. Invalid configured installs fail
       and the optional home fallback remains available (`docs/formats/menus.md`).
+- [x] Stop obsolete Battle chooser preview renders (#722, #96, #97).
+      Navigation and reopening cancel obsolete work. Controlled results
+      verify that a stale success or error cannot affect Use Map.
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

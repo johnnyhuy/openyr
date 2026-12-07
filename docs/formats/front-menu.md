@@ -131,6 +131,13 @@ Skirmish and the Battle chooser use the shared terrain renderer when the
 thumbnail is absent or invalid (#628). The chooser reports both errors when
 the thumbnail and terrain fail.
 
+Changing the selected row, closing the chooser or reloading the install
+cancels an obsolete preview (#722). The next selected map starts when the
+old worker leaves its slot. Returning to the same row requires a fresh
+preview if the old worker was cancelled. Its late result or error cannot
+enable Use Map or replace the current preview. An ongoing asset read or
+decode may finish before the renderer notices cancellation.
+
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
 When the stock scrollbar images are unavailable, the chooser draws a dark
 track, directional arrows and a contrasting thumb in the same positions
