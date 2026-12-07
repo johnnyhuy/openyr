@@ -436,6 +436,8 @@ pub struct Globals {
     /// from `PrerequisitePower=` etc. (`POWER`, `FACTORY`, `BARRACKS`,
     /// `RADAR`, `TECH`, `PROC`; `PROC` also takes `PrerequisiteProcAlternate`).
     pub prerequisite_groups: Vec<(String, Vec<String>)>,
+    /// Type IDs explicitly listed by `PrerequisiteProcAlternate=`.
+    pub prerequisite_proc_alternates: Vec<String>,
 }
 
 /// Skirmish defaults from `[MultiplayerDialogSettings]`.
@@ -977,6 +979,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         bridge_strength: int(c, "BridgeStrength"),
         atom_damage: int(c, "AtomDamage"),
         ion_cannon_damage: int(c, "IonCannonDamage"),
+        prerequisite_proc_alternates: list(g, "PrerequisiteProcAlternate"),
         prerequisite_groups: PREREQUISITE_GROUPS
             .iter()
             .map(|(token, keys)| {

@@ -145,6 +145,14 @@ first listing"), so the sandbox player is American. Walls, shipyards and
 the yard are left out. On EB1 that gives 16 Allied structures after the
 unit slots.
 
+Player production accepts a live owned unit named by
+`PrerequisiteProcAlternate=` for the `PROC` token (#738). A mobile `SMIN`
+can therefore satisfy that prerequisite. Enemy, neutral and destroyed units
+give no access. The building path still uses the existing groups. Loaded
+sessions reconstruct the alternate from the rules and the current units.
+The save format and setup fingerprint are unchanged. Computer production
+still checks buildings.
+
 Placement rules in the sim (`Sim::can_place`), shared by the window ghost
 and the `PlaceProduced` command:
 

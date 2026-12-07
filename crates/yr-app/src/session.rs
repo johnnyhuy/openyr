@@ -77,6 +77,7 @@ pub struct Session {
     deployment: Option<Deployment>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
+    prerequisite_proc_alternates: Vec<String>,
     pub(crate) seed: u64,
     pub(crate) setup_hash: u64,
     /// Named installed map for menu loads; absent for unlabelled setup or paths.
@@ -1012,6 +1013,7 @@ fn setup_profile(
             .collect(),
         kinds,
         prerequisite_groups: rules.globals.prerequisite_groups.clone(),
+        prerequisite_proc_alternates: rules.globals.prerequisite_proc_alternates.clone(),
         seed,
         setup_hash,
         source_map: None,
@@ -1228,6 +1230,7 @@ impl Session {
     /// Whether the player owns what slot `slot`'s `Prerequisite=` asks
     /// for: each token is a type id or a generic group (`POWER` is any
     /// of `PrerequisitePower=`), matched against the player's buildings.
+    /// PROC also accepts a live unit explicitly listed as its alternate.
     pub fn prerequisites_met(&self, slot: usize) -> bool {
         let Some(b) = self.buildables.get(slot) else {
             return false;
@@ -1245,10 +1248,22 @@ impl Session {
                 .iter()
                 .find(|(t, _)| t.eq_ignore_ascii_case(token))
                 .map(|(_, ids)| ids.as_slice());
-            owned.iter().any(|id| match group {
+            let has_building = owned.iter().any(|id| match group {
                 Some(ids) => ids.iter().any(|g| g.eq_ignore_ascii_case(id)),
                 None => token.eq_ignore_ascii_case(id),
-            })
+            });
+            has_building
+                || (token.eq_ignore_ascii_case("PROC")
+                    && !self.prerequisite_proc_alternates.is_empty()
+                    && self.sim.units().iter().any(|unit| {
+                        unit.owner == PLAYER
+                            && unit.hp > 0
+                            && self.kinds.get(usize::from(unit.kind)).is_some_and(|id| {
+                                self.prerequisite_proc_alternates
+                                    .iter()
+                                    .any(|alternate| alternate.eq_ignore_ascii_case(id))
+                            })
+                    }))
         })
     }
 
@@ -1504,6 +1519,7 @@ pub(crate) mod save_tests {
             kind_classes: vec![None; kinds.len()],
             kinds,
             prerequisite_groups: Vec::new(),
+            prerequisite_proc_alternates: Vec::new(),
             seed: 42,
             setup_hash,
             source_map: None,
