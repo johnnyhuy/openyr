@@ -52,6 +52,15 @@ fn retail_infantry_death_composition_proof() {
             session.kinds.push(kind.into());
         }
     }
+    let mut sight = session.sim.exploration_sight().unwrap().to_vec();
+    sight.extend(session.kinds[sight.len()..].iter().map(|kind| {
+        rules
+            .techno(kind)
+            .and_then(|ty| ty.sight)
+            .unwrap_or(0)
+            .clamp(0, i64::from(yr_sim::exploration::MAX_SIGHT)) as u8
+    }));
+    session.sim.enable_exploration(sight);
     app.session = Some(session);
     app.view.zoom = 4.0;
     app.center_world_at(
