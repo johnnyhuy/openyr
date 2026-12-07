@@ -155,7 +155,7 @@ impl Setup {
                 i64::from(self.profile.max_units),
                 1,
             ),
-            Field::Country(_) => (0, 8, 1),
+            Field::Country(_) => (0, (Country::ALL.len() - 1) as i64, 1),
             Field::Color(_) => (0, 7, 1),
             Field::Start(_) => (0, 8, 1),
             Field::Team(_) => (0, 4, 1),

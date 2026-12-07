@@ -180,7 +180,9 @@ keeps Auto and the no-team value readable with fallback font metrics.
 Drop-downs support mouse and arrow/Enter selection, Escape dismissal and Tab
 navigation. With a closed selector focused, Home and End choose the first and last available
 value (#612). They skip missing waypoint indices and values reserved by the
-other player. In an open dropdown, Home and End move the highlight to the
+other player. Both closed country fields use the same list as the dropdown.
+End selects Yuri, and arrow keys step between Russia and Yuri (#735).
+In an open dropdown, Home and End move the highlight to the
 first or last available item (#614). Enter accepts the highlighted value and
 Escape dismisses it. Arrow keys keep their existing wrapping in the popup.
 Clicking outside dismisses the popup and consumes the click, including over Start.
