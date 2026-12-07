@@ -11,7 +11,7 @@ const SIZE: (u32, u32) = (640, 480);
 
 #[test]
 fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
-    for country in [Country::America, Country::Russia] {
+    for country in [Country::America, Country::Russia, Country::Yuri] {
         let side = country.side();
         let [vehicle, harvester, tank, infantry] = side.force();
         let buildings = side.buildings();

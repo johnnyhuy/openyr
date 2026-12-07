@@ -4,7 +4,8 @@ use yr_app::{
     session::{self, Outcome, StartOptions},
     snapshot,
 };
-use yr_sim::{Command, OWNER_ENEMY, OWNER_PLAYER};
+use yr_sim::terrain::{Loco, Overlay};
+use yr_sim::{Command, Fix, OWNER_ENEMY, OWNER_PLAYER};
 
 mod retail_support;
 use retail_support::retail_directory;
@@ -242,6 +243,184 @@ fn yuri_skirmish_produces_an_initiate_orders_it_and_reloads() {
         .buildings()
         .iter()
         .any(|b| { b.owner == OWNER_PLAYER && loaded.kinds[usize::from(b.kind)] == "YACNST" }));
+}
+
+#[test]
+fn yuri_construction_vehicle_deploys_into_its_yard_and_reloads() {
+    let Some(dir) = install() else { return };
+    let mut config = MatchConfig::default();
+    config.players[0].country = Country::Yuri;
+    config.players[0].color = 1;
+    config.players[1].country = Country::America;
+    config.players[1].color = 2;
+    let mut session =
+        session::load_with_config(&dir, "EB1.MMX", 11, StartOptions::default(), config).unwrap();
+    let kind = |session: &session::Session, id: &str| -> u16 {
+        u16::try_from(session.kinds.iter().position(|name| name == id).unwrap()).unwrap()
+    };
+    let pcv_kind = kind(&session, "PCV");
+    let yards = |session: &session::Session| -> usize {
+        session
+            .sim
+            .buildings()
+            .iter()
+            .filter(|b| b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == "YACNST")
+            .count()
+    };
+    let before = yards(&session);
+    let starter = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER && u.kind == pcv_kind)
+        .expect("starting PCV")
+        .id;
+    let slave = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "SMIN")
+        .expect("starting slave miner")
+        .id;
+    assert!(
+        session.deploy(slave).is_none(),
+        "SMIN is not the yard vehicle"
+    );
+
+    let yard = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == "YACNST")
+        .expect("starting yard")
+        .clone();
+    assert_eq!(yard.size, (4, 4));
+    let blocked = session.sim.next_id_peek();
+    let center = (
+        i32::from(yard.cell.0) + i32::from(yard.size.0) / 2,
+        i32::from(yard.cell.1) + i32::from(yard.size.1) / 2,
+    );
+    session.step(&[
+        Command::Spawn {
+            kind: pcv_kind,
+            x: Fix::from_int(center.0) + Fix::from_raw(128),
+            y: Fix::from_int(center.1) + Fix::from_raw(128),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: blocked,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    assert!(session.deploy(blocked).is_none());
+    session.step(&[Command::Remove { id: blocked }]);
+    assert_eq!(yards(&session), before);
+
+    let (width, height) = yard.size;
+    let grid = session.sim.terrain().expect("map terrain");
+    let mut site = None;
+    'scan: for ly in 0..grid.height().saturating_sub(usize::from(height - 1)) {
+        for lx in 0..grid.width().saturating_sub(usize::from(width - 1)) {
+            let (x, y) = grid.cell_at_local(lx, ly);
+            if footprint_open(&session, x, y, width, height) {
+                site = Some((x, y));
+                break 'scan;
+            }
+        }
+    }
+    let (x, y) = site.expect("clear 4x4 for a Yuri yard");
+    let id = session.sim.next_id_peek();
+    let vehicle = (
+        i32::from(x) + i32::from(width) / 2,
+        i32::from(y) + i32::from(height) / 2,
+    );
+    session.step(&[
+        Command::Spawn {
+            kind: pcv_kind,
+            x: Fix::from_int(vehicle.0) + Fix::from_raw(128),
+            y: Fix::from_int(vehicle.1) + Fix::from_raw(128),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    let command = session.deploy(id).expect("PCV can deploy on clear land");
+    session.step(std::slice::from_ref(&command));
+    assert!(session.sim.units().iter().all(|u| u.id != id));
+    assert!(session.sim.units().iter().any(|u| u.id == starter));
+    assert_eq!(yards(&session), before + 1);
+    let deployed = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.cell == (x, y))
+        .expect("deployed yard");
+    assert_eq!(
+        (
+            session.kinds[usize::from(deployed.kind)].as_str(),
+            deployed.size,
+            deployed.owner,
+            deployed.hp,
+            deployed.max_hp,
+        ),
+        ("YACNST", (4, 4), OWNER_PLAYER, 1000, 1000)
+    );
+    let path = std::env::temp_dir().join(format!("openyr-yuri-deploy-{}.oyr", std::process::id()));
+    snapshot::save(&session, &path).unwrap();
+    let loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        snapshot::encode(&loaded).unwrap(),
+        snapshot::encode(&session).unwrap()
+    );
+    println!(
+        "PCV at ({}, {}) deployed one owned 4x4 YACNST at ({x}, {y}) and reloaded",
+        vehicle.0, vehicle.1
+    );
+}
+
+fn footprint_open(session: &session::Session, x: u16, y: u16, w: u16, h: u16) -> bool {
+    let Some(grid) = session.sim.terrain() else {
+        return false;
+    };
+    let Some(origin) = grid.cell(x, y) else {
+        return false;
+    };
+    let level = origin.height;
+    let (x1, y1) = (x.checked_add(w), y.checked_add(h));
+    let (Some(x1), Some(y1)) = (x1, y1) else {
+        return false;
+    };
+    for cy in y..y1 {
+        for cx in x..x1 {
+            let Some(cell) = grid.cell(cx, cy) else {
+                return false;
+            };
+            if cell.ramp != 0
+                || cell.height != level
+                || cell.overlay != Overlay::None
+                || cell.building
+                || !grid.passable(Loco::Track, cx, cy)
+            {
+                return false;
+            }
+        }
+    }
+    !session.sim.units().iter().any(|unit| {
+        unit.loco != Loco::Fly
+            && (i32::from(x)..i32::from(x1)).contains(&unit.x.to_int_floor())
+            && (i32::from(y)..i32::from(y1)).contains(&unit.y.to_int_floor())
+    })
 }
 
 #[test]

@@ -37,7 +37,7 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
         .unwrap()
         .to_owned();
     assert_eq!(button, "MenuClick");
-    for vehicle in ["AMCV", "SMCV"] {
+    for vehicle in ["AMCV", "SMCV", "PCV"] {
         assert_eq!(
             bank.rules.value(vehicle, "DeploySound"),
             Some("PlaceBuilding")
