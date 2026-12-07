@@ -127,6 +127,12 @@ attack clocks; id allocation, tick, RNG and queued output events.
 The terrain hash cache is omitted and recomputed. Events are preserved
 but, as before, do not participate in the authoritative state hash.
 
+AI builds with a mobile `PROC` alternative store the unit kind tags by
+prerequisite group index (#739). The optional field participates in the
+state hash when present and is omitted from the setup fingerprint. Existing
+saves omit this field and keep their building-only decisions and state hashes
+when loaded. An older reader rejects a new save that uses the field.
+
 Version 5 adds a bounded sight table and two pairs of packed terrain
 bitsets, one explored and one currently visible layer per player (#694).
 Both layers and the sight table participate in the state hash. Shape and

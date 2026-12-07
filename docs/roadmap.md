@@ -1063,6 +1063,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       prerequisite (#738, #686). Authored checks cover owner changes, loss,
       a real queue order and exact saved-session restoration
       (`docs/formats/rules.md`).
+- [x] Allow computer production to satisfy PROC with a live owned mobile
+      alternate (#739, #686). Authored queue tests cover the refinery, miner
+      ownership, loss and save restoration. Earlier saves retain their
+      recorded AI build choices (`docs/formats/rules.md`).
 - [x] Use Yuri's authored pause plates and radar in Yuri matches (#734, #686).
       Fixture checks cover all three plate canvases and all 33 radar frames
       with their independent palettes (`docs/formats/menus.md`,

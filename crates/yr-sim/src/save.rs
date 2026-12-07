@@ -47,7 +47,7 @@ impl Sim {
             projectile.origin = None;
         }
         if let Some(ai) = &mut setup.ai {
-            ai.clear_weapon_sources();
+            ai.project_legacy_setup();
         }
         for economy in setup.economies.values_mut() {
             for order in &mut economy.production {
