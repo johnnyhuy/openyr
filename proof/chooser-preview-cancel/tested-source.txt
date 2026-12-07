@@ -1,0 +1,4 @@
+Tested source 4648891d0b129e5cc573e7f59257ebbb30ed36c7
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+891 passed, 0 failed, 4 ignored
+test front_flow::chooser::tests::obsolete_chooser_worker_releases_slot_without_publishing_after_return ... ok
