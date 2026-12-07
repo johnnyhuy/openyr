@@ -127,7 +127,9 @@ impl App {
             .sim
             .units()
             .iter()
-            .find(|u| u.id == target.id && u.hp > 0)
+            .find(|u| {
+                u.id == target.id && u.hp > 0 && yr_app::visibility::unit_visible(&session.sim, u)
+            })
             .map(|u| {
                 (
                     (u.x, u.y),
@@ -140,7 +142,11 @@ impl App {
                     .sim
                     .buildings()
                     .iter()
-                    .find(|b| b.id == target.id && b.hp > 0)
+                    .find(|b| {
+                        b.id == target.id
+                            && b.hp > 0
+                            && yr_app::visibility::building_visible(&session.sim, b)
+                    })
                     .map(|b| {
                         (
                             b.centre(),
@@ -192,6 +198,56 @@ fn retail_directory() -> Option<PathBuf> {
     let path =
         PathBuf::from(std::env::var_os("HOME")?).join("Games/RA2YR/prefix/drive_c/Westwood/RA2");
     path.is_dir().then_some(path)
+}
+
+// These retail input fixtures exercise attacks on contacts away from the
+// starting base. Keep the scout outside the target's picking cell.
+#[cfg(test)]
+pub(crate) fn scout_contacts_for_fixture(session: &mut Session, targets: &[u32]) {
+    use yr_sim::{terrain::Loco, OWNER_PLAYER};
+
+    let sim = &mut session.sim;
+    let Some(sight) = sim.exploration_sight() else {
+        return;
+    };
+    let mut sight = sight.to_vec();
+    let kind = sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER)
+        .unwrap()
+        .kind;
+    sight.resize(sight.len().max(usize::from(kind) + 1), 0);
+    sight[usize::from(kind)] = yr_sim::exploration::MAX_SIGHT;
+    let grid = sim.terrain().unwrap();
+    let mut commands = Vec::new();
+    for (index, &target) in targets.iter().enumerate() {
+        let (x, y) = sim.target_pos(target).unwrap();
+        let (x, y) = (x.to_int_floor(), y.to_int_floor());
+        let (x, y) = (5..=12)
+            .flat_map(|d| [(x + d, y), (x - d, y), (x, y + d), (x, y - d)])
+            .filter_map(|(x, y)| Some((u16::try_from(x).ok()?, u16::try_from(y).ok()?)))
+            .find(|&(x, y)| grid.cell(x, y).is_some())
+            .expect("retail target has nearby terrain for a scout");
+        commands.extend([
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(i32::from(x)),
+                y: Fix::from_int(i32::from(y)),
+                loco: Loco::Fly,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: sim.next_id_peek() + u32::try_from(index).unwrap(),
+                owner: OWNER_PLAYER,
+            },
+        ]);
+    }
+    sim.enable_exploration(sight);
+    sim.step(&commands);
 }
 
 #[cfg(test)]

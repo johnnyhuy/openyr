@@ -88,9 +88,17 @@ reveals its own occupied cells. Missing map cells never reveal. Current sight
 rebuilds after each simulation tick while the explored layer accumulates,
 independent of radar power. The authored radar test scouts a hostile unit,
 part of a building and an ore cell, then saves while radar is offline. Power
-recovery restores the dim terrain and current scout area. Original sight
-geometry and terrain occlusion, battlefield masking, hover/target filtering,
-jamming and SpySat remain open.
+recovery restores the dim terrain and current scout area.
+
+The battlefield uses the same current sight for live non-owned units and
+structures. Any visible foundation cell exposes a structure on the battlefield.
+Harvest previews require current sight of the resource cell. Hover, direct
+attacks and entity markers use current contacts. Projectiles, smoke and
+impacts use the sight at their positions, and trails require sight at both
+endpoints. Issued orders and simulation targeting continue to run as before.
+
+Battlefield terrain shroud, cached neutral scenery, original sight geometry,
+terrain occlusion, jamming and SpySat remain open.
 
 A camera target now centers its drawn ground point (#129). The app reads
 the target cell's terrain height and applies the same `height * 15 / scale`

@@ -58,7 +58,6 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
     app.session = Some(app.load_session().unwrap());
     app.map = Some(yr_render::render_map_background(&app.gamedir, &app.map_name, 1).unwrap());
     app.sprites = load_sprites(&app.gamedir, &app.map_name);
-    let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     let sim = &app.session.as_ref().unwrap().sim;
     let unit = sim
         .units()
@@ -78,6 +77,8 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
         .find(|b| b.owner == yr_sim::OWNER_ENEMY)
         .unwrap()
         .clone();
+    crate::hover_feedback::scout_contacts_for_fixture(app.session.as_mut().unwrap(), &[plant.id]);
+    let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     let own_cell = (unit.x.raw() as f32 / 256.0, unit.y.raw() as f32 / 256.0);
     center(&mut app, own_cell, (WIN_W, WIN_H));
     app.cursor = point(&app, own_cell);
@@ -85,7 +86,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
     app.left_release();
     assert_eq!(app.selected, [unit.id].into());
     assert!(app.order_feedback.0.is_none());
-    proof(&app, "01-selected-tick1", Instant::now());
+    proof(&app, "01-selected", Instant::now());
     let cell = (-5..=5)
         .flat_map(|dy| {
             (-5..=5).map(move |dx| (unit.x.to_int_floor() + dx, unit.y.to_int_floor() + dy))
@@ -114,7 +115,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
         app.order_feedback.message(now),
         Some("Move order sent (1 unit)")
     );
-    proof(&app, "02-move-tick1", now);
+    proof(&app, "02-move", now);
     let commands = app.pending.clone();
     app.pending.clear();
     app.attack_move = true;
@@ -123,7 +124,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
     assert!(!app.attack_move);
     assert!(matches!(app.pending.as_slice(), [Command::AttackMove { id, .. }] if *id == unit.id));
     let now = app.order_feedback.0.as_ref().unwrap().at;
-    proof(&app, "03-attack-move-tick1", now);
+    proof(&app, "03-attack-move", now);
     app.pending.clear();
     let (x, y) = plant.centre();
     let target = (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0);
@@ -141,7 +142,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
         app.order_feedback.message(now),
         Some("Attack order sent (1 unit)")
     );
-    proof(&app, "04-attack-tick1", now);
+    proof(&app, "04-attack", now);
     let mut visible = vec![0; (WIN_W * WIN_H * 4) as usize];
     app.compose_at(&mut visible, WIN_W, WIN_H, now);
     let at = ((WIN_H / 2 * WIN_W + (WIN_W - SIDEBAR_W) / 2 - 12) * 4) as usize;
@@ -213,7 +214,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
     assert!(app.pending.is_empty());
     proof(
         &app,
-        "05-unavailable-tick1",
+        "05-unavailable",
         app.order_feedback.0.as_ref().unwrap().at,
     );
     center(&mut app, own_cell, (WIN_W, WIN_H));
@@ -245,7 +246,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
         app.order_feedback.message(now),
         Some("Stop order sent (1 unit)")
     );
-    proof(&app, "06-stop-tick1", now);
+    proof(&app, "06-stop", now);
     app.pending.clear();
     app.control = true;
     app.unit_order_key(KeyCode::KeyH, ElementState::Pressed, false, now);
@@ -272,7 +273,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
     app.pending.clear();
     app.left_release();
     assert!(app.pending.is_empty(), "key cancels stale pointer release");
-    proof(&app, "07-harvest-tick1", now);
+    proof(&app, "07-harvest", now);
     assert_eq!(
         yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
         saved
@@ -280,7 +281,7 @@ fn retail_tactical_orders_have_visible_feedback_without_changing_saved_state() {
     app.view.dirty = false;
     app.view.dirty |= app.order_feedback.expire(now + LIFETIME);
     assert!(app.view.dirty && app.order_feedback.0.is_none());
-    proof(&app, "08-expired-tick1", now + LIFETIME);
+    proof(&app, "08-expired", now + LIFETIME);
     for reset in 0..4 {
         app.unit_order_key(KeyCode::KeyS, ElementState::Pressed, false, now);
         app.pending.clear();
