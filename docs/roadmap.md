@@ -1155,6 +1155,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Source palette and font-backed checks cover pause, save names,
       confirmations and scrolling diagnostics. Invalid configured installs fail
       and the optional home fallback remains available (`docs/formats/menus.md`).
+- [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
+      Authored tests stop generated previews and fresh and saved match
+      backgrounds during rasterization, then verify complete retries.
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

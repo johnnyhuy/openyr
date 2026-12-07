@@ -81,7 +81,11 @@ and its preview. Cancelled progress and images are discarded; a queued retry
 captures its own setup. The old active map changes only when loading succeeds.
 A queued battle retry displays "Finishing the cancelled load..." until the
 previous worker stops (#630). The replacement worker restores the localized
-Loading label in the same position.
+Loading label in the same position. Generated previews and match backgrounds
+check Cancel while loading tile templates, painting the raster and resampling
+it (#718). The renderer drops partial output and releases the worker slot.
+Asset reads, individual decodes and match reconstruction may still finish
+their current step before checking Cancel.
 Restart captures its Won, Lost or Abort dialog as the return page (#557).
 Cancel returns there immediately, and a failed restart returns there after
 the player dismisses its diagnostic.

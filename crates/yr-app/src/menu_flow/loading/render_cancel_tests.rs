@@ -1,0 +1,154 @@
+use super::*;
+use crate::menu_flow::Scratch;
+use std::cell::Cell;
+
+fn install() -> Scratch {
+    let root = Scratch::new();
+    let mut tmp = Vec::new();
+    for value in [1u32, 1, 8, 4, 20] {
+        tmp.extend(value.to_le_bytes());
+    }
+    tmp.extend([0; 52]);
+    tmp[61] = 13;
+    tmp.extend([1; 16]);
+    let mut shp = Vec::new();
+    for value in [0u16, 1, 1, 1, 0, 0, 1, 1] {
+        shp.extend(value.to_le_bytes());
+    }
+    shp.extend(1u32.to_le_bytes());
+    shp.extend([0; 8]);
+    shp.extend(32u32.to_le_bytes());
+    shp.push(1);
+
+    let mut palette = vec![0; 768];
+    palette[3..6].copy_from_slice(&[10, 20, 30]);
+    let buildings = ["GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE"];
+    let forces = ["AMCV", "CMIN", "MTNK", "E1"];
+    let mut rules = "[MultiplayerDialogSettings]\nUnitCount=0\n[BuildingTypes]\n".to_owned();
+    for (i, id) in buildings.iter().enumerate() {
+        rules.push_str(&format!("{i}={id}\n"));
+    }
+    rules.push_str("[VehicleTypes]\n0=AMCV\n1=CMIN\n2=MTNK\n[InfantryTypes]\n0=E1\n");
+    for id in buildings.into_iter().chain(forces) {
+        rules.push_str(&format!(
+            "[{id}]\nOwner=Americans\nStrength=100\nSpeed=4\nTechLevel=1\n"
+        ));
+        if id == "CMIN" {
+            rules.push_str("Harvester=yes\n");
+        }
+        std::fs::write(root.0.join(format!("{id}.SHP")), &shp).unwrap();
+    }
+    // Authored 4x4 clear patch at coordinates (9,9) through (12,12).
+    let map = b"[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=uAC0AMUJAAkAAAAAAAAAAAoACQAAAAAAAAAACwAJAAAAAAAAAAAMAAkAAAAAAAAAAAkACgAAAAAAAAAACgAKAAAAAAAAAAALAAoAAAAAAAAAAAwACgAAAAAAAAAACQALAAAAAAAAAAAKAAsAAAAAAAAAAAsACwAAAAAAAAAADAALAAAAAAAAAAAJAAwAAAAAAAAAAAoADAAAAAAAAAAACwAMAAAAAAAAAAAMAAwAAAAAAAAAAAAAAAARAAA=\n";
+    for (name, bytes) in [
+        ("FIXTURE.MAP", map.as_slice()),
+        (
+            "TEMPERATMD.INI",
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n",
+        ),
+        ("RULESMD.INI", rules.as_bytes()),
+        ("ARTMD.INI", b"[General]\n"),
+        ("ISOTEM.PAL", &palette),
+        ("CLEAR01.TEM", &tmp),
+    ] {
+        std::fs::write(root.0.join(name), bytes).unwrap();
+    }
+    root
+}
+
+#[test]
+fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
+    let fixture = install();
+    let checkpoint = fixture.0.join("match.oyrsave");
+    for (battle, saved) in [(false, false), (true, false), (true, true)] {
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| checkpoint.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: fixture.0.to_str().unwrap().into(),
+            map: "FIXTURE.MAP".into(),
+            scale: 2,
+            seed: 42,
+            options: yr_app::session::StartOptions {
+                units: Some(0),
+                ..Default::default()
+            },
+            config: Default::default(),
+            back: if battle {
+                Page::Skirmish
+            } else {
+                Page::SinglePlayer
+            },
+            status: LoadStatus {
+                battle,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        let previews = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                match progress {
+                    LoadProgress::Status(status) => {
+                        assert_ne!(status.stage, LoadStage::Artwork, "cancel before artwork");
+                        if status.stage
+                            == if battle {
+                                LoadStage::Terrain
+                            } else {
+                                LoadStage::Preview
+                            }
+                        {
+                            reports.set(reports.get() + 1);
+                        }
+                    }
+                    LoadProgress::Preview(_) => previews.set(previews.get() + 1),
+                }
+            }
+            // Battle loads report Terrain again after the preview. Wait for
+            // that report so this cancellation checks the match raster.
+            if reports.get() == if battle { 2 } else { 1 } {
+                checks.set(checks.get() + 1);
+            }
+            // These checks run after the small fixture's tile pass begins
+            // initializing raster rows. No waiter or host deadline is needed.
+            checks.get() == 128
+        };
+        let failure = request().prepare(&tx, &stop).err().unwrap();
+        assert_eq!(failure, "Map rendering cancelled");
+        assert_eq!(checks.get(), 128);
+        assert_eq!(previews.get(), usize::from(battle));
+
+        let (retry_tx, _retry_rx) = mpsc::channel();
+        let retry = request().prepare(&retry_tx, &|| false).unwrap();
+        let (description, width, height) = match retry {
+            Prepared::Preview(preview) if !battle => {
+                assert!(!preview.authored);
+                ("generated preview", preview.width, preview.height)
+            }
+            Prepared::Match { map, session, .. } if battle => {
+                assert!(map.terrain_coverage.is_some());
+                assert_eq!(session.sim.tick(), 1);
+                let description = if saved {
+                    assert_eq!(
+                        yr_app::snapshot::encode(&session).unwrap(),
+                        std::fs::read(&checkpoint).unwrap()
+                    );
+                    "saved match background"
+                } else {
+                    yr_app::snapshot::save(&session, &checkpoint).unwrap();
+                    "fresh match background"
+                };
+                (description, map.width, map.height)
+            }
+            _ => panic!("unexpected retry result"),
+        };
+        println!(
+            "{description} stopped after {} render checks. Retry returned {width}x{height}.",
+            checks.get()
+        );
+    }
+}
