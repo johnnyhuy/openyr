@@ -41,7 +41,13 @@ def main() -> None:
         licence = app / "Contents/Resources/LICENSE"
         signature = app / "Contents/_CodeSignature"
         expected = {binary, launcher, info, licence, signature / "CodeResources"}
-        optional = {signature / name for name in ("CodeDirectory", "CodeRequirements", "CodeSignature")}
+        # macOS versions can write different supplemental signature files.
+        optional = {
+            signature / "CodeDirectory",
+            signature / "CodeRequirements",
+            signature / "CodeRequirements-1",
+            signature / "CodeSignature",
+        }
         actual = {path for path in extracted.rglob("*") if path.is_symlink() or not path.is_dir()}
         mismatched = (expected - actual) | (actual - expected - optional)
         mismatched_paths = sorted(str(path.relative_to(extracted)) for path in mismatched)
