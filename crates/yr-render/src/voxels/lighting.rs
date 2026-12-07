@@ -306,7 +306,7 @@ mod tests {
     fn indexed_light_uses_highlights_shadows_and_a_neutral_row() {
         let mut bytes = vec![0; 16 + 768 + 32 * 256];
         bytes[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
-        for (row, colours) in bytes[784..].chunks_exact_mut(256).enumerate() {
+        for (row, colours) in bytes[784..].as_chunks_mut::<256>().0.iter_mut().enumerate() {
             colours[22] = row as u8;
         }
         let table = yr_formats::vpl::VoxelLightTable::parse(&bytes).unwrap();
