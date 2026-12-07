@@ -1,0 +1,2 @@
+Battlefield enemy-color pixels: 9127 in sight, 0 out of sight.
+Battlefield own-color pixels: 9127 in both captures.

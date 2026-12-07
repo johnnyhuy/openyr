@@ -1,0 +1,19 @@
+{
+  "cursor_kind": "Attack",
+  "hover_target": 7,
+  "keyboard_pan": [
+    0.0,
+    0.0
+  ],
+  "keys": "{}",
+  "pending": "[]",
+  "redraw_handler_called": false,
+  "retail_art": false,
+  "selected": [
+    6
+  ],
+  "session_present": true,
+  "sim_hash": "2acd97100621686e",
+  "snapshot_bytes": 90588,
+  "tick": 5
+}

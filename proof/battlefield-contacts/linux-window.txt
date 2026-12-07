@@ -1,0 +1,30 @@
+
+xwininfo: Window id: 0x200002 "OpenYR: CONTACTS.MAP | $10000 | tick 9 | AI groups 0 | 0 selected | Ongoing"
+
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Relative upper-left X:  0
+  Relative upper-left Y:  0
+  Width: 1280
+  Height: 800
+  Depth: 24
+  Visual: 0x21
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+xkill:  killing creator of resource 0x200002
+
+xwininfo: Window id: 0x200002 "OpenYR: CONTACTS.MAP | $10000 | tick 10 | AI groups 0 | 0 selected | Ongoing"
+
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Relative upper-left X:  0
+  Relative upper-left Y:  0
+  Width: 1280
+  Height: 800
+  Depth: 24
+  Visual: 0x21
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+xkill:  killing creator of resource 0x200002
