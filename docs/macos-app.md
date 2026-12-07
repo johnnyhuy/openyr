@@ -20,6 +20,12 @@ Silicon the output is `OpenYR-0.1.0-macos-arm64.zip`. The script reads the
 architecture from the executable and packages a fresh `OpenYR.app`, so files
 left in a previously built app cannot enter the archive.
 
+Run `mise run test:package` on macOS to build and extract a temporary ZIP.
+The check verifies the extracted signature, engine-only file list, licence,
+version, architecture and launcher metadata. It also runs the extracted engine
+with `--help` from outside the checkout and without game data. CI runs the same
+check on Intel macOS.
+
 The first planned download is a single-architecture ZIP for Apple Silicon.
 The packager also names native Intel builds `macos-x86_64`. Advertise Intel
 support once the downloaded build has passed the same checks on an Intel Mac.
