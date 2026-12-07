@@ -1,0 +1,38 @@
+Free-for-all simulation proof
+Tested commit 79ccff91cb0ae43ea659814b2a45f278bf761723
+Tested tree 13ae05f9c23ae143ee80dad184c1b80d6ae2dca3
+Baseline commit a9b793774453beeedfdd55166503d2825bad9bf3
+rustc 1.100.1 (20ddd0171 2026-11-25)
+
+$ RUST_TEST_THREADS=5 cargo test --workspace --locked
+909 passed, 0 failed and 4 ignored
+
+$ cargo clippy --workspace --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.98s
+
+$ cargo fmt --all --check
+Passed.
+$ git diff --check HEAD^ HEAD
+Passed.
+
+$ cargo test -p yr-sim --lib --locked free_for_all -- --nocapture
+Computer owners 1 and 3 produced 2 and 1 vehicles from separate accounts. The single-opponent control produced nothing for owner 3.
+The single-opponent state hash and serialised bytes match the pre-change fixture.
+The scouts targeted different rivals. After owner 1 was eliminated, owner 3 redirected to the human and built again. Restored state matched through every tick.
+Invalid controller pairs are rejected at setup and load.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 87 filtered out; finished in 0.05s
+
+$ cargo test -p yr-app --bin openyr --locked mobile_proc::
+test hover_feedback::tests::ownership::mobile_proc::owned_mobile_proc_alternate_unlocks_player_production_and_survives_restore ... ok
+test hover_feedback::tests::ownership::mobile_proc::legacy_computer_choices_restore_with_their_original_gate ... ok
+test hover_feedback::tests::ownership::mobile_proc::computer_vehicle_queue_checks_mobile_proc_alternates ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 324 filtered out; finished in 0.13s
+
+Baseline sample exported from the authored single-computer fixture:
+Baseline single opponent state hash 1bf87155778d6b6b
+a05b359d1122b97534dd21b9398bc30e86ba4afb13621da8a676cd7afdb51d79  .tmp/single-v4.oyrsim
+
+$ cargo run --offline --manifest-path .tmp/legacy-reader/Cargo.toml -- .tmp/single-v4.oyrsim
+Read and re-encoded 90802 original bytes exactly, state hash 1bf87155778d6b6b.
+
+Linux authored simulation checks. Retail, original-game and physical macOS checks were skipped.
