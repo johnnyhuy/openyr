@@ -130,7 +130,7 @@ Keys read for buildings, with retail evidence from `rulesmd.ini`:
 | `FreeUnit=` | Unit that rolls out once the building is placed | `GAREFN`: `CMIN`, `NAREFN`: `HARV` |
 | `Refinery=` | Takes harvester deliveries | `GAREFN`, `NAREFN` |
 | `ConstructionYard=`, `Factory=BuildingType` | Hosts the structure queue | `GACNST` (also `TechLevel=-1`: deployed from an MCV, never built) |
-| `DeploysInto=` | Building type created by a vehicle deployment | #693 authored fixtures map `AMCV` to `GACNST` and `SMCV` to `NACNST` |
+| `DeploysInto=` | Building type created by a vehicle deployment | #693 authored fixtures map `AMCV` to `GACNST` and `SMCV` to `NACNST`. Retail `PCV` maps to `YACNST` (#741) |
 | `Wall=`, `WaterBound=` | Walls (overlay-like) and shipyards | `GAWALL`, `GAYARD` |
 | `RequiredHouses=`, `ForbiddenHouses=` | Country gates | `AMRADR` Americans only, `GAAIRC` not Americans, `SNIPE` British only |
 
@@ -173,8 +173,9 @@ Deployment shares the normal ground checks, exempts the deploying vehicle from
 occupancy and needs no nearby base. The simulation checks the footprint again
 when the order executes. A successful order replaces the vehicle with one
 owned yard, preserving its health fraction. A blocked order leaves the vehicle
-available to move and retry. Authored Allied and Soviet scenarios verify these
-rules. Original-game anchor, health transfer and footprint behavior remain open.
+available to move and retry. Authored Allied, Soviet and Yuri scenarios verify
+these rules. Retail `PCV` deploys into `YACNST` on its 4x4 foundation (#741).
+Original-game anchor, health transfer and footprint behavior remain open.
 
 A structure costs and builds like a unit (gradual payment, `BuildSpeed`
 time, low-power slowdown), one at a time, then waits at the head of its
