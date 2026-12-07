@@ -5,7 +5,7 @@ the current Mac. The result is `target/OpenYR.app`; double-click it in Finder
 or run `open target/OpenYR.app`. You can move the app to Applications. It does
 not depend on the checkout or its working directory after packaging.
 
-The bundle contains the release executable, a small log wrapper, its
+The bundle contains the release executable, a native log launcher, its
 `Info.plist` and the GPL licence. No EA assets are copied. The script uses
 local ad-hoc signing. The bundle layout follows
 [Apple's bundle structure](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html).
@@ -22,9 +22,11 @@ left in a previously built app cannot enter the archive.
 
 Run `mise run test:package` on macOS to build and extract a temporary ZIP.
 The check verifies the extracted signature, engine-only file list, licence,
-version, architecture and launcher metadata. It also runs the extracted engine
-with `--help` from outside the checkout and without game data. CI runs the same
-check on Intel macOS.
+version and the architecture of both Mach-O executables. It runs the extracted
+engine and launcher with `--help` from outside the checkout and without game
+data. The launcher check exercises argument forwarding, log rotation and
+startup when the log directory is unavailable. CI runs the same check on
+Intel macOS.
 
 The first planned download is a single-architecture ZIP for Apple Silicon.
 The packager also names native Intel builds `macos-x86_64`. Advertise Intel
