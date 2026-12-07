@@ -1,0 +1,4 @@
+Original match xwininfo: Window id: 0x200002 "OpenYR: RESTART.MAP | $10000 | tick 35 | AI groups 0 | 0 selected | Ongoing"
+Cancel retained tick 35.
+Restarted match xwininfo: Window id: 0x200002 "OpenYR: RESTART.MAP | $10000 | tick 4 | AI groups 0 | 0 selected | Ongoing"
+xkill:  killing creator of resource 0x200002

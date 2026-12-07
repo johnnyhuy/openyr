@@ -1,0 +1,4 @@
+Tested source 806919c10a178f9a3a752536b76f440cdd5e74c4
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+889 passed, 0 failed, 4 ignored
+The pre-restart and returned Abort screenshots match byte for byte.
