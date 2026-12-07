@@ -162,8 +162,11 @@ cadence, radar colors, scaling and shroud still need comparison. Power-meter
 calibration, original repair/sell timing and animations, top-strip controls,
 the bottom command bar, exact text spacing and colors,
 hover/disabled tab transitions and pressed-state calibration, queue-hold calibration and original
-scroll-control styling/timing remain UI fidelity work. Yuri and remaining original per-file loader exceptions are still unsupported;
-loose overrides now precede the selected Allied/Soviet archive as described above.
+scroll-control styling/timing remain UI fidelity work. Yuri matches select
+`SIDEC02MD.MIX`. That archive has the pause plates and radar, not the
+production button sheets, so the panel keeps the fallback drawing. Remaining
+original per-file loader exceptions are still unsupported.
+Loose overrides now precede the selected side archive as described above.
 
 The production-clock mask order and geometry are retail-verified. The
 exact original progress rounding, darkening table and tooltip appearance

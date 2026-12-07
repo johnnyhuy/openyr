@@ -405,8 +405,17 @@ fn validate_country_setup(
         if !valid {
             return Err(format!("Skirmish setup cannot decode {id} art {name}"));
         }
-        if id == side.force()[1] && t.harvester != Some(true) {
-            return Err(format!("Skirmish setup requires {id} Harvester=yes"));
+        if id == side.force()[1] {
+            let refinery = side.buildings()[2];
+            let gathers = t.harvester == Some(true)
+                || t.deploys_into
+                    .as_deref()
+                    .is_some_and(|into| into.eq_ignore_ascii_case(refinery));
+            if !gathers {
+                return Err(format!(
+                    "Skirmish setup requires {id} to harvest or deploy into {refinery}"
+                ));
+            }
         }
     }
     Ok(())
@@ -822,7 +831,9 @@ fn setup_profile(
             &mut extra,
         );
         cmds.extend(extra);
-        if let Some(uid) = uid.filter(|_| id == player_side.force()[1]) {
+        if let Some(uid) = uid.filter(|_| {
+            id == player_side.force()[1] && rules.techno(id).and_then(|t| t.harvester) == Some(true)
+        }) {
             cmds.push(Command::AssignRole {
                 id: uid,
                 role: Role::Harvester,
@@ -875,9 +886,12 @@ fn setup_profile(
                 let mut extra = Vec::new();
                 let uid = place_unit(&mut kinds, &mut next_id, rules, id, cell, ENEMY, &mut extra);
                 cmds.extend(extra);
-                if let Some(id) = uid.filter(|_| id == enemy_side.force()[1]) {
+                if let Some(unit) = uid.filter(|_| {
+                    id == enemy_side.force()[1]
+                        && rules.techno(id).and_then(|t| t.harvester) == Some(true)
+                }) {
                     cmds.push(Command::AssignRole {
-                        id,
+                        id: unit,
                         role: Role::Harvester,
                     });
                 }

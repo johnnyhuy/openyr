@@ -21,7 +21,7 @@ pub struct Art {
     backgrounds: Vec<(Country, Image)>,
     flags: Vec<(Country, Image)>,
     colors: [[u8; 3]; 8],
-    captions: [[u8; 3]; 2],
+    captions: [[u8; 3]; 3],
     font: Option<UnicodeFont>,
     strings: Option<CsfFile>,
 }
@@ -33,7 +33,7 @@ impl Default for Art {
             backgrounds: Vec::new(),
             flags: Vec::new(),
             colors: [FALLBACK_PLAYER_COLOR; 8],
-            captions: [[0; 3]; 2],
+            captions: [[0; 3]; 3],
             font: None,
             strings: None,
         }
@@ -45,7 +45,13 @@ impl Art {
         let rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
         Self {
             colors: std::array::from_fn(|i| yr_render::named_color(&rules, COLOR_NAMES[i])),
-            captions: ["AlliedLoad", "SovietLoad"].map(|name| yr_render::named_color(&rules, name)),
+            captions: [
+                yr_render::named_color(&rules, "AlliedLoad"),
+                yr_render::named_color(&rules, "SovietLoad"),
+                // [Colors] has no Yuri load entry. This is the red used by the
+                // existing Yuri loading reference composition.
+                [255, 20, 20],
+            ],
             cursor: cursor::Art::load(fs),
             backgrounds: Country::ALL
                 .into_iter()
@@ -142,7 +148,11 @@ pub fn draw(
     let config = &state.loading.config;
     let country = config.players[0].country;
     let known = !state.loading.map_name.is_empty();
-    let caption = art.captions[usize::from(country.side() == Side::Soviet)];
+    let caption = art.captions[match country.side() {
+        Side::Allied => 0,
+        Side::Soviet => 1,
+        Side::Yuri => 2,
+    }];
     let caption = if !known {
         WHITE
     } else if caption == [0; 3] {

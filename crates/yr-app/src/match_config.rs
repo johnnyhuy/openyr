@@ -13,16 +13,18 @@ pub enum Country {
     Cuba,
     Libya,
     Iraq,
+    Yuri,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Allied,
     Soviet,
+    Yuri,
 }
 
 impl Country {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::America,
         Self::Korea,
         Self::France,
@@ -32,6 +34,7 @@ impl Country {
         Self::Iraq,
         Self::Cuba,
         Self::Russia,
+        Self::Yuri,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -44,6 +47,7 @@ impl Country {
             Self::Cuba => "Confederation",
             Self::Libya => "Africans",
             Self::Iraq => "Arabs",
+            Self::Yuri => "YuriCountry",
         }
     }
     pub fn name(self) -> &'static str {
@@ -57,13 +61,16 @@ impl Country {
             Self::Cuba => "Cuba",
             Self::Libya => "Libya",
             Self::Iraq => "Iraq",
+            Self::Yuri => "Yuri",
         }
     }
     pub fn side(self) -> Side {
-        if Self::ALL[..5].contains(&self) {
-            Side::Allied
-        } else {
-            Side::Soviet
+        match self {
+            Self::America | Self::Korea | Self::France | Self::Germany | Self::Britain => {
+                Side::Allied
+            }
+            Self::Russia | Self::Cuba | Self::Libya | Self::Iraq => Side::Soviet,
+            Self::Yuri => Side::Yuri,
         }
     }
     pub fn loading_art(self) -> (&'static str, &'static str) {
@@ -77,6 +84,7 @@ impl Country {
             Self::Cuba => ("LS800CUBA.SHP", "MPLSC.PAL"),
             Self::Libya => ("LS800LIBYA.SHP", "MPLSL.PAL"),
             Self::Iraq => ("LS800IRAQ.SHP", "MPLSI.PAL"),
+            Self::Yuri => ("LS800YURI.SHP", "MPYLS.PAL"),
         }
     }
     pub fn flag(self) -> &'static str {
@@ -90,6 +98,7 @@ impl Country {
             Self::Cuba => "LATI.PCX",
             Self::Libya => "DJBI.PCX",
             Self::Iraq => "ARBI.PCX",
+            Self::Yuri => "YRII.PCX",
         }
     }
     pub fn specialty(self) -> &'static str {
@@ -103,6 +112,7 @@ impl Country {
             Self::Cuba => "terror",
             Self::Libya => "dtruck",
             Self::Iraq => "deso",
+            Self::Yuri => "yuri",
         }
     }
     pub fn brief(self) -> &'static str {
@@ -116,6 +126,7 @@ impl Country {
             Self::Cuba => "Cuba",
             Self::Libya => "Lybia",
             Self::Iraq => "Iraq",
+            Self::Yuri => "YuriCountry",
         }
     }
 }
@@ -125,30 +136,35 @@ impl Side {
         match self {
             Self::Allied => ["GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE"],
             Self::Soviet => ["NACNST", "NAPOWR", "NAREFN", "NAWEAP", "NAHAND"],
+            Self::Yuri => ["YACNST", "YAPOWR", "YAREFN", "YAWEAP", "YABRCK"],
         }
     }
     pub fn force(self) -> [&'static str; 4] {
         match self {
             Self::Allied => ["AMCV", "CMIN", "MTNK", "E1"],
             Self::Soviet => ["SMCV", "HARV", "HTNK", "E2"],
+            Self::Yuri => ["PCV", "SMIN", "LTNK", "INIT"],
         }
     }
     pub fn vehicles(self) -> &'static [&'static str] {
         match self {
             Self::Allied => &["MTNK", "FV", "SREF", "CMIN"],
             Self::Soviet => &["HTNK", "HTK", "APOC", "HARV"],
+            Self::Yuri => &["LTNK", "TELE", "CAOS", "SMIN"],
         }
     }
     pub fn infantry(self) -> &'static [&'static str] {
         match self {
             Self::Allied => &["E1", "GGI", "SNIPE"],
             Self::Soviet => &["E2", "SHK", "FLAKT"],
+            Self::Yuri => &["INIT", "BRUTE", "YURIPR"],
         }
     }
     pub fn sidebar(self) -> &'static str {
         match self {
             Self::Allied => "SIDEC01.MIX",
             Self::Soviet => "SIDEC02.MIX",
+            Self::Yuri => "SIDEC02MD.MIX",
         }
     }
 }
@@ -301,5 +317,21 @@ mod tests {
         assert!(config.validate().is_ok());
         config.players[0].start = Some(8);
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn yuri_uses_the_retail_country_order_and_side_ids() {
+        assert_eq!(Country::ALL[9], Country::Yuri);
+        assert_eq!(Country::Yuri.id(), "YuriCountry");
+        assert_eq!(Country::Yuri.name(), "Yuri");
+        assert_eq!(Country::Yuri.side(), Side::Yuri);
+        assert_eq!(
+            Side::Yuri.buildings(),
+            ["YACNST", "YAPOWR", "YAREFN", "YAWEAP", "YABRCK"]
+        );
+        assert_eq!(Side::Yuri.force(), ["PCV", "SMIN", "LTNK", "INIT"]);
+        assert_eq!(Side::Yuri.sidebar(), "SIDEC02MD.MIX");
+        assert_eq!(Country::America.side(), Side::Allied);
+        assert_eq!(Country::Russia.side(), Side::Soviet);
     }
 }

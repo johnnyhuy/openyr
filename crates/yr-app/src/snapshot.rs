@@ -427,9 +427,17 @@ mod participant_tests {
         invalid.players[1].color = invalid.players[0].color;
         let json = serde_json::to_vec(&invalid).unwrap();
         assert!(header(&envelope(&json, json.len() as u16)).is_err());
+        let mut yuri = MatchConfig::default();
+        yuri.players[0].country = crate::match_config::Country::Yuri;
+        yuri.players[0].color = 1;
+        yuri.players[1].color = 2;
+        let yuri_json = serde_json::to_vec(&yuri).unwrap();
+        let yuri_bytes = envelope(&yuri_json, yuri_json.len() as u16);
+        let saved = header(&yuri_bytes).unwrap();
+        assert_eq!(saved.config, yuri);
         let unknown = String::from_utf8(config)
             .unwrap()
-            .replace("America", "Yuri");
+            .replace("America", "Atlantis");
         assert!(header(&envelope(unknown.as_bytes(), unknown.len() as u16)).is_err());
     }
 }

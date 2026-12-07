@@ -35,6 +35,9 @@ impl SidebarArt {
         let (control_w, control_h, pip_w, tab_w, tab_h) = match side {
             crate::match_config::Side::Allied => (64, 31, 12, 28, 27),
             crate::match_config::Side::Soviet => (52, 32, 16, 32, 28),
+            // SIDEC02MD.MIX has no production button sheets, so these sizes
+            // only reject an unexpected file of the Allied control names.
+            crate::match_config::Side::Yuri => (64, 31, 12, 28, 27),
         };
         let font = fs
             .read("GAME.FNT")

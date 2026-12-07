@@ -153,6 +153,98 @@ fn configured_match_reload_retains_identity_rules_colors_and_determinism() {
 }
 
 #[test]
+fn yuri_skirmish_produces_an_initiate_orders_it_and_reloads() {
+    let Some(dir) = install() else { return };
+    let mut config = MatchConfig::default();
+    config.players[0].name = "Yuri".into();
+    config.players[0].country = Country::Yuri;
+    config.players[0].color = 1;
+    config.players[1].country = Country::America;
+    config.players[1].color = 2;
+    let mut session =
+        session::load_with_config(&dir, "EB1.MMX", 7, StartOptions::default(), config.clone())
+            .unwrap();
+    for id in Country::Yuri.side().buildings() {
+        assert!(
+            session
+                .sim
+                .buildings()
+                .iter()
+                .any(|b| { b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == id }),
+            "missing {id}"
+        );
+    }
+    for id in Country::Yuri.side().force() {
+        assert!(
+            session
+                .sim
+                .units()
+                .iter()
+                .any(|u| { u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == id }),
+            "missing {id}"
+        );
+    }
+    let slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "INIT")
+        .expect("INIT is buildable");
+    assert!(session.prerequisites_met(slot));
+    let before = session
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
+        .count();
+    let command = session.produce(slot).unwrap();
+    session.step(std::slice::from_ref(&command));
+    for _ in 0..400 {
+        session.step(&[]);
+        if session
+            .sim
+            .units()
+            .iter()
+            .filter(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
+            .count()
+            > before
+        {
+            break;
+        }
+    }
+    let initiate = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
+        .expect("produced initiate")
+        .id;
+    let start = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.id == initiate)
+        .unwrap();
+    session.step(&[yr_sim::Command::Move {
+        id: initiate,
+        x: start.x + yr_sim::Fix::from_int(3),
+        y: start.y,
+    }]);
+    let path = std::env::temp_dir().join(format!("openyr-yuri-{}.oyr", std::process::id()));
+    snapshot::save(&session, &path).unwrap();
+    let loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(loaded.match_config, config);
+    assert!(loaded.sim.units().iter().any(|u| {
+        u.id == initiate && u.owner == OWNER_PLAYER && loaded.kinds[usize::from(u.kind)] == "INIT"
+    }));
+    assert!(loaded
+        .sim
+        .buildings()
+        .iter()
+        .any(|b| { b.owner == OWNER_PLAYER && loaded.kinds[usize::from(b.kind)] == "YACNST" }));
+}
+
+#[test]
 fn auto_start_avoids_explicit_opponent_and_short_game_counts_structures() {
     let Some(dir) = install() else { return };
     let mut config = MatchConfig::default();

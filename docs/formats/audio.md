@@ -169,14 +169,16 @@ Observed in the retail INIs and archives:
   from `[AudioVisual]`. All three are empty in the stock install. Maps can supply them. An explicitly empty per-unit key keeps
   that rollout silent (#681).
 - `evamd.ini` maps event names directly to side-specific samples. The local
-  player country selects `Allied` or `Russian` (the retail key for Soviet
-  speech), including after disk save reconstruction (#398). Allied
+  player country selects `Allied`, `Russian` (the retail key for Soviet
+  speech) or `Yuri`, including after disk save reconstruction (#398). Allied
   `EVA_UnitReady` maps to `ceva062`, training to `ceva066`, victory to
-  `ceva022`, defeat to `ceva023`. Soviet training uses `csof066`. CSF sound
+  `ceva022`, defeat to `ceva023`. Soviet training uses `csof066`. Yuri unit
+  ready uses `cyur062` and Yuri training uses the `Yuri=` sample on the same
+  event. CSF sound
   references remain a fallback when an EVA event is supplied as a `VOX:*`
   label. A missing or undecodable selected-side sample stays silent; another
   faction's voice is not substituted. The front menu retains the Allied bank
-  default and its independent intro theme. Yuri is not a supported player side.
+  default and its independent intro theme.
 - Both sound banks must stay paired with their own index. In this install,
   `AUDIO.IDX` resolves to `LANGMD.MIX/AUDIOMD.MIX` (2,285 entries), while
   `LANGUAGE.MIX/AUDIO.MIX` has 1,153 more. The VFS winner is searched first,
