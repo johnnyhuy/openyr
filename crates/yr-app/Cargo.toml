@@ -5,10 +5,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+default-run = "openyr"
 
 [[bin]]
 name = "openyr"
 path = "src/main.rs"
+
+[[bin]]
+name = "launch-openyr"
+path = "src/bundle_launcher.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

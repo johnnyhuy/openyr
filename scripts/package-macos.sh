@@ -22,7 +22,7 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 
-"$cargo_bin" build --locked --release -p yr-app
+"$cargo_bin" build --locked --release -p yr-app --bin openyr --bin launch-openyr
 package_id=$("$cargo_bin" pkgid --locked -p yr-app)
 version=${package_id##*#}
 version=${version##*@}
@@ -49,7 +49,7 @@ fi
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/openyr"
-cp packaging/macos/launch-openyr "$app/Contents/MacOS/launch-openyr"
+cp "$target_dir/release/launch-openyr" "$app/Contents/MacOS/launch-openyr"
 chmod 755 "$app/Contents/MacOS/launch-openyr" "$app/Contents/MacOS/openyr"
 cp packaging/macos/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
