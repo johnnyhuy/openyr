@@ -163,3 +163,164 @@ fn battlefield_terrain_shroud_tracks_opaque_raised_tiles_and_save_restore() {
         }
     }
 }
+
+fn wide_tree() -> Vec<u8> {
+    let (w, h) = (60u16, 30u16);
+    let mut bytes = Vec::new();
+    for v in [0u16, w, h, 1, 0, 0, w, h] {
+        bytes.extend(v.to_le_bytes());
+    }
+    bytes.extend(1u32.to_le_bytes());
+    bytes.extend([0; 8]);
+    bytes.extend(32u32.to_le_bytes());
+    bytes.extend(vec![4u8; usize::from(w) * usize::from(h)]);
+    assert!(yr_formats::ShpFile::parse(&bytes).is_ok());
+    bytes
+}
+
+#[test]
+fn baked_tree_uses_its_own_cell_when_it_overhangs_raised_terrain() {
+    let fixture = Scratch::new();
+    let mut palette = vec![0; 768];
+    palette[3..15].copy_from_slice(&[15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]);
+    let map_text = b"[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=HgAaACsIAAQAAAAAAAAAAAkABQABAAAAAAIAAAAAABEAAA==\n[Terrain]\n4008=TREE\n".to_vec();
+    for (name, content) in [
+        ("TERRAIN.MAP", map_text),
+        (
+            "TEMPERATMD.INI",
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=2\n".to_vec(),
+        ),
+        (
+            "RULESMD.INI",
+            b"[VehicleTypes]\n0=MTNK\n[MTNK]\nSight=2\n".to_vec(),
+        ),
+        ("ARTMD.INI", b"[TREE]\nImage=TREE\n".to_vec()),
+        ("ISOTEM.PAL", palette.clone()),
+        ("CLEAR01.TEM", tile(false)),
+        ("CLEAR02.TEM", tile(true)),
+        ("TREE.SHP", wide_tree()),
+    ] {
+        std::fs::write(fixture.0.join(name), content).unwrap();
+    }
+    let palette = yr_formats::Palette::parse(&palette).unwrap();
+    let tree = palette.rgba(4);
+    let dir = fixture.0.to_str().unwrap();
+    let rendered = yr_render::render_map_background(dir, "TERRAIN.MAP", 1).unwrap();
+    let pixels = &rendered.rgba;
+    let coverage = rendered.terrain_coverage.as_ref().unwrap();
+    let cells = coverage.cells();
+    let overhang = coverage
+        .scenery()
+        .iter()
+        .enumerate()
+        .find_map(|(i, &slot)| {
+            let scene = *cells.get(usize::try_from(slot).ok()?.checked_sub(1)?)?;
+            let terrain_slot = coverage.owners()[i];
+            let terrain = *cells.get(usize::try_from(terrain_slot).ok()?.checked_sub(1)?)?;
+            (scene == (8, 4) && terrain == (9, 5) && pixels[i * 4..i * 4 + 4] == tree).then_some(i)
+        });
+    let pixel = overhang.expect("tree pixels must overhang the raised tile");
+    let ground = coverage.ground()[pixel * 4..pixel * 4 + 4].to_vec();
+    assert_ne!(ground.as_slice(), &tree);
+    assert_eq!(ground.as_slice(), &palette.rgba(2));
+    let (px, py) = (
+        pixel % rendered.width as usize,
+        pixel / rendered.width as usize,
+    );
+
+    let size = (640u32, 480u32);
+    let (mut app, own, enemy) = scene(size);
+    let zoom = 4.0f32;
+    let sample_x = (size.0 - yr_app::sidebar::WIDTH) / 2;
+    let sample_y = size.1 / 2;
+    app.view.zoom = zoom;
+    app.view.cam_x = px as f32 - sample_x as f32 / zoom;
+    app.view.cam_y = py as f32 - sample_y as f32 / zoom;
+    app.map = Some(rendered);
+    app.selected.clear();
+    let session = app.session.as_mut().unwrap();
+    session.sim.set_ai(None);
+    session
+        .sim
+        .step(&[Command::Remove { id: own }, Command::Remove { id: enemy }]);
+    let spawn = |session: &mut yr_app::session::Session, x, y| {
+        let id = session.sim.next_id_peek();
+        session.sim.step(&[
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(x),
+                y: Fix::from_int(y),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id,
+                owner: OWNER_PLAYER,
+            },
+        ]);
+        id
+    };
+    let front = palette.rgba(2);
+    let dim_tree = [tree[0] / 2, tree[1] / 2, tree[2] / 2, 255];
+    let proof_dir = std::env::var_os("OPENYR_SCENERY_PROOF").map(PathBuf::from);
+    let mut scout = 0;
+    for (phase, expected) in [
+        ("front-visible", front),
+        ("tree-visible", tree),
+        ("tree-explored", dim_tree),
+    ] {
+        let session = app.session.as_mut().unwrap();
+        match phase {
+            "front-visible" => {
+                session.sim.enable_exploration(vec![2; session.kinds.len()]);
+                scout = spawn(session, 11, 5);
+            }
+            "tree-visible" => {
+                session.sim.step(&[Command::Remove { id: scout }]);
+                scout = spawn(session, 6, 4);
+            }
+            "tree-explored" => session.sim.step(&[Command::Remove { id: scout }]),
+            _ => (),
+        }
+        assert_eq!(
+            session.sim.cell_knowledge(OWNER_PLAYER, 8, 4),
+            Some(match phase {
+                "tree-visible" => CellKnowledge::Visible,
+                "tree-explored" => CellKnowledge::Explored,
+                _ => CellKnowledge::Unexplored,
+            }),
+            "{phase} tree cell"
+        );
+        assert_eq!(
+            session.sim.cell_knowledge(OWNER_PLAYER, 9, 5) == Some(CellKnowledge::Visible),
+            phase == "front-visible",
+            "{phase} front cell"
+        );
+        let saved = yr_app::snapshot::encode(session).unwrap();
+        let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+        app.compose(&mut frame, size.0, size.1);
+        let shown = ((sample_y * size.0 + sample_x) * 4) as usize;
+        assert_eq!(&frame[shown..shown + 4], &expected, "{phase}");
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        if let Some(dir) = proof_dir.as_ref() {
+            std::fs::create_dir_all(dir).unwrap();
+            let picture = yr_render::png::encode_rgba(size.0, size.1, &frame);
+            std::fs::write(dir.join(format!("{phase}.png")), picture).unwrap();
+            let object = &app.map.as_ref().unwrap().rgba[pixel * 4..pixel * 4 + 4];
+            std::fs::write(
+                dir.join(format!("{phase}.txt")),
+                format!(
+                    "pixel=({px},{py}) object={object:?} ground={ground:?} shown={expected:?}\n"
+                ),
+            )
+            .unwrap();
+        }
+        println!("{phase}: tree cell and raised tile disagree, shown {expected:?}");
+    }
+}

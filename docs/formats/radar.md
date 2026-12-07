@@ -102,9 +102,12 @@ Unexplored terrain is black. Remembered terrain uses half RGB brightness.
 Currently visible terrain uses its full color. The background records the
 last opaque TMP tile at each sampled pixel, including its extras. This
 keeps shading aligned with raised terrain and transparent pixels at every
-render scale. Baked overlays and scenery inherit the terrain sample beneath
-them. Improving per-object coverage of baked scenery, original sight
-geometry, terrain occlusion, jamming and SpySat remain open.
+render scale. Baked overlays and terrain objects record their own cell
+(#727). A sprite that overhangs a neighbour uses that object cell, including
+its shadow. An unexplored object reveals the terrain colour underneath.
+Later non-scenery SHP and marker bakes clear the object cell. Baked voxel
+bodies do not update the mask. Original sight geometry,
+terrain occlusion, jamming and SpySat remain open.
 
 A camera target now centers its drawn ground point (#129). The app reads
 the target cell's terrain height and applies the same `height * 15 / scale`

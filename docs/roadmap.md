@@ -777,6 +777,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Apply current and remembered sight to battlefield terrain (#694, #86).
       Authored checks cover overlapping raised tiles, transparent tile pixels,
       TMP extras, three render scales and save restoration.
+- [x] Shade baked overlays and scenery from their own cells (#727, #694).
+      An overhanging sprite uses the object cell. Unexplored objects reveal
+      the terrain colour underneath. Authored checks cover a tree crossing a
+      raised tile from both viewpoints (`docs/formats/radar.md`).
 - [x] Gate weapon reports on local battlefield sight (#724, #694).
       Authored cue and waveform checks cover scouting, lost sight, owned
       fire, untracked matches and a visible shooter removed on its firing tick.

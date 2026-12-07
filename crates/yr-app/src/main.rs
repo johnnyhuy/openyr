@@ -1202,7 +1202,12 @@ impl App {
                             .unwrap_or(CellKnowledge::Unexplored)
                     }))
                     .collect();
-                (coverage.owners(), shades)
+                (
+                    coverage.owners(),
+                    shades,
+                    coverage.scenery(),
+                    coverage.ground(),
+                )
             });
         for sy in 0..fh as i32 {
             let my = self.view.cam_y + sy as f32 / self.view.zoom;
@@ -1213,19 +1218,37 @@ impl App {
                     let pixel = (my as i32 * mw + mx as i32) as usize;
                     let src = pixel * 4;
                     let color = &map.rgba[src..src + 4];
-                    let knowledge = terrain_shading
-                        .as_ref()
-                        .map_or(CellKnowledge::Visible, |(owners, shades)| {
-                            shades[owners[pixel] as usize]
-                        });
+                    let mut sample = [color[0], color[1], color[2], color[3]];
+                    let knowledge =
+                        if let Some((owners, shades, scenery, ground)) = terrain_shading.as_ref() {
+                            let mut knowledge = shades
+                                .get(owners[pixel] as usize)
+                                .copied()
+                                .unwrap_or(CellKnowledge::Unexplored);
+                            let scene = scenery[pixel];
+                            if scene != 0 {
+                                let object_knowledge = shades
+                                    .get(scene as usize)
+                                    .copied()
+                                    .unwrap_or(CellKnowledge::Unexplored);
+                                if object_knowledge == CellKnowledge::Unexplored {
+                                    sample.copy_from_slice(&ground[src..src + 4]);
+                                } else {
+                                    knowledge = object_knowledge;
+                                }
+                            }
+                            knowledge
+                        } else {
+                            CellKnowledge::Visible
+                        };
                     let target = &mut frame[dst..dst + 4];
                     match knowledge {
-                        CellKnowledge::Visible => target.copy_from_slice(color),
+                        CellKnowledge::Visible => target.copy_from_slice(&sample),
                         CellKnowledge::Explored => {
                             target.copy_from_slice(&[
-                                color[0] / 2,
-                                color[1] / 2,
-                                color[2] / 2,
+                                sample[0] / 2,
+                                sample[1] / 2,
+                                sample[2] / 2,
                                 255,
                             ]);
                         }
