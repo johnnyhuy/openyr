@@ -755,6 +755,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Deploy selected Allied and Soviet MCVs into working yards (#693).
       Authored fixtures cover blocked placement, move and retry, the first
       active structure queue and disk restore on both sides of deployment.
+      Yuri uses the same order for `PCV` (#741).
       The starting forces and Short Game elimination policy stay as before.
       See `docs/formats/rules.md` and `docs/formats/save.md`.
 - [ ] Observe valid and blocked MCV deployment in the original game (#693).
@@ -1062,6 +1063,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Allow a mobile Slave Miner to satisfy player production's PROC
       prerequisite (#738, #686). Authored checks cover owner changes, loss,
       a real queue order and exact saved-session restoration
+      (`docs/formats/rules.md`).
+- [x] Deploy a selected Yuri construction vehicle into a Yuri yard (#741, #686,
+      #693). Retail `PCV` resolves `DeploysInto=YACNST` on a 4x4 foundation.
+      Authored checks cover Yuri with the Allied and Soviet cases, including a
+      blocked edge, retry, the first structure queue and exact save bytes. A
+      retail EB1 check deploys one owned yard on clear land and reloads it
       (`docs/formats/rules.md`).
 - [x] Use Yuri's authored pause plates and radar in Yuri matches (#734, #686).
       Fixture checks cover all three plate canvases and all 33 radar frames
