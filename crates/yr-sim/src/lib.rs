@@ -414,7 +414,7 @@ pub struct Sim {
     projectiles: Vec<Projectile>,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
-    ai: Option<ai::SkirmishAi>,
+    ai: Option<ai::ComputerPlayers>,
     buildings: Vec<Building>,
     /// (min, max) low-power production speed factors from the rules.
     low_power_speeds: (Fix, Fix),
@@ -1634,11 +1634,25 @@ impl Sim {
 
     /// Install a deterministic computer controller for this scenario.
     pub fn set_ai(&mut self, ai: Option<ai::SkirmishAi>) {
-        self.ai = ai;
+        self.ai = ai.map(ai::ComputerPlayers::Single);
+    }
+
+    /// Install two computer opponents that compete with each other and the human.
+    pub fn set_free_for_all_ai(
+        &mut self,
+        players: [ai::SkirmishAi; 2],
+    ) -> Result<(), &'static str> {
+        self.ai = Some(ai::ComputerPlayers::free_for_all(players)?);
+        Ok(())
     }
 
     pub fn ai(&self) -> Option<&ai::SkirmishAi> {
-        self.ai.as_ref()
+        self.ai_players().first()
+    }
+
+    /// Computer opponents in deterministic owner order.
+    pub fn ai_players(&self) -> &[ai::SkirmishAi] {
+        self.ai.as_ref().map_or(&[], ai::ComputerPlayers::as_slice)
     }
 
     /// Events since the last drain (renderer/audio consume these).
