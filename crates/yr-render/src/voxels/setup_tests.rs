@@ -185,7 +185,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
     for frames in poses {
         for facing in (0..256).step_by(32) {
             let expected = reference_points(model, facing, &frames);
-            let actual = projected_points(model, facing, &frames);
+            let actual = projected_points(model, facing, &frames, None);
             assert_eq!(
                 actual, expected,
                 "point/depth/color/brightness at {frames:?}/{facing}"
@@ -197,7 +197,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                 raster(&mut new, 256, 256, 128, 128, actual.clone(), pal, remap);
                 assert_eq!(new, old);
             }
-            let sprite = animated_sprite(model, facing, &frames, pal, [220, 30, 30]);
+            let sprite = animated_sprite(model, facing, &frames, pal, [220, 30, 30], None);
             if expected.is_empty() {
                 assert!(sprite.is_none());
             } else {
@@ -280,7 +280,9 @@ fn voxel_setup_scaling_probe() {
                 "previous",
                 reference_points as fn(&VoxelModel, u16, &[usize]) -> Vec<Point>,
             ),
-            ("shared", projected_points),
+            ("shared", |model, facing, frames| {
+                projected_points(model, facing, frames, None)
+            }),
         ] {
             let start = Instant::now();
             let mut count = 0;

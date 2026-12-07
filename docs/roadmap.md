@@ -343,6 +343,10 @@ Johnny on 2026-10-31.
       edges without whole-frame blur. Authored house/facing/depth/anchor checks
       cover map/live agreement and shadow isolation; original/retail calibration
       remains open (`docs/formats/vxl.md`).
+- [x] Render ore drills with the theater unit palette (#714). Ordinary trees
+      and ore deposits retain their respective terrain and object palettes.
+- [x] Use retail voxel light rows for vehicle hulls and house markings
+      in map and match rendering (#715). See `docs/formats/vxl.md`.
 - [x] Drive sprite team shades from the retail unit palettes (#532).
       Buildings, infantry and vehicles take their base hues from the rules
       and their bright-to-dark ordering from the source palette entries.

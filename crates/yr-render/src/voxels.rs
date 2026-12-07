@@ -2,6 +2,11 @@
 //! Authored bounds and HVA poses place every part in model space.
 
 use yr_assets::AssetFs;
+use yr_formats::vpl::VoxelLightTable;
+
+pub(super) fn light_table(vfs: &AssetFs) -> Option<VoxelLightTable<'_>> {
+    VoxelLightTable::parse(vfs.read("VOXELS.VPL")?)
+}
 use yr_formats::{hva::Transform, Palette, VxlFile};
 
 mod lighting;
@@ -98,7 +103,7 @@ pub(crate) fn sprite(
     pal: &Palette,
     remap: [u8; 3],
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite(model, facing, &[], pal, remap)
+    animated_sprite(model, facing, &[], pal, remap, None)
 }
 
 pub(crate) fn animated_sprite(
@@ -107,8 +112,9 @@ pub(crate) fn animated_sprite(
     frames: &[usize],
     pal: &Palette,
     remap: [u8; 3],
+    table: Option<VoxelLightTable<'_>>,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, Some(remap))
+    animated_sprite_remap(model, facing, frames, pal, Some(remap), table)
 }
 
 /// Ownerless bodies (projectiles) keep their authored palette colours;
@@ -119,7 +125,7 @@ pub(crate) fn animated_sprite_unremapped(
     frames: &[usize],
     pal: &Palette,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, None)
+    animated_sprite_remap(model, facing, frames, pal, None, None)
 }
 
 fn animated_sprite_remap(
@@ -128,8 +134,9 @@ fn animated_sprite_remap(
     frames: &[usize],
     pal: &Palette,
     remap: Option<[u8; 3]>,
+    table: Option<VoxelLightTable<'_>>,
 ) -> Option<crate::sprites::Sprite> {
-    let points = projected_points(model, facing, frames);
+    let points = projected_points(model, facing, frames, table);
     if points.is_empty() {
         return None;
     }
@@ -251,6 +258,7 @@ pub(crate) fn draw_voxel(
     facing: u16,
     pal: &Palette,
     remap: Option<[u8; 3]>,
+    table: Option<VoxelLightTable<'_>>,
 ) {
     raster(
         rgba,
@@ -258,7 +266,7 @@ pub(crate) fn draw_voxel(
         h,
         cx,
         cy,
-        projected_points(model, facing, &[]),
+        projected_points(model, facing, &[], table),
         pal,
         remap,
     );
@@ -266,7 +274,12 @@ pub(crate) fn draw_voxel(
 
 type Point = ([f32; 3], u8, u8);
 
-fn projected_points(model: &VoxelModel, facing: u16, frames: &[usize]) -> Vec<Point> {
+fn projected_points(
+    model: &VoxelModel,
+    facing: u16,
+    frames: &[usize],
+    table: Option<VoxelLightTable<'_>>,
+) -> Vec<Point> {
     let mut points = Vec::new();
     let projection = Projection::new(facing);
     for (i, part) in model.parts.iter().enumerate() {
@@ -282,7 +295,11 @@ fn projected_points(model: &VoxelModel, facing: u16, frames: &[usize]) -> Vec<Po
                 let p = projection.apply(p);
                 if p.iter().all(|v| v.is_finite()) {
                     let normal = part.normals[limb_index][voxel_index];
-                    points.push((p, v.color, light.brightness(normal)));
+                    let (index, brightness) = match table {
+                        Some(table) => (light.lit_index(v.color, normal, table), 255),
+                        None => (v.color, light.brightness(normal)),
+                    };
+                    points.push((p, index, brightness));
                 }
             }
         }
@@ -565,9 +582,15 @@ mod tests {
                 h.frames = vec![h.frames[frame].clone()];
                 let expected = sprite(&expected, facing, &pal, [220, 30, 30]).unwrap();
                 let ticks = frame as u64 * HVA_FRAME_TICKS;
-                let got =
-                    animated_sprite(&model, facing, &model.frames_at(ticks), &pal, [220, 30, 30])
-                        .unwrap();
+                let got = animated_sprite(
+                    &model,
+                    facing,
+                    &model.frames_at(ticks),
+                    &pal,
+                    [220, 30, 30],
+                    None,
+                )
+                .unwrap();
                 assert_eq!(
                     (got.w, got.h, got.ax, got.ay, &got.rgba),
                     (
@@ -679,7 +702,7 @@ mod tests {
             parts: vec![part(vec![near, far])],
         };
         let mut rgba = vec![0; 32 * 32 * 4];
-        draw_voxel(&mut rgba, 32, 32, 16, 16, &model, 224, &pal, None);
+        draw_voxel(&mut rgba, 32, 32, 16, 16, &model, 224, &pal, None, None);
         assert!(rgba
             .as_chunks::<4>()
             .0
@@ -704,6 +727,7 @@ mod tests {
             u16::MAX,
             &pal,
             None,
+            None,
         );
         assert!(rgba.iter().all(|v| *v == 0));
         assert!(sprite(&model, 0, &pal, [255; 3]).is_none());
@@ -711,7 +735,7 @@ mod tests {
             l.transform[0][3] = 1024.;
         }
         assert!(sprite(&model, 0, &pal, [255; 3]).is_none());
-        draw_voxel(&mut [], 32, 32, 16, 16, &model, 0, &pal, None);
+        draw_voxel(&mut [], 32, 32, 16, 16, &model, 0, &pal, None, None);
     }
 
     #[test]
@@ -842,6 +866,7 @@ mod tests {
                     facing,
                     &pal,
                     Some([220, 30, 30]),
+                    None,
                 );
                 assert_eq!(
                     map, expected,

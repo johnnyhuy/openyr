@@ -363,3 +363,22 @@ When `OPENYR_GAMEDIR` is unset, both checks use the usual home-directory
 installation path and skip if it is absent. An explicit path must be a directory
 and provide the required retail fixtures. `OPENYR_UNIT_CACHE_PROOF` and
 `OPENYR_MODEL_RETENTION_PROOF` optionally export their comparison frames.
+
+## Retail voxel light rows
+
+The Allied MCV resolves to `MCV.VXL`. Its yellow panels use the house
+ramp and its hull uses ordinary unit colours. Multiplying RGB by a value
+at or below one left the lit surfaces dark at every facing.
+
+The 8,976-byte `VOXELS.VPL` in `RA2MD.MIX/LOCALMD.MIX` begins with
+little-endian words 16, 31, 32 and a reserved word. After the 768-byte
+palette are 32 rows of 256 output indices. For source index 20, rows
+0, 8 and 12 give 25, 20 and 17. For hull colour 80 the same rows give
+88, 80 and 15. The first example stays within the house ramp throughout.
+
+The map and live vehicle paths look up the lit index before resolving
+the theater unit palette and house colour. The native light samples
+rows 5 through 18 from the geometry-derived surface direction. Ambiguous
+normals use row 8. This range is a presentation choice. Original normal
+directions and light levels still need an in-game comparison. Missing or
+unsupported tables retain the existing RGB shading.

@@ -22,6 +22,7 @@ pub mod sha1;
 pub mod shp;
 pub mod tileset;
 pub mod tmp;
+pub mod vpl;
 pub mod vxl;
 pub mod wsa;
 

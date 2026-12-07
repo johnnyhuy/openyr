@@ -223,6 +223,11 @@ cell centre:
   (walls, fences, props) are still drawn with `ISO*.PAL`, unverified.
 - `[Terrain]` objects (`TREE01` etc.): same theater-extension SHPs,
   frame 0, theater palette.
+  Ore drills are the exception. EB1 places `TIBTRE01`, `TIBTRE02` and
+  `TIBTRE03` as terrain. All three have `SpawnsTiberium=yes` in the
+  retail rules. Frame zero of their urban SHPs resolves to metal and rust
+  with `UNITURB.PAL`. The same indices produce blue and green speckles
+  with `ISOURB.PAL`. Ordinary trees still use the ISO palette.
 - Placed infantry/aircraft: `<Image>.SHP` (`Image=` from `rulesmd.ini`,
   defaulting to the type ID) with the unit palette, frame from facing
   (`facing / 32`). Infantry art sequences need `artmd.ini` sequence data
