@@ -777,6 +777,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Apply current and remembered sight to battlefield terrain (#694, #86).
       Authored checks cover overlapping raised tiles, transparent tile pixels,
       TMP extras, three render scales and save restoration.
+- [x] Gate weapon reports on local battlefield sight (#724, #694).
+      Authored cue and waveform checks cover scouting, lost sight, owned
+      fire, untracked matches and a visible shooter removed on its firing tick.
 - [ ] Calibrate sight geometry, terrain occlusion and presentation against the
       original game (#694, #86). Verify radar shades and the original
       before/after scouting presentation.

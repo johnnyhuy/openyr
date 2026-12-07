@@ -128,6 +128,10 @@ Observed in the retail INIs and archives:
 - `rulesmd.ini` assigns `VoiceSelect`, `VoiceMove` and `VoiceAttack` to
   sound definitions. `E1` uses `GISelect`, `GIMove` and `GIAttackCommand`.
   Its `Primary=M60` resolves to `Report=GIAttack` when a `Fired` event arrives.
+  Weapon reports follow local sight (#724). Owned shooters and matches
+  without tracking retain their reports. A living non-owned shooter needs
+  current sight. If a shooter fires and dies in the same tick, the audio
+  scene uses its last sight check. The change affects weapon reports only.
   `DieSound` is resolved from the last known type after a `Died` event.
   Buildings without that key inherit `[AudioVisual] BuildingDieSound`.
   In retail data the construction yard inherits `BuildingGenericDie`
