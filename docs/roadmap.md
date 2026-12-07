@@ -761,6 +761,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [ ] Observe valid and blocked MCV deployment in the original game (#693).
       Confirm yard placement, ownership, health and footprint rules.
 
+- [x] Run two computer controllers in the free-for-all simulation (#695).
+      Each owner pays for its own production and can target either rival.
+      Authored tests cover rival elimination, deterministic save continuation
+      and exact single-opponent save compatibility. Three-player setup and
+      match completion remain open (`docs/formats/skirmish-setup.md`).
+
 - [x] Track each skirmish participant's explored and currently visible cells
       (#694). Integer sight updates after simulation movement and combat.
       Save/load keeps both viewpoints and seeds older saves from their loaded

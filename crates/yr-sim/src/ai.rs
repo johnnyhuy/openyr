@@ -1,7 +1,7 @@
 //! Small skirmish controller, deliberately separate from original AI fidelity.
 //! Decisions run after external commands, before production, at fixed sim ticks.
 
-use crate::{hash::Hasher, Factory, Product, Role, Sim};
+use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAYER};
 use std::collections::BTreeMap;
 
 /// One rules-resolved choice. Every prerequisite group needs one owned kind.
@@ -29,6 +29,101 @@ pub struct SkirmishAi {
     groups_sent: u64,
     scout_sent: bool,
     attackers: Vec<u32>,
+}
+
+// A single controller keeps the existing JSON object shape. A local free-for-all
+// stores exactly two controllers in ascending owner order.
+#[derive(serde::Serialize, Debug, Clone)]
+#[serde(untagged)]
+pub(crate) enum ComputerPlayers {
+    Single(SkirmishAi),
+    FreeForAll([SkirmishAi; 2]),
+}
+
+impl<'de> serde::Deserialize<'de> for ComputerPlayers {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{value, MapAccess, SeqAccess, Visitor};
+        use serde::Deserialize;
+
+        struct ControllersVisitor;
+
+        impl<'de> Visitor<'de> for ControllersVisitor {
+            type Value = ComputerPlayers;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("one computer controller or a pair of computer controllers")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                SkirmishAi::deserialize(value::MapAccessDeserializer::new(map))
+                    .map(ComputerPlayers::Single)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                <[SkirmishAi; 2]>::deserialize(value::SeqAccessDeserializer::new(seq))
+                    .map(ComputerPlayers::FreeForAll)
+            }
+        }
+
+        // Keep JSON's conversion of string keys to group indexes in AiBuild.
+        deserializer.deserialize_any(ControllersVisitor)
+    }
+}
+
+impl ComputerPlayers {
+    pub(crate) fn free_for_all(mut players: [SkirmishAi; 2]) -> Result<Self, &'static str> {
+        players.sort_by_key(SkirmishAi::owner);
+        if !Self::valid_pair(&players) {
+            return Err("free-for-all requires two distinct computer owners and a human rival");
+        }
+        Ok(Self::FreeForAll(players))
+    }
+
+    fn valid_pair(players: &[SkirmishAi; 2]) -> bool {
+        players[0].owner < players[1].owner
+            && players.iter().all(|player| {
+                !matches!(player.owner, OWNER_PLAYER | OWNER_NEUTRAL)
+                    && player.opponent == OWNER_PLAYER
+            })
+    }
+
+    pub(crate) fn as_slice(&self) -> &[SkirmishAi] {
+        match self {
+            Self::Single(player) => std::slice::from_ref(player),
+            Self::FreeForAll(players) => players,
+        }
+    }
+
+    pub(crate) fn project_legacy_setup(&mut self) {
+        match self {
+            Self::Single(player) => player.project_legacy_setup(),
+            Self::FreeForAll(players) => {
+                for player in players {
+                    player.project_legacy_setup();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
+        if let Self::FreeForAll(players) = self {
+            crate::save::require(Self::valid_pair(players), "invalid free-for-all AI owners")?;
+        }
+        for player in self.as_slice() {
+            player.validate_save()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn step(&mut self, sim: &mut Sim) {
+        match self {
+            Self::Single(player) => player.step(sim, None),
+            Self::FreeForAll([first, second]) => {
+                first.step(sim, Some(second.owner));
+                second.step(sim, Some(first.owner));
+            }
+        }
+    }
 }
 
 impl SkirmishAi {
@@ -78,6 +173,10 @@ impl SkirmishAi {
         }
     }
 
+    pub fn owner(&self) -> u8 {
+        self.owner
+    }
+
     pub fn groups_sent(&self) -> u64 {
         self.groups_sent
     }
@@ -102,19 +201,20 @@ impl SkirmishAi {
             })
     }
 
-    pub(crate) fn step(&mut self, sim: &mut Sim) {
+    fn step(&mut self, sim: &mut Sim, other_rival: Option<u8>) {
         if !sim.tick.is_multiple_of(30) {
             return;
         }
+        let is_rival = |owner| owner == self.opponent || other_rival == Some(owner);
         let targets: Vec<_> = sim
             .buildings
             .iter()
-            .filter(|b| b.owner == self.opponent)
+            .filter(|b| is_rival(b.owner))
             .map(|b| (b.id, b.centre()))
             .chain(
                 sim.units
                     .iter()
-                    .filter(|u| u.owner == self.opponent)
+                    .filter(|u| is_rival(u.owner))
                     .map(|u| (u.id, (u.x, u.y))),
             )
             .collect();
@@ -396,7 +496,7 @@ mod tests {
         sim.tick = 150;
         let mut ai = SkirmishAi::new(E, P, Vec::new());
         let credits = sim.credits_of(E);
-        ai.step(&mut sim);
+        ai.step(&mut sim, None);
         assert_eq!(
             sim.credits_of(E),
             credits,
@@ -404,7 +504,7 @@ mod tests {
         );
         let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
         restored.tick = 300;
-        ai.step(&mut restored);
+        ai.step(&mut restored, None);
         assert_eq!(
             restored.credits_of(E),
             credits,
@@ -417,7 +517,7 @@ mod tests {
             .unwrap()
             .owner = P;
         restored.tick = 450;
-        ai.step(&mut restored);
+        ai.step(&mut restored, None);
         assert_eq!(
             restored.credits_of(E),
             credits + 150,
@@ -425,7 +525,7 @@ mod tests {
         );
         sim.units.retain(|u| u.id != id);
         sim.tick = 300;
-        ai.step(&mut sim);
+        ai.step(&mut sim, None);
         assert_eq!(
             sim.credits_of(E),
             credits + 150,
@@ -601,7 +701,195 @@ mod tests {
         assert!(sim.ai().unwrap().scout_sent());
         assert!(sim.ai().unwrap().groups_sent() > 0);
         let original = sim.state_hash();
-        sim.ai.as_mut().unwrap().next_attack += 1;
+        let Some(ComputerPlayers::Single(ai)) = &mut sim.ai else {
+            panic!("expected a single opponent");
+        };
+        ai.next_attack += 1;
         assert_ne!(original, sim.state_hash(), "AI deadlines are authoritative");
+    }
+
+    #[test]
+    fn free_for_all_produces_independently_and_keeps_fighting_after_elimination() {
+        const SECOND: u8 = 3;
+        let mut sim = Sim::new(13);
+        sim.set_terrain(TerrainGrid::new(0, 0, 32, 16));
+        let mut building_ids = Vec::new();
+        for (owner, x, y, role) in [
+            (P, 5, 4, Role::ConstructionYard),
+            (E, 12, 4, Role::WarFactory),
+            (SECOND, 25, 4, Role::WarFactory),
+            (OWNER_NEUTRAL, 16, 8, Role::Combat),
+        ] {
+            building_ids.push(sim.next_id_peek());
+            sim.step(&[Command::PlaceBuilding {
+                kind: u16::from(owner),
+                x,
+                y,
+                w: 2,
+                h: 2,
+                hp: 1000,
+                armor: 0,
+                power: 100,
+                owner,
+                role,
+            }]);
+        }
+        let [human_yard, first_factory, _, _] = building_ids.try_into().unwrap();
+        let vehicle = UnitSpec {
+            weapon: None,
+            ..soldier(Loco::Track)
+        };
+        let computer = |owner, kind| {
+            SkirmishAi::new(
+                owner,
+                P,
+                vec![AiBuild {
+                    factory: Factory::Vehicle,
+                    kind,
+                    product: Product::Unit(vehicle),
+                    cost: 100,
+                    ticks: 4,
+                    prerequisites: vec![vec![u16::from(owner)]],
+                    unit_prerequisites: BTreeMap::from([(0, vec![90])]),
+                }],
+            )
+        };
+        sim.set_credits_of(P, 999);
+        sim.set_credits_of(E, 225);
+        sim.set_credits_of(SECOND, 150);
+        let mut legacy = sim.clone();
+        legacy.set_ai(Some(computer(E, 10)));
+        sim.set_free_for_all_ai([computer(SECOND, 11), computer(E, 10)])
+            .unwrap();
+        let mut ordered = sim.clone();
+        ordered
+            .set_free_for_all_ai([computer(E, 10), computer(SECOND, 11)])
+            .unwrap();
+        assert_eq!(ordered.save_bytes().unwrap(), sim.save_bytes().unwrap());
+        while sim.tick() < 440 {
+            sim.step(&[]);
+            legacy.step(&[]);
+        }
+
+        let produced = |s: &Sim, owner, kind| {
+            s.units
+                .iter()
+                .filter(|u| u.owner == owner && u.kind == kind)
+                .count()
+        };
+        assert_eq!(produced(&legacy, SECOND, 11), 0);
+        assert_eq!(produced(&sim, E, 10), 2);
+        assert_eq!(produced(&sim, SECOND, 11), 1);
+        assert_eq!(
+            [sim.credits_of(P), sim.credits_of(E), sim.credits_of(SECOND)],
+            [999, 0, 0]
+        );
+        assert_eq!(sim.production_of(E)[0].paid, 25);
+        assert_eq!(sim.production_of(SECOND)[0].paid, 50);
+        println!("Computer owners 1 and 3 produced 2 and 1 vehicles from separate accounts. The single-opponent control produced nothing for owner 3.");
+
+        let scout = UnitSpec {
+            speed: Fix::ZERO,
+            weapon: Some(WeaponSpec {
+                range: Fix::ONE,
+                ..soldier(Loco::Foot).weapon.unwrap()
+            }),
+            ..soldier(Loco::Foot)
+        };
+        let first_scout = sim.spawn_owned(20, &scout, (8, 6), E);
+        let second_scout = sim.spawn_owned(21, &scout, (16, 6), SECOND);
+        let snapshot = sim.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&snapshot).unwrap();
+        assert_eq!(restored.save_bytes().unwrap(), snapshot);
+        assert_eq!(restored.state_hash(), sim.state_hash());
+        assert!(restored.ai_players().iter().all(|ai| !ai.scout_sent()));
+        let scout_order = |s: &Sim, id| {
+            let u = s.units.iter().find(|unit| unit.id == id).unwrap();
+            (u.attack, u.guard)
+        };
+        while sim.tick() < 451 {
+            sim.step(&[]);
+            restored.step(&[]);
+            assert_eq!(restored.state_hash(), sim.state_hash());
+        }
+        assert_eq!(scout_order(&sim, first_scout).0, Some(human_yard));
+        let second_target = scout_order(&sim, second_scout).0.unwrap();
+        assert!(
+            second_target == first_factory
+                || sim
+                    .units
+                    .iter()
+                    .any(|u| u.id == second_target && u.owner == E),
+            "the second scout targets the closest rival, through a nearer neutral"
+        );
+        assert!(sim.ai_players().iter().all(SkirmishAi::scout_sent));
+
+        let mut defeat_first = vec![Command::Destroy { id: first_factory }];
+        defeat_first.extend(
+            sim.units
+                .iter()
+                .filter(|u| u.owner == E)
+                .map(|u| Command::Destroy { id: u.id }),
+        );
+        for candidate in [&mut sim, &mut restored] {
+            candidate.step(&defeat_first);
+            candidate.set_credits_of(SECOND, 50);
+        }
+        while sim.tick() < 541 {
+            sim.step(&[]);
+            restored.step(&[]);
+            assert_eq!(restored.state_hash(), sim.state_hash());
+        }
+        assert_eq!(
+            scout_order(&sim, second_scout).1,
+            sim.target_pos(human_yard)
+        );
+        assert_eq!(produced(&sim, SECOND, 11), 2);
+        assert_eq!(sim.save_bytes().unwrap(), restored.save_bytes().unwrap());
+        println!("The scouts targeted different rivals. After owner 1 was eliminated, owner 3 redirected to the human and built again. Restored state matched through every tick.");
+    }
+
+    #[test]
+    fn free_for_all_rejects_invalid_owner_pairs_and_retains_single_opponent_bytes() {
+        let mut sim = scenario();
+        let bytes = sim.save_bytes().unwrap();
+        // Known values recorded from this authored scenario before dual AI.
+        assert_eq!(sim.state_hash(), 0x1bf8_7155_778d_6b6b);
+        let fingerprint = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
+        });
+        assert_eq!(fingerprint, 0x2e9d_0dbe_ebbb_c750);
+        assert_eq!(
+            Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap(),
+            bytes
+        );
+        println!(
+            "The single-opponent state hash and serialised bytes match the pre-change fixture."
+        );
+
+        let computer = |owner, opponent| SkirmishAi::new(owner, opponent, vec![]);
+        for invalid_player in [
+            computer(E, P),
+            computer(P, E),
+            computer(OWNER_NEUTRAL, P),
+            computer(3, E),
+        ] {
+            assert!(sim
+                .set_free_for_all_ai([computer(E, P), invalid_player])
+                .is_err());
+            assert_eq!(sim.save_bytes().unwrap(), bytes);
+        }
+
+        sim.set_free_for_all_ai([computer(E, P), computer(3, P)])
+            .unwrap();
+        let snapshot = sim.save_bytes().unwrap();
+        let (header, payload) = snapshot.split_at(12);
+        let mut json: serde_json::Value = serde_json::from_slice(payload).unwrap();
+        json["ai"][1]["owner"] = serde_json::json!(E);
+        let mut invalid = header.to_vec();
+        invalid.extend(serde_json::to_vec(&json).unwrap());
+        let err = Sim::from_save_bytes(&invalid).unwrap_err();
+        assert!(err.to_string().contains("invalid free-for-all AI owners"));
+        println!("Invalid controller pairs are rejected at setup and load.");
     }
 }

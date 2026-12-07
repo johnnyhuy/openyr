@@ -133,6 +133,14 @@ state hash when present and is omitted from the setup fingerprint. Existing
 saves omit this field and keep their building-only decisions and state hashes
 when loaded. An older reader rejects a new save that uses the field.
 
+The simulation's `ai` payload stores `null`, one controller object, or
+a two-element array for a local free-for-all (#695). The pair uses
+ascending owner order, distinct computer owners and the human as the
+common rival. The array length and both controller states enter the state
+hash. Single-opponent snapshots keep the original object encoding, setup
+key and state hash. Earlier readers reject the array. The app's match
+envelope still describes two participants.
+
 Version 5 adds a bounded sight table and two pairs of packed terrain
 bitsets, one explored and one currently visible layer per player (#694).
 Both layers and the sight table participate in the state hash. Shape and

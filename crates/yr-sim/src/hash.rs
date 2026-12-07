@@ -191,8 +191,8 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
     }
-    h.write_u64(u64::from(sim.ai.is_some()));
-    if let Some(ai) = &sim.ai {
+    h.write_u64(sim.ai_players().len() as u64);
+    for ai in sim.ai_players() {
         ai.hash(&mut h);
     }
     // Events are presentation output. Draining them cannot change future play.
