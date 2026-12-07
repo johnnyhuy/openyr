@@ -150,8 +150,11 @@ Player production accepts a live owned unit named by
 can therefore satisfy that prerequisite. Enemy, neutral and destroyed units
 give no access. The building path still uses the existing groups. Loaded
 sessions reconstruct the alternate from the rules and the current units.
-The save format and setup fingerprint are unchanged. Computer production
-still checks buildings.
+Computer production resolves the same mobile choices when starting a new
+match (#739). The choice applies only to the corresponding `PROC` group.
+Other prerequisites and the required factory still apply. The simulation
+snapshot keeps the resolved AI gate so it resumes with the same behaviour
+(`docs/formats/save.md`).
 
 Placement rules in the sim (`Sim::can_place`), shared by the window ghost
 and the `PlaceProduced` command:

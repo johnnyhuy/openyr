@@ -1064,6 +1064,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       prerequisite (#738, #686). Authored checks cover owner changes, loss,
       a real queue order and exact saved-session restoration
       (`docs/formats/rules.md`).
+- [x] Allow computer production to satisfy PROC with a live owned mobile
+      alternate (#739, #686). Authored queue tests cover the refinery, miner
+      ownership, loss and save restoration. Earlier saves retain their
+      recorded AI build choices (`docs/formats/rules.md`).
 - [x] Deploy a selected Yuri construction vehicle into a Yuri yard (#741, #686,
       #693). Retail `PCV` resolves `DeploysInto=YACNST` on a 4x4 foundation.
       Authored checks cover Yuri with the Allied and Soviet cases, including a

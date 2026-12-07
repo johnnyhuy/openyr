@@ -903,6 +903,18 @@ fn setup_profile(
     if had_enemy {
         // Resolve the computer country's factory types and prerequisite groups
         // once; decisions live in yr-sim.
+        let proc_alternates: Vec<_> = kinds
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| {
+                rules
+                    .globals
+                    .prerequisite_proc_alternates
+                    .iter()
+                    .any(|alternate| alternate.eq_ignore_ascii_case(id))
+            })
+            .map(|(index, _)| index as u16)
+            .collect();
         let mut choices = Vec::new();
         for id in [
             enemy_side.force()[2],
@@ -950,6 +962,15 @@ fn setup_profile(
                 cost: b.cost,
                 ticks: b.ticks,
                 prerequisites,
+                unit_prerequisites: b
+                    .prerequisite
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, token)| {
+                        !proc_alternates.is_empty() && token.eq_ignore_ascii_case("PROC")
+                    })
+                    .map(|(index, _)| (index, proc_alternates.clone()))
+                    .collect(),
             });
         }
         sim.set_credits_of(ENEMY, rules.skirmish.money.unwrap_or(10_000));

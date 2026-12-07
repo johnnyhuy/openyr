@@ -2,6 +2,7 @@
 //! Decisions run after external commands, before production, at fixed sim ticks.
 
 use crate::{hash::Hasher, Factory, Product, Role, Sim};
+use std::collections::BTreeMap;
 
 /// One rules-resolved choice. Every prerequisite group needs one owned kind.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -13,6 +14,9 @@ pub struct AiBuild {
     pub cost: i64,
     pub ticks: u32,
     pub prerequisites: Vec<Vec<u16>>,
+    /// Live unit alternatives by prerequisite group index. Other groups use buildings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unit_prerequisites: BTreeMap<usize, Vec<u16>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -28,9 +32,10 @@ pub struct SkirmishAi {
 }
 
 impl SkirmishAi {
-    pub(crate) fn clear_weapon_sources(&mut self) {
+    pub(crate) fn project_legacy_setup(&mut self) {
         for build in &mut self.builds {
             build.product = build.product.without_weapon_source();
+            build.unit_prerequisites.clear();
         }
     }
 
@@ -41,6 +46,12 @@ impl SkirmishAi {
             "invalid AI owners or group count",
         )?;
         for b in &self.builds {
+            require(
+                b.unit_prerequisites
+                    .iter()
+                    .all(|(&index, kinds)| index < b.prerequisites.len() && !kinds.is_empty()),
+                "invalid AI unit prerequisite group",
+            )?;
             order(&crate::BuildOrder {
                 factory: b.factory,
                 kind: b.kind,
@@ -75,11 +86,20 @@ impl SkirmishAi {
     }
 
     fn allowed(&self, sim: &Sim, build: &AiBuild) -> bool {
-        build.prerequisites.iter().all(|group| {
-            sim.buildings
-                .iter()
-                .any(|b| b.owner == self.owner && group.contains(&b.kind))
-        })
+        build
+            .prerequisites
+            .iter()
+            .enumerate()
+            .all(|(index, group)| {
+                sim.buildings
+                    .iter()
+                    .any(|b| b.owner == self.owner && group.contains(&b.kind))
+                    || build.unit_prerequisites.get(&index).is_some_and(|kinds| {
+                        sim.units
+                            .iter()
+                            .any(|u| u.owner == self.owner && u.hp > 0 && kinds.contains(&u.kind))
+                    })
+            })
     }
 
     pub(crate) fn step(&mut self, sim: &mut Sim) {
@@ -295,6 +315,18 @@ impl SkirmishAi {
                     h.write_u64(u64::from(kind));
                 }
             }
+            if !b.unit_prerequisites.is_empty() {
+                // Extend the hash only when the rules enable unit alternatives.
+                h.write_u64(u64::MAX);
+                h.write_u64(b.unit_prerequisites.len() as u64);
+                for (&index, kinds) in &b.unit_prerequisites {
+                    h.write_u64(index as u64);
+                    h.write_u64(kinds.len() as u64);
+                    for &kind in kinds {
+                        h.write_u64(u64::from(kind));
+                    }
+                }
+            }
         }
     }
 }
@@ -446,6 +478,7 @@ mod tests {
                 cost: 100,
                 ticks: 60,
                 prerequisites: vec![vec![10]],
+                unit_prerequisites: BTreeMap::new(),
             },
             AiBuild {
                 factory: Factory::Infantry,
@@ -454,6 +487,7 @@ mod tests {
                 cost: 50,
                 ticks: 30,
                 prerequisites: vec![vec![11]],
+                unit_prerequisites: BTreeMap::new(),
             },
         ];
         for (kind, role, power) in [
@@ -469,6 +503,7 @@ mod tests {
                 cost: 200,
                 ticks: 60,
                 prerequisites: vec![vec![14]],
+                unit_prerequisites: BTreeMap::new(),
             });
         }
         sim.set_ai(Some(SkirmishAi::new(E, P, builds)));

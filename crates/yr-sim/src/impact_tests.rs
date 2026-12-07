@@ -249,6 +249,7 @@ fn ai_build_profiles_preserve_the_legacy_serialized_setup_shape() {
                     cost: 100,
                     ticks: 10,
                     prerequisites: vec![],
+                    unit_prerequisites: Default::default(),
                 })
                 .collect(),
         )));
