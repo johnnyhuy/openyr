@@ -43,6 +43,14 @@ fn retail_theme_eva_voices_and_weapon_reports_decode() {
             Some("PlaceBuilding")
         );
     }
+    assert_eq!(
+        bank.rules.value("SMIN", "DeploySound"),
+        Some("SlaveMinerDeploy")
+    );
+    let miner_deploy = bank.cue("SlaveMinerDeploy", Bus::Effect).unwrap();
+    assert_eq!(miner_deploy.sample, "vsladepa");
+    assert_eq!(miner_deploy.playback.pcm.sample_rate, 22050);
+    assert!(miner_deploy.playback.pcm.samples.iter().any(|&s| s != 0));
     let click = bank.cue(&button, Bus::Effect).unwrap();
     assert_eq!(click.sample, "umenucl1");
     assert_eq!(click.playback.gain, 0.6);

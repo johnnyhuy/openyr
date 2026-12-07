@@ -159,12 +159,12 @@ pub enum Command {
         x: u16,
         y: u16,
     },
-    /// Convert a player-owned MCV into its rules-defined construction yard.
+    /// Convert a player-owned deployable vehicle into its rules-defined structure.
     Deploy {
         id: u32,
         vehicle_kind: u16,
-        yard_kind: u16,
-        yard: BuildingSpec,
+        building_kind: u16,
+        building: BuildingSpec,
     },
     /// Toggle repair of a player-owned structure using a rules recipe.
     Repair {
@@ -576,9 +576,9 @@ impl Sim {
                 Command::Deploy {
                     id,
                     vehicle_kind,
-                    yard_kind,
-                    yard,
-                } => self.deploy(id, vehicle_kind, yard_kind, yard),
+                    building_kind,
+                    building,
+                } => self.deploy(id, vehicle_kind, building_kind, building),
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
@@ -1457,51 +1457,57 @@ impl Sim {
     }
 
     /// Inspect a deployment at the vehicle's current cell. The vehicle is the
-    /// only ground occupant allowed inside the yard footprint.
-    fn deploy_site(&self, unit: &Unit, kind: u16, yard: &BuildingSpec) -> Option<(u16, u16)> {
+    /// only ground occupant allowed inside the deployed structure's footprint.
+    fn deploy_site(&self, unit: &Unit, kind: u16, building: &BuildingSpec) -> Option<(u16, u16)> {
         if unit.kind != kind
             || unit.owner != OWNER_PLAYER
             || unit.loco != terrain::Loco::Track
             || unit.hp <= 0
             || unit.max_hp <= 0
-            || yard.role != Role::ConstructionYard
-            || yard.w == 0
-            || yard.h == 0
+            || !matches!(building.role, Role::ConstructionYard | Role::Refinery)
+            || building.w == 0
+            || building.h == 0
         {
             return None;
         }
-        let x = u16::try_from(unit.x.to_int_floor() - i32::from(yard.w / 2)).ok()?;
-        let y = u16::try_from(unit.y.to_int_floor() - i32::from(yard.h / 2)).ok()?;
-        self.clear_foundation(yard, x, y, Some(unit.id))?;
+        let x = u16::try_from(unit.x.to_int_floor() - i32::from(building.w / 2)).ok()?;
+        let y = u16::try_from(unit.y.to_int_floor() - i32::from(building.h / 2)).ok()?;
+        self.clear_foundation(building, x, y, Some(unit.id))?;
         Some((x, y))
     }
 
-    pub fn can_deploy(&self, id: u32, vehicle_kind: u16, yard: &BuildingSpec) -> bool {
+    pub fn can_deploy(&self, id: u32, vehicle_kind: u16, building: &BuildingSpec) -> bool {
         self.units
             .iter()
             .find(|unit| unit.id == id)
-            .and_then(|unit| self.deploy_site(unit, vehicle_kind, yard))
+            .and_then(|unit| self.deploy_site(unit, vehicle_kind, building))
             .is_some()
     }
 
-    fn deploy(&mut self, id: u32, vehicle_kind: u16, yard_kind: u16, mut yard: BuildingSpec) {
+    fn deploy(
+        &mut self,
+        id: u32,
+        vehicle_kind: u16,
+        building_kind: u16,
+        mut building: BuildingSpec,
+    ) {
         let Some(index) = self.units.iter().position(|unit| unit.id == id) else {
             return;
         };
         let unit = &self.units[index];
-        let Some((x, y)) = self.deploy_site(unit, vehicle_kind, &yard) else {
+        let Some((x, y)) = self.deploy_site(unit, vehicle_kind, &building) else {
             return;
         };
-        yard.hp = yard.hp.clamp(1, i64::from(i32::MAX));
-        let hp =
-            i128::from(yard.hp) * i128::from(unit.hp.min(unit.max_hp)) / i128::from(unit.max_hp);
+        building.hp = building.hp.clamp(1, i64::from(i32::MAX));
+        let hp = i128::from(building.hp) * i128::from(unit.hp.min(unit.max_hp))
+            / i128::from(unit.max_hp);
         let owner = unit.owner;
         self.units.remove(index);
-        let id = self.place_structure(yard_kind, x, y, &yard, owner);
+        let id = self.place_structure(building_kind, x, y, &building, owner);
         self.buildings.last_mut().unwrap().hp = (hp as i64).max(1);
         self.events.push(Event::Placed {
             id,
-            kind: yard_kind,
+            kind: building_kind,
             deployed_from: Some(vehicle_kind),
         });
     }
@@ -3141,6 +3147,105 @@ mod tests {
             "harvester delivered ore to the refinery"
         );
         assert!(sim.units().iter().any(|u| u.id == id));
+    }
+
+    #[test]
+    fn deploy_accepts_refinery_with_base_normal_policy_and_rejects_other_roles() {
+        let mut sim = Sim::new(7);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        let miner_kind = 5;
+        let refinery_kind = 6;
+        sim.step(&[Command::Spawn {
+            kind: miner_kind,
+            x: Fix::from_int(10) + Fix::from_raw(128),
+            y: Fix::from_int(10) + Fix::from_raw(128),
+            loco: terrain::Loco::Track,
+            speed: Fix::from_raw(32),
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+        }]);
+        let id = sim.units()[0].id;
+        sim.step(&[
+            Command::AssignOwner {
+                id,
+                owner: OWNER_PLAYER,
+            },
+            Command::SetMapUnitHealth { id, health: 128 },
+        ]);
+        let refinery = BuildingSpec {
+            w: 2,
+            h: 2,
+            hp: 2000,
+            armor: 3,
+            power: 0,
+            role: Role::Refinery,
+            adjacent: 2,
+            base_normal: false,
+            free_unit: None,
+        };
+        for role in [
+            Role::Combat,
+            Role::WarFactory,
+            Role::Barracks,
+            Role::Harvester,
+        ] {
+            let rejected = BuildingSpec { role, ..refinery };
+            assert!(!sim.can_deploy(id, miner_kind, &rejected));
+            sim.step(&[Command::Deploy {
+                id,
+                vehicle_kind: miner_kind,
+                building_kind: refinery_kind,
+                building: rejected,
+            }]);
+            assert!(sim.buildings().is_empty());
+        }
+        assert!(sim.can_deploy(id, miner_kind, &refinery));
+        sim.step(&[Command::Deploy {
+            id,
+            vehicle_kind: miner_kind,
+            building_kind: refinery_kind,
+            building: refinery,
+        }]);
+        assert!(sim.units().is_empty());
+        let [building] = sim.buildings() else {
+            panic!("expected one deployed refinery");
+        };
+        assert_eq!(
+            (
+                building.kind,
+                building.cell,
+                building.size,
+                building.hp,
+                building.max_hp,
+                building.role,
+                building.base_normal,
+                building.owner,
+            ),
+            (
+                refinery_kind,
+                (9, 9),
+                (2, 2),
+                1000,
+                2000,
+                Role::Refinery,
+                false,
+                OWNER_PLAYER,
+            )
+        );
+        assert!(sim.drain_events().into_iter().any(|event| matches!(
+            event,
+            Event::Placed {
+                kind,
+                deployed_from: Some(from),
+                ..
+            } if kind == refinery_kind && from == miner_kind
+        )));
+        let plant = plant_spec();
+        assert!(
+            !sim.can_place(OWNER_PLAYER, &plant, 11, 9),
+            "a BaseNormal=no deployed refinery cannot anchor base expansion"
+        );
     }
 
     #[test]

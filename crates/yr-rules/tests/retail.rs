@@ -241,7 +241,30 @@ fn building_placement_keys_and_prerequisite_groups() {
     assert_eq!(refinery.adjacent, Some(2));
     assert_eq!(refinery.free_unit.as_deref(), Some("CMIN"));
     assert_eq!(refinery.refinery, Some(true));
+    assert_eq!(refinery.resource_destination, Some(true));
     assert_eq!(refinery.prerequisite, ["POWER", "GACNST"]);
+    assert_eq!(
+        rules.techno("NAREFN").unwrap().resource_destination,
+        Some(true)
+    );
+    let yuri_refinery = rules.techno("YAREFN").unwrap();
+    assert_eq!(
+        (
+            yuri_refinery.refinery,
+            yuri_refinery.resource_destination,
+            yuri_refinery.base_normal,
+            yuri_refinery.art.as_ref().and_then(|art| art.foundation),
+        ),
+        (None, Some(true), Some(false), Some((2, 2)))
+    );
+    let slave_miner = rules.techno("SMIN").unwrap();
+    assert_eq!(
+        (
+            slave_miner.deploys_into.as_deref(),
+            slave_miner.resource_destination,
+        ),
+        (Some("YAREFN"), Some(true))
+    );
     let yard = rules.techno("GACNST").unwrap();
     assert_eq!(
         (
