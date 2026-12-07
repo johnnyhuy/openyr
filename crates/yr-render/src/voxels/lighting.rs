@@ -120,22 +120,37 @@ impl Lighting {
         }
     }
 
-    /// Fixed light above and to the left in the orthographic camera. This
-    /// is an artistic approximation, not a retail normal-table/VPL lookup.
+    /// RGB shading for assets without a supported light table.
     pub(super) fn brightness(&self, normal: [f32; 3]) -> u8 {
-        let Some(normal) = self.pose.as_ref().and_then(|pose| pose.apply(normal)) else {
-            // Isolated voxels, symmetric thin sheets and invalid poses retain
-            // their original colour rather than acquiring an arbitrary normal.
-            return 255;
-        };
+        self.diffuse(normal)
+            .map_or(255, |d| ((0.78 + 0.22 * d) * 255.).round() as u8)
+    }
+
+    pub(super) fn lit_index(
+        &self,
+        index: u8,
+        normal: [f32; 3],
+        table: yr_formats::vpl::VoxelLightTable<'_>,
+    ) -> u8 {
+        // Row 8 preserves the retail house ramp. Sample either side of it
+        // for surfaces in shadow and surfaces facing the light.
+        let row = self
+            .diffuse(normal)
+            .map_or(8, |d| (5.0 + 13.0 * d).round() as usize);
+        table.rows()[row][usize::from(index)]
+    }
+
+    fn diffuse(&self, normal: [f32; 3]) -> Option<f32> {
+        let normal = self.pose.as_ref()?.apply(normal)?;
         let normal = self.projection.apply(normal);
-        let diffuse = normal
-            .into_iter()
-            .zip(self.light)
-            .map(|(n, l)| n * l)
-            .sum::<f32>()
-            .clamp(0., 1.);
-        ((0.78 + 0.22 * diffuse) * 255.).round() as u8
+        Some(
+            normal
+                .into_iter()
+                .zip(self.light)
+                .map(|(n, l)| n * l)
+                .sum::<f32>()
+                .clamp(0., 1.),
+        )
     }
 }
 
@@ -285,6 +300,20 @@ mod tests {
         }
         assert_eq!(shade([200, 100, 50, 128], 158), [124, 62, 31, 128]);
         assert_eq!(shade([255, 0, 0, 255], 255), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn indexed_light_uses_highlights_shadows_and_a_neutral_row() {
+        let mut bytes = vec![0; 16 + 768 + 32 * 256];
+        bytes[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
+        for (row, colours) in bytes[784..].chunks_exact_mut(256).enumerate() {
+            colours[22] = row as u8;
+        }
+        let table = yr_formats::vpl::VoxelLightTable::parse(&bytes).unwrap();
+        let light = Lighting::new(&IDENTITY, super::super::Projection::new(0));
+        assert_eq!(light.lit_index(22, [0.; 3], table), 8);
+        assert!(light.lit_index(22, [0., 0., 1.], table) > 8);
+        assert_eq!(light.lit_index(22, [0., 0., -1.], table), 5);
     }
 
     #[test]

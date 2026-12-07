@@ -93,6 +93,7 @@ fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
                 facing * 32,
                 &pal,
                 Some(house),
+                None,
             );
             let mut local = vec![0; s.rgba.len()];
             draw_voxel(
@@ -105,6 +106,7 @@ fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
                 facing * 32,
                 &pal,
                 Some(house),
+                None,
             );
             assert_eq!(s.rgba, local, "map/live samples must use identical anchors");
             views.push(format!(
@@ -200,6 +202,7 @@ fn unit_appearance_border_coverage_is_partial_and_preserves_the_ground_origin() 
             facing,
             &pal,
             Some([240, 60, 60]),
+            None,
         );
         for y in 0..s.h {
             for x in 0..s.w {

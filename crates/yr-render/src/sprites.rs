@@ -192,6 +192,7 @@ pub(crate) fn map_unit_kinds(
         .chain(&map.aircraft)
         .map(|obj| obj.kind.to_ascii_uppercase())
         .collect();
+    let voxel_light = crate::voxels::light_table(vfs);
     kinds.retain(|id| {
         let Some(t) = rules.techno(id) else {
             return false;
@@ -206,8 +207,15 @@ pub(crate) fn map_unit_kinds(
             };
             let poses = model.frames_at(0);
             return (0..8).all(|octant| {
-                crate::voxels::animated_sprite(&model, voxel_facing(octant), &poses, pal, [170; 3])
-                    .is_some()
+                crate::voxels::animated_sprite(
+                    &model,
+                    voxel_facing(octant),
+                    &poses,
+                    pal,
+                    [170; 3],
+                    voxel_light,
+                )
+                .is_some()
             });
         }
         // Theater-only unit files are not yet resolved by the live SHP path.
@@ -803,6 +811,7 @@ impl SpriteBank {
                 &poses,
                 &self.unit_pal,
                 remap,
+                crate::voxels::light_table(&self.vfs),
             );
             self.cache.insert(key.clone(), sprite, &[]);
         }
@@ -836,6 +845,7 @@ impl SpriteBank {
                     poses,
                     &self.unit_pal,
                     remap,
+                    crate::voxels::light_table(&self.vfs),
                 );
             }
             SpriteFrame::Shp(frame) => *frame,

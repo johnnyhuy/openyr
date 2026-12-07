@@ -325,3 +325,69 @@ fn map_unit_facing_invalid_ready_and_short_body_retain_source_shadow() {
     }
     println!("Invalid Ready and short SHP body select bounded fallback bodies and their corresponding shadows over nonblack terrain, never shadow frames as bodies.");
 }
+
+#[test]
+fn ore_drills_use_unit_colours_and_ordinary_terrain_keeps_iso_colours() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let mut unit = [0; 768];
+    unit[120..123].copy_from_slice(&[50, 25, 10]);
+    fs::write(dir.0.join("UNITTEM.PAL"), unit).unwrap();
+    fs::write(dir.0.join("PROP.SHP"), shp(8)).unwrap();
+    // Both terrain types reference the same source pixels.
+    fs::write(
+        dir.0.join("ARTMD.INI"),
+        "[DRILL]\nImage=PROP\n[TREE]\nImage=PROP\n",
+    )
+    .unwrap();
+    for (kind, expected) in [("DRILL", [203, 101, 40, 255]), ("TREE", [40, 162, 81, 255])] {
+        fs::write(
+            dir.0.join("TEST.MAP"),
+            map(&format!(
+                "[Terrain]\n20020={kind}\n[DRILL]\nSpawnsTiberium=yes\n"
+            )),
+        )
+        .unwrap();
+        for render in [render_map, render_map_background] {
+            let frame = render(root, "TEST.MAP", 1).unwrap();
+            let (x, y) = frame.cell_to_px(20.5, 20.5);
+            let at = (y as usize * frame.width as usize + x as usize) * 4;
+            assert_eq!(frame.rgba[at..at + 4], expected, "{kind}");
+        }
+    }
+}
+
+#[test]
+fn vehicle_light_table_recolours_static_and_live_bodies() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    fs::write(
+        dir.0.join("TEST.MAP"),
+        map("[Units]\n0=Neutral,VEH,256,20,20,0\n"),
+    )
+    .unwrap();
+    let baseline = render_map(root, "TEST.MAP", 1).unwrap();
+    let mut vpl = vec![0; 16 + 768 + 32 * 256];
+    vpl[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
+    vpl[784..].fill(44);
+    fs::write(dir.0.join("VOXELS.VPL"), &vpl).unwrap();
+    let frame = render_map(root, "TEST.MAP", 1).unwrap();
+    assert_ne!(frame.rgba, baseline.rgba);
+    let mut bank = sprites::SpriteBank::open(root, "TEST.MAP").unwrap();
+    let sprite = bank.get("VEH", 0, [170; 3]).unwrap();
+    let (cx, cy) = frame.cell_to_px(20.5, 20.5);
+    let mut opaque = 0;
+    for (i, pixel) in sprite.rgba.as_chunks::<4>().0.iter().enumerate() {
+        if pixel[3] == 255 {
+            let x = cx as i32 - sprite.ax + (i % sprite.w as usize) as i32;
+            let y = cy as i32 - sprite.ay + (i / sprite.w as usize) as i32;
+            let at = (y as usize * frame.width as usize + x as usize) * 4;
+            assert_eq!(*pixel, [121, 113, 81, 255]);
+            assert_eq!(frame.rgba[at..at + 4], *pixel);
+            opaque += 1;
+        }
+    }
+    assert!(opaque > 10);
+    fs::write(dir.0.join("VOXELS.VPL"), &vpl[..800]).unwrap();
+    assert_eq!(render_map(root, "TEST.MAP", 1).unwrap().rgba, baseline.rgba);
+}

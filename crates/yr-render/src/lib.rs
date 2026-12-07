@@ -323,7 +323,11 @@ fn render_map_layers(
         let file = art_file(&image, theater_art, theater);
         if load_shp(&vfs, &file, &mut shps) {
             let key = u32::from(*x) + u32::from(*y);
-            cell_job(&mut jobs, *x, *y, Some(file), 0, false, None);
+            let ore_drill = rules_ini
+                .section(kind)
+                .and_then(|s| s.get_bool("SpawnsTiberium"))
+                .unwrap_or(false);
+            cell_job(&mut jobs, *x, *y, Some(file), 0, ore_drill, None);
             jobs.last_mut().unwrap().shadow = true;
             jobs.last_mut().unwrap().key = key;
         }
@@ -442,6 +446,7 @@ fn render_map_layers(
         object(&mut jobs, obj, &mut shps, &vfs);
     }
     let drawn_jobs = jobs.iter().filter(|j| j.file.is_some()).count();
+    let voxel_light = voxels::light_table(&vfs);
     jobs.sort_by_key(|j| j.key);
     for job in &jobs {
         let (cx, cy) = (job.cx - x0, job.cy - y0);
@@ -466,7 +471,16 @@ fn render_map_layers(
         if let Some((image, facing)) = &job.voxel {
             if let Some(Some(model)) = vxl_cache.get(image) {
                 voxels::draw_voxel(
-                    &mut rgba, w, h, cx, cy, model, *facing, &unit_pal, job.remap,
+                    &mut rgba,
+                    w,
+                    h,
+                    cx,
+                    cy,
+                    model,
+                    *facing,
+                    &unit_pal,
+                    job.remap,
+                    voxel_light,
                 );
             }
             continue;
