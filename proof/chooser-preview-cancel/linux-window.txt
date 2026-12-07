@@ -1,5 +1,0 @@
-Original Skirmish preview srgb(32,68,160)
-Pending Large preview srgb(0,0,0)
-Latest Battle preview srgb(248,172,24)
-Use Map accepted the latest thumbnail in Skirmish.
-xkill:  killing creator of resource 0x200002
