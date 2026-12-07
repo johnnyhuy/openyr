@@ -122,8 +122,7 @@ labels; country choices do not implement absent special gameplay abilities.
 
 [CodeWeavers' compatibility page](https://www.codeweavers.com/compatibility/crossover/command-and-conquer-red-alert-2-yuris-revenge)
 provides a direct 800x600 original loading PNG, captioned as a CrossOver 13.1.0
-capture on macOS 10.9. It uses Yuri, which is a static layout reference only;
-Yuri remains absent from supported gameplay choices. The
+capture on macOS 10.9. It shows the Yuri loading layout in a static frame. The
 [original image](https://media.codeweavers.com/pub/crossover/website/appdb/255644f70a7152708e96c9dd87e773e2.png)
 has SHA256 `c803596685de291f2d50aa36ad3762140c3a49fbdb30b43a4dc2de5f3e8da768`.
 No original implementation code or process memory was read. Public country

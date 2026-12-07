@@ -33,9 +33,11 @@ Allied pattern with a `Y` suffix, via `BKGDSMY.SHP` (472x448),
 `RADARY.SHP` (168x110, 33 frames), with palettes `UIBKGDY.PAL` and
 `RADARYURI.PAL`, plus the shared `KEY.INI` key file. The contributed retail run
 reported that every SHP frame decoded and both palettes parsed; the optional
-retail corpus test retains those checks. Cloud checks without an install do
-not repeat that decoding. Yuri gameplay remains unsupported, so this naming
-does not wire a Yuri sidebar into a match.
+retail corpus test retains those checks. The native pause menu chooses the
+plate by framebuffer size and uses the Yuri radar's first frame when the
+active player is Yuri (#734). The plate and radar use their own palettes,
+and either may fall back independently when absent. Shared menu controls
+and any other sidebar trim still use the existing pause art.
 
 `GAME.FNT` supplies glyphs; `RA2MD.CSF` supplies available labels and tooltips.
 Native flow and error messages use short fallback text. Optional assets with

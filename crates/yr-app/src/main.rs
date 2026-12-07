@@ -907,7 +907,15 @@ impl App {
             return;
         }
         if self.menu.visible() {
-            yr_app::menu::draw(frame, fw, fh, &self.menu_art, &self.menu, self.cursor);
+            yr_app::menu::draw_for_session(
+                frame,
+                fw,
+                fh,
+                &self.menu_art,
+                &self.menu,
+                self.cursor,
+                self.session.as_ref(),
+            );
             self.draw_menu_cursor(frame, (fw, fh));
             return;
         }

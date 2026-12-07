@@ -1,5 +1,9 @@
-use super::{confirmation, message, Art, Button, Layout, Page, State};
-use crate::sidebar::{text::Typeface, Canvas};
+use super::{art::RADAR_Y, confirmation, message, Art, Button, Layout, Page, State};
+use crate::{
+    match_config::Side,
+    session::Session,
+    sidebar::{text::Typeface, Canvas},
+};
 const YELLOW: [u8; 4] = [255, 232, 0, 255];
 const WHITE: [u8; 4] = [220, 232, 240, 255];
 
@@ -10,6 +14,18 @@ pub fn draw(
     art: &Art,
     state: &State,
     cursor: (f64, f64),
+) {
+    draw_for_session(frame, width, height, art, state, cursor, None);
+}
+
+pub fn draw_for_session(
+    frame: &mut [u8],
+    width: u32,
+    height: u32,
+    art: &Art,
+    state: &State,
+    cursor: (f64, f64),
+    session: Option<&Session>,
 ) {
     if !state.visible() {
         return;
@@ -40,14 +56,25 @@ pub fn draw(
         [5, 9, 24, 255],
     );
     let world = layout.width as i32 - 168;
-    if let Some(image) = art.backgrounds.iter().find(|im| im.width == world as u32) {
+    let yuri = session.filter(|s| s.match_config.players[0].country.side() == Side::Yuri);
+    let backgrounds = if yuri.is_some() {
+        &art.yuri_backgrounds
+    } else {
+        &art.backgrounds
+    };
+    if let Some(image) = backgrounds.iter().find(|im| im.width == world as u32) {
         c.image((0, 0), image);
     }
     if let Some(image) = &art.header {
         c.image((0, layout.height as i32 - 32), image);
     }
     for (image, y) in &art.chrome {
-        c.image((world, *y), image);
+        if yuri.is_none() || *y != RADAR_Y {
+            c.image((world, *y), image);
+        }
+    }
+    if let Some(image) = yuri.and_then(|s| s.sidebar_art.radar_frame(0)) {
+        c.image((world, RADAR_Y), image);
     }
     for (i, image) in art.tabs.iter().enumerate() {
         c.image((world + 26 + i as i32 * 28, 197), image);

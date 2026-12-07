@@ -163,8 +163,9 @@ calibration, original repair/sell timing and animations, top-strip controls,
 the bottom command bar, exact text spacing and colors,
 hover/disabled tab transitions and pressed-state calibration, queue-hold calibration and original
 scroll-control styling/timing remain UI fidelity work. Yuri matches select
-`SIDEC02MD.MIX`. That archive has the pause plates and radar, not the
-production button sheets, so the panel keeps the fallback drawing. Remaining
+`SIDEC02MD.MIX`. Their radar uses `RADARY.SHP` and `RADARYURI.PAL` (#734).
+The production controls use the fallback drawing when no optional sheets
+are available. Remaining
 original per-file loader exceptions are still unsupported.
 Loose overrides now precede the selected side archive as described above.
 
