@@ -44,6 +44,10 @@ run = "python3 scripts/proof_build.py run"
 description = "Build the native macOS app bundle (macOS only)"
 run = "./scripts/package-macos.sh"
 
+[tasks."test:package"]
+description = "Verify the extracted engine-only ZIP (macOS only)"
+run = "python3 scripts/check_macos_package.py"
+
 [tasks."site:serve"]
 description = "Preview the classic project website at localhost:8000"
 run = "python3 -m http.server 8000 --directory site"

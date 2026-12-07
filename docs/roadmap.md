@@ -941,6 +941,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Build a versioned, engine-only macOS ZIP candidate (#685). The packager
       signs a fresh bundle ad hoc and names the archive from its version and
       executable architecture. The packaging guide records the release steps.
+- [x] Smoke-test the extracted macOS ZIP in CI (#685). Check the signature,
+      bundle contents, version, architecture and standalone `--help` without
+      game data (`docs/macos-app.md`).
 - [ ] Sign, notarise and verify a downloadable macOS build in Finder (#685).
       Publish it with the game-data setup steps and corresponding source.
 - [x] Preserve occupied files when remembering the game-data folder (#362,

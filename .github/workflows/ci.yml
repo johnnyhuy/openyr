@@ -51,3 +51,6 @@ jobs:
       - name: Test
         # Retail-corpus tests self-skip: CI has no game install (never commit assets).
         run: mise run test
+
+      - name: Verify the macOS ZIP
+        run: mise run test:package
