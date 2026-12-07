@@ -1,12 +1,15 @@
-use crate::sidebar::art::Image;
+use crate::{match_config::Side, sidebar::art::Image};
 use yr_assets::AssetFs;
 use yr_formats::{mix_id, CsfFile, MixArchive, Palette, ShpFile, UnicodeFont};
+
+pub(super) const RADAR_Y: i32 = 48;
 
 #[derive(Default)]
 pub struct Art {
     pub(super) font: Option<UnicodeFont>,
     pub(super) strings: Option<CsfFile>,
     pub(super) backgrounds: Vec<Image>,
+    pub(super) yuri_backgrounds: Vec<Image>,
     pub(super) header: Option<Image>,
     pub(super) controls: Vec<Image>,
     pub(super) chrome: Vec<(Image, i32)>,
@@ -21,7 +24,18 @@ impl Art {
             .and_then(|b| UnicodeFont::parse(b).ok())
             .filter(|f| f.stride <= 8 && f.lines <= 32 && f.line_height <= 40);
         let strings = fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok());
+        let yuri_backgrounds = fs
+            .read(Side::Yuri.sidebar())
+            .and_then(|bytes| MixArchive::parse(bytes).ok())
+            .map_or_else(Vec::new, |archive| {
+                plates(
+                    &archive,
+                    "UIBKGDY.PAL",
+                    ["BKGDSMY.SHP", "BKGDMDY.SHP", "BKGDLGY.SHP"],
+                )
+            });
         let mut art = Self {
+            yuri_backgrounds,
             font,
             strings,
             ..Self::default()
@@ -38,17 +52,11 @@ impl Art {
                 .get_by_id(mix_id(name))
                 .map_or_else(Vec::new, |b| decode(b, w, h, n, palette))
         };
-        if let Some(ui) = palette("UIBKGD.PAL") {
-            for (name, w, h) in [
-                ("BKGDSM.SHP", 472, 448),
-                ("BKGDMD.SHP", 632, 568),
-                ("BKGDLG.SHP", 856, 736),
-            ] {
-                if let Some(image) = named(name, w, h, 1, &ui).pop() {
-                    art.backgrounds.push(image);
-                }
-            }
-        }
+        art.backgrounds = plates(
+            &archive,
+            "UIBKGD.PAL",
+            ["BKGDSM.SHP", "BKGDMD.SHP", "BKGDLG.SHP"],
+        );
         let Some(side) = palette("SIDEBAR.PAL") else {
             return art;
         };
@@ -63,7 +71,7 @@ impl Art {
         for (name, w, h, n, y) in [
             ("CREDITS.SHP", 168, 16, 1, 0),
             ("TOP.SHP", 168, 32, 1, 16),
-            ("RADAR.SHP", 168, 110, 33, 48),
+            ("RADAR.SHP", 168, 110, 33, RADAR_Y),
             ("SIDE1.SHP", 168, 69, 1, 158),
         ] {
             if let Some(image) = named(name, w, h, n, &side).into_iter().next() {
@@ -88,6 +96,20 @@ impl Art {
             .and_then(|csf| csf.get(label))
             .unwrap_or(fallback)
     }
+}
+
+fn plates(archive: &MixArchive<'_>, palette: &str, names: [&str; 3]) -> Vec<Image> {
+    let Some(palette) = archive.get_by_id(mix_id(palette)).and_then(Palette::parse) else {
+        return Vec::new();
+    };
+    names
+        .into_iter()
+        .zip([(472, 448), (632, 568), (856, 736)])
+        .filter_map(|(name, (w, h))| {
+            let bytes = archive.get_by_id(mix_id(name))?;
+            decode(bytes, w, h, 1, &palette).pop()
+        })
+        .collect()
 }
 
 fn decode(bytes: &[u8], w: u16, h: u16, count: usize, palette: &Palette) -> Vec<Image> {
@@ -117,42 +139,72 @@ fn decode(bytes: &[u8], w: u16, h: u16, count: usize, palette: &Palette) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn shp(width: u16, height: u16, frames: u16) -> Vec<u8> {
+        let mut bytes: Vec<u8> = [0, width, height, frames]
+            .into_iter()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let offset = 8 + 24 * u32::from(frames);
+        for _ in 0..frames {
+            bytes.extend([0, 0, width, height].into_iter().flat_map(u16::to_le_bytes));
+            bytes.extend([1, 0, 0, offset].into_iter().flat_map(u32::to_le_bytes));
+        }
+        bytes.resize(
+            offset as usize + usize::from(width) * usize::from(height),
+            1,
+        );
+        bytes
+    }
+
+    fn mix(entries: &[(u32, &[u8])]) -> Vec<u8> {
+        let size: usize = entries.iter().map(|(_, data)| data.len()).sum();
+        let mut bytes = (entries.len() as u16).to_le_bytes().to_vec();
+        bytes.extend((size as u32).to_le_bytes());
+        let mut offset = 0;
+        for &(id, data) in entries {
+            let size = data.len() as u32;
+            bytes.extend([id, offset, size].into_iter().flat_map(u32::to_le_bytes));
+            offset += size;
+        }
+        for &(_, data) in entries {
+            bytes.extend_from_slice(data);
+        }
+        bytes
+    }
+
+    #[test]
+    fn yuri_pause_loads_all_three_plates_without_the_allied_archive() {
+        let mut palette = [0; 768];
+        palette[3..6].copy_from_slice(&[37, 12, 51]);
+        let small = shp(472, 448, 1);
+        let medium = shp(632, 568, 1);
+        let large = shp(856, 736, 1);
+        let archive = mix(&[
+            (mix_id("UIBKGDY.PAL"), &palette),
+            (mix_id("BKGDSMY.SHP"), &small),
+            (mix_id("BKGDMDY.SHP"), &medium),
+            (mix_id("BKGDLGY.SHP"), &large),
+        ]);
+        let art = Art::load(&AssetFs::from_files(vec![(
+            Side::Yuri.sidebar().into(),
+            archive,
+        )]));
+        assert!(art.backgrounds.is_empty());
+        assert_eq!(art.yuri_backgrounds.len(), 3);
+        for (plate, size) in art
+            .yuri_backgrounds
+            .iter()
+            .zip([(472, 448), (632, 568), (856, 736)])
+        {
+            assert_eq!((plate.width, plate.height), size);
+            assert_eq!(&plate.pixels[..4], &[150, 48, 207, 255]);
+        }
+        println!("All three Yuri pause plates use UIBKGDY.PAL without Allied art.");
+    }
+
     #[test]
     fn pause_art_uses_each_available_palette_independently() {
         use crate::menu::{draw, Page, State};
-
-        fn shp(width: u16, height: u16, frames: u16) -> Vec<u8> {
-            let mut bytes: Vec<u8> = [0, width, height, frames]
-                .into_iter()
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            let offset = 8 + 24 * u32::from(frames);
-            for _ in 0..frames {
-                bytes.extend([0, 0, width, height].into_iter().flat_map(u16::to_le_bytes));
-                bytes.extend([1, 0, 0, offset].into_iter().flat_map(u32::to_le_bytes));
-            }
-            bytes.resize(
-                offset as usize + usize::from(width) * usize::from(height),
-                1,
-            );
-            bytes
-        }
-
-        fn mix(entries: &[(u32, &[u8])]) -> Vec<u8> {
-            let size: usize = entries.iter().map(|(_, data)| data.len()).sum();
-            let mut bytes = (entries.len() as u16).to_le_bytes().to_vec();
-            bytes.extend((size as u32).to_le_bytes());
-            let mut offset = 0;
-            for &(id, data) in entries {
-                let size = data.len() as u32;
-                bytes.extend([id, offset, size].into_iter().flat_map(u32::to_le_bytes));
-                offset += size;
-            }
-            for &(_, data) in entries {
-                bytes.extend_from_slice(data);
-            }
-            bytes
-        }
 
         let plate = shp(472, 448, 1);
         let buttons = shp(125, 25, 3);

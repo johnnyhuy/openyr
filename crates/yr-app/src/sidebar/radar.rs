@@ -299,7 +299,10 @@ impl Radar {
 
     pub(super) fn draw(&self, canvas: &mut Canvas<'_>, session: &Session) {
         let x0 = canvas.width.saturating_sub(WIDTH) as i32;
-        if let Some(image) = session.sidebar_art.radar.get(usize::from(self.clock.frame)) {
+        if let Some(image) = session
+            .sidebar_art
+            .radar_frame(usize::from(self.clock.frame))
+        {
             canvas.image((x0, 48), image);
         }
         if !self.ready() {

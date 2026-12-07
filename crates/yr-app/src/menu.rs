@@ -9,7 +9,7 @@ pub(crate) mod message;
 pub mod options;
 pub mod setup;
 pub use art::Art;
-pub use draw::draw;
+pub use draw::{draw, draw_for_session};
 pub use message::{dialog_scroll_bounds, scroll_message};
 use std::path::PathBuf;
 
