@@ -282,10 +282,13 @@ fn yuri_construction_vehicle_deploys_into_its_yard_and_reloads() {
         .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "SMIN")
         .expect("starting slave miner")
         .id;
-    assert!(
-        session.deploy(slave).is_none(),
-        "SMIN is not the yard vehicle"
-    );
+    if let Some(Command::Deploy { building_kind, .. }) = session.deploy(slave) {
+        assert_eq!(
+            session.kinds[usize::from(building_kind)],
+            "YAREFN",
+            "SMIN deploys into YAREFN, never YACNST"
+        );
+    }
 
     let yard = session
         .sim
@@ -385,6 +388,209 @@ fn yuri_construction_vehicle_deploys_into_its_yard_and_reloads() {
     );
     println!(
         "PCV at ({}, {}) deployed one owned 4x4 YACNST at ({x}, {y}) and reloaded",
+        vehicle.0, vehicle.1
+    );
+}
+
+#[test]
+fn yuri_slave_miner_deploys_into_its_refinery_and_reloads() {
+    let Some(dir) = install() else { return };
+    let mut config = MatchConfig::default();
+    config.players[0].country = Country::Yuri;
+    config.players[1].country = Country::America;
+    let mut session =
+        session::load_with_config(&dir, "EB1.MMX", 42, StartOptions::default(), config).unwrap();
+    session.sim.set_ai(None);
+    let smin_kind = session
+        .kinds
+        .iter()
+        .position(|k| k == "SMIN")
+        .expect("SMIN kind") as u16;
+    let refineries = |session: &session::Session| {
+        session
+            .sim
+            .buildings()
+            .iter()
+            .filter(|b| b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == "YAREFN")
+            .count()
+    };
+    let before = refineries(&session);
+    assert!(before >= 1);
+
+    let yard = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == "YACNST")
+        .expect("starting yard")
+        .clone();
+    let blocked = session.sim.next_id_peek();
+    let center = (
+        i32::from(yard.cell.0) + i32::from(yard.size.0) / 2,
+        i32::from(yard.cell.1) + i32::from(yard.size.1) / 2,
+    );
+    session.step(&[
+        Command::Spawn {
+            kind: smin_kind,
+            x: Fix::from_int(center.0) + Fix::from_raw(128),
+            y: Fix::from_int(center.1) + Fix::from_raw(128),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 2000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: blocked,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    assert!(session.deploy(blocked).is_none());
+    session.step(&[Command::Remove { id: blocked }]);
+    assert_eq!(refineries(&session), before);
+
+    // Pick a clear 2x2 site far from any player base building so BaseNormal=no
+    // on the deployed YAREFN can be verified independently.
+    let (width, height) = (2u16, 2u16);
+    let grid = session.sim.terrain().expect("map terrain");
+    let mut site = None;
+    'scan: for ly in 0..grid.height().saturating_sub(usize::from(height - 1)) {
+        for lx in 0..grid.width().saturating_sub(usize::from(width - 1)) {
+            let (x, y) = grid.cell_at_local(lx, ly);
+            let far_from_base = session
+                .sim
+                .buildings()
+                .iter()
+                .filter(|b| b.owner == OWNER_PLAYER)
+                .all(|b| {
+                    let dx = (i32::from(x) - i32::from(b.cell.0)).abs();
+                    let dy = (i32::from(y) - i32::from(b.cell.1)).abs();
+                    dx > 12 || dy > 12
+                });
+            if far_from_base && footprint_open(&session, x, y, width, height) {
+                site = Some((x, y));
+                break 'scan;
+            }
+        }
+    }
+    let (x, y) = site.expect("clear distant 2x2 for a Yuri refinery");
+    let id = session.sim.next_id_peek();
+    let vehicle = (
+        i32::from(x) + i32::from(width) / 2,
+        i32::from(y) + i32::from(height) / 2,
+    );
+    session.step(&[
+        Command::Spawn {
+            kind: smin_kind,
+            x: Fix::from_int(vehicle.0) + Fix::from_raw(128),
+            y: Fix::from_int(vehicle.1) + Fix::from_raw(128),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 2000,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+        Command::SetMapUnitHealth { id, health: 128 },
+    ]);
+    let command = session.deploy(id).expect("SMIN can deploy on clear land");
+    session.step(std::slice::from_ref(&command));
+    let events = session.sim.drain_events();
+    assert!(session.sim.units().iter().all(|u| u.id != id));
+    assert_eq!(refineries(&session), before + 1);
+    let deployed = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.cell == (x, y))
+        .expect("deployed refinery");
+    assert_eq!(
+        (
+            session.kinds[usize::from(deployed.kind)].as_str(),
+            deployed.size,
+            deployed.role,
+            deployed.base_normal,
+            deployed.owner,
+            deployed.hp,
+            deployed.max_hp,
+            deployed.power,
+        ),
+        (
+            "YAREFN",
+            (2, 2),
+            yr_sim::Role::Refinery,
+            false,
+            OWNER_PLAYER,
+            1000,
+            2000,
+            0,
+        )
+    );
+    assert!(events.into_iter().any(|event| matches!(
+        event,
+        yr_sim::Event::Placed {
+            kind,
+            deployed_from: Some(from),
+            ..
+        } if session.kinds[usize::from(kind)] == "YAREFN" && from == smin_kind
+    )));
+
+    let deployed_id = deployed.id;
+    let weap_slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "YAWEAP")
+        .expect("YAWEAP slot");
+    let remove_other_proc: Vec<_> = session
+        .sim
+        .buildings()
+        .iter()
+        .filter(|b| {
+            b.owner == OWNER_PLAYER
+                && b.id != deployed_id
+                && session.kinds[usize::from(b.kind)] == "YAREFN"
+        })
+        .map(|b| Command::Destroy { id: b.id })
+        .chain(
+            session
+                .sim
+                .units()
+                .iter()
+                .filter(|u| u.owner == OWNER_PLAYER && u.kind == smin_kind)
+                .map(|u| Command::Destroy { id: u.id }),
+        )
+        .collect();
+    session.step(&remove_other_proc);
+    assert!(
+        session.slot_available(weap_slot) && session.produce(weap_slot).is_some(),
+        "deployed YAREFN alone satisfies PROC"
+    );
+    let power_slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "YAPOWR")
+        .expect("YAPOWR slot");
+    assert!(
+        session.place(power_slot, (x + width, y)).is_none(),
+        "BaseNormal=no YAREFN does not expand build radius"
+    );
+
+    let path = std::env::temp_dir().join(format!(
+        "openyr-yuri-smin-deploy-{}.oyr",
+        std::process::id()
+    ));
+    snapshot::save(&session, &path).unwrap();
+    let loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        snapshot::encode(&loaded).unwrap(),
+        snapshot::encode(&session).unwrap()
+    );
+    println!(
+        "SMIN at ({}, {}) deployed one owned 2x2 YAREFN at ({x}, {y}) with BaseNormal=no and reloaded",
         vehicle.0, vehicle.1
     );
 }

@@ -74,7 +74,7 @@ pub struct Session {
     pub kinds: Vec<String>,
     /// Rules class at each sim kind tag, including the opponent's units.
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
-    deployment: Option<Deployment>,
+    deployments: Vec<Deployment>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
     prerequisite_proc_alternates: Vec<String>,
@@ -86,50 +86,68 @@ pub struct Session {
 
 struct Deployment {
     vehicle_kind: u16,
-    yard_kind: u16,
-    yard: BuildingSpec,
+    building_kind: u16,
+    building: BuildingSpec,
 }
 
 impl Deployment {
-    fn load(rules: &Rules, kinds: &mut Vec<String>, side: Side) -> Option<Self> {
-        let vehicle = rules.techno(side.force()[0])?;
+    fn load_all(rules: &Rules, kinds: &mut Vec<String>, side: Side) -> Vec<Self> {
+        [
+            (side.force()[0], side.buildings()[0], Role::ConstructionYard),
+            (side.force()[1], side.buildings()[2], Role::Refinery),
+        ]
+        .into_iter()
+        .filter_map(|(vehicle, building, role)| {
+            Self::load_pair(rules, kinds, vehicle, building, role)
+        })
+        .collect()
+    }
+
+    fn load_pair(
+        rules: &Rules,
+        kinds: &mut Vec<String>,
+        vehicle_id: &str,
+        building_id: &str,
+        expected_role: Role,
+    ) -> Option<Self> {
+        let vehicle = rules.techno(vehicle_id)?;
         if !vehicle.defined || vehicle.kind != TechnoKind::Vehicle {
             return None;
         }
-        let yard = rules.techno(side.buildings()[0])?;
-        if !yard.defined
-            || yard.kind != TechnoKind::Building
-            || building_role(yard) != Role::ConstructionYard
+        let building = rules.techno(building_id)?;
+        if !building.defined
+            || building.kind != TechnoKind::Building
+            || building_role(building) != expected_role
         {
             return None;
         }
-        let (w, h) = yard.art.as_ref()?.foundation?;
+        let (w, h) = building.art.as_ref()?.foundation?;
         if w == 0 || h == 0 {
+            return None;
+        }
+        if !vehicle
+            .deploys_into
+            .as_deref()
+            .is_some_and(|target| target.eq_ignore_ascii_case(&building.id))
+        {
             return None;
         }
         let vehicle_index = kinds
             .iter()
             .position(|id| id.eq_ignore_ascii_case(&vehicle.id))?;
         let vehicle_kind = u16::try_from(vehicle_index).ok()?;
-        let yard_index = kinds
+        let building_index = kinds
             .iter()
-            .position(|id| id.eq_ignore_ascii_case(&yard.id))
+            .position(|id| id.eq_ignore_ascii_case(&building.id))
             .unwrap_or(kinds.len());
-        let yard_kind = u16::try_from(yard_index).ok()?;
-        if yard_index == kinds.len() {
-            kinds.push(yard.id.clone());
-        }
-        if !vehicle
-            .deploys_into
-            .as_deref()
-            .is_some_and(|target| target.eq_ignore_ascii_case(&yard.id))
-        {
-            return None;
+        let building_kind = u16::try_from(building_index).ok()?;
+        if building_index == kinds.len() {
+            kinds.push(building.id.clone());
         }
         Some(Self {
             vehicle_kind,
-            yard_kind,
-            yard: building_spec(yard, w, h),
+            building_kind,
+            building: building_spec(building, w, h),
         })
     }
 }
@@ -291,13 +309,13 @@ fn intern(kinds: &mut Vec<String>, id: &str) -> u16 {
 }
 
 /// `Factory=` decides which production queue a building hosts;
-/// `Refinery=yes` takes harvester deliveries.
+/// `Refinery=yes` or `ResourceDestination=yes` takes resource deliveries.
 fn building_role(t: &yr_rules::TechnoType) -> Role {
     match t.factory.as_deref() {
         Some(f) if f.eq_ignore_ascii_case("BuildingType") => Role::ConstructionYard,
         Some(f) if f.eq_ignore_ascii_case("UnitType") => Role::WarFactory,
         Some(f) if f.eq_ignore_ascii_case("InfantryType") => Role::Barracks,
-        _ if t.refinery == Some(true) => Role::Refinery,
+        _ if t.refinery == Some(true) || t.resource_destination == Some(true) => Role::Refinery,
         _ => Role::Combat,
     }
 }
@@ -982,9 +1000,9 @@ fn setup_profile(
         &kinds,
         &rules.globals.prerequisite_groups,
     )?;
-    // A match without a starting yard may need one extra kind. Append it
-    // after hashing the initial setup so existing saves keep their keys.
-    let deployment = Deployment::load(rules, &mut kinds, player_side);
+    // A match without a starting yard or refinery may need extra kinds. Append
+    // them after hashing the initial setup so existing saves keep their keys.
+    let deployments = Deployment::load_all(rules, &mut kinds, player_side);
     let sight: Vec<_> = kinds
         .iter()
         .map(|id| rules.techno(id).and_then(|ty| ty.sight))
@@ -1025,7 +1043,7 @@ fn setup_profile(
         outcome: Outcome::Ongoing,
         had_enemy,
         buildables,
-        deployment,
+        deployments,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
         cursor_art: crate::cursor::Art::load(fs),
         kind_classes: kinds
@@ -1175,14 +1193,18 @@ fn decode_cameo(
 
 impl Session {
     pub fn deploy(&self, id: u32) -> Option<Command> {
-        let deployment = self.deployment.as_ref()?;
+        let unit = self.sim.units().iter().find(|u| u.id == id)?;
+        let deployment = self
+            .deployments
+            .iter()
+            .find(|d| d.vehicle_kind == unit.kind)?;
         self.sim
-            .can_deploy(id, deployment.vehicle_kind, &deployment.yard)
+            .can_deploy(id, deployment.vehicle_kind, &deployment.building)
             .then_some(Command::Deploy {
                 id,
                 vehicle_kind: deployment.vehicle_kind,
-                yard_kind: deployment.yard_kind,
-                yard: deployment.yard,
+                building_kind: deployment.building_kind,
+                building: deployment.building,
             })
     }
 
@@ -1532,7 +1554,7 @@ pub(crate) mod save_tests {
             outcome: Outcome::Ongoing,
             had_enemy: false,
             buildables,
-            deployment: None,
+            deployments: Vec::new(),
             sidebar_art: Default::default(),
             radar: Default::default(),
             cursor_art: Default::default(),

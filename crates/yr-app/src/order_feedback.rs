@@ -372,7 +372,7 @@ impl App {
         let text = if commands.is_empty() {
             match code {
                 KeyCode::KeyH => "Select a harvester to harvest",
-                KeyCode::KeyD => "No selected MCV can deploy here",
+                KeyCode::KeyD => "No selected vehicle can deploy here",
                 _ => "Select a unit to stop",
             }
             .into()

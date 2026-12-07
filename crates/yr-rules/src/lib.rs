@@ -112,6 +112,9 @@ pub struct TechnoType {
     /// harvesters).
     pub free_unit: Option<String>,
     pub refinery: Option<bool>,
+    /// `ResourceDestination=`: accepts delivered ore/gems (includes Yuri's
+    /// Slave Miner and its deployed refinery, which omit `Refinery=yes`).
+    pub resource_destination: Option<bool>,
     pub construction_yard: Option<bool>,
     /// Building `Radar=`: provides a radar display while operational.
     pub radar: Option<bool>,
@@ -763,6 +766,7 @@ fn load_techno(
         base_normal: sec.and_then(|x| x.get_bool("BaseNormal")),
         free_unit: reference(sec, "FreeUnit"),
         refinery: sec.and_then(|x| x.get_bool("Refinery")),
+        resource_destination: sec.and_then(|x| x.get_bool("ResourceDestination")),
         construction_yard: sec.and_then(|x| x.get_bool("ConstructionYard")),
         radar: sec.and_then(|x| x.get_bool("Radar")),
         radar_invisible: sec.and_then(|x| x.get_bool("RadarInvisible")),

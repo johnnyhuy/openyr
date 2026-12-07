@@ -168,17 +168,24 @@ and the `PlaceProduced` command:
   therefore means touching, the ModEnc reading; the exact radius and the
   ore and slope rules are not yet verified against the Wine oracle.
 
-The OpenYR Deploy key (`D`) uses the selected side's vehicle and yard pair.
-The vehicle must be owned by the player and resolve `DeploysInto=` to a defined
-`Factory=BuildingType` target with an art foundation. The yard footprint is
-centered on the vehicle's current cell using integer half-width and half-height.
-Deployment shares the normal ground checks, exempts the deploying vehicle from
-occupancy and needs no nearby base. The simulation checks the footprint again
-when the order executes. A successful order replaces the vehicle with one
-owned yard, preserving its health fraction. A blocked order leaves the vehicle
-available to move and retry. Authored Allied, Soviet and Yuri scenarios verify
-these rules. Retail `PCV` deploys into `YACNST` on its 4x4 foundation (#741).
-Original-game anchor, health transfer and footprint behavior remain open.
+The OpenYR Deploy key (`D`) supports each side's construction vehicle to yard
+pair and any deployable refinery vehicle (`SMIN` to `YAREFN`). The vehicle must
+be owned by the player and resolve `DeploysInto=` to a defined target building
+with an art foundation matching `Role::ConstructionYard` (`Factory=BuildingType`)
+or `Role::Refinery` (`Refinery=yes` or `ResourceDestination=yes`). The structure
+footprint is centered on the vehicle's current cell using integer half-width and
+half-height. Deployment shares the normal ground checks, exempts the deploying
+vehicle from occupancy and needs no nearby base. The simulation checks the
+footprint again when the order executes. A successful order replaces the vehicle
+with one owned structure, preserving its health fraction and `BaseNormal=`
+policy, and emits `Event::Placed` with the vehicle's `DeploySound=`
+(`SlaveMinerDeploy`, sample `vsladepa`, for retail `SMIN`). A blocked order
+leaves the vehicle available to move and retry. Authored Allied, Soviet and Yuri
+scenarios verify these rules. Retail `PCV` deploys into `YACNST` on its 4x4
+foundation (#741), and retail `SMIN` deploys into `YAREFN` on its 2x2
+foundation with `BaseNormal=no` while keeping `PROC` access open (#746).
+Undeploying `YAREFN` back into `SMIN`, slave gathering, and original-game
+anchor, health transfer and footprint behavior remain open.
 
 A structure costs and builds like a unit (gradual payment, `BuildSpeed`
 time, low-power slowdown), one at a time, then waits at the head of its

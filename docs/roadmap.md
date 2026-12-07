@@ -1074,6 +1074,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       blocked edge, retry, the first structure queue and exact save bytes. A
       retail EB1 check deploys one owned yard on clear land and reloads it
       (`docs/formats/rules.md`).
+- [x] Deploy a selected Yuri Slave Miner into its refinery (#746, #686).
+      `yr-rules` parses `ResourceDestination=` so `YAREFN` classifies as
+      `Role::Refinery` alongside `Refinery=yes` structures. Retail `SMIN`
+      resolves `DeploysInto=YAREFN` on a 2x2 foundation with `BaseNormal=no`
+      and plays `SlaveMinerDeploy` (`vsladepa`). Authored and retail EB1 checks
+      verify blocked footprints, health transfer, `PROC` retention, build-radius
+      exclusion and exact save reload. Undeploying and slave gathering stay open
+      (`docs/formats/rules.md`).
 - [x] Use Yuri's authored pause plates and radar in Yuri matches (#734, #686).
       Fixture checks cover all three plate canvases and all 33 radar frames
       with their independent palettes (`docs/formats/menus.md`,
