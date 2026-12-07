@@ -75,6 +75,7 @@ fn held_camera_key_box_feedback_returns_after_key_up() {
             .cycle()
             .take(1600 * 1200 * 4)
             .collect(),
+        terrain_coverage: None,
         summary: "Synthetic keyboard-pan ownership canvas".into(),
         origin_x: 0,
         origin_y: 0,

@@ -389,6 +389,12 @@ These limits can reject unusually large or widely separated custom maps that
 previously attempted an excessive allocation. No retail-wide compatibility or
 original-game limit is established while the game data is unavailable.
 
+Match backgrounds also retain a tile index at each sampled output pixel
+for exploration shading. The index image uses four bytes per output pixel
+and follows the same checked dimensions and 1 GiB per-image bound as RGBA.
+Its cell table is bounded by the parsed tile count. Static inspection and
+map chooser renders omit those indices.
+
 Asset-independent checks cover packed hostile coordinates, the exact cell
 budget, long/narrow and zero-padding controls, programmatic terrain/radar
 validation, overflowing padding and exact raster-byte arithmetic. The 1 GiB

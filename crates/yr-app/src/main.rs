@@ -62,7 +62,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 use yr_app::session::{Outcome, Session};
 use yr_app::sidebar::{self, Category, ServiceMode, WIDTH as SIDEBAR_W};
-use yr_sim::{Command, Fix};
+use yr_sim::{CellKnowledge, Command, Fix, OWNER_PLAYER};
 
 const WIN_W: u32 = 1280;
 const WIN_H: u32 = 800;
@@ -1188,14 +1188,49 @@ impl App {
                 .map(|(footprint, _)| *footprint)
                 .collect::<Vec<_>>(),
         );
+        let terrain_shading = self
+            .session
+            .as_ref()
+            .zip(map.terrain_coverage.as_ref())
+            .filter(|(session, _)| session.sim.exploration_sight().is_some())
+            .map(|(session, coverage)| {
+                let shades: Vec<_> = std::iter::once(CellKnowledge::Unexplored)
+                    .chain(coverage.cells().iter().map(|&(x, y)| {
+                        session
+                            .sim
+                            .cell_knowledge(OWNER_PLAYER, x, y)
+                            .unwrap_or(CellKnowledge::Unexplored)
+                    }))
+                    .collect();
+                (coverage.owners(), shades)
+            });
         for sy in 0..fh as i32 {
             let my = self.view.cam_y + sy as f32 / self.view.zoom;
             for sx in 0..fw as i32 {
                 let mx = self.view.cam_x + sx as f32 / self.view.zoom;
                 let dst = ((sy * fw as i32 + sx) * 4) as usize;
                 if mx >= 0.0 && my >= 0.0 && (mx as i32) < mw && (my as i32) < mh {
-                    let src = ((my as i32 * mw + mx as i32) * 4) as usize;
-                    frame[dst..dst + 4].copy_from_slice(&map.rgba[src..src + 4]);
+                    let pixel = (my as i32 * mw + mx as i32) as usize;
+                    let src = pixel * 4;
+                    let color = &map.rgba[src..src + 4];
+                    let knowledge = terrain_shading
+                        .as_ref()
+                        .map_or(CellKnowledge::Visible, |(owners, shades)| {
+                            shades[owners[pixel] as usize]
+                        });
+                    let target = &mut frame[dst..dst + 4];
+                    match knowledge {
+                        CellKnowledge::Visible => target.copy_from_slice(color),
+                        CellKnowledge::Explored => {
+                            target.copy_from_slice(&[
+                                color[0] / 2,
+                                color[1] / 2,
+                                color[2] / 2,
+                                255,
+                            ]);
+                        }
+                        CellKnowledge::Unexplored => target.copy_from_slice(&[0, 0, 0, 255]),
+                    }
                 } else {
                     frame[dst..dst + 4].copy_from_slice(&[16, 16, 20, 255]);
                 }
@@ -2737,6 +2772,7 @@ mod render_tests {
                 width: 4000 / scale,
                 height: 4000 / scale,
                 rgba: Vec::new(),
+                terrain_coverage: None,
                 summary: String::new(),
                 origin_x: -90,
                 origin_y: -200,
@@ -2911,6 +2947,7 @@ mod render_tests {
             width: 100,
             height: 100,
             rgba: Vec::new(),
+            terrain_coverage: None,
             summary: String::new(),
             origin_x: -20,
             origin_y: -40,
@@ -2948,6 +2985,7 @@ mod render_tests {
             width: 10,
             height: 10,
             rgba: Vec::new(),
+            terrain_coverage: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: -200,

@@ -97,8 +97,14 @@ attacks and entity markers use current contacts. Projectiles, smoke and
 impacts use the sight at their positions, and trails require sight at both
 endpoints. Issued orders and simulation targeting continue to run as before.
 
-Battlefield terrain shroud, cached neutral scenery, original sight geometry,
-terrain occlusion, jamming and SpySat remain open.
+The battlefield background uses the same three knowledge states as radar.
+Unexplored terrain is black. Remembered terrain uses half RGB brightness.
+Currently visible terrain uses its full color. The background records the
+last opaque TMP tile at each sampled pixel, including its extras. This
+keeps shading aligned with raised terrain and transparent pixels at every
+render scale. Baked overlays and scenery inherit the terrain sample beneath
+them. Improving per-object coverage of baked scenery, original sight
+geometry, terrain occlusion, jamming and SpySat remain open.
 
 A camera target now centers its drawn ground point (#129). The app reads
 the target cell's terrain height and applies the same `height * 15 / scale`

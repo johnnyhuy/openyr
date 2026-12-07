@@ -774,9 +774,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Apply current sight to live battlefield contacts, hover, direct orders
       and target markers (#694, #86). Authored tests cover scouting, losing
       sight and restoring a save with explored cells.
-- [ ] Apply shroud and fog to battlefield terrain and calibrate sight geometry
-      against the original game (#694, #86). Verify radar shades and the
-      original before/after scouting presentation.
+- [x] Apply current and remembered sight to battlefield terrain (#694, #86).
+      Authored checks cover overlapping raised tiles, transparent tile pixels,
+      TMP extras, three render scales and save restoration.
+- [ ] Calibrate sight geometry, terrain occlusion and presentation against the
+      original game (#694, #86). Verify radar shades and the original
+      before/after scouting presentation.
 
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:

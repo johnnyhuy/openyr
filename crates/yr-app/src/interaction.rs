@@ -425,6 +425,7 @@ mod projection_tests {
                 width: 100,
                 height: 100,
                 rgba: Vec::new(),
+                terrain_coverage: None,
                 summary: String::new(),
                 origin_x: -200,
                 origin_y: -100,

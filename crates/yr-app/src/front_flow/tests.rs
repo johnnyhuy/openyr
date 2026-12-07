@@ -1984,6 +1984,7 @@ fn initial_camera_center_excludes_the_sidebar_and_accounts_for_zoom() {
         width: 3780,
         height: 2115,
         rgba: Vec::new(),
+        terrain_coverage: None,
         summary: String::new(),
         origin_x: 0,
         origin_y: 0,
