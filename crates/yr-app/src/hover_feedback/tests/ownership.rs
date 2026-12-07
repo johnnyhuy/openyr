@@ -5,6 +5,7 @@ use yr_formats::{IniFile, MapFile};
 
 mod terrain_shroud;
 mod visibility;
+mod weapon_audio;
 
 // All bytes below are authored fixtures: one-pixel uncompressed SHPs and one
 // clear TMP diamond. Public setup builds the normal catalogs, terrain, services,

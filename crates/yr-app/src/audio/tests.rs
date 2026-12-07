@@ -522,6 +522,7 @@ fn only_buildings_inherit_the_configured_death_sound() {
             kind: kind.into(),
             owner: OWNER_PLAYER,
             is_building,
+            in_sight: true,
         }
         .death_sound(&rules)
     };

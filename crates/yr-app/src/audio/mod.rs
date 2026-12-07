@@ -10,6 +10,7 @@ pub use output::LiveOutput;
 
 use crate::match_config::Side;
 use crate::session::{Outcome, Session};
+use crate::visibility;
 use bank::{Cue, MatchTheme};
 use mixer::{Bus, Mixer};
 use std::collections::BTreeMap;
@@ -25,6 +26,7 @@ struct Entity {
     kind: String,
     owner: u8,
     is_building: bool,
+    in_sight: bool,
 }
 
 impl Entity {
@@ -67,8 +69,8 @@ enum Output {
     Capture(Recorder),
 }
 
-/// Presentation state only. Retain last tick's types so a unit that fires
-/// and dies in the same tick still resolves its weapon report and death sound.
+/// Presentation state only. Retain the last observation of a shooter that
+/// fires and is reaped on the same tick, along with the type for death sounds.
 pub struct AudioScene {
     bank: SoundBank,
     match_theme: Option<MatchTheme>,
@@ -236,19 +238,26 @@ impl AudioScene {
     }
 
     fn remember(&mut self, session: &Session) {
-        for (id, kind, owner, is_building) in session
-            .sim
-            .units()
-            .iter()
-            .map(|u| (u.id, u.kind, u.owner, false))
-            .chain(
-                session
-                    .sim
-                    .buildings()
-                    .iter()
-                    .map(|b| (b.id, b.kind, b.owner, true)),
+        let sim = &session.sim;
+        let units = sim.units().iter().map(|u| {
+            (
+                u.id,
+                u.kind,
+                u.owner,
+                false,
+                visibility::unit_visible(sim, u),
             )
-        {
+        });
+        let buildings = sim.buildings().iter().map(|b| {
+            (
+                b.id,
+                b.kind,
+                b.owner,
+                true,
+                visibility::building_visible(sim, b),
+            )
+        });
+        for (id, kind, owner, is_building, in_sight) in units.chain(buildings) {
             if let Some(kind) = session.kinds.get(usize::from(kind)) {
                 self.entities.insert(
                     id,
@@ -256,6 +265,7 @@ impl AudioScene {
                         kind: kind.clone(),
                         owner,
                         is_building,
+                        in_sight,
                     },
                 );
             }
@@ -393,6 +403,7 @@ impl AudioScene {
                     let report = self
                         .entities
                         .get(&shooter)
+                        .filter(|e| e.in_sight)
                         .and_then(|e| self.bank.rules.value(&e.kind, "Primary"))
                         .and_then(|w| self.bank.rules.value(w, "Report"))
                         .map(str::to_string);
