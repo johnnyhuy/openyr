@@ -1173,6 +1173,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Stop obsolete Battle chooser preview renders (#722, #96, #97).
       Navigation and reopening cancel obsolete work. Controlled results
       verify that a stale success or error cannot affect Use Map.
+- [x] Reuse the accepted Skirmish preview during fresh starts (#731, #96).
+      The match worker builds the background without reloading the preview.
+      Authored loader checks verify restart and saved-load previews and exact
+      restored session bytes (`docs/formats/loading-screen.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

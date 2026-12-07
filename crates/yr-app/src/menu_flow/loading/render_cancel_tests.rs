@@ -76,6 +76,7 @@ fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
                 ..Default::default()
             },
             config: Default::default(),
+            reuse_front_preview: false,
             back: if battle {
                 Page::Skirmish
             } else {
@@ -151,4 +152,75 @@ fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
             checks.get()
         );
     }
+}
+
+#[test]
+fn fresh_skirmish_start_reuses_the_accepted_preview() {
+    fn finish(app: &mut App) -> usize {
+        let mut previews = 0;
+        let job = app.load_job.as_ref().unwrap();
+        loop {
+            match job.progress.recv_timeout(Duration::from_secs(10)) {
+                Ok(LoadProgress::Preview(_)) => previews += 1,
+                Ok(LoadProgress::Status(_)) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(error) => panic!("fixture loader did not complete: {error}"),
+            }
+        }
+        app.poll_menu_load();
+        assert!(app.load_job.is_none());
+        previews
+    }
+
+    let fixture = install();
+    let map = "FIXTURE.MAP";
+    let mut app = new_app(fixture.0.to_str().unwrap().into(), map.into(), 2);
+    app.menu.front = true;
+    app.open_menu(Page::SinglePlayer);
+    app.start_front_preview();
+    finish(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    let accepted = app.front_preview.as_ref().unwrap();
+    assert!(
+        !accepted.authored,
+        "the fixture must use a generated raster"
+    );
+    let dimensions = (accepted.width, accepted.height);
+    let accepted_pixels = accepted.rgba.clone();
+
+    app.start_menu_load(None);
+    assert_eq!(app.menu.page, Page::Loading);
+    assert_eq!(app.menu.loading.map_name, map);
+    assert_eq!(app.front_preview.as_ref().unwrap().rgba, accepted_pixels);
+    assert_eq!(
+        finish(&mut app),
+        0,
+        "Start rebuilt the accepted map preview"
+    );
+    assert_eq!(app.menu.page, Page::Closed);
+    assert_eq!(app.map_name, map);
+    let original = app.session.as_ref().unwrap();
+    let save = fixture.0.join("match.oyrsave");
+    yr_app::snapshot::save(original, &save).unwrap();
+    let expected = yr_app::snapshot::encode(original).unwrap();
+
+    app.open_menu(Page::Pause);
+    app.start_menu_load(None);
+    assert_eq!(finish(&mut app), 1, "restart needs a map preview");
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        expected
+    );
+
+    app.open_menu(Page::Pause);
+    app.start_menu_load(Some(save));
+    assert_eq!(finish(&mut app), 1, "saved load needs a map preview");
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        expected
+    );
+    println!(
+        "Fresh Start reused the accepted {}x{} preview. Restart and saved load each published one preview. The restored session bytes match.",
+        dimensions.0, dimensions.1
+    );
 }

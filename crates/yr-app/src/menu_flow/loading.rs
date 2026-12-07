@@ -18,6 +18,7 @@ pub(super) struct LoadRequest {
     seed: u64,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
+    reuse_front_preview: bool,
     back: Page,
     status: LoadStatus,
 }
@@ -98,6 +99,10 @@ impl App {
         } else {
             self.map_name.clone()
         };
+        let reuse_front_preview = matches!(kind, LoadKind::Match(None))
+            && self.menu.front
+            && self.menu.page == Page::Skirmish
+            && self.front_preview.is_some();
         let request = LoadRequest {
             kind,
             directory: self.gamedir.clone(),
@@ -112,6 +117,7 @@ impl App {
                     .as_ref()
                     .map_or_else(Default::default, |session| session.match_config.clone())
             },
+            reuse_front_preview,
             back: back.clone(),
             status: LoadStatus {
                 name,
@@ -212,15 +218,17 @@ impl LoadRequest {
                     ),
                 };
                 report(LoadStage::Terrain, &map_name, &session.match_config)?;
-                if let Ok(preview) = yr_app::frontend::load_preview_with_cancel(
-                    &self.directory,
-                    &map_name,
-                    self.scale,
-                    cancelled,
-                ) {
-                    let _ = progress.send(LoadProgress::Preview(Box::new(preview)));
+                if !self.reuse_front_preview {
+                    if let Ok(preview) = yr_app::frontend::load_preview_with_cancel(
+                        &self.directory,
+                        &map_name,
+                        self.scale,
+                        cancelled,
+                    ) {
+                        let _ = progress.send(LoadProgress::Preview(Box::new(preview)));
+                    }
+                    report(LoadStage::Terrain, &map_name, &session.match_config)?;
                 }
-                report(LoadStage::Terrain, &map_name, &session.match_config)?;
                 let map = yr_render::render_map_with_cancel(
                     &self.directory,
                     &map_name,

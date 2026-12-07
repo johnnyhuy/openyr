@@ -74,10 +74,13 @@ on that background and keeps its measured black text when the selected
 country's image is present (#645). Country decoding requires exactly one
 800x600 frame.
 
-Fresh starts can use the accepted Skirmish preview immediately. Saved-match
-loads initially hide it because the saved map may differ. Once session
-reconstruction resolves the installed map, the worker sends that map name
-and its preview. Cancelled progress and images are discarded; a queued retry
+Fresh starts keep the accepted Skirmish preview while the worker builds
+the match background (#731). This avoids reopening the map for a second
+thumbnail or rendering a second static preview from terrain. Restart and
+saved-match loads resolve a preview for the map they prepare. Saved-match
+loads initially hide the Skirmish preview because the saved map may differ.
+Once session reconstruction resolves the installed map, the worker sends
+that map name and its preview. Cancelled progress and images are discarded; a queued retry
 captures its own setup. The old active map changes only when loading succeeds.
 A queued battle retry displays "Finishing the cancelled load..." until the
 previous worker stops (#630). The replacement worker restores the localized
