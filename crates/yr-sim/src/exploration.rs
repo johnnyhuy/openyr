@@ -1,6 +1,6 @@
-//! Integer sight and exploration for the two skirmish participants.
+//! Integer sight and exploration for skirmish participants.
 
-use crate::{save, Sim, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+use crate::{save, Sim, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
 
 /// Knowledge of a present map cell from one participant's viewpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,16 @@ pub const MAX_SIGHT: u8 = 32;
 pub(crate) struct Exploration {
     sight: Vec<u8>,
     players: [Knowledge; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    free_for_all: Option<FreeForAllKnowledge>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct FreeForAllKnowledge {
+    /// Owner of the second legacy slot, then owner of the third layer.
+    computers: [u8; 2],
+    third: Knowledge,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -28,17 +38,52 @@ struct Knowledge {
 }
 
 impl Exploration {
-    fn new(mut sight: Vec<u8>, grid: &TerrainGrid) -> Self {
+    fn new(mut sight: Vec<u8>, grid: &TerrainGrid, computers: Option<[u8; 2]>) -> Self {
         sight.truncate(usize::from(u16::MAX) + 1);
         sight.iter_mut().for_each(|n| *n = (*n).min(MAX_SIGHT));
         let words = (grid.width() * grid.height()).div_ceil(64);
+        let fresh = || Knowledge {
+            explored: vec![0; words],
+            visible: vec![0; words],
+        };
         Self {
             sight,
-            players: std::array::from_fn(|_| Knowledge {
-                explored: vec![0; words],
-                visible: vec![0; words],
+            players: std::array::from_fn(|_| fresh()),
+            free_for_all: computers.map(|computers| FreeForAllKnowledge {
+                computers,
+                third: fresh(),
             }),
         }
+    }
+
+    pub(crate) fn has_third_viewpoint(&self) -> bool {
+        self.free_for_all.is_some()
+    }
+
+    fn player_index(&self, owner: u8) -> Option<usize> {
+        if owner == OWNER_PLAYER {
+            Some(0)
+        } else if let Some(extra) = &self.free_for_all {
+            extra
+                .computers
+                .iter()
+                .position(|&id| id == owner)
+                .map(|i| i + 1)
+        } else {
+            (owner == OWNER_ENEMY).then_some(1)
+        }
+    }
+
+    fn players(&self) -> impl Iterator<Item = &Knowledge> {
+        self.players
+            .iter()
+            .chain(self.free_for_all.as_ref().map(|extra| &extra.third))
+    }
+
+    fn players_mut(&mut self) -> impl Iterator<Item = &mut Knowledge> {
+        self.players
+            .iter_mut()
+            .chain(self.free_for_all.as_mut().map(|extra| &mut extra.third))
     }
 
     fn sight(&self, kind: u16) -> i32 {
@@ -53,7 +98,18 @@ impl Exploration {
         )?;
         let cells = grid.width() * grid.height();
         let words = cells.div_ceil(64);
-        for player in &self.players {
+        if let Some(extra) = &self.free_for_all {
+            let [first, second] = extra.computers;
+            save::require(
+                first < second
+                    && extra
+                        .computers
+                        .iter()
+                        .all(|&owner| !matches!(owner, OWNER_PLAYER | OWNER_NEUTRAL)),
+                "invalid free-for-all exploration owners",
+            )?;
+        }
+        for player in self.players() {
             save::require(
                 player.explored.len() == words && player.visible.len() == words,
                 "exploration layers do not match terrain",
@@ -91,13 +147,23 @@ impl Exploration {
                 h.write_u64(word);
             }
         }
+        if let Some(extra) = &self.free_for_all {
+            h.write_u64(0x534947485433);
+            for owner in extra.computers {
+                h.write_u64(u64::from(owner));
+            }
+            for &word in extra.third.explored.iter().chain(&extra.third.visible) {
+                h.write_u64(word);
+            }
+        }
     }
 
     fn reveal(&mut self, grid: &TerrainGrid, owner: u8, kind: u16, bounds: [(i32, i32); 2]) {
         let radius = self.sight(kind);
-        let Some(player) = self.players.get_mut(usize::from(owner)) else {
+        let Some(index) = self.player_index(owner) else {
             return;
         };
+        let player = self.players_mut().nth(index).expect("registered viewpoint");
         let [(left, top), (right, bottom)] = bounds;
         let (gx, gy) = grid.origin();
         let radius2 = radius * radius;
@@ -122,12 +188,20 @@ impl Exploration {
 }
 
 impl Sim {
-    /// Seed both viewpoints from current unit and building positions.
+    /// Seed viewpoints from current positions and the configured skirmish opponents.
     pub fn enable_exploration(&mut self, sight_by_kind: Vec<u8>) {
+        let computers = match self.ai_players() {
+            [first, second] => Some([first.owner(), second.owner()]),
+            _ => None,
+        };
+        self.seed_exploration(sight_by_kind, computers);
+    }
+
+    fn seed_exploration(&mut self, sight_by_kind: Vec<u8>, computers: Option<[u8; 2]>) {
         self.exploration = self
             .terrain
             .as_ref()
-            .map(|grid| Exploration::new(sight_by_kind, grid));
+            .map(|grid| Exploration::new(sight_by_kind, grid, computers));
         self.refresh_exploration();
     }
 
@@ -139,7 +213,10 @@ impl Sim {
 
     /// Returns no knowledge for absent cells, neutral owners or disabled tracking.
     pub fn cell_knowledge(&self, owner: u8, x: u16, y: u16) -> Option<CellKnowledge> {
-        let player = self.exploration.as_ref()?.players.get(usize::from(owner))?;
+        let exploration = self.exploration.as_ref()?;
+        let player = exploration
+            .players()
+            .nth(exploration.player_index(owner)?)?;
         let index = self.terrain.as_ref()?.local_index(x, y)?;
         let mask = 1u64 << (index % 64);
         Some(if player.visible[index / 64] & mask != 0 {
@@ -155,11 +232,11 @@ impl Sim {
         let (Some(grid), Some(exploration)) = (&self.terrain, &mut self.exploration) else {
             return;
         };
-        for player in &mut exploration.players {
+        for player in exploration.players_mut() {
             player.visible.fill(0);
         }
         for unit in &self.units {
-            if unit.hp > 0 && matches!(unit.owner, OWNER_PLAYER | OWNER_ENEMY) {
+            if unit.hp > 0 {
                 let cell = (unit.x.to_int_floor(), unit.y.to_int_floor());
                 if let (Ok(x), Ok(y)) = (u16::try_from(cell.0), u16::try_from(cell.1)) {
                     if grid.cell(x, y).is_some() {
@@ -169,7 +246,7 @@ impl Sim {
             }
         }
         for b in &self.buildings {
-            if b.hp > 0 && matches!(b.owner, OWNER_PLAYER | OWNER_ENEMY) {
+            if b.hp > 0 {
                 let (x, y) = (i32::from(b.cell.0), i32::from(b.cell.1));
                 exploration.reveal(
                     grid,
@@ -186,7 +263,7 @@ impl Sim {
 
     pub(crate) fn replace_exploration_terrain(&mut self) {
         if let Some(state) = self.exploration.take() {
-            self.enable_exploration(state.sight);
+            self.seed_exploration(state.sight, state.free_for_all.map(|extra| extra.computers));
         }
     }
 }
@@ -242,8 +319,8 @@ mod tests {
         sim
     }
 
-    fn print_view(sim: &Sim, stage: &str) {
-        for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+    fn print_view(sim: &Sim, stage: &str, owners: &[u8]) {
+        for &owner in owners {
             println!("{stage}, owner {owner}, tick {}", sim.tick());
             for y in 20..27 {
                 let row: String = (10..28)
@@ -281,7 +358,7 @@ mod tests {
         assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 17, 26), Some(Unexplored));
         assert_eq!(sim.cell_knowledge(OWNER_NEUTRAL, 17, 26), None);
         assert_eq!(sim.cell_knowledge(OWNER_PLAYER, HOLE.0, HOLE.1), None);
-        print_view(&sim, "before scouting");
+        print_view(&sim, "before scouting", &[OWNER_PLAYER, OWNER_ENEMY]);
 
         let orders = [
             Command::Move {
@@ -305,7 +382,7 @@ mod tests {
         assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 25, 24), Some(Explored));
         assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 23, 26), Some(Visible));
         assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 19, 23), Some(Unexplored));
-        print_view(&sim, "after scouting");
+        print_view(&sim, "after scouting", &[OWNER_PLAYER, OWNER_ENEMY]);
 
         let saved = sim.save_bytes().unwrap();
         assert_eq!(u32::from_le_bytes(saved[8..12].try_into().unwrap()), 5);
@@ -362,5 +439,185 @@ mod tests {
             |state| state["players"][0]["explored"][1] = u64::MAX.into(),
             "out-of-grid cells",
         );
+    }
+
+    #[test]
+    fn third_viewpoint_tracks_scouting_and_restores_exactly() {
+        const THIRD: u8 = 3;
+        let mut sim = scenario();
+        sim.set_free_for_all_ai([
+            crate::ai::SkirmishAi::new(THIRD, OWNER_PLAYER, Vec::new()),
+            crate::ai::SkirmishAi::new(OWNER_ENEMY, OWNER_PLAYER, Vec::new()),
+        ])
+        .unwrap();
+        let scout = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: 1,
+                x: Fix::from_int(16),
+                y: Fix::from_int(25),
+                loco: Loco::Track,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: scout,
+                owner: THIRD,
+            },
+            Command::PlaceBuilding {
+                kind: 2,
+                x: 15,
+                y: 20,
+                w: 1,
+                h: 2,
+                hp: 100,
+                armor: 0,
+                power: 100,
+                owner: THIRD,
+                role: Role::Combat,
+            },
+        ]);
+        let unshrouded_setup = sim.setup_fingerprint_bytes().unwrap();
+        sim.enable_exploration(vec![2, 1, 0, MAX_SIGHT]);
+        assert_eq!(sim.setup_fingerprint_bytes().unwrap(), unshrouded_setup);
+        assert_eq!(sim.cell_knowledge(THIRD, 16, 25), Some(Visible));
+        assert_eq!(sim.cell_knowledge(THIRD, 15, 21), Some(Visible));
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 16, 25), Some(Unexplored));
+        assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 16, 25), Some(Unexplored));
+        assert_eq!(sim.cell_knowledge(OWNER_NEUTRAL, 17, 26), None);
+        assert_eq!(sim.cell_knowledge(4, 16, 25), None);
+
+        sim.step(&[Command::Move {
+            id: scout,
+            x: Fix::from_int(20),
+            y: Fix::from_int(25),
+        }]);
+        for _ in 0..8 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.cell_knowledge(THIRD, 16, 25), Some(Explored));
+        assert_eq!(sim.cell_knowledge(THIRD, 20, 25), Some(Visible));
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 20, 25), Some(Unexplored));
+        assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 20, 25), Some(Unexplored));
+        print_view(&sim, "after scouting", &[OWNER_PLAYER, OWNER_ENEMY, THIRD]);
+
+        let saved = sim.save_bytes().unwrap();
+        assert_eq!(u32::from_le_bytes(saved[8..12].try_into().unwrap()), 6);
+        let mut restored = Sim::from_save_bytes(&saved).unwrap();
+        assert_eq!(restored.save_bytes().unwrap(), saved);
+        assert_eq!(restored.state_hash(), sim.state_hash());
+        for state in [&mut sim, &mut restored] {
+            state.step(&[Command::Destroy { id: scout }]);
+            assert_eq!(state.cell_knowledge(THIRD, 20, 25), Some(Explored));
+            assert_eq!(state.cell_knowledge(THIRD, 15, 21), Some(Visible));
+        }
+        assert_eq!(restored.save_bytes().unwrap(), sim.save_bytes().unwrap());
+        print_view(
+            &restored,
+            "after reload and scout loss",
+            &[OWNER_PLAYER, OWNER_ENEMY, THIRD],
+        );
+
+        // An intentional AI pause preserves the participant viewpoints.
+        restored.set_ai(None);
+        let terrain = restored.terrain().unwrap().clone();
+        restored.set_terrain(terrain);
+        assert_eq!(restored.cell_knowledge(THIRD, 20, 25), Some(Unexplored));
+        assert_eq!(restored.cell_knowledge(THIRD, 15, 21), Some(Visible));
+        println!("The third owner restores its own explored and visible cells. Scout loss and terrain replacement update only the appropriate layers.");
+    }
+
+    #[test]
+    fn two_player_sight_keeps_the_historical_snapshot_hash_and_bytes() {
+        let mut sim = scenario();
+        sim.enable_exploration(vec![2, 1, 0, MAX_SIGHT]);
+        let save = sim.save_bytes().unwrap();
+        assert_eq!(u32::from_le_bytes(save[8..12].try_into().unwrap()), 5);
+        assert_eq!(sim.state_hash(), 0x22e8_93b0_8301_c542);
+        // The byte fingerprint was recorded from this scenario before the third layer.
+        let fingerprint = save.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
+        });
+        assert_eq!(fingerprint, 0x75bb_f258_2d2e_cd21);
+        assert_eq!(
+            Sim::from_save_bytes(&save).unwrap().save_bytes().unwrap(),
+            save
+        );
+        println!("The two-player version 5 save keeps its historical JSON bytes and state hash.");
+    }
+
+    #[test]
+    fn third_viewpoint_validates_owners_layers_and_version() {
+        let mut sim = scenario();
+        sim.set_free_for_all_ai([
+            crate::ai::SkirmishAi::new(7, OWNER_PLAYER, Vec::new()),
+            crate::ai::SkirmishAi::new(3, OWNER_PLAYER, Vec::new()),
+        ])
+        .unwrap();
+        sim.enable_exploration(vec![2, 1, 0, MAX_SIGHT]);
+        assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 12, 22), None);
+        assert_eq!(sim.cell_knowledge(3, 12, 22), Some(Unexplored));
+        assert_eq!(sim.cell_knowledge(7, 12, 22), Some(Unexplored));
+
+        let save = sim.save_bytes().unwrap();
+        let original: serde_json::Value = serde_json::from_slice(&save[12..]).unwrap();
+        let check = |change: fn(&mut serde_json::Value), reason: &str| {
+            let mut json = original.clone();
+            change(&mut json["exploration"]["free_for_all"]);
+            let mut invalid = save[..12].to_vec();
+            serde_json::to_writer(&mut invalid, &json).unwrap();
+            assert!(Sim::from_save_bytes(&invalid)
+                .unwrap_err()
+                .to_string()
+                .contains(reason));
+        };
+        for change in [
+            (|extra: &mut serde_json::Value| extra["computers"] = serde_json::json!([3, 3]))
+                as fn(&mut serde_json::Value),
+            |extra| extra["computers"] = serde_json::json!([7, 3]),
+            |extra| extra["computers"][0] = OWNER_NEUTRAL.into(),
+        ] {
+            check(change, "invalid free-for-all exploration owners");
+        }
+        check(
+            |extra| extra["third"]["explored"] = serde_json::json!([]),
+            "layers do not match terrain",
+        );
+        check(
+            |extra| extra["third"]["visible"][0] = 1.into(),
+            "outside the explored layer",
+        );
+        check(
+            |extra| extra["third"]["explored"][1] = u64::MAX.into(),
+            "out-of-grid cells",
+        );
+        check(
+            |extra| *extra = serde_json::Value::Null,
+            "exploration payload does not match simulation save version",
+        );
+
+        let mut invalid = save;
+        invalid[8..12].copy_from_slice(&5u32.to_le_bytes());
+        assert!(Sim::from_save_bytes(&invalid)
+            .unwrap_err()
+            .to_string()
+            .contains("exploration payload does not match simulation save version"));
+
+        let before = sim.state_hash();
+        sim.exploration
+            .as_mut()
+            .unwrap()
+            .free_for_all
+            .as_mut()
+            .unwrap()
+            .third
+            .explored[0] = 1;
+        let changed = sim.save_bytes().unwrap();
+        let restored = Sim::from_save_bytes(&changed).unwrap();
+        assert_eq!(restored.state_hash(), sim.state_hash());
+        assert_ne!(sim.state_hash(), before);
+        println!("Invalid third-player owners, layer lengths, visibility, padding and versions were rejected.");
     }
 }

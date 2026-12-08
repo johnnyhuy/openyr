@@ -4,7 +4,8 @@ use crate::{BuildOrder, Product, Sim, UnitSpec, WeaponSpec};
 use std::fmt;
 
 const MAGIC: &[u8; 8] = b"OYRSIM\0\0";
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
+const VERSION_WITH_TWO_VIEWPOINTS: u32 = 5;
 const VERSION_WITHOUT_EXPLORATION: u32 = 4;
 pub const MAX_SAVE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_STAT: i64 = i32::MAX as i64;
@@ -72,12 +73,7 @@ impl Sim {
     pub fn save_bytes(&self) -> Result<Vec<u8>, SaveError> {
         self.validate_save()?;
         let mut bytes = MAGIC.to_vec();
-        let version = if self.exploration.is_some() {
-            VERSION
-        } else {
-            VERSION_WITHOUT_EXPLORATION
-        };
-        bytes.extend_from_slice(&version.to_le_bytes());
+        bytes.extend_from_slice(&self.snapshot_version().to_le_bytes());
         serde_json::to_writer(&mut bytes, self).map_err(|e| SaveError(e.to_string()))?;
         require(bytes.len() <= MAX_SAVE_BYTES, "snapshot exceeds 64 MiB")?;
         Ok(bytes)
@@ -98,11 +94,19 @@ impl Sim {
         let sim: Self = serde_json::from_slice(&bytes[12..])
             .map_err(|e| SaveError(format!("invalid save JSON: {e}")))?;
         require(
-            (version == VERSION) == sim.exploration.is_some(),
+            version.max(VERSION_WITHOUT_EXPLORATION) == sim.snapshot_version(),
             "exploration payload does not match simulation save version",
         )?;
         sim.validate_save()?;
         Ok(sim)
+    }
+
+    fn snapshot_version(&self) -> u32 {
+        match &self.exploration {
+            Some(state) if state.has_third_viewpoint() => VERSION,
+            Some(_) => VERSION_WITH_TWO_VIEWPOINTS,
+            None => VERSION_WITHOUT_EXPLORATION,
+        }
     }
 
     fn validate_save(&self) -> Result<(), SaveError> {

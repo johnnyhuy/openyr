@@ -767,6 +767,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and exact single-opponent save compatibility. Three-player setup and
       match completion remain open (`docs/formats/skirmish-setup.md`).
 
+- [x] Track the third free-for-all participant's exploration (#695, #694).
+      Three independent viewpoints survive a simulation save and reload.
+      Authored checks cover the third scout, neutral exclusion, source loss
+      and exact version-5 compatibility (`docs/formats/radar.md`,
+      `docs/formats/save.md`).
+
 - [x] Track each skirmish participant's explored and currently visible cells
       (#694). Integer sight updates after simulation movement and combat.
       Save/load keeps both viewpoints and seeds older saves from their loaded

@@ -90,6 +90,11 @@ independent of radar power. The authored radar test scouts a hostile unit,
 part of a building and an ore cell, then saves while radar is offline. Power
 recovery restores the dim terrain and current scout area.
 
+Free-for-all simulation can track a third participant with the same sight
+rules (#695). Each configured owner has independent terrain knowledge.
+Neutral and unregistered owners have no viewpoint. Save and reload preserve
+all three layers. The current radar still renders the human viewpoint.
+
 The battlefield uses the same current sight for live non-owned units and
 structures. Any visible foundation cell exposes a structure on the battlefield.
 Harvest previews require current sight of the resource cell. Hover, direct
