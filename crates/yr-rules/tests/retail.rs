@@ -253,17 +253,31 @@ fn building_placement_keys_and_prerequisite_groups() {
             yuri_refinery.refinery,
             yuri_refinery.resource_destination,
             yuri_refinery.base_normal,
+            yuri_refinery.undeploys_into.as_deref(),
             yuri_refinery.art.as_ref().and_then(|art| art.foundation),
         ),
-        (None, Some(true), Some(false), Some((2, 2)))
+        (None, Some(true), Some(false), Some("SMIN"), Some((2, 2)))
     );
     let slave_miner = rules.techno("SMIN").unwrap();
     assert_eq!(
         (
             slave_miner.deploys_into.as_deref(),
             slave_miner.resource_destination,
+            slave_miner.undeploys_into.as_deref(),
         ),
-        (Some("YAREFN"), Some(true))
+        (Some("YAREFN"), Some(true), None)
+    );
+    assert_eq!(
+        rules.techno("YACNST").unwrap().undeploys_into.as_deref(),
+        Some("PCV")
+    );
+    assert_eq!(
+        rules.techno("GACNST").unwrap().undeploys_into.as_deref(),
+        Some("AMCV")
+    );
+    assert_eq!(
+        rules.techno("NACNST").unwrap().undeploys_into.as_deref(),
+        Some("SMCV")
     );
     let yard = rules.techno("GACNST").unwrap();
     assert_eq!(

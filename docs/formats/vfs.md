@@ -78,8 +78,9 @@ Opening the full install (memory-mapped, 27 mounts) takes about 0.4 s.
   `SIDEC01.MIX` in a separate UI namespace (`docs/formats/sidebar.md`).
   Allied, Soviet and Yuri sidebar archives load by requested side. The Yuri
   `SIDEC02MD.MIX` entries are fully hash-named (`docs/formats/menus.md`).
-  A Yuri skirmish can start, produce and save. Its production button sheets
-  are not in that archive, and slave gathering is still unsupported.
+  A Yuri skirmish can start, produce, deploy the slave miner, pack that
+  refinery back up, and save. Its production button sheets are not in that
+  archive, and slave gathering is still unsupported.
 - **Per-file exceptions.** ModEnc notes the engine expects some files only
   from specific archives (e.g. `unit*.pal` from cached mixes, not
   `EXPANDMD##`). The VFS applies one global order; exceptions will be added

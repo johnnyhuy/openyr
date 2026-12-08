@@ -307,7 +307,11 @@ fn yuri_slave_miner_deploys_into_refinery_preserves_proc_and_survives_save_resto
             rules.push_str("Factory=BuildingType\nConstructionYard=yes\nStrength=1000\n");
         }
         if id == refinery {
-            rules.push_str("BaseNormal=no\nStrength=2000\nPower=0\n");
+            writeln!(
+                rules,
+                "BaseNormal=no\nStrength=2000\nPower=0\nUndeploysInto={miner}\nDeploySound=MinerPack"
+            )
+            .unwrap();
         }
         if id == factory {
             writeln!(rules, "Prerequisite={yard},PROC\nPower=0\nAdjacent=0").unwrap();
@@ -331,10 +335,10 @@ fn yuri_slave_miner_deploys_into_refinery_preserves_proc_and_survives_save_resto
     writeln!(rules, "[AudioVisual]\nBuildingSlam=Place").unwrap();
     fs::write(
         dir.0.join("SOUNDMD.INI"),
-        "[MinerUnpack]\nSounds=unpack\n[Place]\nSounds=place\n",
+        "[MinerUnpack]\nSounds=unpack\n[MinerPack]\nSounds=pack\n[Place]\nSounds=place\n",
     )
     .unwrap();
-    for (sample, level) in [("unpack", 8000), ("place", -8000)] {
+    for (sample, level) in [("unpack", 8000), ("pack", 4000), ("place", -8000)] {
         let wave = yr_formats::audio::encode_wav(&yr_formats::audio::Pcm {
             sample_rate: 22050,
             channels: 1,
@@ -545,6 +549,48 @@ fn yuri_slave_miner_deploys_into_refinery_preserves_proc_and_survives_save_resto
         fs::read(dir.0.join("complete-miner.oyrsave")).unwrap()
     );
     capture(&mut app, proof.as_deref(), country, "smin-weap");
+    let (packed_id, cell, size) = {
+        let session = app.session.as_ref().unwrap();
+        let packed = session
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| session.kinds[usize::from(b.kind)] == refinery)
+            .expect("deployed refinery");
+        (packed.id, packed.cell, packed.size)
+    };
+    app.selected.insert(packed_id);
+    press_key(&mut app, KeyCode::KeyD);
+    assert!(matches!(
+        app.pending.as_slice(),
+        [Command::Undeploy { id, .. }] if *id == packed_id
+    ));
+    app.pending.push(app.pending[0]);
+    app.tick_session();
+    let session = app.session.as_ref().unwrap();
+    assert!(session.sim.buildings().iter().all(|b| b.id != packed_id));
+    let packed_units: Vec<_> = session
+        .sim
+        .units()
+        .iter()
+        .filter(|u| session.kinds[usize::from(u.kind)] == miner)
+        .collect();
+    assert_eq!(packed_units.len(), 1);
+    assert_eq!(
+        (
+            packed_units[0].x.to_int_floor(),
+            packed_units[0].y.to_int_floor(),
+            packed_units[0].hp,
+            packed_units[0].max_hp,
+        ),
+        (
+            i32::from(cell.0) + i32::from(size.0) / 2,
+            i32::from(cell.1) + i32::from(size.1) / 2,
+            100,
+            200,
+        )
+    );
+    capture(&mut app, proof.as_deref(), country, "smin-packed");
     app.audio.take().unwrap().finish().unwrap();
     let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
     let effects: Vec<_> = log
@@ -560,6 +606,7 @@ fn yuri_slave_miner_deploys_into_refinery_preserves_proc_and_survives_save_resto
             "Effect\tMinerUnpack\tunpack",
             "Effect\tPlace\tplace",
             "Effect\tPlace\tplace",
+            "Effect\tMinerPack\tpack",
         ],
         "SMIN cue log:\n{log}"
     );

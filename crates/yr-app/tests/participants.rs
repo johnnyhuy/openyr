@@ -595,6 +595,137 @@ fn yuri_slave_miner_deploys_into_its_refinery_and_reloads() {
     );
 }
 
+#[test]
+fn yuri_refinery_packs_back_into_the_slave_miner_and_reloads() {
+    let Some(dir) = install() else { return };
+    let mut config = MatchConfig::default();
+    config.players[0].country = Country::Yuri;
+    config.players[1].country = Country::America;
+    let mut session =
+        session::load_with_config(&dir, "EB1.MMX", 42, StartOptions::default(), config).unwrap();
+    session.sim.set_ai(None);
+    let smin_kind = session.kinds.iter().position(|k| k == "SMIN").unwrap() as u16;
+    let refinery = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == "YAREFN")
+        .expect("starting YAREFN")
+        .clone();
+    let center = (
+        i32::from(refinery.cell.0) + i32::from(refinery.size.0) / 2,
+        i32::from(refinery.cell.1) + i32::from(refinery.size.1) / 2,
+    );
+    let standing: Vec<_> = session
+        .sim
+        .units()
+        .iter()
+        .filter(|unit| {
+            unit.loco != Loco::Fly
+                && unit.x.to_int_floor() == center.0
+                && unit.y.to_int_floor() == center.1
+        })
+        .map(|unit| Command::Remove { id: unit.id })
+        .collect();
+    session.step(&standing);
+    let blocker = session.sim.next_id_peek();
+    session.step(&[Command::Spawn {
+        kind: smin_kind,
+        x: Fix::from_int(center.0) + Fix::from_raw(128),
+        y: Fix::from_int(center.1) + Fix::from_raw(128),
+        loco: Loco::Track,
+        speed: Fix::ZERO,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }]);
+    assert!(session.undeploy(refinery.id).is_none());
+    session.step(&[Command::Remove { id: blocker }]);
+    let command = session
+        .undeploy(refinery.id)
+        .expect("clear YAREFN packs into SMIN");
+    session.step(&[command, command]);
+    assert!(session.sim.buildings().iter().all(|b| b.id != refinery.id));
+    let packed: Vec<_> = session
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.kind == smin_kind && u.owner == OWNER_PLAYER)
+        .filter(|u| u.x.to_int_floor() == center.0 && u.y.to_int_floor() == center.1)
+        .map(|u| (u.id, u.hp, u.max_hp))
+        .collect();
+    assert_eq!(
+        packed.len(),
+        1,
+        "a repeated pack order consumes the refinery once"
+    );
+    let (packed_id, hp, max_hp) = packed[0];
+    let expected_hp = (i128::from(max_hp) * i128::from(refinery.hp.min(refinery.max_hp))
+        / i128::from(refinery.max_hp)) as i64;
+    assert_eq!((hp, max_hp), (expected_hp.max(1), 2000));
+    let events = session.sim.drain_events();
+    assert!(events.into_iter().any(|event| matches!(
+        event,
+        yr_sim::Event::Undeployed {
+            vehicle_kind,
+            building_kind,
+            ..
+        } if vehicle_kind == smin_kind
+            && session.kinds[usize::from(building_kind)] == "YAREFN"
+    )));
+
+    let weap_slot = session
+        .buildables
+        .iter()
+        .position(|b| b.id == "YAWEAP")
+        .expect("YAWEAP slot");
+    let remove_other_proc: Vec<_> = session
+        .sim
+        .buildings()
+        .iter()
+        .filter(|b| b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == "YAREFN")
+        .map(|b| Command::Destroy { id: b.id })
+        .chain(
+            session
+                .sim
+                .units()
+                .iter()
+                .filter(|u| u.owner == OWNER_PLAYER && u.kind == smin_kind && u.id != packed_id)
+                .map(|u| Command::Destroy { id: u.id }),
+        )
+        .collect();
+    session.step(&remove_other_proc);
+    assert!(
+        session.slot_available(weap_slot) && session.produce(weap_slot).is_some(),
+        "packed SMIN still satisfies PROC"
+    );
+
+    let path = std::env::temp_dir().join(format!(
+        "openyr-yuri-smin-undeploy-{}.oyr",
+        std::process::id()
+    ));
+    snapshot::save(&session, &path).unwrap();
+    let loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        snapshot::encode(&loaded).unwrap(),
+        snapshot::encode(&session).unwrap()
+    );
+    let redeploy = session
+        .deploy(packed_id)
+        .expect("packed SMIN can deploy again");
+    session.step(std::slice::from_ref(&redeploy));
+    assert!(session.sim.buildings().iter().any(|b| {
+        b.owner == OWNER_PLAYER
+            && b.cell == refinery.cell
+            && session.kinds[usize::from(b.kind)] == "YAREFN"
+    }));
+    println!(
+        "YAREFN at {:?} packed into SMIN at ({}, {}) with {hp}/{max_hp} health, kept PROC, and reloaded",
+        refinery.cell, center.0, center.1
+    );
+}
+
 fn footprint_open(session: &session::Session, x: u16, y: u16, w: u16, h: u16) -> bool {
     let Some(grid) = session.sim.terrain() else {
         return false;

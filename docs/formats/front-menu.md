@@ -128,9 +128,10 @@ maps with three distinct passable starts. Explicit starts reserve their cells,
 including waypoint aliases in Battle. Country menus include Yuri after the
 nine Allied and Soviet countries. Yuri uses YACNST,
 YAPOWR, YAREFN, YAWEAP and YABRCK, with PCV, SMIN, four LTNKs and four INITs
-in the ten-unit force. SMIN deploys into YAREFN in the rules, but slave
-gathering is not simulated yet, so that miner is not given the dock
-harvester role. Mind control remains a later faction mechanic.
+in the ten-unit force. SMIN deploys into YAREFN, and that refinery packs
+back into SMIN. Slave gathering is not simulated yet, so that miner is
+not given the dock harvester role. Mind control remains a later faction
+mechanic.
 Team Alliance, difficulty and random maps remain unavailable.
 Its form layout is provisional. A valid authored thumbnail takes priority.
 Skirmish and the Battle chooser use the shared terrain renderer when the

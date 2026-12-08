@@ -166,6 +166,13 @@ pub enum Command {
         building_kind: u16,
         building: BuildingSpec,
     },
+    /// Pack a player-owned deployed structure back into its rules-defined vehicle.
+    Undeploy {
+        id: u32,
+        building_kind: u16,
+        vehicle_kind: u16,
+        vehicle: UnitSpec,
+    },
     /// Toggle repair of a player-owned structure using a rules recipe.
     Repair {
         id: u32,
@@ -285,6 +292,12 @@ pub enum Event {
         kind: u16,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deployed_from: Option<u16>,
+    },
+    /// A deployed structure packed back into its vehicle.
+    Undeployed {
+        id: u32,
+        vehicle_kind: u16,
+        building_kind: u16,
     },
 }
 
@@ -579,6 +592,12 @@ impl Sim {
                     building_kind,
                     building,
                 } => self.deploy(id, vehicle_kind, building_kind, building),
+                Command::Undeploy {
+                    id,
+                    building_kind,
+                    vehicle_kind,
+                    vehicle,
+                } => self.undeploy(id, building_kind, vehicle_kind, vehicle),
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
@@ -1509,6 +1528,72 @@ impl Sim {
             id,
             kind: building_kind,
             deployed_from: Some(vehicle_kind),
+        });
+    }
+
+    /// Cell where a packed structure's vehicle stands. The building occupies
+    /// that cell until it is removed, so passability ignores structure flags.
+    fn undeploy_cell(
+        &self,
+        building: &Building,
+        kind: u16,
+        vehicle: &UnitSpec,
+    ) -> Option<(u16, u16)> {
+        if building.kind != kind
+            || building.owner != OWNER_PLAYER
+            || building.hp <= 0
+            || building.max_hp <= 0
+            || vehicle.hp <= 0
+            || !matches!(building.role, Role::ConstructionYard | Role::Refinery)
+        {
+            return None;
+        }
+        let x = building.cell.0.checked_add(building.size.0 / 2)?;
+        let y = building.cell.1.checked_add(building.size.1 / 2)?;
+        let grid = self.terrain.as_ref()?;
+        if !grid.passable_ignoring_buildings(vehicle.loco, x, y) {
+            return None;
+        }
+        let occupied = self.units.iter().any(|unit| {
+            unit.hp > 0
+                && unit.loco != terrain::Loco::Fly
+                && unit.x.to_int_floor() == i32::from(x)
+                && unit.y.to_int_floor() == i32::from(y)
+        });
+        (!occupied).then_some((x, y))
+    }
+
+    pub fn can_undeploy(&self, id: u32, building_kind: u16, vehicle: &UnitSpec) -> bool {
+        self.buildings
+            .iter()
+            .find(|building| building.id == id)
+            .and_then(|building| self.undeploy_cell(building, building_kind, vehicle))
+            .is_some()
+    }
+
+    fn undeploy(&mut self, id: u32, building_kind: u16, vehicle_kind: u16, vehicle: UnitSpec) {
+        let Some(index) = self.buildings.iter().position(|building| building.id == id) else {
+            return;
+        };
+        let building = &self.buildings[index];
+        let Some(cell) = self.undeploy_cell(building, building_kind, &vehicle) else {
+            return;
+        };
+        let hp = (i128::from(vehicle.hp) * i128::from(building.hp.min(building.max_hp))
+            / i128::from(building.max_hp)) as i64;
+        let owner = building.owner;
+        let building = self.buildings.remove(index);
+        self.release_structure(&building);
+        let id = self.spawn_owned(vehicle_kind, &vehicle, cell, owner);
+        self.units
+            .iter_mut()
+            .find(|unit| unit.id == id)
+            .expect("undeployed vehicle")
+            .hp = hp.max(1);
+        self.events.push(Event::Undeployed {
+            id,
+            vehicle_kind,
+            building_kind,
         });
     }
 
@@ -3260,6 +3345,108 @@ mod tests {
             !sim.can_place(OWNER_PLAYER, &plant, 11, 9),
             "a BaseNormal=no deployed refinery cannot anchor base expansion"
         );
+    }
+
+    #[test]
+    fn undeploy_restores_the_vehicle_and_rejects_a_blocked_or_wrong_structure() {
+        let mut sim = Sim::new(11);
+        sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+        let building_kind = 4;
+        let vehicle_kind = 5;
+        let vehicle = UnitSpec {
+            hp: 2000,
+            ..tank_spec()
+        };
+        sim.step(&[Command::PlaceBuilding {
+            kind: building_kind,
+            x: 4,
+            y: 6,
+            w: 2,
+            h: 2,
+            hp: 2000,
+            armor: 3,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: Role::Refinery,
+        }]);
+        let id = sim.buildings()[0].id;
+        sim.buildings[0].hp = 500;
+        let combat = Command::PlaceBuilding {
+            kind: 9,
+            x: 8,
+            y: 8,
+            w: 1,
+            h: 1,
+            hp: 400,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        };
+        sim.step(&[combat]);
+        let combat_id = sim.buildings().iter().find(|b| b.kind == 9).unwrap().id;
+        assert!(!sim.can_undeploy(combat_id, 9, &vehicle));
+        let blocked = sim.next_id;
+        sim.step(&[Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(5) + Fix::from_raw(128),
+            y: Fix::from_int(7) + Fix::from_raw(128),
+            loco: terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 50,
+            armor: 0,
+            weapon: None,
+        }]);
+        assert!(!sim.can_undeploy(id, building_kind, &vehicle));
+        sim.step(&[Command::Undeploy {
+            id,
+            building_kind,
+            vehicle_kind,
+            vehicle,
+        }]);
+        assert_eq!(sim.buildings().len(), 2);
+        sim.step(&[Command::Remove { id: blocked }]);
+        assert!(sim.can_undeploy(id, building_kind, &vehicle));
+        sim.step(&[
+            Command::Undeploy {
+                id,
+                building_kind,
+                vehicle_kind,
+                vehicle,
+            },
+            Command::Undeploy {
+                id,
+                building_kind,
+                vehicle_kind,
+                vehicle,
+            },
+        ]);
+        assert!(sim.buildings().iter().all(|b| b.id != id));
+        let [unit] = sim.units() else {
+            panic!("expected the packed vehicle");
+        };
+        assert_eq!(
+            (
+                unit.kind,
+                unit.owner,
+                unit.hp,
+                unit.max_hp,
+                unit.x.to_int_floor(),
+                unit.y.to_int_floor(),
+            ),
+            (vehicle_kind, OWNER_PLAYER, 500, 2000, 5, 7)
+        );
+        assert!(sim.drain_events().into_iter().any(|event| matches!(
+            event,
+            Event::Undeployed {
+                vehicle_kind: packed,
+                building_kind: from,
+                ..
+            } if packed == vehicle_kind && from == building_kind
+        )));
+        let bytes = sim.save_bytes().unwrap();
+        let restored = Sim::from_save_bytes(&bytes).unwrap();
+        assert_eq!(restored.state_hash(), sim.state_hash());
     }
 
     #[test]

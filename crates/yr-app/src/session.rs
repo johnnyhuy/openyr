@@ -88,6 +88,9 @@ struct Deployment {
     vehicle_kind: u16,
     building_kind: u16,
     building: BuildingSpec,
+    vehicle: UnitSpec,
+    /// `UndeploysInto=` names this vehicle, so D can pack the structure back up.
+    packs: bool,
 }
 
 impl Deployment {
@@ -144,9 +147,15 @@ impl Deployment {
         if building_index == kinds.len() {
             kinds.push(building.id.clone());
         }
+        let packs = building
+            .undeploys_into
+            .as_deref()
+            .is_some_and(|target| target.eq_ignore_ascii_case(&vehicle.id));
         Some(Self {
             vehicle_kind,
             building_kind,
+            vehicle: unit_spec(rules, vehicle),
+            packs,
             building: building_spec(building, w, h),
         })
     }
@@ -1338,6 +1347,23 @@ impl Session {
                 vehicle_kind: deployment.vehicle_kind,
                 building_kind: deployment.building_kind,
                 building: deployment.building,
+            })
+    }
+
+    /// Pack a selected deployed structure back into its vehicle.
+    pub fn undeploy(&self, id: u32) -> Option<Command> {
+        let building = self.sim.buildings().iter().find(|b| b.id == id)?;
+        let deployment = self
+            .deployments
+            .iter()
+            .find(|d| d.packs && d.building_kind == building.kind)?;
+        self.sim
+            .can_undeploy(id, deployment.building_kind, &deployment.vehicle)
+            .then_some(Command::Undeploy {
+                id,
+                building_kind: deployment.building_kind,
+                vehicle_kind: deployment.vehicle_kind,
+                vehicle: deployment.vehicle,
             })
     }
 
