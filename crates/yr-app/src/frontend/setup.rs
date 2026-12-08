@@ -24,7 +24,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
     });
     for row in 0..rows {
         let y = 59 + row as i32 * 26;
-        let player = state.setup.config.players.get(row);
+        let player = state.setup.participant(row);
         let country = player.map(|p| p.country);
         let country_key = country.map(|c| format!("Name:{}", c.id()));
         let name = player.map_or("Closed", |p| p.name.as_str());
@@ -32,7 +32,13 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             art.label(country_key.as_deref().unwrap(), c.name())
         });
         let start = player.and_then(|p| p.start).map_or_else(
-            || if row < 2 { "Auto".into() } else { "---".into() },
+            || {
+                if player.is_some() {
+                    "Auto".into()
+                } else {
+                    "---".into()
+                }
+            },
             |p| (p + 1).to_string(),
         );
         let team = player
@@ -78,7 +84,9 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
                 if focused { YELLOW } else { GRAY },
                 if editing { 34 } else { 32 },
             );
-            if player.is_some() && !name_field {
+            let team_disabled =
+                matches!(field, Field::Team(_)) && state.setup.config.second_computer.is_some();
+            if player.is_some() && !name_field && !team_disabled {
                 if compact_label {
                     c.rect((x + w - 5, y + 9), (3, 1), GRAY);
                     c.pixel(x + w - 4, y + 10, GRAY);
@@ -156,6 +164,27 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         );
         if state.keyboard_focus && state.setup.focus == Some(field) {
             c.rect((404, y + 21), (79, 1), YELLOW);
+        }
+    }
+    if state.setup.can_free_for_all() {
+        let (x, y, _, _) = Field::FreeForAll.rect();
+        if let Some(image) = &art.setup_checkbox {
+            c.image((x, y), image);
+        } else {
+            c.rect((x, y), (18, 18), [16, 16, 16, 255]);
+            bevel(c, x, y, 18, 18);
+        }
+        if state.setup.config.second_computer.is_some() {
+            c.text((x + 4, y + 1), "X", YELLOW, 1);
+        }
+        c.text(
+            (x + 25, y),
+            art.label("GUI:FreeForAll", "Free For All"),
+            YELLOW,
+            40,
+        );
+        if state.keyboard_focus && state.setup.focus == Some(Field::FreeForAll) {
+            c.rect((x + 25, y + 17), (80, 1), YELLOW);
         }
     }
     let title = state.maps.display_title(&state.map_name);

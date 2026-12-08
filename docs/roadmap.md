@@ -777,7 +777,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Distinct map starts, separate computer economies and app save reload
       reach the normal match session. Eliminating the first opponent leaves
       play active until the last opponent falls.
-- [ ] Select and start a three-player free-for-all from Skirmish (#695, #96).
+- [x] Select and start a three-player free-for-all from Skirmish (#695, #96).
+      Compatible maps expose a third participant with separate country,
+      name, color and start controls. Authored native handlers start the
+      match, reload both computers and reach victory after both rivals fall.
 
 - [x] Track each skirmish participant's explored and currently visible cells
       (#694). Integer sight updates after simulation movement and combat.

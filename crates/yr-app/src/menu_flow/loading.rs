@@ -459,4 +459,6 @@ mod tests {
 }
 
 #[cfg(test)]
+mod free_for_all_tests;
+#[cfg(test)]
 mod render_cancel_tests;

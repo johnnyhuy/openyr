@@ -253,7 +253,7 @@ impl App {
                     if self.menu.front && self.menu.page == Page::Skirmish {
                         self.menu.setup.focus = None;
                         if let Some((x, y)) = layout.local(self.cursor) {
-                            if let Some(field) = yr_app::menu::setup::Setup::hit((x, y)) {
+                            if let Some(field) = self.menu.setup.hit((x, y)) {
                                 self.menu.setup.focus = Some(field);
                                 self.menu.setup.press(field, x);
                                 self.menu.pressed = None;
