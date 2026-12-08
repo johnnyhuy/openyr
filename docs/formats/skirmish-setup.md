@@ -139,13 +139,16 @@ and credits. Both must be eliminated to win, including when Short Game is
 enabled. The version-5 match envelope retains the second computer for
 reload and restart.
 
-In Skirmish, choose a map with three distinct authored waypoint cells and
-enable the Free For All checkbox to open the third participant row (#695).
+In Skirmish, choose a map with three distinct authored waypoint cells
+passable to tracked units. The Free For All checkbox opens the third
+participant row (#695, #752).
 Name, country, color and start are editable by mouse and keyboard. Colors
 and explicit starting cells are reserved across all three slots. Enabling
-the mode clears teams. Choosing a map with fewer than three distinct starts
-returns to two participants. The match loader checks passability and yard
-space before starting. These controls use the native setup flow. Original
+the mode clears teams. The mode and its start fields use the match terrain
+grid to exclude missing and impassable cells. Choosing a map with fewer than
+three eligible starts returns to two participants. Preview markers and
+two-participant start fields retain the authored waypoints. The match
+loader also checks yard space before starting. These controls use the native setup flow. Original
 multiplayer mode placement and appearance have not been calibrated.
 
 The new app envelope records the shared-force profile and explicit overrides.

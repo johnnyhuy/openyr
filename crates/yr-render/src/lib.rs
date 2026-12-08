@@ -930,6 +930,18 @@ pub fn build_terrain(
     overlay_types: &[String],
     theater: yr_assets::Theater,
 ) -> Result<yr_sim::TerrainGrid, String> {
+    build_terrain_with_cancel(fs, map, overlay_types, theater, &|| false)
+}
+
+/// Build gameplay terrain while allowing a pending map preview to be cancelled.
+pub fn build_terrain_with_cancel(
+    fs: &mut yr_assets::AssetFs,
+    map: &MapFile,
+    overlay_types: &[String],
+    theater: yr_assets::Theater,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<yr_sim::TerrainGrid, String> {
+    check_render_cancel(cancelled)?;
     map.terrain_dimensions().map_err(|e| e.to_string())?;
     let ini_name = theater
         .tileset_inis()
@@ -943,7 +955,10 @@ pub fn build_terrain(
         .map_err(|e| format!("{ini_name}: {e}"))?;
     let mut tmps: std::collections::HashMap<String, TmpFile> = std::collections::HashMap::new();
     let mut rows: Vec<(u16, u16, u8, u8, u8)> = Vec::new();
-    for t in &map.tiles {
+    for (i, t) in map.tiles.iter().enumerate() {
+        if i % 256 == 0 {
+            check_render_cancel(cancelled)?;
+        }
         let id = t.tile.unwrap_or(0);
         let Some(name) = index.file_for(id) else {
             continue;
@@ -969,6 +984,9 @@ pub fn build_terrain(
     let mut grid = yr_sim::TerrainGrid::from_tiles(0, 0, w, h, rows.into_iter());
     // Overlay type indices follow the rules [OverlayTypes] order.
     for (i, &o) in map.overlay.iter().enumerate() {
+        if i % 256 == 0 {
+            check_render_cancel(cancelled)?;
+        }
         if o == yr_formats::map::NO_OVERLAY {
             continue;
         }
@@ -997,6 +1015,7 @@ pub fn build_terrain(
             grid.set_overlay(x, y, yr_sim::terrain::Overlay::Wall);
         }
     }
+    check_render_cancel(cancelled)?;
     Ok(grid)
 }
 

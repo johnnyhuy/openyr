@@ -320,6 +320,7 @@ fn preview_client_fits_both_axes_and_keeps_invalid_images_black() {
         authored: true,
         setup: Default::default(),
         starts: [None; 8],
+        free_for_all_starts: [false; 8],
         map_rect: (0, 0, 0, 0),
         local_rect: (0, 0, 0, 0),
     };
@@ -607,6 +608,7 @@ fn preview_markers_clip_to_the_control_and_keep_sparse_start_numbers() {
         authored: true,
         setup: Default::default(),
         starts: [None; 8],
+        free_for_all_starts: [false; 8],
         map_rect: (0, 0, 2, 2),
         local_rect: (1, 1, 2, 12),
     };
@@ -1244,7 +1246,7 @@ fn compact_skirmish_fields_show_complete_start_and_team_labels() {
     };
     let mut starts = [None; 8];
     starts[2] = Some((1, 1));
-    state.setup.set_starts(&starts);
+    state.setup.set_starts(&starts, [false; 8]);
     let face = Typeface(None);
     let gray = [128, 128, 128, 255];
     for explicit in [false, true] {

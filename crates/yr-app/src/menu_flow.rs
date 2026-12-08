@@ -765,7 +765,9 @@ impl App {
         match result {
             Ok(Prepared::Preview(preview)) => {
                 self.menu.setup.update_profile(preview.setup);
-                self.menu.setup.set_starts(&preview.starts);
+                self.menu
+                    .setup
+                    .set_starts(&preview.starts, preview.free_for_all_starts);
                 self.front_preview = Some(preview);
                 self.menu.set(Page::Skirmish);
             }

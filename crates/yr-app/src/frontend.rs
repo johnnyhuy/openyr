@@ -20,6 +20,7 @@ pub struct Preview {
     pub setup: crate::menu::setup::Profile,
     /// Raw player cells, indexed by start number rather than compacted.
     pub starts: [Option<(u16, u16)>; 8],
+    pub free_for_all_starts: [bool; 8],
     pub map_rect: (i32, i32, i32, i32),
     pub local_rect: (i32, i32, i32, i32),
 }
@@ -41,8 +42,8 @@ pub fn load_preview_with_cancel(
         }
     };
     check_cancel()?;
-    let (image, starts, map_rect, local_rect, setup) = {
-        let fs =
+    let (image, starts, free_for_all_starts, map_rect, local_rect, setup) = {
+        let mut fs =
             yr_assets::AssetFs::open(std::path::Path::new(directory)).map_err(|e| e.to_string())?;
         check_cancel()?;
         let bytes = fs.read_map(map_name)?;
@@ -50,9 +51,14 @@ pub fn load_preview_with_cancel(
             .map_err(|e| e.to_string())?;
         let mut rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
         rules.merge_from(&map.ini);
+        let starts = start_points(&map.ini);
+        let free_for_all_starts =
+            preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled);
+        check_cancel()?;
         (
             map.preview(),
-            start_points(&map.ini),
+            starts,
+            free_for_all_starts,
             map.size,
             map.local_size,
             crate::menu::setup::Profile::from_ini(&rules),
@@ -74,6 +80,7 @@ pub fn load_preview_with_cancel(
                 authored: true,
                 setup,
                 starts,
+                free_for_all_starts,
                 map_rect,
                 local_rect,
             });
@@ -102,6 +109,7 @@ pub fn load_preview_with_cancel(
         authored: false,
         setup,
         starts,
+        free_for_all_starts,
         map_rect,
         local_rect,
     })
@@ -113,6 +121,45 @@ pub(crate) fn start_points(ini: &yr_formats::IniFile) -> [Option<(u16, u16)>; 8]
         let packed = raw.trim().parse::<u32>().ok()?;
         Some(((packed % 1000) as u16, u16::try_from(packed / 1000).ok()?))
     })
+}
+
+fn distinct_starts(starts: [Option<(u16, u16)>; 8]) -> [bool; 8] {
+    std::array::from_fn(|index| {
+        starts[index].is_some() && !starts[..index].contains(&starts[index])
+    })
+}
+
+fn preview_free_for_all_starts(
+    fs: &mut yr_assets::AssetFs,
+    map: &yr_formats::MapFile,
+    rules: &yr_formats::IniFile,
+    starts: [Option<(u16, u16)>; 8],
+    cancelled: &dyn Fn() -> bool,
+) -> [bool; 8] {
+    if distinct_starts(starts)
+        .into_iter()
+        .filter(|&start| start)
+        .count()
+        < 3
+    {
+        return [false; 8];
+    }
+    let Some(theater) = yr_assets::Theater::from_map_name(&map.theater) else {
+        return [false; 8];
+    };
+    fs.set_theater(theater);
+    let overlays = yr_render::type_list(rules, "OverlayTypes");
+    // Keep thumbnails available even when the map's gameplay terrain cannot load.
+    yr_render::build_terrain_with_cancel(fs, map, &overlays, theater, cancelled)
+        .map(|grid| distinct_starts(passable_start_points(starts, &grid)))
+        .unwrap_or([false; 8])
+}
+
+pub(crate) fn passable_start_points(
+    starts: [Option<(u16, u16)>; 8],
+    grid: &yr_sim::TerrainGrid,
+) -> [Option<(u16, u16)>; 8] {
+    starts.map(|cell| cell.filter(|&(x, y)| grid.passable(yr_sim::terrain::Loco::Track, x, y)))
 }
 
 #[cfg(test)]

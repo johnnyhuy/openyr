@@ -553,7 +553,7 @@ fn skirmish_popup_home_and_end_move_highlight_before_commit() {
     let mut starts = [None; 8];
     starts[1] = Some((2, 3));
     starts[4] = Some((6, 7));
-    app.menu.setup.set_starts(&starts);
+    app.menu.setup.set_starts(&starts, [false; 8]);
     app.menu.setup.set(Field::Start(1), 5);
     app.menu.setup.focus = Some(Field::Start(0));
     let original = app.menu.setup.config.clone();
@@ -631,7 +631,7 @@ fn skirmish_home_and_end_skip_unavailable_values() {
         let mut starts = [None; 8];
         starts[1] = Some((2, 3));
         starts[4] = Some((6, 7));
-        app.menu.setup.set_starts(&starts);
+        app.menu.setup.set_starts(&starts, [false; 8]);
         app.menu.setup.set(Field::Start(1), 5);
         app.menu.setup.focus = Some(Field::Start(0));
         let opponent = app.menu.setup.config.players[1].clone();
@@ -1407,6 +1407,7 @@ fn abandoned_battle_button_presses_keep_list_keyboard_focus() {
                 authored: true,
                 setup: Default::default(),
                 starts: [None; 8],
+                free_for_all_starts: [false; 8],
                 map_rect: (0, 0, 1, 1),
                 local_rect: (0, 0, 1, 1),
             });
@@ -1505,6 +1506,7 @@ fn battle_chooser_button_cue_follows_keyboard_focus() {
                     authored: true,
                     setup: Default::default(),
                     starts: [None; 8],
+                    free_for_all_starts: [false; 8],
                     map_rect: (0, 0, 1, 1),
                     local_rect: (0, 0, 1, 1),
                 });

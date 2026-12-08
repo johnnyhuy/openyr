@@ -781,6 +781,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Compatible maps expose a third participant with separate country,
       name, color and start controls. Authored native handlers start the
       match, reload both computers and reach victory after both rivals fall.
+- [x] Gate Skirmish Free For All on three distinct, passable start cells
+      (#752). Setup shares the match loader's terrain check and omits missing
+      or impassable cells from three-player start fields.
 
 - [x] Track each skirmish participant's explored and currently visible cells
       (#694). Integer sight updates after simulation movement and combat.

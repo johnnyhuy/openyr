@@ -85,7 +85,9 @@ impl App {
         self.map_name = entry.asset.clone();
         self.menu.map_name = self.map_name.clone();
         self.menu.setup.update_profile(preview.setup);
-        self.menu.setup.set_starts(&preview.starts);
+        self.menu
+            .setup
+            .set_starts(&preview.starts, preview.free_for_all_starts);
         self.front_preview = Some(preview);
         self.invalidate_map_chooser();
         self.menu.maps.drag = None;

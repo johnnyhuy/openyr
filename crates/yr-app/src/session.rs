@@ -684,7 +684,7 @@ fn free_for_all_starts(
     authored: [Option<StartCell>; 8],
     grid: &TerrainGrid,
 ) -> Result<[Option<StartCell>; 3], String> {
-    let authored = authored.map(|cell| cell.filter(|&(x, y)| grid.passable(Loco::Track, x, y)));
+    let authored = crate::frontend::passable_start_points(authored, grid);
     let mut starts = [None; 3];
     for (slot, (_, player)) in config.participants().enumerate() {
         if let Some(index) = player.start {
@@ -1562,13 +1562,19 @@ mod starting_force_tests {
     use super::*;
 
     #[test]
-    fn free_for_all_reserves_explicit_starts_and_skips_duplicate_or_absent_cells() {
+    fn free_for_all_reserves_explicit_starts_and_skips_duplicate_missing_and_impassable_cells() {
         let grid = TerrainGrid::from_tiles(
             0,
             0,
             10,
             10,
-            [(2, 2, 0, 0, 0), (3, 3, 0, 0, 0), (5, 5, 0, 0, 0)].into_iter(),
+            [
+                (2, 2, 0, 0, 0),
+                (3, 3, 0, 0, 0),
+                (5, 5, 0, 0, 0),
+                (6, 6, 0, 9, 0),
+            ]
+            .into_iter(),
         );
         let mut config = MatchConfig::free_for_all();
         config.second_computer.as_mut().unwrap().start = Some(3);
@@ -1579,7 +1585,7 @@ mod starting_force_tests {
             Some((2, 2)),
             None,
             Some((5, 5)),
-            None,
+            Some((6, 6)),
             None,
         ];
         assert_eq!(
@@ -1590,6 +1596,8 @@ mod starting_force_tests {
         config.players[1].start = Some(2);
         assert!(free_for_all_starts(&config, authored, &grid).is_err());
         config.players[1].start = Some(0);
+        assert!(free_for_all_starts(&config, authored, &grid).is_err());
+        config.players[1].start = Some(6);
         assert!(free_for_all_starts(&config, authored, &grid).is_err());
         config.players[1].start = None;
         authored[5] = None;
