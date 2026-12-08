@@ -1,0 +1,112 @@
+OpenYR active Skirmish mode caption (#760)
+Source commit 006e1cf80ea55ffa6ea2c89655327ec014deb561
+Baseline main 46c1b6e5d0b64563068de518e9d2e62fb1796384
+
+Authored map with no retail assets. Baseline command exited 101 as expected.
+cargo test -p yr-app --lib --locked skirmish_preview_caption_follows_the_active_mode -- --nocapture
+Free For All caption mismatch in row 0
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.15s
+
+The same command passed after the fix.
+Skirmish preview showed the complete Battle caption.
+Skirmish preview showed the complete Free For All caption.
+Skirmish preview showed the complete Battle caption.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.32s
+
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+918 passed, 0 failed, 4 ignored
+
+cargo clippy --workspace --all-targets --locked -- -D warnings
+The first run flagged a constant-size chunks_exact in the new test. The final commit uses as_chunks.
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.44s
+
+cargo fmt --all --check
+Passed.
+git diff --check HEAD^ HEAD
+Passed.
+
+python3 scripts/proof_build.py build --output .tmp/proof-build-mode-caption-final
+    Finished `release` profile [optimized] target(s) in 3m 48s
+Receipt: /workspace/openyr-core-20261208-1225/.tmp/proof-build-mode-caption-final/receipt.json
+
+python3 scripts/proof_build.py verify --receipt .tmp/proof-build-mode-caption-final/receipt.json
+Verified: /workspace/openyr-core-20261208-1225/.tmp/proof-build-mode-caption-final/program
+
+Verified baseline and fixed executable receipts
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "bbdb5a15a3349b0de7c4ce4b3f97d61df350f7fe",
+    "tree": "b83e07af05297be906f1b7124a17341cd723f459"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261208-1026/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261208-1026/.tmp/proof-build-artwork-cancel/target-gr08bg90",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "00fbd01c19846784cb9982d00f541f6aeb29eaf799ad2e5a1763b3d58131df7a",
+  "bytes": 14711800
+}
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "006e1cf80ea55ffa6ea2c89655327ec014deb561",
+    "tree": "a5583fa091c035ba6db1e9fa8a4e1f17c0dbdff4"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261208-1225/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261208-1225/.tmp/proof-build-mode-caption-final/target-xg6wao58",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "f44c2d9ed18baa9e0f55e6a9a74d8ea1255b36cdc5c6a5d3646d8b86a06a675f",
+  "bytes": 14711920
+}
+
+Same-session live Linux Xorg mode changes on the authored Triangle map
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+Escape X11 keycode 9
+Captured baseline before, during, and after Free For All on the selected authored map.
+xkill:  killing creator of resource 0x200002
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+Escape X11 keycode 9
+Captured fixed before, during, and after Free For All on the selected authored map.
+xkill:  killing creator of resource 0x200002
+Baseline kept the Battle caption during Free For All.
+The fix changed only the caption region in the active three-player setup.
+Switching off returned to the original Battle caption. Preview and title pixels matched in all six frames.
+
+Retail data, physical macOS, Retina, audio playback, and original-game runtime checks were skipped.
