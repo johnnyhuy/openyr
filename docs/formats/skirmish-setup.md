@@ -151,6 +151,13 @@ two-participant start fields retain the authored waypoints. The match
 loader also checks yard space before starting. These controls use the native setup flow. Original
 multiplayer mode placement and appearance have not been calibrated.
 
+Two-player setup reserves explicit starts by cell (#754). Once one
+participant selects a start, every waypoint number for that cell is
+unavailable to the other participant. An unclaimed cell can still be
+selected by any of its authored numbers. If a map change makes retained
+choices share a cell, the human keeps the first choice and the computer
+returns to Auto. The map preview keeps the authored numbers.
+
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test

@@ -123,13 +123,15 @@ Player opens saved matches or the supported skirmish setup. Setup shows the
 retail map's authored preview and two participants. Names, nine Allied/Soviet
 countries in retail registry order, eight colors, authored start indices, opposing teams, Short Game,
 three native speeds, credits and unit count feed actual setup and saved metadata.
-The form retains two participants; extra map rows stay closed. Country menus
-include Yuri after the nine Allied and Soviet countries. Yuri uses YACNST,
+Battle opens with two participants. Free For All opens a third slot on
+maps with three distinct passable starts. Explicit starts reserve their cells,
+including waypoint aliases in Battle. Country menus include Yuri after the
+nine Allied and Soviet countries. Yuri uses YACNST,
 YAPOWR, YAREFN, YAWEAP and YABRCK, with PCV, SMIN, four LTNKs and four INITs
 in the ten-unit force. SMIN deploys into YAREFN in the rules, but slave
 gathering is not simulated yet, so that miner is not given the dock
 harvester role. Mind control remains a later faction mechanic.
-Free For All, Team Alliance, difficulty and random maps remain unavailable.
+Team Alliance, difficulty and random maps remain unavailable.
 Its form layout is provisional. A valid authored thumbnail takes priority.
 Skirmish and the Battle chooser use the shared terrain renderer when the
 thumbnail is absent or invalid (#628). The chooser reports both errors when
