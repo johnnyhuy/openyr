@@ -16,7 +16,7 @@ pub struct Art {
     pub(super) chooser_background: Option<Image>,
     pub(super) buttons: Vec<Image>,
     pub(super) button_back: Option<Image>,
-    pub(super) start_markers: Vec<Image>,
+    pub(super) start_markers: [Option<Image>; 8],
     pub(super) scrollbar: Vec<Image>,
     pub(super) setup_thumb: Option<Image>,
     pub(super) checked_box: Option<Image>,
@@ -97,29 +97,27 @@ impl Art {
             .filter(|s| (s.width, s.height, s.frames.len()) == (18, 18, 1))
             .and_then(|s| s.decode_frame_canvas(0).ok());
         if let (Some(indices), Some(font), Some(shell)) = (marker, &art.font, &shell) {
-            art.start_markers = ('1'..='8')
-                .map(|ch| {
-                    let mut pixels: Vec<u8> = indices
-                        .iter()
-                        .flat_map(|&i| if i == 0 { [0; 4] } else { shell.rgba(i) })
-                        .collect();
-                    let glyph = font.glyph(ch)?;
-                    for y in 0..glyph.height.min(18) {
-                        for x in 0..u32::from(glyph.width).min(11) {
-                            if glyph.pixel(x, y) {
-                                let at = ((y * 18 + x + 7) * 4) as usize;
-                                pixels[at..at + 4].copy_from_slice(&[248, 236, 96, 255]);
-                            }
+            art.start_markers = std::array::from_fn(|index| {
+                let digit = char::from(b'1' + index as u8);
+                let glyph = font.glyph(digit).filter(|glyph| glyph.width != 0)?;
+                let mut pixels: Vec<u8> = indices
+                    .iter()
+                    .flat_map(|&i| if i == 0 { [0; 4] } else { shell.rgba(i) })
+                    .collect();
+                for y in 0..glyph.height.min(18) {
+                    for x in 0..u32::from(glyph.width).min(11) {
+                        if glyph.pixel(x, y) {
+                            let at = ((y * 18 + x + 7) * 4) as usize;
+                            pixels[at..at + 4].copy_from_slice(&[248, 236, 96, 255]);
                         }
                     }
-                    Some(Image {
-                        width: 18,
-                        height: 18,
-                        pixels,
-                    })
+                }
+                Some(Image {
+                    width: 18,
+                    height: 18,
+                    pixels,
                 })
-                .collect::<Option<Vec<_>>>()
-                .unwrap_or_default();
+            });
         }
         art.scrollbar = localmd
             .as_ref()

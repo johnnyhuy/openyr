@@ -1257,6 +1257,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Stop obsolete Battle chooser preview renders (#722, #96, #97).
       Navigation and reopening cancel obsolete work. Controlled results
       verify that a stale success or error cannot affect Use Map.
+- [x] Keep authored map start markers visible with missing art (#772, #96).
+      Skirmish and Battle use numbered fallback badges at the same projected
+      positions. Partial fonts preserve the available source markers
+      (`docs/formats/front-preview.md`).
 - [x] Reuse the accepted Skirmish preview during fresh starts (#731, #96).
       The match worker builds the background without reloading the preview.
       Authored loader checks verify restart and saved-load previews and exact

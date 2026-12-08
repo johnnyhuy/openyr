@@ -580,6 +580,60 @@ fn retail_shell_uses_its_own_button_palette_and_preserves_source_pixels() {
 }
 
 #[test]
+fn authored_previews_show_numbered_fallback_markers_with_missing_art() {
+    use font8x8::{UnicodeFonts, BASIC_FONTS};
+
+    let mut starts = [None; 8];
+    starts[0] = Some((35, 25));
+    starts[7] = Some((30, 44));
+    let preview = Preview {
+        width: 2,
+        height: 2,
+        rgba: [8, 20, 24, 255].repeat(4),
+        authored: true,
+        setup: Default::default(),
+        starts,
+        free_for_all_starts: [false; 8],
+        map_rect: (0, 0, 40, 40),
+        local_rect: (0, 0, 40, 40),
+    };
+    let mut frame = vec![0; 800 * 600 * 4];
+    for (page, positions) in [
+        (Page::Skirmish, [(723, 56), (688, 75)]),
+        (Page::ChooseMap, [(723, 57), (688, 77)]),
+    ] {
+        let mut state = State::default();
+        state.set(page.clone());
+        draw(
+            &mut frame,
+            800,
+            600,
+            &Art::default(),
+            Scene {
+                state: &state,
+                movie: None,
+                preview: Some(&preview),
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        for ((x, y), digit) in positions.into_iter().zip(['1', '8']) {
+            for (row, mask) in BASIC_FONTS.get(digit).unwrap().into_iter().enumerate() {
+                for col in 0..8 {
+                    let at = ((y + 5 + row) * 800 + x + 5 + col) * 4;
+                    assert_eq!(
+                        frame[at..at + 4] == [248, 236, 96, 255],
+                        mask & (1 << col) != 0,
+                        "{page:?} marker {digit}, glyph pixel ({col}, {row})"
+                    );
+                }
+            }
+        }
+        println!("{page:?} kept sparse markers 1 and 8 at their authored positions.");
+    }
+}
+
+#[test]
 fn preview_markers_clip_to_the_control_and_keep_sparse_start_numbers() {
     use crate::sidebar::art::Image;
     let render = |map: &Preview, art: &Art| {
@@ -614,8 +668,8 @@ fn preview_markers_clip_to_the_control_and_keep_sparse_start_numbers() {
     };
     map.starts[7] = Some((0, 0));
     let mut art = Art {
-        start_markers: (0..8)
-            .map(|index| Image {
+        start_markers: std::array::from_fn(|index| {
+            Some(Image {
                 width: 18,
                 height: 18,
                 pixels: if index == 7 {
@@ -624,7 +678,7 @@ fn preview_markers_clip_to_the_control_and_keep_sparse_start_numbers() {
                     [0, 252, 0, 255].repeat(18 * 18)
                 },
             })
-            .collect(),
+        }),
         ..Art::default()
     };
     for (local_rect, expected_rect) in [
@@ -632,7 +686,9 @@ fn preview_markers_clip_to_the_control_and_keep_sparse_start_numbers() {
         ((-146, -95, 146, 72), (780..789, 144..150)),
     ] {
         map.local_rect = local_rect;
+        let starts = std::mem::take(&mut map.starts);
         let baseline = render(&map, &Art::default());
+        map.starts = starts;
         let frame = render(&map, &art);
         for (index, (actual, original)) in frame
             .as_chunks::<4>()
@@ -672,7 +728,7 @@ fn preview_markers_clip_to_the_control_and_keep_sparse_start_numbers() {
     map.local_rect = (1, 1, 2, 12);
     map.starts[7] = Some((0, 0));
     map.authored = true;
-    art.start_markers[7].pixels.pop();
+    art.start_markers[7].as_mut().unwrap().pixels.pop();
     assert_eq!(render(&map, &art), render(&map, &Art::default()));
 }
 
@@ -768,9 +824,11 @@ fn retail_marker_art_matches_original_sprite_and_digit_pixels() {
     }
     let fs = yr_assets::AssetFs::open(&directory).unwrap();
     let art = Art::load(&fs);
-    assert_eq!(art.start_markers.len(), 8);
+    assert!(art.start_markers.iter().all(Option::is_some));
     for (index, expected) in [(0, 0x49aba43fcef760a5u64), (1, 0xbc89e15fafcd7f89)] {
         let hash = art.start_markers[index]
+            .as_ref()
+            .unwrap()
             .pixels
             .as_chunks::<4>()
             .0
@@ -781,7 +839,7 @@ fn retail_marker_art_matches_original_sprite_and_digit_pixels() {
             });
         assert_eq!(hash, expected, "original marker {}", index + 1);
     }
-    for image in &art.start_markers {
+    for image in art.start_markers.iter().flatten() {
         assert_eq!(
             (image.width, image.height, image.pixels.len()),
             (18, 18, 18 * 18 * 4)
@@ -1117,7 +1175,14 @@ fn front_art_groups_survive_unrelated_shell_palette_failures() {
         mix
     }
 
+    let mut font = b"fonT".to_vec();
+    font.extend([8u32, 1, 2, 3, 1, 3].into_iter().flat_map(u32::to_le_bytes));
+    font.resize(28 + 65536 * 2, 0);
+    font[28 + 2 * usize::from(b'8')] = 1;
+    font.extend([3, 0b1010_0000, 0b0100_0000]);
+
     let files = [
+        ("GAME.FNT", font),
         ("MNSCRNL.SHP", solid_shp(632, 568, 1)),
         ("SDBTNBKGD.SHP", solid_shp(168, 42, 1)),
         ("SDBTNANM.SHP", solid_shp(156, 42, 17)),
@@ -1139,8 +1204,10 @@ fn front_art_groups_survive_unrelated_shell_palette_failures() {
                 (0x3085cabc, 2),
                 (0xe50a2b3a, 2),
             ]
+            .into_iter()
             .map(|(id, h)| (id, widget(18, h)))
-            .to_vec()),
+            .chain([(0x3b7f5065, solid_shp(18, 18, 1))])
+            .collect()),
         ),
         (
             "LOCAL.MIX",
@@ -1172,6 +1239,8 @@ fn front_art_groups_survive_unrelated_shell_palette_failures() {
                 .collect(),
         );
         let art = Art::load(&fs);
+        assert!(art.start_markers[..7].iter().all(Option::is_none), "{case}");
+        assert_eq!(art.start_markers[7].is_some(), omitted != Some(0), "{case}");
         let render = |page, name| {
             let state = State {
                 front: true,

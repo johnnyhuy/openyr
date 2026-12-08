@@ -144,11 +144,14 @@ with no additional start entries beyond `NumberStartingPoints`.
 
 Compose the unscaled 18x18 markers after the map raster. Clip to the full
 145x113 control, including its black letterbox. Bering's lower markers extend
-below its map image and remain visible. Invalid rectangles, malformed image
-buffers and missing marker artwork leave the available preview intact. All
-projection arithmetic does bounded work over at most eight markers.
-Synthetic checks cover partial top/left and bottom/right markers, sparse
-start 8, outlying cells, extreme rectangle values and malformed art.
+below its map image and remain visible. Invalid rectangles or image buffers
+skip marker placement. When a source sprite, palette or digit is unavailable,
+the compositor draws that start with a native numbered badge in the same
+18x18 box (#772). Each digit has its own slot, so a partial font retains the
+source artwork for the digits it supplies. Projection and clipping apply to
+both kinds of marker. Synthetic checks cover partial top/left and bottom/right
+markers, sparse starts 1 and 8, outlying cells, extreme rectangle values and
+missing or malformed art.
 
 Generated terrain previews retain the raw starts but do not draw these markers.
 Their raster bounds differ from authored thumbnails; calibrating that projection

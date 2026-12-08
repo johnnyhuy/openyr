@@ -557,7 +557,12 @@ fn heading(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, refreshed: bo
     let blue = if refreshed { 0 } else { 24 };
     c.text((x + advance, y), &text[tail..], [255, 255, blue, 255], 1);
 }
-fn map_preview(c: &mut Canvas<'_>, map: &super::Preview, markers: &[Image], chooser: bool) {
+fn map_preview(
+    c: &mut Canvas<'_>,
+    map: &super::Preview,
+    markers: &[Option<Image>; 8],
+    chooser: bool,
+) {
     // Public UI measurements and renderer samples: formats/front-preview.md.
     let (x, y, width, height) = if chooser {
         (643, 37, 146, 114)
@@ -610,13 +615,10 @@ fn map_preview(c: &mut Canvas<'_>, map: &super::Preview, markers: &[Image], choo
     if map_width <= 0 || header_width <= 0 || header_height <= 0 {
         return;
     }
-    for (start, marker) in map.starts.iter().zip(markers).take(8) {
+    for (index, (start, marker)) in map.starts.iter().zip(markers).enumerate() {
         let Some((cell_x, cell_y)) = *start else {
             continue;
         };
-        if marker.width != 18 || marker.height != 18 || marker.pixels.len() != 18 * 18 * 4 {
-            continue;
-        }
         let (cell_x, cell_y) = (i64::from(cell_x), i64::from(cell_y));
         let relative_x = (cell_x - cell_y).div_euclid(2) + map_width / 2 - i64::from(local_x);
         // The chooser uses the projected x directly. Skirmish has the
@@ -631,7 +633,17 @@ fn map_preview(c: &mut Canvas<'_>, map: &super::Preview, markers: &[Image], choo
         let point_y = (((cell_x + cell_y + 1) / 2) as f64 * scale_y) as f32;
         let origin_y = ((map_width / 2 + i64::from(local_y) + 1) as f64 * scale_y) as f32;
         let marker_y = i64::from(image_y) + (point_y - origin_y).floor() as i64 - 6;
-        for (index, color) in marker.pixels.as_chunks::<4>().0.iter().enumerate() {
+        let fallback;
+        let pixels = match marker.as_ref().filter(|image| {
+            image.width == 18 && image.height == 18 && image.pixels.len() == 18 * 18 * 4
+        }) {
+            Some(image) => image.pixels.as_slice(),
+            None => {
+                fallback = fallback_start_marker(index);
+                &fallback
+            }
+        };
+        for (index, color) in pixels.as_chunks::<4>().0.iter().enumerate() {
             let px = marker_x + (index % 18) as i64;
             let py = marker_y + (index / 18) as i64;
             if color[3] != 0
@@ -642,6 +654,21 @@ fn map_preview(c: &mut Canvas<'_>, map: &super::Preview, markers: &[Image], choo
             }
         }
     }
+}
+
+fn fallback_start_marker(index: usize) -> [u8; 18 * 18 * 4] {
+    let mut pixels = [0; 18 * 18 * 4];
+    let mut canvas = Canvas {
+        frame: &mut pixels,
+        width: 18,
+        height: 18,
+        face: Typeface(None),
+    };
+    canvas.rect((1, 1), (16, 16), [88, 100, 112, 255]);
+    canvas.rect((2, 2), (14, 14), [16, 24, 32, 255]);
+    let digit = ["1", "2", "3", "4", "5", "6", "7", "8"][index];
+    canvas.text((5, 5), digit, [248, 236, 96, 255], 1);
+    pixels
 }
 
 fn picture(c: &mut Canvas<'_>, rect: (i32, i32, i32, i32), w: u32, h: u32, rgba: &[u8]) {
