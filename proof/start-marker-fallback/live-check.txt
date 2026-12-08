@@ -1,8 +1,0 @@
-Native Linux Xorg window at 1280x800 with an authored map and absent marker art.
-Source commit fbc5274a951dbc10a8985422e69ca7f49ccdd918
-Source tree df317b05d9dc721436aa07a4488ffdbb7197540f
-Release executable SHA-256 f6cc88cf5c1c6bf901684de3a4616b27e00f898fe3d7f17ed417cb788e281837
-skirmish start 1 at (940, 139) has 19 numeral ink pixels.
-skirmish start 8 at (949, 160) has 28 numeral ink pixels.
-battle start 1 at (940, 140) has 19 numeral ink pixels.
-battle start 8 at (949, 161) has 28 numeral ink pixels.
