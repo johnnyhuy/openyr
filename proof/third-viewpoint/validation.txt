@@ -1,0 +1,56 @@
+Third free-for-all viewpoint proof
+Tested commit 4f00a1fbbb8b97beb5cd9ed51587d229a16a74a4
+Tested tree c497eecd3d29c5c25391551a957e392c255a38e4
+Baseline commit 4d521bfc1c567fec8f39ba41d5be407358076395
+rustc 1.100.1 (20ddd0171 2026-11-25)
+
+$ RUST_TEST_THREADS=5 cargo test --workspace --locked
+912 passed, 0 failed and 4 ignored
+
+$ cargo clippy --workspace --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.18s
+
+$ cargo fmt --all --check
+Passed.
+$ git diff --check HEAD^ HEAD
+Passed.
+
+Baseline third viewpoint regression
+thread 'exploration::tests::third_viewpoint_tracks_scouting_and_restores_exactly' (465569) panicked at crates/yr-sim/src/exploration.rs:406:9:
+assertion `left == right` failed
+  left: None
+ right: Some(Visible)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+$ cargo test -p yr-sim --lib --locked exploration::tests -- --nocapture
+V = current sight, . = explored, # = unexplored, space = absent cell
+after scouting, owner 3, tick 14
+#####V############
+#####V############
+### ##############
+##################
+######....V#######
+#####....VVV######
+######....V#######
+--
+after reload and scout loss, owner 3, tick 15
+#####V############
+#####V############
+### ##############
+##################
+######.....#######
+#####.......######
+Invalid third-player owners, layer lengths, visibility, padding and versions were rejected.
+The two-player version 5 save keeps its historical JSON bytes and state hash.
+Invalid third-player owners, layer lengths, visibility, padding and versions were rejected.
+The third owner restores its own explored and visible cells. Scout loss and terrain replacement update only the appropriate layers.
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 87 filtered out; finished in 0.02s
+
+Baseline version 5 state and file hashes
+Baseline two-player state hash 22e893b08301c542
+8674148d581931edbd99ae4d1600492efa0fd883ac3e271b63f2cebaff6af8eb  .tmp/sight-v5.oyrsim
+
+$ cargo run --offline --manifest-path .tmp/legacy-reader/Cargo.toml -- .tmp/sight-v5.oyrsim
+Read and re-encoded 12204 original version 5 bytes exactly, state hash 22e893b08301c542.
+
+Linux authored simulation checks. Retail and physical macOS checks were skipped.
