@@ -384,9 +384,18 @@ impl AssetFs {
 
     /// A match map can name an installed asset or a file outside the install.
     pub fn read_map(&self, name: &str) -> Result<Cow<'_, [u8]>, String> {
+        self.read_map_with_cancel(name, &|| false)
+    }
+
+    /// Check cancellation during external map reads. Installed assets stay borrowed.
+    pub fn read_map_with_cancel(
+        &self,
+        name: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Cow<'_, [u8]>, String> {
         match self.read(name) {
             Some(data) => Ok(Cow::Borrowed(data)),
-            None => read_external_map(Path::new(name))
+            None => read_external_map(Path::new(name), cancelled)
                 .map(Cow::Owned)
                 .map_err(|error| format!("{name}: {error}")),
         }
@@ -475,7 +484,16 @@ impl AssetFs {
     }
 }
 
-fn read_external_map(path: &Path) -> io::Result<Vec<u8>> {
+fn read_external_map(path: &Path, cancelled: &dyn Fn() -> bool) -> io::Result<Vec<u8>> {
+    const CHUNK_BYTES: usize = 64 * 1024;
+    let check_cancel = || {
+        if cancelled() {
+            Err(io::Error::other("Map reading cancelled"))
+        } else {
+            Ok(())
+        }
+    };
+    check_cancel()?;
     let not_regular = || io::Error::new(io::ErrorKind::InvalidInput, "map must be a regular file");
     if !path.metadata()?.is_file() {
         return Err(not_regular());
@@ -494,8 +512,16 @@ fn read_external_map(path: &Path) -> io::Result<Vec<u8>> {
         return Err(not_regular());
     }
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok(bytes)
+    loop {
+        let read = file
+            .by_ref()
+            .take(CHUNK_BYTES as u64)
+            .read_to_end(&mut bytes)?;
+        check_cancel()?;
+        if read < CHUNK_BYTES {
+            return Ok(bytes);
+        }
+    }
 }
 
 fn map_nonempty_file(path: &Path) -> io::Result<Option<Mmap>> {

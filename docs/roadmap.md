@@ -1274,6 +1274,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The worker stops between bounded reads before publishing save metadata.
       The saved file and the retried match retain identical bytes
       (`docs/formats/save.md`).
+- [x] Cancel external map reads during loading (#767, #96, #97).
+      Preview, session, battlefield and sprite preparation stop between 64 KiB
+      reads. The unchanged authored map renders and loads identically on
+      retry (`docs/formats/loading-screen.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
