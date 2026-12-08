@@ -1,0 +1,76 @@
+OpenYR menu load cancellation during simulation terrain preparation (#756)
+Source commit 3ae2097da97f6233f5c802fef9a4631fd25d3db1
+Baseline main 3acd97e73b63d02eed7ab7b3bf3d53b65e9a5c46
+
+Authored map with no retail assets. Baseline command exited 101 as expected.
+cargo test -p yr-app --bin openyr --locked menu_worker_cancels_simulation_terrain_before_rendering -- --nocapture
+fresh start entered background preparation
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 328 filtered out; finished in 0.03s
+
+The same command passed after the fix. It recorded both fresh and saved routes.
+fresh start cancelled during simulation terrain construction. Retry produced identical match bytes.
+saved restore cancelled during simulation terrain construction. Retry produced identical match bytes.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 328 filtered out; finished in 0.11s
+
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+916 passed, 0 failed, 4 ignored
+
+cargo clippy --workspace --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 27.18s
+
+cargo fmt --all --check
+Passed.
+git diff --check HEAD^ HEAD
+Passed.
+
+python3 scripts/proof_build.py build --output .tmp/proof-build-setup-cancel
+    Finished `release` profile [optimized] target(s) in 4m 17s
+Receipt: /workspace/openyr-core-20261208-0823/.tmp/proof-build-setup-cancel/receipt.json
+
+python3 scripts/proof_build.py verify --receipt .tmp/proof-build-setup-cancel/receipt.json
+Verified: /workspace/openyr-core-20261208-0823/.tmp/proof-build-setup-cancel/program
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "3ae2097da97f6233f5c802fef9a4631fd25d3db1",
+    "tree": "350b63363d1ccb2a65b88f4462f7d13744c4baa4"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261208-0823/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261208-0823/.tmp/proof-build-setup-cancel/target-ktpec3r_",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "63fc3f9858fd81d79d00cfc3ca28e25c6f54984b2df909d8f905c6a3dfdfebf2",
+  "bytes": 14714656
+}
+
+Same-session live Linux Xorg Cancel and retry on an authored 200x200 map
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+Escape X11 keycode 9
+Escape X11 keycode 9
+Escape returned to the selected Skirmish map.
+Retry entered the authored match xwininfo: Window id: 0x200002 "OpenYR: EB1.MMX | $10000 | tick 3 | AI groups 0 | 0 selected | Ongoing"
+xkill:  killing creator of resource 0x200002
+
+The first capture stopped at the preview pixel check. The authored fixture thumbnail was truncated. Correcting the thumbnail allowed the live flow to complete.
+
+The live capture verifies input and navigation. The worker regression measures the stage boundary.
+
+Retail data, physical macOS, Retina, audio playback, and original-game runtime checks were skipped.
