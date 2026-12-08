@@ -1232,6 +1232,75 @@ fn front_art_groups_survive_unrelated_shell_palette_failures() {
 }
 
 #[test]
+fn skirmish_preview_caption_follows_the_active_mode() {
+    use crate::{
+        menu::setup::Field,
+        sidebar::{text::Typeface, Canvas},
+    };
+    let art = Art::default();
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let starts = [
+        Some((1, 1)),
+        Some((2, 2)),
+        Some((3, 3)),
+        None,
+        None,
+        None,
+        None,
+        None,
+    ];
+    state.setup.set_starts(
+        &starts,
+        [true, true, true, false, false, false, false, false],
+    );
+
+    let face = Typeface(None);
+    let ink = [248, 252, 0, 255];
+    let mut frame = vec![0; 800 * 600 * 4];
+    for (enabled, label) in [(0, "Battle"), (1, "Free For All"), (0, "Battle")] {
+        state.setup.set(Field::FreeForAll, enabled);
+        draw(
+            &mut frame,
+            800,
+            600,
+            &art,
+            Scene {
+                state: &state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        let mut expected = vec![0; 136 * 16 * 4];
+        Canvas {
+            frame: &mut expected,
+            width: 136,
+            height: 16,
+            face,
+        }
+        .text(((136 - face.width(label)) / 2, 0), label, ink, 28);
+        for (row, expected) in expected.as_chunks::<{ 136 * 4 }>().0.iter().enumerate() {
+            let at = ((167 + row) * 800 + 650) * 4;
+            assert!(
+                frame[at..at + 136 * 4]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(expected.as_chunks::<4>().0)
+                    .all(|(actual, expected)| (*actual == ink) == (*expected == ink)),
+                "{label} caption mismatch in row {row}"
+            );
+        }
+        println!("Skirmish preview showed the complete {label} caption.");
+    }
+}
+
+#[test]
 fn compact_skirmish_fields_show_complete_start_and_team_labels() {
     use crate::{
         menu::setup::Field,

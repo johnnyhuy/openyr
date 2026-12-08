@@ -10,6 +10,8 @@ const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const GRAY: [u8; 4] = [128, 128, 128, 255];
 
 pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&Preview>) {
+    let free_for_all = state.setup.config.second_computer.is_some();
+    let free_for_all_label = art.label("GUI:FreeForAll", "Free For All");
     for (x, key, label) in [
         (59, "GUI:Players", "Players"),
         (287, "GUI:Side", "Side"),
@@ -84,8 +86,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
                 if focused { YELLOW } else { GRAY },
                 if editing { 34 } else { 32 },
             );
-            let team_disabled =
-                matches!(field, Field::Team(_)) && state.setup.config.second_computer.is_some();
+            let team_disabled = matches!(field, Field::Team(_)) && free_for_all;
             if player.is_some() && !name_field && !team_disabled {
                 if compact_label {
                     c.rect((x + w - 5, y + 9), (3, 1), GRAY);
@@ -174,21 +175,21 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             c.rect((x, y), (18, 18), [16, 16, 16, 255]);
             bevel(c, x, y, 18, 18);
         }
-        if state.setup.config.second_computer.is_some() {
+        if free_for_all {
             c.text((x + 4, y + 1), "X", YELLOW, 1);
         }
-        c.text(
-            (x + 25, y),
-            art.label("GUI:FreeForAll", "Free For All"),
-            YELLOW,
-            40,
-        );
+        c.text((x + 25, y), free_for_all_label, YELLOW, 40);
         if state.keyboard_focus && state.setup.focus == Some(Field::FreeForAll) {
             c.rect((x + 25, y + 17), (80, 1), YELLOW);
         }
     }
+    let mode = if free_for_all {
+        free_for_all_label
+    } else {
+        art.label("GUI:Battle", "Battle")
+    };
     let title = state.maps.display_title(&state.map_name);
-    for (text, y) in [(art.label("GUI:Battle", "Battle"), 167), (title, 189)] {
+    for (text, y) in [(mode, 167), (title, 189)] {
         let text = super::draw::fit(c.face, text, 136);
         let width = c.face.width(&text);
         c.text((650 + (136 - width.min(136)) / 2, y), &text, YELLOW, 28);

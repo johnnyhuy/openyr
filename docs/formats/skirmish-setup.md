@@ -142,6 +142,10 @@ reload and restart.
 In Skirmish, choose a map with three distinct authored waypoint cells
 passable to tracked units. The Free For All checkbox opens the third
 participant row (#695, #752).
+The caption under the map preview follows the selected mode (#760).
+It uses the Free For All menu label while the third slot is active and
+returns to Battle when the mode is off. The selected map title stays in
+its own row.
 Name, country, color and start are editable by mouse and keyboard. Colors
 and explicit starting cells are reserved across all three slots. Enabling
 the mode clears teams. The mode and its start fields use the match terrain
