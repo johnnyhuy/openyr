@@ -1,0 +1,118 @@
+OpenYR Skirmish waypoint aliases (#754)
+Source commit 180b717b4407ef31a7796efba388b4ee99679840
+Baseline main 50a4a94fc1a7904e5b5a52292c330c25dea10f6b
+
+The authored EB1.MMX has Start 1 and Start 3 at (13, 14), and Start 2 at (23, 18).
+
+Baseline command exited with status 101 as expected.
+cargo test -p yr-app --bin openyr --locked skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all -- --nocapture
+assertion failed: !app.menu.setup.available(Field::Start(1), 3)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 327 filtered out; finished in 0.03s
+
+The same command passed after the fix.
+Two-player setup reserves cells across waypoint aliases and clears the later conflicting start on map change.
+The selected third participant started and reloaded with exact bytes. Defeating the first computer kept play active. Defeating the second won. The two-player save still loaded exactly.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 327 filtered out; finished in 0.28s
+
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+915 passed, 0 failed, 4 ignored
+
+cargo clippy --workspace --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.72s
+
+cargo fmt --all --check
+Passed.
+git diff --check HEAD^ HEAD
+Passed.
+
+python3 scripts/proof_build.py build --output .tmp/proof-build-waypoint-aliases
+    Finished `release` profile [optimized] target(s) in 3m 55s
+Receipt: /workspace/openyr-core-20261208-0626/.tmp/proof-build-waypoint-aliases/receipt.json
+
+python3 scripts/proof_build.py verify --receipt .tmp/proof-build-waypoint-aliases/receipt.json
+Verified: /workspace/openyr-core-20261208-0626/.tmp/proof-build-waypoint-aliases/program
+
+Verified baseline and fixed executable receipts
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "c2cca25205a68bc10396ec49bf9c323758d28fda",
+    "tree": "e28b725f62c57a557979cc017de0f7c7e0fdbf4b"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261208-0427/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261208-0427/.tmp/proof-build-ffa-starts/target-hk8ngj8v",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "f748fd1b13319965bd809c8ff695c2cd23edc00f89427806ab070e2d3e4637c0",
+  "bytes": 14703048
+}
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "180b717b4407ef31a7796efba388b4ee99679840",
+    "tree": "fe762603c8639e18fe8373d9435160f865447e76"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261208-0626/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261208-0626/.tmp/proof-build-waypoint-aliases/target-8zvcw0u1",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "44ea6034a94f49a5f55ed831cca0ac543b773739a4bf1531105d659a317a5141",
+  "bytes": 14700536
+}
+
+Same-session live Linux Xorg comparison
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+Escape X11 keycode 9
+Down X11 keycode 116
+Return X11 keycode 36
+Captured baseline selection and load recovery.
+xkill:  killing creator of resource 0x200002
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+Escape X11 keycode 9
+Down X11 keycode 116
+Return X11 keycode 36
+Down X11 keycode 116
+Return X11 keycode 36
+Started the authored two-player match xwininfo: Window id: 0x200002 "OpenYR: EB1.MMX | $10000 | tick 2 | AI groups 0 | 0 selected | Ongoing"
+xkill:  killing creator of resource 0x200002
+Start 3 changed from 23 enabled yellow pixels to 23 disabled gray pixels.
+Start 2 retained the same 25 enabled glyph pixels. The map preview matched byte for byte.
+Clicking the unavailable alias kept Auto. Keyboard selection assigned the remaining valid start.
+
+Retail data, physical macOS, Retina, audio output, and original-game runtime checks were skipped.
