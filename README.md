@@ -140,6 +140,10 @@ bypass the front menu. Keep saves outside Git because they contain retail-derive
 data. See [save compatibility](docs/formats/save.md), [menu behavior](docs/formats/menus.md)
 and [team controls](docs/control-groups.md).
 
+Add `--free-for-all` to an explicit launch to start one human and two computer
+opponents. The map needs at least three distinct passable starting positions.
+Saved free-for-all matches resume with `--load`.
+
 ## Development and proof
 
 ```sh

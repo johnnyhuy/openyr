@@ -764,14 +764,20 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Run two computer controllers in the free-for-all simulation (#695).
       Each owner pays for its own production and can target either rival.
       Authored tests cover rival elimination, deterministic save continuation
-      and exact single-opponent save compatibility. Three-player setup and
-      match completion remain open (`docs/formats/skirmish-setup.md`).
+      and exact single-opponent save compatibility
+      (`docs/formats/skirmish-setup.md`).
 
 - [x] Track the third free-for-all participant's exploration (#695, #694).
       Three independent viewpoints survive a simulation save and reload.
       Authored checks cover the third scout, neutral exclusion, source loss
       and exact version-5 compatibility (`docs/formats/radar.md`,
       `docs/formats/save.md`).
+
+- [x] Start a three-player free-for-all directly with `--free-for-all` (#695).
+      Distinct map starts, separate computer economies and app save reload
+      reach the normal match session. Eliminating the first opponent leaves
+      play active until the last opponent falls.
+- [ ] Select and start a three-player free-for-all from Skirmish (#695, #96).
 
 - [x] Track each skirmish participant's explored and currently visible cells
       (#694). Integer sight updates after simulation movement and combat.

@@ -177,7 +177,7 @@ pub struct Radar {
     providers: BTreeSet<String>,
     hidden: BTreeSet<String>,
     clock: Clock,
-    colors: [[u8; 3]; 3],
+    colors: [[u8; 3]; 4],
 }
 
 impl Radar {
@@ -205,12 +205,13 @@ impl Radar {
                 yr_render::house_color(&ini, "Americans"),
                 yr_render::house_color(&ini, "Russians"),
                 yr_render::house_color(&ini, ""),
+                yr_render::house_color(&ini, ""),
             ],
             clock: Clock::default(),
         }
     }
 
-    pub(crate) fn set_colors(&mut self, colors: [[u8; 3]; 3]) {
+    pub(crate) fn set_colors(&mut self, colors: [[u8; 3]; 4]) {
         self.colors = colors;
     }
 
@@ -282,11 +283,11 @@ impl Radar {
     }
 
     fn object_color(&self, owner: u8) -> [u8; 4] {
-        let rgb = self.colors[match owner {
-            yr_sim::OWNER_PLAYER => 0,
-            yr_sim::OWNER_ENEMY => 1,
-            _ => 2,
-        }];
+        let rgb = self
+            .colors
+            .get(usize::from(owner))
+            .copied()
+            .unwrap_or(self.colors[usize::from(yr_sim::OWNER_NEUTRAL)]);
         [rgb[0], rgb[1], rgb[2], 255]
     }
 

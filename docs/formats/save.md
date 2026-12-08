@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1, 2, 3 or 4 |
+| 8 | 4 | Match format version, 1 through 5 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -51,7 +51,12 @@ out-of-range values and conflicting choices fail before reconstruction.
 Names are bounded by 32 characters and 96 bytes, with no controls or blank-only
 values. See [front-menu.md](front-menu.md) for supported choices and limitations.
 
-Only non-default participant configuration uses version 4. Default and legacy
+Version 5 uses the same layout with a required `second_computer` participant
+and a simulation that has both computer controllers. The second computer uses
+owner 3. The app checks these owners before restoring. Both computers and the
+human must use independent teams, colours and starting cells.
+
+Non-default two-player configuration uses version 4. Default and legacy
 profiles retain their prior envelope versions and setup fingerprints. Menu
 loads report validated map/configuration before expensive reconstruction, so
 the loading screen uses the saved country's artwork and player labels.
