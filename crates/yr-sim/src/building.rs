@@ -7,7 +7,22 @@
 //! is on low power and production slows between the rules' min/max
 //! low-power speeds.
 
+use crate::production::{is_zero_u32, is_zero_u8, SlaveSpec};
 use crate::Fix;
+
+/// Live slave-miner clock. The roster comes from the rules; the counters
+/// are how many slaves are still regenerating and when the next one leaves.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SlaveMiner {
+    pub spec: SlaveSpec,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub reload_left: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub dead: u8,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub regen_left: u32,
+}
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +43,9 @@ pub struct Building {
     pub role: crate::Role,
     /// Later buildings may place against this one (`BaseNormal=`).
     pub base_normal: bool,
+    /// Slave gatherers maintained by this structure. Omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slaves: Option<SlaveMiner>,
 }
 
 impl Building {
@@ -74,6 +92,7 @@ mod tests {
             owner: 0,
             role: crate::Role::Combat,
             base_normal: true,
+            slaves: None,
         }
     }
 

@@ -1119,7 +1119,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       blocked center cell, health transfer, one consumption of a repeated
       order and the pack sound. A retail EB1 check keeps `PROC` on the
       mobile miner and reloads the packed match (`docs/formats/rules.md`).
-      Slave gathering and mind control stay open.
+      Mind control stays open.
+- [x] Let a deployed Yuri refinery gather with slaves (#686). Retail
+      `YAREFN` releases five `SLAV` on `SlaveReloadRate` ticks, each
+      carrying `Storage=4` bails, and replaces a loss after
+      `SlaveRegenRate`. They unload at that refinery. Packing or losing
+      the structure dismisses them. The mobile `SMIN` does not gather
+      until it deploys. Mind control stays open (`docs/formats/rules.md`).
 - [x] Use Yuri's authored pause plates and radar in Yuri matches (#734, #686).
       Fixture checks cover all three plate canvases and all 33 radar frames
       with their independent palettes (`docs/formats/menus.md`,
@@ -1157,7 +1163,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep long Skirmish name edits visible (#636, #96, #97). Measured suffix
       fitting keeps the last character in view. Native typing and backspace
       checks cover both player rows (`docs/formats/front-menu.md`).
-- [ ] Complete broader Skirmish modes, Yuri slave gathering, mind control,
+- [ ] Complete broader Skirmish modes, Yuri mind control,
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
       of #96.

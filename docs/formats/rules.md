@@ -194,8 +194,20 @@ sample `vslade2a`, for retail `YAREFN`). A ground unit already on that
 cell, or a structure that is not a yard or refinery, leaves the building
 in place. A repeated order consumes it once. Retail `YAREFN` packs into
 `SMIN` and can deploy again, and the mobile miner still satisfies `PROC`.
-Slave gathering, mind control, and original-game anchor observation remain
-open.
+
+Retail `YAREFN` and `SMIN` both name `Enslaves=SLAV`, `SlavesNumber=5`,
+`SlaveReloadRate=25` and `SlaveRegenRate=500`. `SLAV` is `Slaved=yes`
+with `Storage=4` and `HarvestRate=150`. A placed or deployed structure
+with those keys keeps up to five slaves. The first leaves on the placement
+tick and the rest follow one reload interval apart. Each slave carries
+four bails, spends the harvest interval on each one, and unloads at that
+structure's exterior ring rather than at another refinery. A lost slave
+waits the regen interval before it can be released again. Removing the
+structure, including packing it back into `SMIN`, dismisses its slaves
+without a death and drops any ore they were carrying. The mobile miner
+does not release slaves while it is still a vehicle. These intervals are
+the rules integers counted in sim ticks. The original frame clock, the
+slave dock cell and mind control are still open.
 
 A structure costs and builds like a unit (gradual payment, `BuildSpeed`
 time, low-power slowdown), one at a time, then waits at the head of its

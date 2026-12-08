@@ -232,6 +232,7 @@ fn ai_build_profiles_preserve_the_legacy_serialized_setup_shape() {
             adjacent: 1,
             base_normal: true,
             free_unit: Some((3, unit)),
+            slaves: None,
         };
         let mut sim = Sim::new(42);
         sim.set_ai(Some(ai::SkirmishAi::new(

@@ -73,6 +73,16 @@ impl crate::Product {
                     h.write_u64(u64::from(kind));
                     unit.hash(h);
                 }
+                if let Some(slaves) = b.slaves {
+                    h.write_u64(0x534C4156);
+                    h.write_u64(u64::from(slaves.kind));
+                    slaves.unit.hash(h);
+                    h.write_u64(u64::from(slaves.count));
+                    h.write_u64(u64::from(slaves.reload));
+                    h.write_u64(u64::from(slaves.regen));
+                    h.write_u64(u64::from(slaves.capacity));
+                    h.write_u64(u64::from(slaves.gather_ticks));
+                }
             }
         }
     }
@@ -150,6 +160,12 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             }
         }
         h.write_u64(u64::from(u.blocked));
+        if u.enslaver.is_some() || u.capacity != 0 || u.gather_ticks != 0 {
+            h.write_u64(0x534C4156);
+            h.write_u64(u.enslaver.map_or(0, u64::from));
+            h.write_u64(u64::from(u.capacity));
+            h.write_u64(u64::from(u.gather_ticks));
+        }
     }
     h.write_u64(sim.economies.len() as u64);
     for (&owner, e) in &sim.economies {
@@ -181,6 +197,18 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(b.owner));
         h.write_u64(b.role as u64);
         h.write_u64(u64::from(b.base_normal));
+        if let Some(slaves) = b.slaves {
+            h.write_u64(0x534C4156);
+            h.write_u64(u64::from(slaves.spec.kind));
+            h.write_u64(u64::from(slaves.spec.count));
+            h.write_u64(u64::from(slaves.spec.capacity));
+            h.write_u64(u64::from(slaves.spec.gather_ticks));
+            h.write_u64(u64::from(slaves.spec.reload));
+            h.write_u64(u64::from(slaves.spec.regen));
+            h.write_u64(u64::from(slaves.reload_left));
+            h.write_u64(u64::from(slaves.dead));
+            h.write_u64(u64::from(slaves.regen_left));
+        }
     }
     h.write_u64(sim.projectiles.len() as u64);
     for p in &sim.projectiles {

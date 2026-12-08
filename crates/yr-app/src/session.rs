@@ -156,7 +156,7 @@ impl Deployment {
             building_kind,
             vehicle: unit_spec(rules, vehicle),
             packs,
-            building: building_spec(building, w, h),
+            building: building_spec(rules, kinds, building, w, h),
         })
     }
 }
@@ -329,7 +329,53 @@ fn building_role(t: &yr_rules::TechnoType) -> Role {
     }
 }
 
-fn building_spec(t: &yr_rules::TechnoType, w: u8, h: u8) -> BuildingSpec {
+fn bounded_rate(value: i64) -> Option<u32> {
+    u32::try_from(value)
+        .ok()
+        .filter(|n| (1..=10_000).contains(n))
+}
+
+/// Rules roster for a structure that releases slaves. Hostile counts and
+/// rates are dropped instead of being copied into the sim.
+fn slave_roster(
+    rules: &Rules,
+    kinds: &mut Vec<String>,
+    building: &yr_rules::TechnoType,
+) -> Option<yr_sim::SlaveSpec> {
+    let slave_id = building.enslaves.as_deref()?;
+    let count = u8::try_from(building.slaves_number?)
+        .ok()
+        .filter(|n| (1..=16).contains(n))?;
+    let reload = bounded_rate(building.slave_reload_rate?)?;
+    let regen = bounded_rate(building.slave_regen_rate?)?;
+    let slave = rules.techno(slave_id)?;
+    if !slave.defined || slave.kind != TechnoKind::Infantry || slave.slaved != Some(true) {
+        return None;
+    }
+    let capacity = u8::try_from(slave.storage?)
+        .ok()
+        .filter(|n| (1..=yr_sim::HARVESTER_CAPACITY).contains(n))?;
+    let gather_ticks = bounded_rate(slave.harvest_rate?)?;
+    let mut unit = unit_spec(rules, slave);
+    unit.role = Role::Harvester;
+    Some(yr_sim::SlaveSpec {
+        kind: intern(kinds, &slave.id),
+        unit,
+        count,
+        reload,
+        regen,
+        capacity,
+        gather_ticks,
+    })
+}
+
+fn building_spec(
+    rules: &Rules,
+    kinds: &mut Vec<String>,
+    t: &yr_rules::TechnoType,
+    w: u8,
+    h: u8,
+) -> BuildingSpec {
     BuildingSpec {
         w: u16::from(w),
         h: u16::from(h),
@@ -340,6 +386,7 @@ fn building_spec(t: &yr_rules::TechnoType, w: u8, h: u8) -> BuildingSpec {
         adjacent: t.adjacent.unwrap_or(2).clamp(0, 255) as u8,
         base_normal: t.base_normal.unwrap_or(true),
         free_unit: None,
+        slaves: slave_roster(rules, kinds, t),
     }
 }
 
@@ -594,6 +641,7 @@ fn place_base(
                 taken_cells.push((x + ox, y + oy));
             }
         }
+        let building_id = *next_id;
         *next_id += 1;
         commands.push(Command::PlaceBuilding {
             kind: intern(ctx.kinds, &id),
@@ -607,6 +655,12 @@ fn place_base(
             owner,
             role,
         });
+        if let Some(slaves) = slave_roster(rules, ctx.kinds, t) {
+            commands.push(Command::ArmSlaves {
+                id: building_id,
+                slaves,
+            });
+        }
     }
 }
 
@@ -873,6 +927,7 @@ fn setup_profile(
                 adjacent: 0,
                 base_normal: true,
                 free_unit: None,
+                slaves: None,
             },
             health: obj.health,
             owner: NEUTRAL,
@@ -1171,6 +1226,9 @@ fn computer_controller(
         // Economy-lite supplies income; do not also grant free harvesters.
         if let Product::Building(spec) = &mut product {
             spec.free_unit = None;
+            if let Some(techno) = rules.techno(&b.id) {
+                spec.slaves = slave_roster(rules, kinds, techno);
+            }
         }
         choices.push(yr_sim::ai::AiBuild {
             factory: b.factory,
@@ -1284,7 +1342,7 @@ fn catalog_buildables(
             if let Some(free) = &t.free_unit {
                 free_units.push((out.len(), free.clone()));
             }
-            Product::Building(building_spec(t, w, h))
+            Product::Building(building_spec(rules, &mut Vec::new(), t, w, h))
         } else {
             Product::Unit(unit_spec(rules, t))
         };
@@ -1312,6 +1370,13 @@ fn catalog_buildables(
         let tag = intern(&mut kinds, &id);
         if let Product::Building(spec) = &mut out[slot].product {
             spec.free_unit = Some((tag, unit_spec(rules, t)));
+        }
+    }
+    for buildable in &mut out {
+        let id = buildable.id.clone();
+        let Some(t) = rules.techno(&id) else { continue };
+        if let Product::Building(spec) = &mut buildable.product {
+            spec.slaves = slave_roster(rules, &mut kinds, t);
         }
     }
     (out, kinds)
@@ -2010,6 +2075,7 @@ pub(crate) mod save_tests {
                 adjacent: 0,
                 base_normal: true,
                 free_unit: None,
+                slaves: None,
             };
             session.sim.step(&[if corrected {
                 Command::PlaceMapBuilding {

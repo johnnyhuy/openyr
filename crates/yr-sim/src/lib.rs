@@ -25,10 +25,11 @@ pub mod service;
 pub mod terrain;
 
 pub use building::Building;
+pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
 pub use exploration::CellKnowledge;
 pub use fix::Fix;
-pub use production::{BuildOrder, BuildingSpec, Factory, Product, UnitSpec};
+pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
 pub use terrain::TerrainGrid;
@@ -39,6 +40,8 @@ pub const LEPTONS_PER_CELL: i32 = 256;
 
 #[cfg(test)]
 mod map_health_tests;
+#[cfg(test)]
+mod slave_tests;
 
 /// Native scenario health policy shared by placed structures and units.
 fn initial_map_health(strength: i64, health: u16) -> (i64, i64) {
@@ -165,6 +168,12 @@ pub enum Command {
         vehicle_kind: u16,
         building_kind: u16,
         building: BuildingSpec,
+    },
+    /// Give an existing structure its `Enslaves=` roster. Ignored when the
+    /// building is missing, already has slaves, or the roster is out of range.
+    ArmSlaves {
+        id: u32,
+        slaves: SlaveSpec,
     },
     /// Pack a player-owned deployed structure back into its rules-defined vehicle.
     Undeploy {
@@ -379,6 +388,22 @@ pub struct Unit {
     harvest: Harvest,
     /// Consecutive ticks spent waiting on a cell another unit holds.
     blocked: u16,
+    /// Structure this slave returns ore to. Ordinary units omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enslaver: Option<u32>,
+    /// Bail capacity. Zero uses the shared harvester capacity.
+    #[serde(default, skip_serializing_if = "production::is_zero_u8")]
+    capacity: u8,
+    /// Ticks to gather one bail. Zero uses the shared harvest interval.
+    #[serde(default, skip_serializing_if = "production::is_zero_u32")]
+    gather_ticks: u32,
+}
+
+impl Unit {
+    /// Structure this slave hauls ore back to.
+    pub fn master(&self) -> Option<u32> {
+        self.enslaver
+    }
 }
 
 /// Immutable presentation provenance captured when the weapon fires.
@@ -442,6 +467,20 @@ pub struct Sim {
 struct Economy {
     credits: i64,
     production: Vec<BuildOrder>,
+}
+
+/// Exterior one-cell ring around a footprint. The building's own cells
+/// are not a stand.
+fn beside_footprint(origin: (u16, u16), size: (u16, u16), cell: (u16, u16)) -> bool {
+    let (x, y, cx, cy) = (
+        i32::from(origin.0),
+        i32::from(origin.1),
+        i32::from(cell.0),
+        i32::from(cell.1),
+    );
+    let (right, bottom) = (x + i32::from(size.0), y + i32::from(size.1));
+    let inside = cx >= x && cx < right && cy >= y && cy < bottom;
+    !inside && cx >= x - 1 && cx <= right && cy >= y - 1 && cy <= bottom
 }
 
 impl Sim {
@@ -533,6 +572,9 @@ impl Sim {
                         bails: 0,
                         harvest: Harvest::Idle,
                         blocked: 0,
+                        enslaver: None,
+                        capacity: 0,
+                        gather_ticks: 0,
                     });
                 }
                 Command::PlaceBuilding {
@@ -557,6 +599,7 @@ impl Sim {
                         adjacent: 0,
                         base_normal: true,
                         free_unit: None,
+                        slaves: None,
                     };
                     self.place_structure(kind, x, y, &spec, owner);
                 }
@@ -598,6 +641,7 @@ impl Sim {
                     vehicle_kind,
                     vehicle,
                 } => self.undeploy(id, building_kind, vehicle_kind, vehicle),
+                Command::ArmSlaves { id, slaves } => self.arm_slaves(id, slaves),
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
@@ -678,6 +722,7 @@ impl Sim {
         }
         self.production_phase();
         self.service_phase();
+        self.slave_phase();
         self.harvest_phase();
         // Idle armed units defend themselves: an idle combat unit (no
         // order of any kind) engages the nearest hostile in weapon range.
@@ -808,7 +853,7 @@ impl Sim {
         };
         let mut grid_dirty = false;
         for i in 0..self.units.len() {
-            if self.units[i].role != Role::Harvester {
+            if self.units[i].hp <= 0 || self.units[i].role != Role::Harvester {
                 continue;
             }
             let cell = (
@@ -829,7 +874,7 @@ impl Sim {
                         Some((ox, oy, _)) => {
                             self.units[i].harvest = Harvest::ToOre(ox, oy);
                             if (ox, oy) == cell {
-                                self.units[i].harvest = Harvest::Loading(HARVEST_TICKS);
+                                self.units[i].harvest = Harvest::Loading(self.gather_interval(i));
                                 self.units[i].target = None;
                                 self.units[i].path.clear();
                             } else {
@@ -842,7 +887,7 @@ impl Sim {
                         None => {
                             // No ore left: unload whatever we carry.
                             if self.units[i].bails > 0 {
-                                if let Some(rc) = self.refinery_cell(self.units[i].owner) {
+                                if let Some(rc) = self.dock_cell(i) {
                                     self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
                                 } else {
                                     self.units[i].harvest = Harvest::Idle;
@@ -864,21 +909,21 @@ impl Sim {
                             terrain::Overlay::Gem => BAIL_GEM,
                             _ => BAIL_ORE,
                         };
-                        if self.units[i].bails >= HARVESTER_CAPACITY {
-                            if let Some(rc) = self.refinery_cell(self.units[i].owner) {
+                        if self.units[i].bails >= self.carry_limit(i) {
+                            if let Some(rc) = self.dock_cell(i) {
                                 self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
                             } else {
                                 self.units[i].harvest = Harvest::Idle;
                             }
                         } else {
-                            self.units[i].harvest = Harvest::Loading(HARVEST_TICKS);
+                            self.units[i].harvest = Harvest::Loading(self.gather_interval(i));
                         }
                     } else {
                         self.units[i].harvest = Harvest::ToOre(u16::MAX, u16::MAX);
                     }
                 }
                 Harvest::ToRefinery(rx, ry) => {
-                    let Some(rcell) = self.refinery_cell(self.units[i].owner) else {
+                    let Some(rcell) = self.dock_cell(i) else {
                         self.units[i].target = None;
                         self.units[i].path.clear();
                         continue;
@@ -887,7 +932,7 @@ impl Sim {
                         self.units[i].harvest = Harvest::ToRefinery(rcell.0, rcell.1);
                         self.units[i].path.clear();
                     }
-                    if self.beside_refinery(self.units[i].owner, cell) {
+                    if self.at_dock(i, cell) {
                         self.units[i].harvest = Harvest::Unloading(UNLOAD_TICKS);
                         self.units[i].target = None;
                         self.units[i].path.clear();
@@ -901,7 +946,7 @@ impl Sim {
                 Harvest::Unloading(mut left) => {
                     // Losing the refinery or moving away retains the cargo.
                     // Resume the approach and restart unloading at a live host.
-                    if !self.beside_refinery(self.units[i].owner, cell) {
+                    if !self.at_dock(i, cell) {
                         self.units[i].harvest = Harvest::ToRefinery(u16::MAX, u16::MAX);
                         continue;
                     }
@@ -927,6 +972,162 @@ impl Sim {
         if grid_dirty {
             self.terrain = Some(grid);
         }
+    }
+
+    fn arm_slaves(&mut self, id: u32, slaves: SlaveSpec) {
+        if !slaves.sane() {
+            return;
+        }
+        let Some(building) = self.buildings.iter_mut().find(|b| b.id == id && b.hp > 0) else {
+            return;
+        };
+        if building.slaves.is_some() {
+            return;
+        }
+        building.slaves = Some(SlaveMiner {
+            spec: slaves,
+            reload_left: 0,
+            dead: 0,
+            regen_left: 0,
+        });
+    }
+
+    fn note_slave_death(&mut self, master: u32) {
+        let Some(state) = self
+            .buildings
+            .iter_mut()
+            .find(|b| b.id == master)
+            .and_then(|b| b.slaves.as_mut())
+        else {
+            return;
+        };
+        if state.dead >= state.spec.count {
+            return;
+        }
+        if state.dead == 0 {
+            state.regen_left = state.spec.regen;
+        }
+        state.dead += 1;
+    }
+
+    /// Release one slave at a time, replace losses after `SlaveRegenRate`,
+    /// and keep at most `SlavesNumber` in the field.
+    fn slave_phase(&mut self) {
+        let masters: Vec<u32> = self
+            .buildings
+            .iter()
+            .filter(|b| b.hp > 0 && b.slaves.is_some())
+            .map(|b| b.id)
+            .collect();
+        for id in masters {
+            self.advance_slaves(id);
+        }
+    }
+
+    fn advance_slaves(&mut self, id: u32) {
+        let Some(index) = self.buildings.iter().position(|b| b.id == id) else {
+            return;
+        };
+        let Some(state) = self.buildings[index].slaves.as_mut() else {
+            return;
+        };
+        if state.dead > 0 {
+            if state.regen_left > 0 {
+                state.regen_left -= 1;
+            }
+            if state.regen_left == 0 {
+                state.dead -= 1;
+                if state.dead > 0 {
+                    state.regen_left = state.spec.regen;
+                }
+            }
+        }
+        let spec = state.spec;
+        let dead = state.dead;
+        let reload_left = state.reload_left;
+        let alive = self
+            .units
+            .iter()
+            .filter(|u| u.hp > 0 && u.enslaver == Some(id))
+            .count();
+        let slots = usize::from(spec.count)
+            .saturating_sub(alive)
+            .saturating_sub(usize::from(dead));
+        if slots == 0 {
+            return;
+        }
+        if reload_left > 0 {
+            self.buildings[index].slaves.as_mut().unwrap().reload_left = reload_left - 1;
+            if reload_left > 1 {
+                return;
+            }
+        }
+        let building = &self.buildings[index];
+        let owner = building.owner;
+        let cell = building.cell;
+        let size = building.size;
+        let Some(exit) = self.exit_cell(spec.unit.loco, cell, size) else {
+            return;
+        };
+        let uid = self.spawn_owned(spec.kind, &spec.unit, exit, owner);
+        if let Some(unit) = self.units.iter_mut().find(|u| u.id == uid) {
+            unit.enslaver = Some(id);
+            unit.capacity = spec.capacity;
+            unit.gather_ticks = spec.gather_ticks;
+        }
+        if let Some(state) = self.buildings[index].slaves.as_mut() {
+            state.reload_left = spec.reload;
+        }
+    }
+
+    fn carry_limit(&self, index: usize) -> u8 {
+        let capacity = self.units[index].capacity;
+        if capacity == 0 {
+            HARVESTER_CAPACITY
+        } else {
+            capacity
+        }
+    }
+
+    fn gather_interval(&self, index: usize) -> u32 {
+        let ticks = self.units[index].gather_ticks;
+        if ticks == 0 {
+            HARVEST_TICKS
+        } else {
+            ticks
+        }
+    }
+
+    /// Where this gatherer unloads. Slaves use their own structure.
+    fn dock_cell(&self, index: usize) -> Option<(u16, u16)> {
+        let unit = &self.units[index];
+        if let Some(id) = unit.enslaver {
+            let building = self
+                .buildings
+                .iter()
+                .find(|b| b.id == id && b.owner == unit.owner && b.hp > 0)?;
+            let (cx, cy) = building.centre();
+            return Some((
+                cx.to_int_floor().max(0) as u16,
+                cy.to_int_floor().max(0) as u16,
+            ));
+        }
+        self.refinery_cell(unit.owner)
+    }
+
+    fn at_dock(&self, index: usize, cell: (u16, u16)) -> bool {
+        let unit = &self.units[index];
+        if let Some(id) = unit.enslaver {
+            let Some(building) = self
+                .buildings
+                .iter()
+                .find(|b| b.id == id && b.owner == unit.owner && b.hp > 0)
+            else {
+                return false;
+            };
+            return beside_footprint(building.cell, building.size, cell);
+        }
+        self.beside_refinery(unit.owner, cell)
     }
 
     /// Cell a harvester unloads at: a Refinery-role building's centre
@@ -966,15 +1167,7 @@ impl Sim {
         let Some(((x, y), (w, h))) = bounds else {
             return false;
         };
-        let (x, y, cx, cy) = (
-            i32::from(x),
-            i32::from(y),
-            i32::from(cell.0),
-            i32::from(cell.1),
-        );
-        let (right, bottom) = (x + i32::from(w), y + i32::from(h));
-        let inside = cx >= x && cx < right && cy >= y && cy < bottom;
-        !inside && cx >= x - 1 && cx <= right && cy >= y - 1 && cy <= bottom
+        beside_footprint((x, y), (w, h), cell)
     }
 
     /// Elapsed unloading ticks at this refinery, for presentation only.
@@ -988,16 +1181,20 @@ impl Sim {
             .buildings
             .iter()
             .find(|b| b.owner == host.owner && b.role == Role::Refinery)?;
-        if first.id != id {
-            return None;
-        }
         self.units.iter().find_map(|u| {
             let Harvest::Unloading(left) = u.harvest else {
                 return None;
             };
+            if u.owner != host.owner {
+                return None;
+            }
             let cell = (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16);
-            (u.owner == host.owner && self.beside_refinery(u.owner, cell))
-                .then_some(UNLOAD_TICKS.saturating_sub(left))
+            let docked = if u.enslaver == Some(id) {
+                beside_footprint(host.cell, host.size, cell)
+            } else {
+                u.enslaver.is_none() && first.id == id && self.beside_refinery(u.owner, cell)
+            };
+            docked.then_some(UNLOAD_TICKS.saturating_sub(left))
         })
     }
 
@@ -1251,6 +1448,15 @@ impl Sim {
                 self.events.push(Event::Died { id: b.id });
             }
         }
+        let lost_slaves: Vec<u32> = self
+            .units
+            .iter()
+            .filter(|u| u.hp <= 0)
+            .filter_map(|u| u.enslaver)
+            .collect();
+        for master in lost_slaves {
+            self.note_slave_death(master);
+        }
         let dead: Vec<u32> = self
             .units
             .iter()
@@ -1441,6 +1647,9 @@ impl Sim {
                 Harvest::Idle
             },
             blocked: 0,
+            enslaver: None,
+            capacity: 0,
+            gather_ticks: 0,
         });
         id
     }
@@ -1468,6 +1677,15 @@ impl Sim {
             owner,
             role: spec.role,
             base_normal: spec.base_normal,
+            slaves: spec
+                .slaves
+                .filter(|roster| roster.sane())
+                .map(|roster| crate::SlaveMiner {
+                    spec: roster,
+                    reload_left: 0,
+                    dead: 0,
+                    regen_left: 0,
+                }),
         });
         if let Some(g) = self.terrain.as_mut() {
             g.set_building(x, y, spec.w, spec.h, true);
@@ -2945,6 +3163,7 @@ mod tests {
             adjacent: 2,
             base_normal: true,
             free_unit: None,
+            slaves: None,
         }
     }
 
@@ -3282,6 +3501,7 @@ mod tests {
             adjacent: 2,
             base_normal: false,
             free_unit: None,
+            slaves: None,
         };
         for role in [
             Role::Combat,

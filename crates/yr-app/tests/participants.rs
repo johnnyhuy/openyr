@@ -596,6 +596,63 @@ fn yuri_slave_miner_deploys_into_its_refinery_and_reloads() {
 }
 
 #[test]
+fn yuri_refinery_releases_five_slaves_and_packs_them_away() {
+    let Some(dir) = install() else { return };
+    let mut config = MatchConfig::default();
+    config.players[0].country = Country::Yuri;
+    config.players[1].country = Country::America;
+    let mut session =
+        session::load_with_config(&dir, "EB1.MMX", 42, StartOptions::default(), config).unwrap();
+    session.sim.set_ai(None);
+    let slaves = |session: &session::Session| {
+        session
+            .sim
+            .units()
+            .iter()
+            .filter(|unit| {
+                unit.owner == OWNER_PLAYER && session.kinds[usize::from(unit.kind)] == "SLAV"
+            })
+            .count()
+    };
+    assert_eq!(slaves(&session), 1, "setup releases the first slave");
+    for _ in 0..100 {
+        session.step(&[]);
+    }
+    assert_eq!(slaves(&session), 5, "SlavesNumber=5 at SlaveReloadRate=25");
+    let miner = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER && session.kinds[usize::from(b.kind)] == "YAREFN")
+        .expect("starting YAREFN")
+        .id;
+    assert!(session.sim.units().iter().all(|unit| {
+        session.kinds[usize::from(unit.kind)] != "SLAV" || unit.master() == Some(miner)
+    }));
+    let path = std::env::temp_dir().join(format!("openyr-yuri-slaves-{}.oyr", std::process::id()));
+    snapshot::save(&session, &path).unwrap();
+    if let Some(proof) = std::env::var_os("OPENYR_SLAVE_PROOF") {
+        let proof = std::path::PathBuf::from(proof);
+        std::fs::create_dir_all(&proof).unwrap();
+        std::fs::copy(&path, proof.join("yuri-slaves.oyr")).unwrap();
+    }
+    let loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(slaves(&loaded), 5);
+    assert_eq!(
+        snapshot::encode(&loaded).unwrap(),
+        snapshot::encode(&session).unwrap()
+    );
+    session.step(&[Command::Destroy { id: miner }]);
+    assert_eq!(
+        slaves(&session),
+        0,
+        "packing or losing the refinery takes the slaves"
+    );
+    println!("YAREFN released 5 SLAV, reloaded them, then dismissed them with the refinery");
+}
+
+#[test]
 fn yuri_refinery_packs_back_into_the_slave_miner_and_reloads() {
     let Some(dir) = install() else { return };
     let mut config = MatchConfig::default();
