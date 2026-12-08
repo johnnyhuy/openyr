@@ -82,7 +82,6 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
         seed: 42,
         options,
         config: Default::default(),
-        reuse_front_preview: false,
         back: Page::Load,
         status: LoadStatus {
             battle: true,
@@ -148,10 +147,10 @@ fn menu_worker_cancels_simulation_terrain_before_rendering() {
             seed: 42,
             options,
             config: Default::default(),
-            reuse_front_preview: !saved,
             back: Page::Skirmish,
             status: LoadStatus {
                 battle: true,
+                reuse_front_preview: !saved,
                 ..Default::default()
             },
         };
@@ -218,10 +217,10 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
             ..Default::default()
         },
         config: Default::default(),
-        reuse_front_preview: true,
         back: Page::Skirmish,
         status: LoadStatus {
             battle: true,
+            reuse_front_preview: true,
             ..Default::default()
         },
     };
@@ -290,7 +289,6 @@ fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
                 ..Default::default()
             },
             config: Default::default(),
-            reuse_front_preview: false,
             back: if battle {
                 Page::Skirmish
             } else {
@@ -376,7 +374,12 @@ fn fresh_skirmish_start_reuses_the_accepted_preview() {
         loop {
             match job.progress.recv_timeout(Duration::from_secs(10)) {
                 Ok(LoadProgress::Preview(_)) => previews += 1,
-                Ok(LoadProgress::Status(_)) => {}
+                Ok(LoadProgress::Status(status)) => {
+                    assert_eq!(
+                        status.reuse_front_preview,
+                        app.menu.loading.reuse_front_preview
+                    );
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(error) => panic!("fixture loader did not complete: {error}"),
             }
@@ -405,6 +408,7 @@ fn fresh_skirmish_start_reuses_the_accepted_preview() {
     app.start_menu_load(None);
     assert_eq!(app.menu.page, Page::Loading);
     assert_eq!(app.menu.loading.map_name, map);
+    assert!(app.menu.loading.reuse_front_preview);
     assert_eq!(app.front_preview.as_ref().unwrap().rgba, accepted_pixels);
     assert_eq!(
         finish(&mut app),
@@ -420,6 +424,7 @@ fn fresh_skirmish_start_reuses_the_accepted_preview() {
 
     app.open_menu(Page::Pause);
     app.start_menu_load(None);
+    assert!(!app.menu.loading.reuse_front_preview);
     assert_eq!(finish(&mut app), 1, "restart needs a map preview");
     assert_eq!(
         yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
@@ -428,6 +433,7 @@ fn fresh_skirmish_start_reuses_the_accepted_preview() {
 
     app.open_menu(Page::Pause);
     app.start_menu_load(Some(save));
+    assert!(!app.menu.loading.reuse_front_preview);
     assert_eq!(finish(&mut app), 1, "saved load needs a map preview");
     assert_eq!(
         yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),

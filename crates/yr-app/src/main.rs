@@ -862,14 +862,16 @@ impl App {
     }
 
     fn compose_at(&self, frame: &mut [u8], fw: u32, fh: u32, now: Instant) {
-        if self.menu.page == yr_app::menu::Page::Loading && self.menu.loading.battle {
+        let loading = &self.menu.loading;
+        if self.menu.page == yr_app::menu::Page::Loading && loading.battle {
             let preview = self.loading_preview.as_deref().or_else(|| {
-                self.menu
-                    .loading
-                    .map_name
-                    .eq_ignore_ascii_case(&self.map_name)
-                    .then_some(self.front_preview.as_ref())
-                    .flatten()
+                if loading.reuse_front_preview
+                    && loading.map_name.eq_ignore_ascii_case(&self.map_name)
+                {
+                    self.front_preview.as_ref()
+                } else {
+                    None
+                }
             });
             yr_app::loading::draw(
                 frame,

@@ -71,6 +71,7 @@ pub struct LoadStatus {
     pub stage: LoadStage,
     pub map_name: String,
     pub battle: bool,
+    pub reuse_front_preview: bool,
     pub config: crate::match_config::MatchConfig,
 }
 

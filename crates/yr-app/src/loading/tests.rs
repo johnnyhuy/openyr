@@ -11,7 +11,7 @@ fn state() -> State {
             map_name: "EB1.MMX".into(),
             battle: true,
             stage: LoadStage::Terrain,
-            config: Default::default(),
+            ..Default::default()
         },
         ..Default::default()
     }
