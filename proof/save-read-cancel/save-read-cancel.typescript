@@ -1,0 +1,20 @@
+Script started on 2026-12-08 14:30:00+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked menu_worker_cancels_a_saved_match_during_the_file_read -- --nocapture" <not executed on terminal>]
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261208-1426/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.82s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-552134-0/read.oyrsave at tick 1, hash d83846810bd61e6d, Ongoing
+Cancelled the 5636561-byte save read before loading metadata. Retry restored identical bytes.
+test menu_flow::loading::render_cancel_tests::menu_worker_cancels_a_saved_match_during_the_file_read ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 330 filtered out; finished in 0.85s
+
+
+Script done on 2026-12-08 14:30:07+00:00 [COMMAND_EXIT_CODE="0"]

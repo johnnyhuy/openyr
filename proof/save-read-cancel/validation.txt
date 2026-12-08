@@ -1,0 +1,98 @@
+OpenYR saved-match read cancellation (#762)
+Source commit a93e19fec8c6510d1c2c1caa6d79989c6b9f43db
+Baseline main f093fed0cf860fd168194e9e4cd64afd0b7481c8
+
+The authored baseline regression exited 101 as expected.
+cargo test -p yr-app --bin openyr --locked menu_worker_cancels_a_saved_match_during_the_file_read -- --nocapture
+the worker published save metadata before observing Cancel
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 330 filtered out; finished in 0.60s
+
+The same command passed after the fix.
+Cancelled the 5636561-byte save read before loading metadata. Retry restored identical bytes.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 330 filtered out; finished in 0.85s
+
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+919 passed, 0 failed, 4 ignored
+
+cargo clippy --workspace --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.21s
+
+cargo fmt --all --check
+Passed.
+git diff --check HEAD^ HEAD
+Passed.
+
+python3 scripts/proof_build.py build --output .tmp/proof-build-save-read-cancel
+    Finished `release` profile [optimized] target(s) in 4m 27s
+Receipt: /workspace/openyr-core-20261208-1426/.tmp/proof-build-save-read-cancel/receipt.json
+
+python3 scripts/proof_build.py verify --receipt .tmp/proof-build-save-read-cancel/receipt.json
+Verified: /workspace/openyr-core-20261208-1426/.tmp/proof-build-save-read-cancel/program
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "a93e19fec8c6510d1c2c1caa6d79989c6b9f43db",
+    "tree": "4900f7f50bc4a612f8bb1d4d8e7ecc159c75d2bf"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261208-1426/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261208-1426/.tmp/proof-build-save-read-cancel/target-us8hsh34",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "25711f672286f0e5e62c598fd9c77ba59d9bbc64704207efce1e4828922af8b3",
+  "bytes": 14705920
+}
+
+Same-session live Linux Xorg F9, Cancel, and retry on an authored map
+Verified: /workspace/openyr-core-20261208-1426/.tmp/proof-build-save-read-cancel/program
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar YAPOWR has no usable CSF value for <no UIName>; using YAPOWR
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar YAPOWR has no usable CSF value for <no UIName>; using YAPOWR
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: headless tick 1, hash 8d5a9f0b87bd2e46, Ongoing
+OpenYR: saved /workspace/openyr-core-20261208-1426/.tmp/live-save.oyrsave at tick 1, hash 8d5a9f0b87bd2e46, Ongoing
+Authored live save contains 3121380 bytes.
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+F9 X11 keycode 75
+Return X11 keycode 36
+Escape X11 keycode 9
+Escape resumed the active match xwininfo: Window id: 0x200002 "OpenYR: EB1.MMX | $10000 | tick 19 | AI groups 0 | 0 selected | Ongoing"
+F9 X11 keycode 75
+Return X11 keycode 36
+The second F9 returned to a running match xwininfo: Window id: 0x200002 "OpenYR: EB1.MMX | $10000 | tick 36 | AI groups 0 | 0 selected | Ongoing"
+/workspace/openyr-core-20261208-1426/.tmp/live-save.oyrsave: OK
+OpenYR: loaded /workspace/openyr-core-20261208-1426/.tmp/live-save.oyrsave at tick 1, hash 8d5a9f0b87bd2e46, Ongoing
+OpenYR: loaded /workspace/openyr-core-20261208-1426/.tmp/live-save.oyrsave at tick 1, hash 8d5a9f0b87bd2e46, Ongoing
+OpenYR: loaded /workspace/openyr-core-20261208-1426/.tmp/live-save.oyrsave at tick 1, hash 8d5a9f0b87bd2e46, Ongoing
+xkill:  killing creator of resource 0x200002
+be936f9cb5c832feb81862f0565e7d5c30e8b2bfb5bf8bbee29ef83ffa44d870  /workspace/openyr-core-20261208-1426/.tmp/live-save.oyrsave
+
+The live captures show navigation and match resumption. The worker regression verifies cancellation during the read.
+
+Retail data, physical macOS, Retina, audio playback, and original-game runtime checks were skipped.
