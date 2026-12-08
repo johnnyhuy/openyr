@@ -57,6 +57,96 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn menu_worker_cancels_external_map_reads_before_finishing_the_file() {
+    let fixture = install();
+    let external = Scratch::new();
+    let path = external.0.join("external.map");
+    let mut bytes = b"; Authored padding for the external map read\n".repeat(6000);
+    bytes.extend(std::fs::read(fixture.0.join("FIXTURE.MAP")).unwrap());
+    assert!(bytes.len() > 3 * 64 * 1024);
+    std::fs::write(&path, &bytes).unwrap();
+
+    for (stage, stop_after) in [
+        (LoadStage::Preview, 4),
+        (LoadStage::Session, 2),
+        (LoadStage::Terrain, 4),
+    ] {
+        let battle = stage != LoadStage::Preview;
+        let request = LoadRequest {
+            kind: if battle {
+                LoadKind::Match(None)
+            } else {
+                LoadKind::Preview
+            },
+            directory: fixture.0.to_str().unwrap().into(),
+            map: path.to_str().unwrap().into(),
+            scale: 1,
+            seed: 42,
+            options: yr_app::session::StartOptions {
+                units: Some(0),
+                ..Default::default()
+            },
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let started = Cell::new(false);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                if matches!(progress, LoadProgress::Status(status) if status.stage == stage) {
+                    started.set(true);
+                }
+            }
+            if started.get() {
+                checks.set(checks.get() + 1);
+            }
+            checks.get() >= stop_after
+        };
+        let error = request.prepare(&tx, &stop).err().expect("worker cancelled");
+        assert!(
+            error.ends_with(": Map reading cancelled"),
+            "{stage:?}: {error}"
+        );
+        assert_eq!(checks.get(), stop_after);
+        println!(
+            "{stage:?} stopped during the read of an authored {}-byte external map.",
+            bytes.len()
+        );
+    }
+
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let directory = fixture.0.to_str().unwrap();
+    let map = path.to_str().unwrap();
+    // The worker normalizes sprite-bank cancellation to "Loading cancelled".
+    // Check its source directly to distinguish an interrupted read from later art checks.
+    let checks = Cell::new(0);
+    let stop = || {
+        checks.set(checks.get() + 1);
+        checks.get() >= 4
+    };
+    let error = yr_render::sprites::SpriteBank::open_with_cancel(directory, map, &stop)
+        .err()
+        .expect("sprite bank cancelled");
+    assert!(error.ends_with(": Map reading cancelled"), "{error}");
+    println!("Artwork stopped during the read of the same external map.");
+    yr_render::sprites::SpriteBank::open(directory, map).unwrap();
+
+    let preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    let expected = yr_app::frontend::load_preview(directory, "FIXTURE.MAP", 1).unwrap();
+    assert_eq!(preview.rgba, expected.rgba);
+    let restored = yr_app::session::load(directory, map, 42).unwrap();
+    let expected = yr_app::session::load(directory, "FIXTURE.MAP", 42).unwrap();
+    assert_eq!(restored.sim.state_hash(), expected.sim.state_hash());
+    println!("Retry rendered the same preview pixels and built the same simulation as the installed fixture.");
+}
+
+#[test]
 fn menu_worker_cancels_a_saved_match_during_the_file_read() {
     let fixture = install();
     let map = "FIXTURE.MAP";

@@ -336,7 +336,7 @@ impl SpriteBank {
         check_render_cancel(cancelled)?;
         let mut vfs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
         check_render_cancel(cancelled)?;
-        let raw = vfs.read_map(map_name)?;
+        let raw = vfs.read_map_with_cancel(map_name, cancelled)?;
         let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
         check_render_cancel(cancelled)?;
         let theater = Theater::from_map_name(&map.theater)
