@@ -200,19 +200,21 @@ impl LoadRequest {
             LoadKind::Match(path) => {
                 report(LoadStage::Session, &self.status.map_name, &self.config)?;
                 let (session, map_name) = match &path {
-                    Some(path) => yr_app::snapshot::load_from_menu_with_metadata(
+                    Some(path) => yr_app::snapshot::load_from_menu_with_cancel(
                         &self.directory,
                         &self.map,
                         path,
                         |map, config| report(LoadStage::Session, map, config),
+                        cancelled,
                     )?,
                     None => (
-                        yr_app::session::load_with_config(
+                        yr_app::session::load_with_config_and_cancel(
                             &self.directory,
                             &self.map,
                             self.seed,
                             self.options,
                             self.config.clone(),
+                            cancelled,
                         )?,
                         self.map,
                     ),

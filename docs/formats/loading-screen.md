@@ -90,9 +90,11 @@ A queued battle retry displays "Finishing the cancelled load..." until the
 previous worker stops (#630). The replacement worker restores the localized
 Loading label in the same position. Generated previews and match backgrounds
 check Cancel while loading tile templates, painting the raster and resampling
-it (#718). The renderer drops partial output and releases the worker slot.
-Asset reads, individual decodes and match reconstruction may still finish
-their current step before checking Cancel.
+it (#718). Fresh starts, restarts and saved-match reconstruction also
+check Cancel between tile and overlay batches while building the simulation
+terrain (#756). The worker drops partial output and releases the slot for
+the next request. Asset reads, individual decodes and other setup steps
+may still finish their current operation before checking Cancel.
 Restart captures its Won, Lost or Abort dialog as the return page (#557).
 Cancel returns there immediately, and a failed restart returns there after
 the player dismisses its diagnostic.

@@ -933,7 +933,7 @@ pub fn build_terrain(
     build_terrain_with_cancel(fs, map, overlay_types, theater, &|| false)
 }
 
-/// Build gameplay terrain while allowing a pending map preview to be cancelled.
+/// Build gameplay terrain with cancellation checks between tile and overlay batches.
 pub fn build_terrain_with_cancel(
     fs: &mut yr_assets::AssetFs,
     map: &MapFile,

@@ -1248,6 +1248,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.
+- [x] Cancel simulation terrain preparation during menu loads (#756, #96, #97).
+      Fresh and saved worker requests stop during tile or overlay batches
+      before preparing the battlefield raster. Retries reproduce the same
+      match and save bytes (`docs/formats/loading-screen.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

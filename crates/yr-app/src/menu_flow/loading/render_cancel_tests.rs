@@ -57,6 +57,75 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn menu_worker_cancels_simulation_terrain_before_rendering() {
+    let fixture = install();
+    let map = "FIXTURE.MAP";
+    let directory = fixture.0.to_str().unwrap();
+    let checkpoint = fixture.0.join("terrain.oyrsave");
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let expected = yr_app::snapshot::encode(&expected).unwrap();
+    std::fs::write(&checkpoint, &expected).unwrap();
+
+    for saved in [false, true] {
+        let request = || LoadRequest {
+            kind: LoadKind::Match(saved.then(|| checkpoint.clone())),
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            reuse_front_preview: !saved,
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle: true,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let sessions = Cell::new(0);
+        let checks = Cell::new(0);
+        let advanced = Cell::new(false);
+        let stop = || {
+            for progress in rx.try_iter() {
+                if matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Session)
+                {
+                    sessions.set(sessions.get() + 1);
+                    checks.set(0);
+                } else {
+                    advanced.set(true);
+                }
+            }
+            if sessions.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            checks.get() >= 2
+        };
+        let error = request().prepare(&tx, &stop).err().unwrap();
+        let label = if saved {
+            "saved restore"
+        } else {
+            "fresh start"
+        };
+        assert!(!advanced.get(), "{label} entered background preparation");
+        assert_eq!(error, "Map rendering cancelled");
+        assert_eq!(checks.get(), 2);
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), expected);
+
+        let (tx, _rx) = mpsc::channel();
+        let Prepared::Match { session, .. } = request().prepare(&tx, &|| false).unwrap() else {
+            panic!("retry did not return a match");
+        };
+        assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected);
+        println!("{label} cancelled during simulation terrain construction. Retry produced identical match bytes.");
+    }
+}
+
+#[test]
 fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
     let fixture = install();
     let checkpoint = fixture.0.join("match.oyrsave");

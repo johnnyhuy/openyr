@@ -623,6 +623,18 @@ pub fn load_with_config(
     options: StartOptions,
     config: MatchConfig,
 ) -> Result<Session, String> {
+    load_with_config_and_cancel(gamedir, map_name, seed, options, config, &|| false)
+}
+
+/// Reconstruct a match while allowing gameplay terrain preparation to stop.
+pub fn load_with_config_and_cancel(
+    gamedir: &str,
+    map_name: &str,
+    seed: u64,
+    options: StartOptions,
+    config: MatchConfig,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Session, String> {
     options.validate()?;
     config.validate()?;
     if !options.shared_forces && config != MatchConfig::default() {
@@ -647,9 +659,12 @@ pub fn load_with_config(
         &map,
         &rules,
         &overlay_types,
-        seed,
-        options.shared_forces,
-        &config,
+        MatchSetup {
+            seed,
+            shared_forces: options.shared_forces,
+            config: &config,
+        },
+        cancelled,
     )?;
     session.start_options = options;
     if crate::snapshot::valid_map_reference(map_name) && fs.read(map_name).is_some() {
@@ -671,9 +686,12 @@ pub fn setup(
         map,
         rules,
         overlay_types,
-        seed,
-        true,
-        &MatchConfig::default(),
+        MatchSetup {
+            seed,
+            shared_forces: true,
+            config: &MatchConfig::default(),
+        },
+        &|| false,
     )
 }
 
@@ -754,14 +772,23 @@ fn match_starts(
     Ok([Some(player_at), enemy_at, None])
 }
 
+struct MatchSetup<'a> {
+    seed: u64,
+    shared_forces: bool,
+    config: &'a MatchConfig,
+}
+
 fn setup_profile(
     fs: &mut AssetFs,
     map: &MapFile,
     rules: &Rules,
     overlay_types: &[String],
-    seed: u64,
-    shared_forces: bool,
-    config: &MatchConfig,
+    MatchSetup {
+        seed,
+        shared_forces,
+        config,
+    }: MatchSetup<'_>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
     let theater = Theater::from_map_name(&map.theater).ok_or("unknown theater")?;
     fs.set_theater(theater);
@@ -769,7 +796,7 @@ fn setup_profile(
     for (_, player) in config.participants() {
         validate_country_setup(fs, rules, theater, player.country)?;
     }
-    let grid = yr_render::build_terrain(fs, map, overlay_types, theater)?;
+    let grid = yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
     let starts = match_starts(config, map, &grid)?;
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();

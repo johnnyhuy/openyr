@@ -252,7 +252,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
 
 pub fn load(gamedir: &str, map_name: &str, path: &Path) -> Result<Session, String> {
     let bytes = read(path)?;
-    load_bytes(gamedir, map_name, path, &bytes)
+    load_bytes(gamedir, map_name, path, &bytes, &|| false)
 }
 
 /// Menu loads follow a saved install-relative map; legacy saves use the
@@ -272,6 +272,17 @@ pub fn load_from_menu_with_metadata(
     path: &Path,
     metadata: impl FnOnce(&str, &MatchConfig) -> Result<(), String>,
 ) -> Result<(Session, String), String> {
+    load_from_menu_with_cancel(gamedir, fallback_map, path, metadata, &|| false)
+}
+
+/// Load a saved match and allow the menu worker to stop during terrain setup.
+pub fn load_from_menu_with_cancel(
+    gamedir: &str,
+    fallback_map: &str,
+    path: &Path,
+    metadata: impl FnOnce(&str, &MatchConfig) -> Result<(), String>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(Session, String), String> {
     let bytes = read(path)?;
     let h = header(&bytes)?;
     let map_name = h.map.unwrap_or(fallback_map).to_owned();
@@ -284,14 +295,21 @@ pub fn load_from_menu_with_metadata(
         }
     }
     metadata(&map_name, &h.config)?;
-    let session = load_bytes(gamedir, &map_name, path, &bytes)?;
+    let session = load_bytes(gamedir, &map_name, path, &bytes, cancelled)?;
     Ok((session, map_name))
 }
 
-fn load_bytes(gamedir: &str, map_name: &str, path: &Path, bytes: &[u8]) -> Result<Session, String> {
+fn load_bytes(
+    gamedir: &str,
+    map_name: &str,
+    path: &Path,
+    bytes: &[u8],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Session, String> {
     let h = header(bytes)?;
-    let mut session =
-        crate::session::load_with_config(gamedir, map_name, h.seed, h.options, h.config.clone())?;
+    let mut session = crate::session::load_with_config_and_cancel(
+        gamedir, map_name, h.seed, h.options, h.config, cancelled,
+    )?;
     restore(&mut session, bytes)?;
     println!(
         "OpenYR: loaded {} at tick {}, hash {:016x}, {:?}",
