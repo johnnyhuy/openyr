@@ -1,0 +1,189 @@
+Script started on 2026-12-08 20:32:29+00:00 [COMMAND="cargo test -p yr-sim --locked save::tests -- --nocapture && cargo test -p yr-app --bin openyr --locked menu_flow::loading -- --nocapture" <not executed on terminal>]
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261208-2024/crates/yr-sim)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.18s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-sim/b133d9b243ed7660/out/yr_sim-b133d9b243ed7660)
+
+running 4 tests
+test save::tests::snapshot_does_not_advance_tick_rng_or_drain_events ... ok
+test save::tests::hostile_headers_and_grid_shapes_fail_before_use ... ok
+test save::tests::private_motion_combat_and_harvest_state_survives_a_snapshot ... ok
+Cancelled while decoding an authored 1409259-byte snapshot. Retry preserved the hash and every byte.
+test save::tests::snapshot_decode_can_stop_between_input_chunks_and_retry_exactly ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out; finished in 0.51s
+
+     Running tests/decimal_arithmetic.rs (/workspace/openyr-target/debug/build/yr-sim/a904b94050329af0/out/decimal_arithmetic-a904b94050329af0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/projectile_damage.rs (/workspace/openyr-target/debug/build/yr-sim/a7eac59c055e7c94/out/projectile_damage-a7eac59c055e7c94)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/retail.rs (/workspace/openyr-target/debug/build/yr-sim/700ebb2a78f644db/out/retail-700ebb2a78f644db)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/weapon_range.rs (/workspace/openyr-target/debug/build/yr-sim/3259e59ba1a1e533/out/weapon_range-3259e59ba1a1e533)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/weapon_stats.rs (/workspace/openyr-target/debug/build/yr-sim/c08353f6f5f37c32/out/weapon_stats-c08353f6f5f37c32)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261208-2024/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261208-2024/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261208-2024/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.69s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 12 tests
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: cursor art unavailable; keeping the system pointer
+Duplicate and missing waypoint cells do not enable Free For All.
+OpenYR: saved /tmp/openyr-menu-flow-592205-2/match.oyrsave at tick 1, hash 49f972173e1cccea, Ongoing
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-592205-2/match.oyrsave at tick 1, hash 49f972173e1cccea, Ongoing
+Two-player setup reserves cells across waypoint aliases and clears the later conflicting start on map change.
+OpenYR: cursor art unavailable; keeping the system pointer
+Fresh Start reused the accepted 210x180 preview. Restart and saved load each published one preview. The restored session bytes match.
+test menu_flow::loading::render_cancel_tests::fresh_skirmish_start_reuses_the_accepted_preview ... ok
+Preview stopped during the read of an authored 270328-byte external map.
+Session stopped during the read of an authored 270328-byte external map.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+Terrain stopped during the read of an authored 270328-byte external map.
+Artwork stopped during the read of the same external map.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+Retry rendered the same preview pixels and built the same simulation as the installed fixture.
+test menu_flow::loading::render_cancel_tests::menu_worker_cancels_external_map_reads_before_finishing_the_file ... ok
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+generated preview stopped after 128 render checks. Retry returned 210x180.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+Artwork cancelled during sprite-bank preparation. Retry returned a complete bank and identical match bytes.
+test menu_flow::loading::render_cancel_tests::menu_worker_cancels_artwork_during_sprite_bank_preparation ... ok
+Both computers paid for production from separate accounts.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-592205-3/three.oyrsave at tick 32, hash a60fc74060fa76e2, Ongoing
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: saved /tmp/openyr-menu-flow-592205-6/match.oyrsave at tick 1, hash 49f972173e1cccea, Ongoing
+fresh match background stopped after 128 render checks. Retry returned 210x180.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-592205-6/match.oyrsave at tick 1, hash 49f972173e1cccea, Ongoing
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-592205-6/match.oyrsave at tick 1, hash 49f972173e1cccea, Ongoing
+OpenYR: loaded /tmp/openyr-menu-flow-592205-3/two.oyrsave at tick 1, hash ef0de25b97651d7f, Ongoing
+fresh start cancelled during simulation terrain construction. Retry produced identical match bytes.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+saved match background stopped after 128 render checks. Retry returned 210x180.
+test menu_flow::loading::render_cancel_tests::menu_worker_cancels_generated_preview_and_match_rasters_during_rendering ... ok
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-592205-7/terrain.oyrsave at tick 1, hash 49f972173e1cccea, Ongoing
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+saved restore cancelled during simulation terrain construction. Retry produced identical match bytes.
+test menu_flow::loading::render_cancel_tests::menu_worker_cancels_simulation_terrain_before_rendering ... ok
+The selected third participant started and reloaded with exact bytes. Defeating the first computer kept play active. Defeating the second won. The two-player save still loaded exactly.
+test menu_flow::loading::free_for_all_tests::skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all ... ok
+test menu_flow::loading::tests::cancelling_a_queued_retry_drops_it_and_ignores_stale_progress ... ok
+test menu_flow::loading::tests::retry_keeps_its_map_options_and_recovery_route_until_worker_finishes ... ok
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+fresh retry at 640x480: waiting and preparation look different: true
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+saved retry at 640x480: waiting and preparation look different: true
+OpenYR: loaded /tmp/openyr-menu-flow-592205-8/decode.oyrsave at tick 1, hash e3d5cf250f2d8232, Ongoing
+Saved-match decode cancelled after reconstruction. Retry restored the exact original envelope and simulation bytes.
+test menu_flow::loading::render_cancel_tests::saved_match_load_passes_cancellation_into_snapshot_decoding ... ok
+fresh retry at 800x600: waiting and preparation look different: true
+saved retry at 800x600: waiting and preparation look different: true
+fresh retry at 1280x800: waiting and preparation look different: true
+saved retry at 1280x800: waiting and preparation look different: true
+test menu_flow::loading::tests::battle_retries_show_waiting_until_the_cancelled_worker_finishes ... ok
+OpenYR: loaded /tmp/openyr-menu-flow-592205-0/read.oyrsave at tick 1, hash d83846810bd61e6d, Ongoing
+test menu_flow::loading::tests::saved_map_preview_replaces_the_old_thumbnail_only_for_the_active_load ... ok
+Cancelled the 5636561-byte save read before loading metadata. Retry restored identical bytes.
+test menu_flow::loading::render_cancel_tests::menu_worker_cancels_a_saved_match_during_the_file_read ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 321 filtered out; finished in 1.70s
+
+
+Script done on 2026-12-08 20:32:42+00:00 [COMMAND_EXIT_CODE="0"]
