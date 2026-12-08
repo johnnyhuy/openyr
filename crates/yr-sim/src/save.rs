@@ -2,12 +2,14 @@
 
 use crate::{BuildOrder, Product, Sim, UnitSpec, WeaponSpec};
 use std::fmt;
+use std::io::{self, Read};
 
 const MAGIC: &[u8; 8] = b"OYRSIM\0\0";
 pub const VERSION: u32 = 6;
 const VERSION_WITH_TWO_VIEWPOINTS: u32 = 5;
 const VERSION_WITHOUT_EXPLORATION: u32 = 4;
 pub const MAX_SAVE_BYTES: usize = 64 * 1024 * 1024;
+const DECODE_CHUNK_BYTES: usize = 64 * 1024;
 const MAX_STAT: i64 = i32::MAX as i64;
 const MAX_COORD: i32 = 1 << 24;
 const MAX_VERSE_UNITS: i64 = 1_000_000_000;
@@ -30,6 +32,39 @@ pub(crate) fn require(ok: bool, message: &str) -> Result<(), SaveError> {
         Ok(())
     } else {
         Err(SaveError(format!("invalid save: {message}")))
+    }
+}
+
+fn invalid_save_json(error: serde_json::Error) -> SaveError {
+    SaveError(format!("invalid save JSON: {error}"))
+}
+
+fn loading_cancelled() -> SaveError {
+    SaveError("Loading cancelled".into())
+}
+
+struct SnapshotInput<'a> {
+    remaining: &'a [u8],
+    until_check: usize,
+    cancelled: &'a dyn Fn() -> bool,
+}
+
+impl Read for SnapshotInput<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.remaining.is_empty() || buffer.is_empty() {
+            return Ok(0);
+        }
+        if self.until_check == 0 {
+            if (self.cancelled)() {
+                self.remaining = &[];
+                return Err(io::Error::other("Loading cancelled"));
+            }
+            self.until_check = DECODE_CHUNK_BYTES;
+        }
+        let limit = self.until_check.min(buffer.len());
+        let read = self.remaining.read(&mut buffer[..limit])?;
+        self.until_check -= read;
+        Ok(read)
     }
 }
 
@@ -82,6 +117,42 @@ impl Sim {
     /// Restore a complete snapshot. Reject the version before decoding state.
     /// JSON arrays grow from actual elements, never a claimed header count.
     pub fn from_save_bytes(bytes: &[u8]) -> Result<Self, SaveError> {
+        Self::decode_snapshot(bytes, |payload| {
+            serde_json::from_slice(payload).map_err(invalid_save_json)
+        })
+    }
+
+    /// Decode an in-memory snapshot while checking cancellation at 64 KiB boundaries.
+    pub fn from_save_bytes_with_cancel(
+        bytes: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, SaveError> {
+        Self::decode_snapshot(bytes, |payload| {
+            let input = SnapshotInput {
+                remaining: payload,
+                until_check: 0,
+                cancelled,
+            };
+            let reader = io::BufReader::with_capacity(DECODE_CHUNK_BYTES, input);
+            let sim = serde_json::from_reader(reader).map_err(|error| {
+                // The in-memory reader's only I/O error is cancellation.
+                if error.is_io() {
+                    loading_cancelled()
+                } else {
+                    invalid_save_json(error)
+                }
+            })?;
+            if cancelled() {
+                return Err(loading_cancelled());
+            }
+            Ok(sim)
+        })
+    }
+
+    fn decode_snapshot(
+        bytes: &[u8],
+        decode: impl FnOnce(&[u8]) -> Result<Self, SaveError>,
+    ) -> Result<Self, SaveError> {
         require(bytes.len() <= MAX_SAVE_BYTES, "snapshot exceeds 64 MiB")?;
         require(bytes.len() >= 12, "truncated simulation header")?;
         require(&bytes[..8] == MAGIC, "not an OpenYR simulation snapshot")?;
@@ -91,8 +162,7 @@ impl Sim {
                 "unsupported simulation save version {version}; expected 1 through {VERSION}"
             )));
         }
-        let sim: Self = serde_json::from_slice(&bytes[12..])
-            .map_err(|e| SaveError(format!("invalid save JSON: {e}")))?;
+        let sim = decode(&bytes[12..])?;
         require(
             version.max(VERSION_WITHOUT_EXPLORATION) == sim.snapshot_version(),
             "exploration payload does not match simulation save version",
@@ -359,6 +429,41 @@ mod tests {
             bytes,
             Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap()
         );
+    }
+
+    #[test]
+    fn snapshot_decode_can_stop_between_input_chunks_and_retry_exactly() {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(crate::TerrainGrid::new(0, 0, 128, 128));
+        let bytes = sim.save_bytes().unwrap();
+        assert!(bytes.len() > 3 * 64 * 1024);
+
+        let checks = std::cell::Cell::new(0);
+        let cancel = || {
+            checks.set(checks.get() + 1);
+            checks.get() == 3
+        };
+        let Err(error) = Sim::from_save_bytes_with_cancel(&bytes, &cancel) else {
+            panic!("decode must observe cancellation");
+        };
+        assert_eq!(error.to_string(), "Loading cancelled");
+        assert_eq!(checks.get(), 3);
+
+        let retry = Sim::from_save_bytes_with_cancel(&bytes, &|| false).unwrap();
+        assert_eq!(retry.state_hash(), sim.state_hash());
+        assert_eq!(retry.save_bytes().unwrap(), bytes);
+        println!(
+            "Cancelled while decoding an authored {}-byte snapshot. Retry preserved the hash and every byte.",
+            bytes.len()
+        );
+
+        let truncated = &bytes[..bytes.len() - 1];
+        let error = Sim::from_save_bytes_with_cancel(truncated, &|| false).unwrap_err();
+        assert!(error.to_string().starts_with("invalid save JSON:"));
+        assert!(Sim::from_save_bytes_with_cancel(&bytes[..11], &|| panic!(
+            "invalid header must be rejected before decoding"
+        ))
+        .is_err());
     }
 
     #[test]

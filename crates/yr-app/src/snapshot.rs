@@ -202,12 +202,27 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
 /// Restore into a freshly rebuilt session for the same map, rules and seed.
 /// A failed load leaves the existing session untouched.
 pub fn restore(session: &mut Session, bytes: &[u8]) -> Result<(), String> {
+    restore_with_cancel(session, bytes, None)
+}
+
+fn restore_with_cancel(
+    session: &mut Session,
+    bytes: &[u8],
+    cancelled: Option<&dyn Fn() -> bool>,
+) -> Result<(), String> {
     let h = header(bytes)?;
     if h.seed != session.seed || h.setup_hash != session.setup_hash {
         return Err("save does not match this map, rules or engine setup; use matching game data and a compatible OpenYR version".into());
     }
-    let mut sim =
-        yr_sim::Sim::from_save_bytes(&bytes[h.payload_at..]).map_err(|e| e.to_string())?;
+    let payload = &bytes[h.payload_at..];
+    let mut sim = match cancelled {
+        Some(cancelled) => yr_sim::Sim::from_save_bytes_with_cancel(payload, cancelled),
+        None => yr_sim::Sim::from_save_bytes(payload),
+    }
+    .map_err(|error| error.to_string())?;
+    if cancelled.is_some_and(|cancelled| cancelled()) {
+        return Err("Loading cancelled".into());
+    }
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
     }
@@ -270,7 +285,7 @@ fn read(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
 
 pub fn load(gamedir: &str, map_name: &str, path: &Path) -> Result<Session, String> {
     let bytes = read(path, &|| false)?;
-    load_bytes(gamedir, map_name, path, &bytes, &|| false)
+    load_bytes(gamedir, map_name, path, &bytes, None)
 }
 
 /// Menu loads follow a saved install-relative map; legacy saves use the
@@ -293,7 +308,7 @@ pub fn load_from_menu_with_metadata(
     load_from_menu_with_cancel(gamedir, fallback_map, path, metadata, &|| false)
 }
 
-/// Load a saved match with cancellation during the file read and terrain setup.
+/// Load a saved match with cancellation during file reads, terrain setup and snapshot decoding.
 pub fn load_from_menu_with_cancel(
     gamedir: &str,
     fallback_map: &str,
@@ -313,7 +328,7 @@ pub fn load_from_menu_with_cancel(
         }
     }
     metadata(&map_name, &h.config)?;
-    let session = load_bytes(gamedir, &map_name, path, &bytes, cancelled)?;
+    let session = load_bytes(gamedir, &map_name, path, &bytes, Some(cancelled))?;
     Ok((session, map_name))
 }
 
@@ -322,13 +337,18 @@ fn load_bytes(
     map_name: &str,
     path: &Path,
     bytes: &[u8],
-    cancelled: &dyn Fn() -> bool,
+    cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<Session, String> {
     let h = header(bytes)?;
     let mut session = crate::session::load_with_config_and_cancel(
-        gamedir, map_name, h.seed, h.options, h.config, cancelled,
+        gamedir,
+        map_name,
+        h.seed,
+        h.options,
+        h.config,
+        cancelled.unwrap_or(&|| false),
     )?;
-    restore(&mut session, bytes)?;
+    restore_with_cancel(&mut session, bytes, cancelled)?;
     println!(
         "OpenYR: loaded {} at tick {}, hash {:016x}, {:?}",
         path.display(),
