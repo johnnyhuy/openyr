@@ -92,7 +92,8 @@ The historical-state comparison is described in [skirmish-setup.md](skirmish-set
 Save files remain outside Git and are not distributed proof assets.
 
 The simulation snapshot starts with `OYRSIM\0\0` (8 bytes), then a
-little-endian u32 version (4 without exploration, 5 with it), then UTF-8 JSON of `Sim`.
+little-endian u32 version (4 without exploration, 5 for two viewpoints or 6
+for three), then UTF-8 JSON of `Sim`.
 Fixed-point values are raw i32 integers with 256 units per cell; rule
 decimals are raw i64 millionths. No floating point enters the payload.
 JSON's integer text preserves all bits of the u64 RNG and tick fields.
@@ -150,6 +151,15 @@ historical hash. On load into a sight-enabled session, they start tracking
 from the loaded positions. Earlier scouting history is unavailable in those
 files. The setup fingerprint excludes exploration, and sessions without
 configured sight retain the version 4 payload.
+
+Version 6 adds the optional `exploration.free_for_all` record for the third
+viewpoint (#695). It stores the two computer owner IDs in ascending order
+and the third pair of bitsets. The existing `players` array holds the human
+and the first computer. Owner IDs must be distinct and exclude the human
+and neutral. The new IDs and third layer participate in the state hash.
+All three layers use the existing length, subset and padding checks.
+Earlier two-viewpoint saves keep their original bytes, setup keys and state
+hashes. The app envelope has no new participant field.
 
 The compatibility fingerprint is FNV-1a over the starting sim snapshot
 and the serialized sidebar definitions, kind table and prerequisite

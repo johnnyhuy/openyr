@@ -128,8 +128,9 @@ controllers (#695). The controllers run in owner order, pay from their own
 accounts, and select the nearest entity owned by either rival. Neutral
 objects are ignored. Defeating either rival leaves the other eligible for
 attack orders. The controller pair and both economies survive a sim
-snapshot. The front menu, starting-position selection, exploration for a
-third player and match outcome still use the two-participant configuration.
+snapshot. Exploration tracks both computer owners and the human when
+seeded from this configuration. The front menu, starting-position selection
+and match outcome still use the two-participant configuration.
 
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in
