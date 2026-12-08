@@ -92,6 +92,8 @@ pub struct TechnoType {
     pub harvester: Option<bool>,
     /// Vehicle `DeploysInto=`: building type created by deployment.
     pub deploys_into: Option<String>,
+    /// Building `UndeploysInto=`: vehicle type created when the structure packs up.
+    pub undeploys_into: Option<String>,
     pub points: Option<i64>,
     pub tech_level: Option<i64>,
     pub sight: Option<i64>,
@@ -754,6 +756,7 @@ fn load_techno(
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),
         deploys_into: reference(sec, "DeploysInto"),
+        undeploys_into: reference(sec, "UndeploysInto"),
         points: int(sec, "Points"),
         tech_level: int(sec, "TechLevel"),
         sight: int(sec, "Sight"),

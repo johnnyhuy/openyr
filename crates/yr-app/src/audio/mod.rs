@@ -449,6 +449,15 @@ impl AudioScene {
                         self.effect(tick, &name);
                     }
                 }
+                Event::Undeployed { building_kind, .. } => {
+                    let sound = session
+                        .kinds
+                        .get(usize::from(building_kind))
+                        .and_then(|id| self.bank.rules.value(id, "DeploySound"));
+                    if let Some(name) = sound.filter(|name| !name.is_empty()).map(str::to_owned) {
+                        self.effect(tick, &name);
+                    }
+                }
                 Event::Died { id } => {
                     let sound = self
                         .entities

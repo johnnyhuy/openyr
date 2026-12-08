@@ -334,6 +334,18 @@ impl TerrainGrid {
         self.speed_factor(loco, x, y).is_some()
     }
 
+    /// Whether `loco` could stand on `(x, y)` once structure occupancy is gone.
+    /// Walls and ground class still apply. Used when a building packs into a vehicle.
+    pub fn passable_ignoring_buildings(&self, loco: Loco, x: u16, y: u16) -> bool {
+        let Some(c) = self.cell(x, y) else {
+            return false;
+        };
+        if c.overlay == Overlay::Wall && loco != Loco::Fly {
+            return false;
+        }
+        speed_pct(c.ground, loco).is_some()
+    }
+
     /// Can a ground unit step from `(x0, y0)` to adjacent `(x1, y1)`?
     /// Height steps over 1 level need a ramp on either side.
     pub fn can_step(&self, loco: Loco, x0: u16, y0: u16, x1: u16, y1: u16) -> bool {

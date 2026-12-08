@@ -353,7 +353,7 @@ impl App {
             return true;
         }
         let harvest = code == KeyCode::KeyH;
-        let commands: Vec<_> = session
+        let mut commands: Vec<_> = session
             .sim
             .units()
             .iter()
@@ -369,6 +369,20 @@ impl App {
                 _ => Some(Command::Stop { id: u.id }),
             })
             .collect();
+        if code == KeyCode::KeyD {
+            let packed: Vec<_> = session
+                .sim
+                .buildings()
+                .iter()
+                .filter(|building| {
+                    building.owner == yr_sim::OWNER_PLAYER
+                        && building.hp > 0
+                        && self.selected.contains(&building.id)
+                })
+                .filter_map(|building| session.undeploy(building.id))
+                .collect();
+            commands.extend(packed);
+        }
         let text = if commands.is_empty() {
             match code {
                 KeyCode::KeyH => "Select a harvester to harvest",

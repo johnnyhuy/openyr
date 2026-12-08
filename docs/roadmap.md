@@ -1111,8 +1111,15 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       resolves `DeploysInto=YAREFN` on a 2x2 foundation with `BaseNormal=no`
       and plays `SlaveMinerDeploy` (`vsladepa`). Authored and retail EB1 checks
       verify blocked footprints, health transfer, `PROC` retention, build-radius
-      exclusion and exact save reload. Undeploying and slave gathering stay open
+      exclusion and exact save reload. Slave gathering stays open
       (`docs/formats/rules.md`).
+- [x] Pack a deployed Slave Miner refinery back into its vehicle (#686).
+      Retail `YAREFN` resolves `UndeploysInto=SMIN`, and the construction
+      yards resolve the same key to their vehicles. Authored checks cover a
+      blocked center cell, health transfer, one consumption of a repeated
+      order and the pack sound. A retail EB1 check keeps `PROC` on the
+      mobile miner and reloads the packed match (`docs/formats/rules.md`).
+      Slave gathering and mind control stay open.
 - [x] Use Yuri's authored pause plates and radar in Yuri matches (#734, #686).
       Fixture checks cover all three plate canvases and all 33 radar frames
       with their independent palettes (`docs/formats/menus.md`,

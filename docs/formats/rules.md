@@ -131,6 +131,7 @@ Keys read for buildings, with retail evidence from `rulesmd.ini`:
 | `Refinery=` | Takes harvester deliveries | `GAREFN`, `NAREFN` |
 | `ConstructionYard=`, `Factory=BuildingType` | Hosts the structure queue | `GACNST` (also `TechLevel=-1`: deployed from an MCV, never built) |
 | `DeploysInto=` | Building type created by a vehicle deployment | #693 authored fixtures map `AMCV` to `GACNST` and `SMCV` to `NACNST`. Retail `PCV` maps to `YACNST` (#741) |
+| `UndeploysInto=` | Vehicle type created when that structure packs up | Retail `YAREFN` maps to `SMIN`. `YACNST`, `GACNST` and `NACNST` map to `PCV`, `AMCV` and `SMCV` |
 | `Wall=`, `WaterBound=` | Walls (overlay-like) and shipyards | `GAWALL`, `GAYARD` |
 | `RequiredHouses=`, `ForbiddenHouses=` | Country gates | `AMRADR` Americans only, `GAAIRC` not Americans, `SNIPE` British only |
 
@@ -184,8 +185,17 @@ leaves the vehicle available to move and retry. Authored Allied, Soviet and Yuri
 scenarios verify these rules. Retail `PCV` deploys into `YACNST` on its 4x4
 foundation (#741), and retail `SMIN` deploys into `YAREFN` on its 2x2
 foundation with `BaseNormal=no` while keeping `PROC` access open (#746).
-Undeploying `YAREFN` back into `SMIN`, slave gathering, and original-game
-anchor, health transfer and footprint behavior remain open.
+The same Deploy key packs a player-owned yard or deployed refinery back
+into its vehicle when `UndeploysInto=` names that vehicle. The vehicle
+stands on the footprint center cell (top-left plus half the width and
+height), keeps the structure's health fraction with the same integer
+ratio, and plays the structure's `DeploySound=` (`SlaveMinerUndeploy`,
+sample `vslade2a`, for retail `YAREFN`). A ground unit already on that
+cell, or a structure that is not a yard or refinery, leaves the building
+in place. A repeated order consumes it once. Retail `YAREFN` packs into
+`SMIN` and can deploy again, and the mobile miner still satisfies `PROC`.
+Slave gathering, mind control, and original-game anchor observation remain
+open.
 
 A structure costs and builds like a unit (gradual payment, `BuildSpeed`
 time, low-power slowdown), one at a time, then waits at the head of its
