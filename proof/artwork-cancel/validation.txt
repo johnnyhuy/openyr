@@ -1,0 +1,73 @@
+OpenYR menu load cancellation during sprite preparation (#758)
+Source commit bbdb5a15a3349b0de7c4ce4b3f97d61df350f7fe
+Baseline main b1ac328612e60b6fd369c6ba5a16a627e201e439
+
+Authored map with no retail assets. Baseline command exited 101 as expected.
+cargo test -p yr-app --bin openyr --locked menu_worker_cancels_artwork_during_sprite_bank_preparation -- --nocapture
+the worker completed Artwork after 0 cancellation checks
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 329 filtered out; finished in 0.03s
+
+The same command passed after the fix.
+Artwork cancelled during sprite-bank preparation. Retry returned a complete bank and identical match bytes.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 329 filtered out; finished in 0.11s
+
+RUST_TEST_THREADS=5 cargo test --workspace --locked
+917 passed, 0 failed, 4 ignored
+
+cargo clippy --workspace --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.49s
+
+cargo fmt --all --check
+Passed.
+git diff --check HEAD^ HEAD
+Passed.
+
+python3 scripts/proof_build.py build --output .tmp/proof-build-artwork-cancel
+    Finished `release` profile [optimized] target(s) in 4m 40s
+Receipt: /workspace/openyr-core-20261208-1026/.tmp/proof-build-artwork-cancel/receipt.json
+
+python3 scripts/proof_build.py verify --receipt .tmp/proof-build-artwork-cancel/receipt.json
+Verified: /workspace/openyr-core-20261208-1026/.tmp/proof-build-artwork-cancel/program
+{
+  "format": "openyr-proof-build-v1",
+  "source": {
+    "commit": "bbdb5a15a3349b0de7c4ce4b3f97d61df350f7fe",
+    "tree": "b83e07af05297be906f1b7124a17341cd723f459"
+  },
+  "package": "yr-app",
+  "binary": "openyr",
+  "profile": "release",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "command": [
+    "/workspace/.cargo/bin/cargo",
+    "build",
+    "--manifest-path",
+    "/workspace/openyr-core-20261208-1026/Cargo.toml",
+    "--package",
+    "yr-app",
+    "--bin",
+    "openyr",
+    "--release",
+    "--locked",
+    "--target-dir",
+    "/workspace/openyr-core-20261208-1026/.tmp/proof-build-artwork-cancel/target-gr08bg90",
+    "--message-format=json-render-diagnostics"
+  ],
+  "sha256": "00fbd01c19846784cb9982d00f541f6aeb29eaf799ad2e5a1763b3d58131df7a",
+  "bytes": 14711800
+}
+
+Same-session live Linux Xorg Cancel and retry on an authored 200x200 map
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+Escape X11 keycode 9
+Escape X11 keycode 9
+Escape returned to the selected Skirmish map.
+Retry entered the authored match xwininfo: Window id: 0x200002 "OpenYR: EB1.MMX | $10000 | tick 3 | AI groups 0 | 0 selected | Ongoing"
+xkill:  killing creator of resource 0x200002
+
+The live capture verifies input and navigation. The worker regression measures the stage boundary.
+
+Retail data, physical macOS, Retina, audio playback, and original-game runtime checks were skipped.
