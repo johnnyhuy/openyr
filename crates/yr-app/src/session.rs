@@ -3,12 +3,12 @@
 //!
 //! Contents: the sim terrain grid for the map, the map's own pre-placed
 //! structures/units as sim entities, a player starting force at the
-//! first start waypoint, a computer base at the second, and the
+//! first start waypoint, computer bases at the other starts, and the
 //! selected starting credits. Each participant uses their selected side's
 //! starting composition. Legacy saves retain three computer guards. Short Game
 //! judges surviving structures; other matches also count surviving units.
 
-use crate::match_config::{Country, MatchConfig, Side, COLOR_NAMES};
+use crate::match_config::{Country, MatchConfig, Side, COLOR_NAMES, SECOND_COMPUTER};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::MapFile;
 use yr_rules::{Armor, Rules, TechnoKind};
@@ -57,7 +57,7 @@ pub struct Session {
     /// Reconstructed presentation identity, excluded from saves/setup hashes.
     map_unit_houses: std::collections::BTreeMap<u32, (u16, String)>,
     pub match_config: MatchConfig,
-    pub owner_colors: [[u8; 3]; 3],
+    pub owner_colors: [[u8; 3]; 4],
     color_palette: [[u8; 3]; 8],
     pub start_options: StartOptions,
     pub sim: Sim,
@@ -558,10 +558,14 @@ fn place_base(
             for dy in -r..=r {
                 for dx in -r..=r {
                     let (x, y) = (i32::from(near.0) + dx, i32::from(near.1) + dy);
-                    if x < 0 || y < 0 {
+                    let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
+                        continue;
+                    };
+                    if x.checked_add(fw.saturating_sub(1)).is_none()
+                        || y.checked_add(fh.saturating_sub(1)).is_none()
+                    {
                         continue;
                     }
-                    let (x, y) = (x as u16, y as u16);
                     let ok = (0..fh).all(|oy| {
                         (0..fw).all(|ox| {
                             grid.cell(x + ox, y + oy).is_some_and(|c| !c.building)
@@ -673,6 +677,83 @@ pub fn setup(
     )
 }
 
+type StartCell = (u16, u16);
+
+fn free_for_all_starts(
+    config: &MatchConfig,
+    authored: [Option<StartCell>; 8],
+    grid: &TerrainGrid,
+) -> Result<[Option<StartCell>; 3], String> {
+    let authored = authored.map(|cell| cell.filter(|&(x, y)| grid.passable(Loco::Track, x, y)));
+    let mut starts = [None; 3];
+    for (slot, (_, player)) in config.participants().enumerate() {
+        if let Some(index) = player.start {
+            let cell = authored[usize::from(index)]
+                .ok_or("The selected starting position is missing or impassable")?;
+            if starts.contains(&Some(cell)) {
+                return Err("Choose different starting positions".into());
+            }
+            starts[slot] = Some(cell);
+        }
+    }
+    for slot in 0..starts.len() {
+        if starts[slot].is_none() {
+            starts[slot] = Some(
+                authored
+                    .into_iter()
+                    .flatten()
+                    .find(|&cell| !starts.contains(&Some(cell)))
+                    .ok_or("Free-for-all requires three distinct passable starting positions")?,
+            );
+        }
+    }
+    Ok(starts)
+}
+
+fn match_starts(
+    config: &MatchConfig,
+    map: &MapFile,
+    grid: &TerrainGrid,
+) -> Result<[Option<StartCell>; 3], String> {
+    let authored = crate::frontend::start_points(&map.ini);
+    if config.second_computer.is_some() {
+        return free_for_all_starts(config, authored, grid);
+    }
+    let waypoints = start_waypoints(map);
+    let chosen =
+        |owner: usize, fallback: Option<(u16, u16)>| -> Result<Option<(u16, u16)>, String> {
+            match config.players[owner].start {
+                Some(index) => authored[usize::from(index)].map(Some).ok_or_else(|| {
+                    "The selected starting position is missing from this map".into()
+                }),
+                None => Ok(fallback),
+            }
+        };
+    let enemy_explicit = config.players[1]
+        .start
+        .and_then(|i| authored[usize::from(i)]);
+    let player_default = if enemy_explicit.is_some() {
+        waypoints
+            .iter()
+            .copied()
+            .find(|p| Some(*p) != enemy_explicit)
+    } else {
+        waypoints.first().copied()
+    };
+    let player_at = chosen(0, player_default)?.unwrap_or((10, 10));
+    let explicit = config.players.iter().any(|p| p.start.is_some());
+    let enemy_default = if explicit {
+        waypoints.iter().copied().find(|p| *p != player_at)
+    } else {
+        waypoints.get(1).copied()
+    };
+    let enemy_at = chosen(1, enemy_default)?;
+    if explicit && enemy_at == Some(player_at) {
+        return Err("Choose different starting positions".into());
+    }
+    Ok([Some(player_at), enemy_at, None])
+}
+
 fn setup_profile(
     fs: &mut AssetFs,
     map: &MapFile,
@@ -685,10 +766,13 @@ fn setup_profile(
     let theater = Theater::from_map_name(&map.theater).ok_or("unknown theater")?;
     fs.set_theater(theater);
     config.validate()?;
-    for player in &config.players {
+    for (_, player) in config.participants() {
         validate_country_setup(fs, rules, theater, player.country)?;
     }
     let grid = yr_render::build_terrain(fs, map, overlay_types, theater)?;
+    let starts = match_starts(config, map, &grid)?;
+    let player_at = starts[0].expect("the human always has a starting position");
+    let free_for_all = config.second_computer.is_some();
     let target_count = starting_count(rules, &grid)?;
     let mut sim = Sim::new(seed);
     if let (Some(min), Some(max)) = (
@@ -702,16 +786,23 @@ fn setup_profile(
     sim.set_credits(rules.skirmish.money.unwrap_or(10_000));
 
     let player_side = config.players[0].country.side();
-    let enemy_side = config.players[1].country.side();
     let [yard, power_plant, refinery, war_factory, barracks] = player_side.buildings();
-    let enemy_base = enemy_side.buildings();
     let (buildables, mut kinds) =
         catalog_buildables(fs, rules, Some(yard), config.players[0].country);
-    let (enemy_buildables, enemy_kinds) =
-        catalog_buildables(fs, rules, Some(enemy_base[0]), config.players[1].country);
-    for id in &enemy_kinds {
-        intern(&mut kinds, id);
-    }
+    let computers: Vec<_> = config
+        .participants()
+        .zip(starts)
+        .skip(1)
+        .map(|((owner, player), start)| {
+            let side = player.country.side();
+            let (catalog, computer_kinds) =
+                catalog_buildables(fs, rules, Some(side.buildings()[0]), player.country);
+            for id in &computer_kinds {
+                intern(&mut kinds, id);
+            }
+            (owner, side, start, catalog)
+        })
+        .collect();
     let mut cmds: Vec<Command> = Vec::new();
     let mut next_id = sim.next_id_peek();
     let mut taken_cells: Vec<(u16, u16)> = Vec::new();
@@ -727,6 +818,11 @@ fn setup_profile(
             .and_then(|a| a.foundation)
             .unwrap_or((1u8, 1u8));
         let (fw, fh) = (u16::from(fw), u16::from(fh));
+        if free_for_all {
+            taken_cells.extend((0..fh).flat_map(|dy| {
+                (0..fw).filter_map(move |dx| obj.x.checked_add(dx).zip(obj.y.checked_add(dy)))
+            }));
+        }
         cmds.push(Command::PlaceMapBuilding {
             kind: intern(&mut kinds, &obj.kind),
             x: obj.x,
@@ -773,39 +869,6 @@ fn setup_profile(
     }
     // Neutral spawns queued above use predicted ids; owner assignment is
     // inside place_unit via next_id_peek. Starting forces:
-    let waypoints = start_waypoints(map);
-    let authored = crate::frontend::start_points(&map.ini);
-    let chosen =
-        |owner: usize, fallback: Option<(u16, u16)>| -> Result<Option<(u16, u16)>, String> {
-            match config.players[owner].start {
-                Some(index) => authored[usize::from(index)].map(Some).ok_or_else(|| {
-                    "The selected starting position is missing from this map".into()
-                }),
-                None => Ok(fallback),
-            }
-        };
-    let enemy_explicit = config.players[1]
-        .start
-        .and_then(|i| authored[usize::from(i)]);
-    let player_default = if enemy_explicit.is_some() {
-        waypoints
-            .iter()
-            .copied()
-            .find(|p| Some(*p) != enemy_explicit)
-    } else {
-        waypoints.first().copied()
-    };
-    let player_at = chosen(0, player_default)?.unwrap_or((10, 10));
-    let explicit = config.players.iter().any(|p| p.start.is_some());
-    let enemy_default = if explicit {
-        waypoints.iter().copied().find(|p| *p != player_at)
-    } else {
-        waypoints.get(1).copied()
-    };
-    let enemy_at = chosen(1, enemy_default)?;
-    if explicit && enemy_at == Some(player_at) {
-        return Err("Choose different starting positions".into());
-    }
     {
         let mut ctx = PlaceCtx {
             next_id: &mut next_id,
@@ -859,9 +922,10 @@ fn setup_profile(
             });
         }
     }
-    // Computer base and guards at the second waypoint.
-    let had_enemy = enemy_at.is_some();
-    if let Some(enemy_at) = enemy_at {
+    for (owner, enemy_side, enemy_at, _) in &computers {
+        let Some(enemy_at) = *enemy_at else { continue };
+        let enemy_side = *enemy_side;
+        let enemy_base = enemy_side.buildings();
         {
             let mut ctx = PlaceCtx {
                 next_id: &mut next_id,
@@ -873,7 +937,7 @@ fn setup_profile(
             place_base(
                 &mut ctx,
                 enemy_at,
-                ENEMY,
+                *owner,
                 &BaseSpec {
                     yard: enemy_base[0],
                     power_plant: enemy_base[1],
@@ -899,11 +963,19 @@ fn setup_profile(
                     if !shared_forces {
                         break;
                     }
-                    return Err(format!("Skirmish setup cannot place all {count} computer starting units near waypoint 1"));
+                    return Err(format!("Skirmish setup cannot place all {count} computer starting units near ({}, {})", enemy_at.0, enemy_at.1));
                 };
                 taken_cells.push(cell);
                 let mut extra = Vec::new();
-                let uid = place_unit(&mut kinds, &mut next_id, rules, id, cell, ENEMY, &mut extra);
+                let uid = place_unit(
+                    &mut kinds,
+                    &mut next_id,
+                    rules,
+                    id,
+                    cell,
+                    *owner,
+                    &mut extra,
+                );
                 cmds.extend(extra);
                 if let Some(unit) = uid.filter(|_| {
                     id == enemy_side.force()[1]
@@ -918,81 +990,28 @@ fn setup_profile(
         }
     }
     sim.step(&cmds);
-    if had_enemy {
-        // Resolve the computer country's factory types and prerequisite groups
-        // once; decisions live in yr-sim.
-        let proc_alternates: Vec<_> = kinds
-            .iter()
-            .enumerate()
-            .filter(|(_, id)| {
-                rules
-                    .globals
-                    .prerequisite_proc_alternates
-                    .iter()
-                    .any(|alternate| alternate.eq_ignore_ascii_case(id))
-            })
-            .map(|(index, _)| index as u16)
-            .collect();
-        let mut choices = Vec::new();
-        for id in [
-            enemy_side.force()[2],
-            enemy_side.force()[3],
-            enemy_base[1],
-            enemy_base[2],
-            enemy_base[3],
-            enemy_base[4],
-        ] {
-            let Some(b) = enemy_buildables.iter().find(|b| b.id == id) else {
-                continue;
-            };
-            let prerequisites = b
-                .prerequisite
+    if free_for_all
+        && config.participants().any(|(owner, _)| {
+            !sim.buildings()
                 .iter()
-                .map(|token| {
-                    let group = rules
-                        .globals
-                        .prerequisite_groups
-                        .iter()
-                        .find(|(t, _)| t.eq_ignore_ascii_case(token))
-                        .map(|(_, ids)| ids);
-                    kinds
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, id)| {
-                            group.map_or_else(
-                                || token.eq_ignore_ascii_case(id),
-                                |ids| ids.iter().any(|g| g.eq_ignore_ascii_case(id)),
-                            )
-                        })
-                        .map(|(i, _)| i as u16)
-                        .collect()
-                })
-                .collect();
-            let mut product = b.product;
-            // Economy-lite supplies income; do not also grant free harvesters.
-            if let Product::Building(spec) = &mut product {
-                spec.free_unit = None;
-            }
-            choices.push(yr_sim::ai::AiBuild {
-                factory: b.factory,
-                kind: intern(&mut kinds, &b.id),
-                product,
-                cost: b.cost,
-                ticks: b.ticks,
-                prerequisites,
-                unit_prerequisites: b
-                    .prerequisite
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, token)| {
-                        !proc_alternates.is_empty() && token.eq_ignore_ascii_case("PROC")
-                    })
-                    .map(|(index, _)| (index, proc_alternates.clone()))
-                    .collect(),
-            });
-        }
-        sim.set_credits_of(ENEMY, rules.skirmish.money.unwrap_or(10_000));
-        sim.set_ai(Some(yr_sim::ai::SkirmishAi::new(ENEMY, PLAYER, choices)));
+                .any(|b| b.owner == owner && b.role == Role::ConstructionYard)
+        })
+    {
+        return Err("Free-for-all requires room for a construction yard at each start".into());
+    }
+    let mut controllers = computers
+        .into_iter()
+        .filter(|(_, _, start, _)| start.is_some())
+        .map(|(owner, side, _, catalog)| {
+            sim.set_credits_of(owner, rules.skirmish.money.unwrap_or(10_000));
+            computer_controller(owner, side, &catalog, rules, &mut kinds)
+        });
+    let first = controllers.next();
+    let second = controllers.next();
+    let had_enemy = first.is_some();
+    match (first, second) {
+        (Some(first), Some(second)) => sim.set_free_for_all_ai([first, second])?,
+        (first, _) => sim.set_ai(first),
     }
     let setup_hash = setup_fingerprint(
         &sim,
@@ -1025,11 +1044,7 @@ fn setup_profile(
     color_rules.merge_from(&map.ini);
     let color_palette =
         std::array::from_fn(|i| yr_render::named_color(&color_rules, COLOR_NAMES[i]));
-    let owner_colors = [
-        color_palette[usize::from(config.players[0].color)],
-        color_palette[usize::from(config.players[1].color)],
-        [170; 3],
-    ];
+    let owner_colors = participant_colors(config, &color_palette);
     radar.set_colors(owner_colors);
     Ok(Session {
         map_unit_houses,
@@ -1057,6 +1072,97 @@ fn setup_profile(
         setup_hash,
         source_map: None,
     })
+}
+
+fn computer_controller(
+    owner: u8,
+    enemy_side: Side,
+    enemy_buildables: &[Buildable],
+    rules: &Rules,
+    kinds: &mut Vec<String>,
+) -> yr_sim::ai::SkirmishAi {
+    let enemy_base = enemy_side.buildings();
+    // Resolve the computer country's factory types and prerequisite groups
+    // once; decisions live in yr-sim.
+    let proc_alternates: Vec<_> = kinds
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| {
+            rules
+                .globals
+                .prerequisite_proc_alternates
+                .iter()
+                .any(|alternate| alternate.eq_ignore_ascii_case(id))
+        })
+        .map(|(index, _)| index as u16)
+        .collect();
+    let mut choices = Vec::new();
+    for id in [
+        enemy_side.force()[2],
+        enemy_side.force()[3],
+        enemy_base[1],
+        enemy_base[2],
+        enemy_base[3],
+        enemy_base[4],
+    ] {
+        let Some(b) = enemy_buildables.iter().find(|b| b.id == id) else {
+            continue;
+        };
+        let prerequisites = b
+            .prerequisite
+            .iter()
+            .map(|token| {
+                let group = rules
+                    .globals
+                    .prerequisite_groups
+                    .iter()
+                    .find(|(t, _)| t.eq_ignore_ascii_case(token))
+                    .map(|(_, ids)| ids);
+                kinds
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, id)| {
+                        group.map_or_else(
+                            || token.eq_ignore_ascii_case(id),
+                            |ids| ids.iter().any(|g| g.eq_ignore_ascii_case(id)),
+                        )
+                    })
+                    .map(|(i, _)| i as u16)
+                    .collect()
+            })
+            .collect();
+        let mut product = b.product;
+        // Economy-lite supplies income; do not also grant free harvesters.
+        if let Product::Building(spec) = &mut product {
+            spec.free_unit = None;
+        }
+        choices.push(yr_sim::ai::AiBuild {
+            factory: b.factory,
+            kind: intern(kinds, &b.id),
+            product,
+            cost: b.cost,
+            ticks: b.ticks,
+            prerequisites,
+            unit_prerequisites: b
+                .prerequisite
+                .iter()
+                .enumerate()
+                .filter(|(_, token)| {
+                    !proc_alternates.is_empty() && token.eq_ignore_ascii_case("PROC")
+                })
+                .map(|(index, _)| (index, proc_alternates.clone()))
+                .collect(),
+        });
+    }
+    yr_sim::ai::SkirmishAi::new(owner, PLAYER, choices)
+}
+
+fn participant_colors(config: &MatchConfig, palette: &[[u8; 3]; 8]) -> [[u8; 3]; 4] {
+    let mut colors = [[170; 3]; 4];
+    for (owner, player) in config.participants() {
+        colors[usize::from(owner)] = palette[usize::from(player.color)];
+    }
+    colors
 }
 
 fn setup_fingerprint(
@@ -1218,8 +1324,7 @@ impl Session {
     }
     pub fn apply_match_config(&mut self, config: MatchConfig) -> Result<(), String> {
         config.validate()?;
-        self.owner_colors[0] = self.color_palette[usize::from(config.players[0].color)];
-        self.owner_colors[1] = self.color_palette[usize::from(config.players[1].color)];
+        self.owner_colors = participant_colors(&config, &self.color_palette);
         self.radar.set_colors(self.owner_colors);
         self.match_config = config;
         Ok(())
@@ -1437,12 +1542,13 @@ impl Session {
         if self.outcome != Outcome::Ongoing {
             return;
         }
-        let player_alive = (!self.match_config.short_game
-            && self.sim.units().iter().any(|u| u.owner == PLAYER))
-            || self.sim.buildings().iter().any(|b| b.owner == PLAYER);
-        let enemy_alive = (!self.match_config.short_game
-            && self.sim.units().iter().any(|u| u.owner == ENEMY))
-            || self.sim.buildings().iter().any(|b| b.owner == ENEMY);
+        let alive = |owner| {
+            (!self.match_config.short_game && self.sim.units().iter().any(|u| u.owner == owner))
+                || self.sim.buildings().iter().any(|b| b.owner == owner)
+        };
+        let player_alive = alive(PLAYER);
+        let enemy_alive =
+            alive(ENEMY) || (self.match_config.second_computer.is_some() && alive(SECOND_COMPUTER));
         if !player_alive {
             self.outcome = Outcome::Lost;
         } else if self.had_enemy && !enemy_alive {
@@ -1454,6 +1560,136 @@ impl Session {
 #[cfg(test)]
 mod starting_force_tests {
     use super::*;
+
+    #[test]
+    fn free_for_all_reserves_explicit_starts_and_skips_duplicate_or_absent_cells() {
+        let grid = TerrainGrid::from_tiles(
+            0,
+            0,
+            10,
+            10,
+            [(2, 2, 0, 0, 0), (3, 3, 0, 0, 0), (5, 5, 0, 0, 0)].into_iter(),
+        );
+        let mut config = MatchConfig::free_for_all();
+        config.second_computer.as_mut().unwrap().start = Some(3);
+        let mut authored = [
+            Some((4, 4)),
+            Some((3, 3)),
+            Some((3, 3)),
+            Some((2, 2)),
+            None,
+            Some((5, 5)),
+            None,
+            None,
+        ];
+        assert_eq!(
+            free_for_all_starts(&config, authored, &grid).unwrap(),
+            [Some((3, 3)), Some((5, 5)), Some((2, 2))]
+        );
+        config.players[0].start = Some(1);
+        config.players[1].start = Some(2);
+        assert!(free_for_all_starts(&config, authored, &grid).is_err());
+        config.players[1].start = Some(0);
+        assert!(free_for_all_starts(&config, authored, &grid).is_err());
+        config.players[1].start = None;
+        authored[5] = None;
+        assert!(free_for_all_starts(&config, authored, &grid).is_err());
+    }
+
+    #[test]
+    fn retail_free_for_all_starts_reloads_and_requires_both_opponents_to_lose() {
+        let directory = crate::retail_directory();
+        if !directory.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let directory = directory.to_str().unwrap();
+        let map_name = "XMP26S6.MAP";
+        let options = StartOptions {
+            credits: Some(7_500),
+            units: Some(4),
+            ..StartOptions::default()
+        };
+        let config = MatchConfig::free_for_all();
+        let mut session =
+            load_with_config(directory, map_name, 42, options, config.clone()).unwrap();
+        let owners = [PLAYER, ENEMY, SECOND_COMPUTER];
+        let yards = owners.map(|owner| {
+            assert_eq!(session.sim.credits_of(owner), 7_500);
+            assert_eq!(
+                session
+                    .sim
+                    .units()
+                    .iter()
+                    .filter(|u| u.owner == owner)
+                    .count(),
+                4
+            );
+            let yard = session
+                .sim
+                .buildings()
+                .iter()
+                .find(|b| b.owner == owner && b.role == Role::ConstructionYard)
+                .unwrap();
+            assert_eq!(
+                session.sim.cell_knowledge(owner, yard.cell.0, yard.cell.1),
+                Some(yr_sim::exploration::CellKnowledge::Visible)
+            );
+            yard.cell
+        });
+        assert_ne!(yards[0], yards[1]);
+        assert_ne!(yards[0], yards[2]);
+        assert_ne!(yards[1], yards[2]);
+        assert_ne!(
+            session.owner_colors[usize::from(ENEMY)],
+            session.owner_colors[usize::from(SECOND_COMPUTER)]
+        );
+        for _ in 0..180 {
+            session.step(&[]);
+        }
+        assert!(session.sim.credits_of(ENEMY) < 7_500);
+        assert!(session.sim.credits_of(SECOND_COMPUTER) < 7_500);
+        assert_eq!(session.outcome, Outcome::Ongoing);
+        let save = crate::snapshot::encode(&session).unwrap();
+        assert_eq!(&save[8..12], &5u32.to_le_bytes());
+
+        let path = std::env::temp_dir().join(format!(
+            "openyr-free-for-all-{}.oyrsave",
+            std::process::id()
+        ));
+        crate::snapshot::save(&session, &path).unwrap();
+        let (mut restored, restored_map) =
+            crate::snapshot::load_from_menu(directory, "EB1.MMX", &path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(restored_map, map_name);
+        assert_eq!(restored.match_config, config);
+        assert_eq!(crate::snapshot::encode(&restored).unwrap(), save);
+
+        for (defeated, expected) in [(ENEMY, Outcome::Ongoing), (SECOND_COMPUTER, Outcome::Won)] {
+            let commands: Vec<_> = session
+                .sim
+                .buildings()
+                .iter()
+                .filter(|b| b.owner == defeated)
+                .map(|b| Command::Destroy { id: b.id })
+                .chain(
+                    session
+                        .sim
+                        .units()
+                        .iter()
+                        .filter(|u| u.owner == defeated)
+                        .map(|u| Command::Destroy { id: u.id }),
+                )
+                .collect();
+            assert!(!commands.is_empty());
+            session.step(&commands);
+            restored.step(&commands);
+            assert_eq!(restored.sim.state_hash(), session.sim.state_hash());
+            assert_eq!(session.outcome, expected);
+            assert_eq!(restored.outcome, expected);
+        }
+        println!("Three yards at {yards:?}. Save restored exactly. First defeat left the match ongoing, second yielded Won.");
+    }
     use yr_formats::IniFile;
 
     #[test]
@@ -1547,7 +1783,7 @@ pub(crate) mod save_tests {
         Session {
             map_unit_houses: Default::default(),
             match_config: MatchConfig::default(),
-            owner_colors: [[170; 3]; 3],
+            owner_colors: [[170; 3]; 4],
             color_palette: [[170; 3]; 8],
             start_options: StartOptions::default(),
             sim,

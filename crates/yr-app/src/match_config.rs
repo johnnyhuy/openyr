@@ -1,5 +1,7 @@
-//! Choices for the supported two-participant skirmish and their save metadata.
+//! Local skirmish choices and their save metadata.
 use serde::{Deserialize, Serialize};
+
+pub const SECOND_COMPUTER: u8 = 3;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Country {
@@ -226,6 +228,8 @@ pub struct MatchConfig {
     pub players: [Participant; 2],
     pub short_game: bool,
     pub speed: GameSpeed,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_computer: Option<Participant>,
 }
 impl Default for MatchConfig {
     fn default() -> Self {
@@ -248,12 +252,36 @@ impl Default for MatchConfig {
             ],
             short_game: false,
             speed: GameSpeed::Normal,
+            second_computer: None,
         }
     }
 }
 impl MatchConfig {
+    /// Default participants for a three-player local free-for-all.
+    pub fn free_for_all() -> Self {
+        Self {
+            second_computer: Some(Participant {
+                name: "Computer 2".into(),
+                country: Country::Russia,
+                color: 2,
+                team: 0,
+                start: None,
+            }),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn participants(&self) -> impl Iterator<Item = (u8, &Participant)> {
+        [
+            (yr_sim::OWNER_PLAYER, &self.players[0]),
+            (yr_sim::OWNER_ENEMY, &self.players[1]),
+        ]
+        .into_iter()
+        .chain(self.second_computer.iter().map(|p| (SECOND_COMPUTER, p)))
+    }
+
     pub fn validate(&self) -> Result<(), String> {
-        for p in &self.players {
+        for (_, p) in self.participants() {
             if p.name.trim().is_empty()
                 || p.name.len() > 96
                 || p.name.chars().count() > 32
@@ -268,20 +296,26 @@ impl MatchConfig {
                 return Err("Invalid player color, team or starting position".into());
             }
         }
-        let [a, b] = &self.players;
-        if a.color == b.color {
-            return Err("Choose different player colors".into());
+        if self.second_computer.is_some() && self.participants().any(|(_, p)| p.team != 0) {
+            return Err("Free-for-all participants cannot join teams".into());
         }
-        if a.team != 0 && a.team == b.team {
-            return Err("Choose opposing teams for this two-player match".into());
-        }
-        if a.start.is_some() && a.start == b.start {
-            return Err("Choose different starting positions".into());
+        for (owner, p) in self.participants() {
+            for (_, other) in self.participants().filter(|(other, _)| *other > owner) {
+                if p.color == other.color {
+                    return Err("Choose different player colors".into());
+                }
+                if p.team != 0 && p.team == other.team {
+                    return Err("Choose opposing teams for this two-player match".into());
+                }
+                if p.start.is_some() && p.start == other.start {
+                    return Err("Choose different starting positions".into());
+                }
+            }
         }
         Ok(())
     }
     pub fn color(&self, rules: &yr_formats::IniFile, owner: u8) -> [u8; 3] {
-        let Some(player) = self.players.get(usize::from(owner)) else {
+        let Some((_, player)) = self.participants().find(|(id, _)| *id == owner) else {
             return [170; 3];
         };
         yr_render::named_color(rules, COLOR_NAMES[usize::from(player.color)])

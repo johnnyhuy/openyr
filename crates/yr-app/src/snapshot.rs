@@ -45,7 +45,11 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
             if !configured {
                 return Err("Legacy starting forces cannot use participant overrides".into());
             }
-            4u32
+            if session.match_config.second_computer.is_some() {
+                5u32
+            } else {
+                4u32
+            }
         } else if configured {
             3u32
         } else if map.is_some() {
@@ -101,9 +105,9 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         return Err("invalid or truncated OpenYR match save (limit 64 MiB)".into());
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if !matches!(version, 1..=4) {
+    if !matches!(version, 1..=5) {
         return Err(format!(
-            "unsupported match save version {version}; expected 1, 2, 3 or 4"
+            "unsupported match save version {version}; expected 1 through 5"
         ));
     }
     let (map, mut payload_at) = if version >= 2 {
@@ -147,7 +151,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         options.validate()?;
         payload_at += OPTIONS_BYTES;
     }
-    let config = if version == 4 {
+    let config = if version >= 4 {
         let raw = bytes
             .get(payload_at..payload_at + 2)
             .ok_or("truncated match configuration length")?;
@@ -166,6 +170,9 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         )
         .map_err(|e| format!("Invalid match configuration: {e}"))?;
         config.validate()?;
+        if config.second_computer.is_some() != (version == 5) {
+            return Err("Match format version does not match the participant count".into());
+        }
         payload_at = end;
         config
     } else {
@@ -203,6 +210,18 @@ pub fn restore(session: &mut Session, bytes: &[u8]) -> Result<(), String> {
         yr_sim::Sim::from_save_bytes(&bytes[h.payload_at..]).map_err(|e| e.to_string())?;
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
+    }
+    let free_for_all = h.config.second_computer.is_some();
+    let compatible_opponents = |sim: &yr_sim::Sim| match sim.ai_players() {
+        [first, second] => {
+            free_for_all
+                && first.owner() == yr_sim::OWNER_ENEMY
+                && second.owner() == crate::match_config::SECOND_COMPUTER
+        }
+        _ => !free_for_all,
+    };
+    if !compatible_opponents(&session.sim) || !compatible_opponents(&sim) {
+        return Err("save does not match the computer opponents in this setup".into());
     }
     if sim.exploration_sight().is_none() {
         if let Some(sight) = session.sim.exploration_sight() {

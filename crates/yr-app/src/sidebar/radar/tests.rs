@@ -109,7 +109,7 @@ fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
     session.radar = Radar {
         terrain,
         providers: ["E1".into()].into(),
-        colors: [[72, 160, 250], [220, 50, 60], [170; 3]],
+        colors: [[72, 160, 250], [220, 50, 60], [170; 3], [170; 3]],
         ..Radar::default()
     };
     let mut grid = TerrainGrid::new(0, 0, 16, 16);

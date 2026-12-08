@@ -129,8 +129,16 @@ accounts, and select the nearest entity owned by either rival. Neutral
 objects are ignored. Defeating either rival leaves the other eligible for
 attack orders. The controller pair and both economies survive a sim
 snapshot. Exploration tracks both computer owners and the human when
-seeded from this configuration. The front menu, starting-position selection
-and match outcome still use the two-participant configuration.
+seeded from this configuration.
+
+`openyr <gamedir> <map> --free-for-all` starts this match directly (#695).
+Setup reserves selected waypoint cells before assigning automatic starts in
+waypoint order. Three distinct passable cells and space for three construction
+yards are required. The computers have separate starting forces, colours
+and credits. Both must be eliminated to win, including when Short Game is
+enabled in a supplied configuration. The version-5 match envelope retains
+the second computer for reload and restart. The front menu still starts
+two-player skirmishes.
 
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in

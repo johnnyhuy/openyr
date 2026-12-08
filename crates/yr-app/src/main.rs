@@ -1534,6 +1534,10 @@ fn owner_remap(
         yr_sim::OWNER_ENEMY => {
             session.map_or_else(|| bank.house_color("Russians"), |s| s.owner_colors[1])
         }
+        yr_app::match_config::SECOND_COMPUTER => session.map_or_else(
+            || bank.house_color(""),
+            |s| s.owner_colors[usize::from(owner)],
+        ),
         _ => bank.house_color(""),
     }
 }
@@ -2004,7 +2008,11 @@ fn headless_frames(
     end: Option<u64>,
     passive: bool,
 ) -> Result<(), String> {
-    let session = app.load_session()?;
+    let session = app
+        .session
+        .take()
+        .map(Ok)
+        .unwrap_or_else(|| app.load_session())?;
     let start = session.sim.tick();
     let end = end.unwrap_or(start);
     if end < start || ticks.iter().any(|t| *t < start || *t > end) {
@@ -2102,7 +2110,10 @@ fn headless_frames(
                 .sim
                 .buildings()
                 .iter()
-                .filter(|b| b.owner == yr_sim::OWNER_ENEMY)
+                .filter(|b| {
+                    b.owner == yr_sim::OWNER_ENEMY
+                        || b.owner == yr_app::match_config::SECOND_COMPUTER
+                })
                 .map(|b| b.centre())
                 .collect();
             if let Some(&(x, y)) = enemy.first() {
@@ -2190,6 +2201,16 @@ fn headless_frames(
                 sim.production().len(),
                 session.outcome,
             );
+            if let [_, second] = sim.ai_players() {
+                let owner = second.owner();
+                let buildings = sim.buildings().iter().filter(|b| b.owner == owner).count();
+                println!(
+                    "Second computer at tick {t}: ${}, {} units, {buildings} buildings, queue {}",
+                    sim.credits_of(owner),
+                    count(owner),
+                    sim.production_of(owner).len(),
+                );
+            }
         }
     }
     if let Some(audio) = app.audio.take() {
@@ -2223,6 +2244,7 @@ struct Options {
     ticks: Vec<u64>,
     end: Option<u64>,
     passive: bool,
+    free_for_all: bool,
     save: Option<PathBuf>,
     load: Option<PathBuf>,
 }
@@ -2243,6 +2265,10 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         i += 1;
         if flag == "--passive" {
             out.passive = true;
+            continue;
+        }
+        if flag == "--free-for-all" {
+            out.free_for_all = true;
             continue;
         }
         if !flag.starts_with('-') {
@@ -2269,6 +2295,9 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     }
     if out.frames.is_some() && out.ticks.is_empty() {
         return Err("--frames needs at least one absolute tick".into());
+    }
+    if out.free_for_all && out.load.is_some() {
+        return Err("--free-for-all starts a new match and cannot be used with --load".into());
     }
     if !matches!(out.scale, 1 | 2 | 4) {
         return Err("scale must be 1, 2 or 4".into());
@@ -2299,6 +2328,15 @@ fn run(args: &[String]) -> Result<(), String> {
         .save
         .or_else(|| app.load_path.clone())
         .unwrap_or_else(yr_app::snapshot::quicksave_path);
+    if opts.free_for_all {
+        app.session = Some(yr_app::session::load_with_config(
+            &app.gamedir,
+            &app.map_name,
+            42,
+            Default::default(),
+            yr_app::match_config::MatchConfig::free_for_all(),
+        )?);
+    }
     let end = opts.end.or_else(|| opts.ticks.iter().copied().max());
     // --save alone writes the starting state headlessly. --load alone opens a window.
     if end.is_some() || app.save_requested || opts.frames.is_some() {
@@ -3092,6 +3130,12 @@ mod render_tests {
         assert!(parse("game EB1.MMX --save").is_err());
         assert!(parse("game EB1.MMX --frames proof 900 bad").is_err());
         assert!(parse("game EB1.MMX --frames proof 900 --ticks 500").is_err());
+        assert!(
+            parse("game XMP26S6.MAP --free-for-all --ticks 900")
+                .unwrap()
+                .free_for_all
+        );
+        assert!(parse("game XMP26S6.MAP --free-for-all --load match.oyrsave").is_err());
     }
 
     #[test]

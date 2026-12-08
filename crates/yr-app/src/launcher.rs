@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_MAP: &str = "EB1.MMX";
-pub const USAGE: &str = "openyr [<gamedir> [<map> [scale]]] [--load <file>] [--save <file>] [--ticks <end-tick>] [--frames <dir> <tick>...] [--passive]";
+pub const USAGE: &str = "openyr [<gamedir> [<map> [scale]]] [--free-for-all] [--load <file>] [--save <file>] [--ticks <end-tick>] [--frames <dir> <tick>...] [--passive]";
 
 #[cfg(target_os = "macos")]
 const CHOOSE_INSTALL: &str = r#"try
