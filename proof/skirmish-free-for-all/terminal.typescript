@@ -1,0 +1,40 @@
+Script started on 2026-12-08 02:39:19+00:00 [COMMAND="cargo test -p yr-app --bin openyr --locked skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all -- --nocapture" <not executed on terminal>]
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: cursor art unavailable; keeping the system pointer
+Duplicate waypoint coordinates do not enable Free For All.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: cursor art unavailable; keeping the system pointer
+Both computers paid for production from separate accounts.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-490717-0/three.oyrsave at tick 32, hash a60fc74060fa76e2, Ongoing
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-490717-0/two.oyrsave at tick 1, hash ef0de25b97651d7f, Ongoing
+The selected third participant started and reloaded with exact bytes. Defeating the first computer kept play active. Defeating the second won. The two-player save still loaded exactly.
+test menu_flow::loading::free_for_all_tests::skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 327 filtered out; finished in 0.40s
+
+
+Script done on 2026-12-08 02:39:20+00:00 [COMMAND_EXIT_CODE="0"]
