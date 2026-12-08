@@ -2,7 +2,7 @@ use super::*;
 use crate::menu_flow::Scratch;
 use std::cell::Cell;
 
-fn install() -> Scratch {
+pub(super) fn install() -> Scratch {
     let root = Scratch::new();
     let mut tmp = Vec::new();
     for value in [1u32, 1, 8, 4, 20] {

@@ -1,4 +1,4 @@
-use crate::match_config::{Country, GameSpeed, MatchConfig, COLOR_LABELS};
+use crate::match_config::{Country, GameSpeed, MatchConfig, Participant, COLOR_LABELS};
 use crate::session::StartOptions;
 use yr_formats::IniFile;
 
@@ -15,6 +15,7 @@ pub enum Field {
     Team(usize),
     ShortGame,
     Speed,
+    FreeForAll,
 }
 
 impl Field {
@@ -29,6 +30,7 @@ impl Field {
             Self::Team(row) => (546, 59 + row as i32 * 26, 39, 25),
             Self::ShortGame => (71, 286, 200, 18),
             Self::Speed => (404, 284, 131, 24),
+            Self::FreeForAll => (71, 397, 200, 18),
         }
     }
     pub fn slider(self) -> bool {
@@ -100,6 +102,7 @@ pub struct Setup {
     pub popup: Option<Popup>,
     pub name_selected: bool,
     pub starts: [bool; 8],
+    pub distinct_starts: [bool; 8],
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
@@ -109,34 +112,70 @@ pub struct Drag {
 }
 
 impl Setup {
+    pub fn participant(&self, row: usize) -> Option<&Participant> {
+        self.config
+            .players
+            .iter()
+            .chain(&self.config.second_computer)
+            .nth(row)
+    }
+
+    fn participant_mut(&mut self, row: usize) -> Option<&mut Participant> {
+        self.config
+            .players
+            .iter_mut()
+            .chain(&mut self.config.second_computer)
+            .nth(row)
+    }
+
+    pub fn can_free_for_all(&self) -> bool {
+        self.distinct_starts
+            .iter()
+            .filter(|&&available| available)
+            .count()
+            >= 3
+    }
+
+    fn set_free_for_all(&mut self, enabled: bool) {
+        if !enabled {
+            self.config.second_computer = None;
+        } else if self.config.second_computer.is_none() {
+            let mut computer = MatchConfig::free_for_all().second_computer.unwrap();
+            if self
+                .config
+                .players
+                .iter()
+                .any(|p| p.color == computer.color)
+            {
+                computer.color = (0..COLOR_LABELS.len() as u8)
+                    .find(|&color| self.config.players.iter().all(|p| p.color != color))
+                    .expect("a third color is available");
+            }
+            for player in &mut self.config.players {
+                player.team = 0;
+            }
+            self.config.second_computer = Some(computer);
+            self.reset_unavailable_starts();
+        }
+    }
+
     pub fn value(&self, field: Field) -> i64 {
         match field {
             Field::Credits => self.options.credits.unwrap_or(self.profile.credits),
             Field::Units => i64::from(self.options.units.unwrap_or(self.profile.units)),
             Field::Name(_) => 0,
             Field::Country(row) => self
-                .config
-                .players
-                .get(row)
+                .participant(row)
                 .and_then(|p| Country::ALL.iter().position(|c| *c == p.country))
                 .unwrap_or(0) as i64,
-            Field::Color(row) => self
-                .config
-                .players
-                .get(row)
-                .map_or(0, |p| i64::from(p.color)),
+            Field::Color(row) => self.participant(row).map_or(0, |p| i64::from(p.color)),
             Field::Start(row) => self
-                .config
-                .players
-                .get(row)
+                .participant(row)
                 .and_then(|p| p.start)
                 .map_or(0, |p| i64::from(p) + 1),
-            Field::Team(row) => self
-                .config
-                .players
-                .get(row)
-                .map_or(0, |p| i64::from(p.team)),
+            Field::Team(row) => self.participant(row).map_or(0, |p| i64::from(p.team)),
             Field::ShortGame => i64::from(self.config.short_game),
+            Field::FreeForAll => i64::from(self.config.second_computer.is_some()),
             Field::Speed => GameSpeed::ALL
                 .iter()
                 .position(|s| *s == self.config.speed)
@@ -159,7 +198,7 @@ impl Setup {
             Field::Color(_) => (0, 7, 1),
             Field::Start(_) => (0, 8, 1),
             Field::Team(_) => (0, 4, 1),
-            Field::ShortGame => (0, 1, 1),
+            Field::ShortGame | Field::FreeForAll => (0, 1, 1),
             Field::Speed => (0, 2, 1),
             Field::Name(_) => (0, 0, 1),
         }
@@ -171,15 +210,16 @@ impl Setup {
             }
             match field {
                 Field::Country(row) => {
-                    self.config.players[row].country = Country::ALL[value as usize]
+                    self.participant_mut(row).unwrap().country = Country::ALL[value as usize]
                 }
-                Field::Color(row) => self.config.players[row].color = value as u8,
+                Field::Color(row) => self.participant_mut(row).unwrap().color = value as u8,
                 Field::Start(row) => {
-                    self.config.players[row].start =
+                    self.participant_mut(row).unwrap().start =
                         (value != 0).then_some(value.saturating_sub(1) as u8)
                 }
-                Field::Team(row) => self.config.players[row].team = value as u8,
+                Field::Team(row) => self.participant_mut(row).unwrap().team = value as u8,
                 Field::ShortGame => self.config.short_game = value != 0,
+                Field::FreeForAll => self.set_free_for_all(value != 0),
                 Field::Speed => self.config.speed = GameSpeed::ALL[value as usize],
                 _ => {}
             }
@@ -254,8 +294,8 @@ impl Setup {
             other => other.rect().1,
         }
     }
-    pub fn hit((x, y): (i32, i32)) -> Option<Field> {
-        Self::fields().into_iter().find(|f| {
+    pub fn hit(&self, (x, y): (i32, i32)) -> Option<Field> {
+        self.active_fields().into_iter().find(|f| {
             let (r, c, w, h) = f.rect();
             (r..r + w).contains(&x) && (c..c + h).contains(&y)
         })
@@ -278,6 +318,10 @@ impl Setup {
                 }
                 Field::ShortGame => {
                     self.config.short_game = !self.config.short_game;
+                    self.popup = None;
+                }
+                Field::FreeForAll => {
+                    self.set(field, 1 - self.value(field));
                     self.popup = None;
                 }
                 _ => {
@@ -335,48 +379,100 @@ impl Setup {
     }
 
     pub fn fields() -> Vec<Field> {
+        Self::participant_fields(false)
+    }
+
+    fn participant_fields(free_for_all: bool) -> Vec<Field> {
         let mut fields = vec![Field::Credits, Field::Units];
-        for row in 0..2 {
+        for row in 0..if free_for_all { 3 } else { 2 } {
             fields.extend([
                 Field::Name(row),
                 Field::Country(row),
                 Field::Color(row),
                 Field::Start(row),
-                Field::Team(row),
             ]);
+            if !free_for_all {
+                fields.push(Field::Team(row));
+            }
         }
         fields.extend([Field::ShortGame, Field::Speed]);
         fields
     }
+
+    pub fn active_fields(&self) -> Vec<Field> {
+        let mut fields = Self::participant_fields(self.config.second_computer.is_some());
+        if self.can_free_for_all() {
+            fields.push(Field::FreeForAll);
+        }
+        fields
+    }
+
     pub fn set_starts(&mut self, starts: &[Option<(u16, u16)>; 8]) {
         self.starts = starts.map(|s| s.is_some());
-        for p in &mut self.config.players {
-            if p.start.is_some_and(|s| !self.starts[usize::from(s)]) {
-                p.start = None;
+        self.distinct_starts = std::array::from_fn(|index| {
+            starts[index].is_some() && !starts[..index].contains(&starts[index])
+        });
+        if !self.can_free_for_all() {
+            self.config.second_computer = None;
+        }
+        self.reset_unavailable_starts();
+    }
+
+    fn reset_unavailable_starts(&mut self) {
+        let available = if self.config.second_computer.is_some() {
+            self.distinct_starts
+        } else {
+            self.starts
+        };
+        for player in self
+            .config
+            .players
+            .iter_mut()
+            .chain(&mut self.config.second_computer)
+        {
+            if player
+                .start
+                .is_some_and(|start| !available.get(usize::from(start)).copied().unwrap_or(false))
+            {
+                player.start = None;
             }
         }
     }
+
     pub fn available(&self, field: Field, index: usize) -> bool {
         match field {
-            Field::Country(row) => row < 2 && index < Country::ALL.len(),
+            Field::Country(row) => self.participant(row).is_some() && index < Country::ALL.len(),
             Field::Color(row) => {
-                row < 2
+                self.participant(row).is_some()
                     && index < COLOR_LABELS.len()
-                    && usize::from(self.config.players[1 - row].color) != index
+                    && (0..3)
+                        .filter(|&i| i != row)
+                        .filter_map(|i| self.participant(i))
+                        .all(|player| usize::from(player.color) != index)
             }
             Field::Start(row) => {
-                row < 2
+                let starts = if self.config.second_computer.is_some() {
+                    &self.distinct_starts
+                } else {
+                    &self.starts
+                };
+                self.participant(row).is_some()
                     && (index == 0
-                        || index <= 8
-                            && self.starts[index - 1]
-                            && self.config.players[1 - row].start != Some((index - 1) as u8))
+                        || index <= starts.len()
+                            && starts[index - 1]
+                            && (0..3)
+                                .filter(|&i| i != row)
+                                .filter_map(|i| self.participant(i))
+                                .all(|player| player.start != Some((index - 1) as u8)))
             }
             Field::Team(row) => {
-                row < 2
+                self.config.second_computer.is_none()
+                    && row < self.config.players.len()
                     && index <= 4
                     && (index == 0 || usize::from(self.config.players[1 - row].team) != index)
             }
             Field::ShortGame => index < 2,
+            Field::FreeForAll => index < 2 && self.can_free_for_all(),
             Field::Speed => index < GameSpeed::ALL.len(),
             _ => false,
         }
@@ -453,12 +549,12 @@ impl Setup {
         let Some(Field::Name(row)) = self.focus else {
             return;
         };
-        let Some(player) = self.config.players.get_mut(row) else {
+        let replace = self.name_selected;
+        let Some(player) = self.participant_mut(row) else {
             return;
         };
-        if self.name_selected {
+        if replace {
             player.name.clear();
-            self.name_selected = false;
         }
         if let Some(text) = text {
             for ch in text.chars().filter(|c| !c.is_control()).take(32) {
@@ -470,6 +566,7 @@ impl Setup {
         } else {
             player.name.pop();
         }
+        self.name_selected = false;
     }
 }
 
@@ -559,7 +656,7 @@ mod tests {
             ..Profile::default()
         });
         assert_eq!(setup.options.credits, Some(8000));
-        assert_eq!(Setup::hit((404, 314)), Some(Field::Credits));
-        assert_eq!(Setup::hit((484, 314)), None);
+        assert_eq!(setup.hit((404, 314)), Some(Field::Credits));
+        assert_eq!(setup.hit((484, 314)), None);
     }
 }

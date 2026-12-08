@@ -136,9 +136,17 @@ Setup reserves selected waypoint cells before assigning automatic starts in
 waypoint order. Three distinct passable cells and space for three construction
 yards are required. The computers have separate starting forces, colours
 and credits. Both must be eliminated to win, including when Short Game is
-enabled in a supplied configuration. The version-5 match envelope retains
-the second computer for reload and restart. The front menu still starts
-two-player skirmishes.
+enabled. The version-5 match envelope retains the second computer for
+reload and restart.
+
+In Skirmish, choose a map with three distinct authored waypoint cells and
+enable the Free For All checkbox to open the third participant row (#695).
+Name, country, color and start are editable by mouse and keyboard. Colors
+and explicit starting cells are reserved across all three slots. Enabling
+the mode clears teams. Choosing a map with fewer than three distinct starts
+returns to two participants. The match loader checks passability and yard
+space before starting. These controls use the native setup flow. Original
+multiplayer mode placement and appearance have not been calibrated.
 
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in

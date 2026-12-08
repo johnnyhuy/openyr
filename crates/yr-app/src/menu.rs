@@ -429,7 +429,9 @@ impl State {
         self.keyboard_focus = true;
         let buttons = self.buttons();
         if self.front && self.page == Page::Skirmish {
-            let mut stops: Vec<_> = setup::Setup::fields()
+            let mut stops: Vec<_> = self
+                .setup
+                .active_fields()
                 .into_iter()
                 .map(|field| (Some(field), 0))
                 .collect();
