@@ -196,12 +196,12 @@ pub fn render_map_with_cancel(
     rules_ini.merge_from(&map.ini);
     let art_ini = vfs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;
     let rules = Rules::load(&rules_ini, &art_ini);
-    let infantry = sprites::load_infantry_sequences(&vfs, &rules, &art_ini);
+    let infantry = sprites::load_infantry_sequences(&vfs, &rules, &art_ini, cancelled)?;
     check_render_cancel(cancelled)?;
     let live_units = if include_map_objects {
         Default::default()
     } else {
-        sprites::map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, &map)
+        sprites::map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, &map, cancelled)?
     };
     let overlay_types = type_list(&rules_ini, "OverlayTypes");
 
