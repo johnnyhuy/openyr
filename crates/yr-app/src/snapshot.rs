@@ -239,19 +239,37 @@ pub fn restore(session: &mut Session, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
-    let f = storage::open(path)?;
-    // Do not trust metadata length, or allocate from a count in the file.
+fn read(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+    const CHUNK_BYTES: usize = 64 * 1024;
+    let check_cancel = || {
+        if cancelled() {
+            Err("Loading cancelled".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    check_cancel()?;
+    // Do not trust metadata length or allocate from a count in the file.
+    let mut file = storage::open(path)?.take(LIMIT as u64 + 1);
     let mut bytes = Vec::new();
-    f.take(LIMIT as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+    loop {
+        check_cancel()?;
+        let read = file
+            .by_ref()
+            .take(CHUNK_BYTES as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if read < CHUNK_BYTES {
+            break;
+        }
+    }
+    check_cancel()?;
     header(&bytes)?;
     Ok(bytes)
 }
 
 pub fn load(gamedir: &str, map_name: &str, path: &Path) -> Result<Session, String> {
-    let bytes = read(path)?;
+    let bytes = read(path, &|| false)?;
     load_bytes(gamedir, map_name, path, &bytes, &|| false)
 }
 
@@ -275,7 +293,7 @@ pub fn load_from_menu_with_metadata(
     load_from_menu_with_cancel(gamedir, fallback_map, path, metadata, &|| false)
 }
 
-/// Load a saved match and allow the menu worker to stop during terrain setup.
+/// Load a saved match with cancellation during the file read and terrain setup.
 pub fn load_from_menu_with_cancel(
     gamedir: &str,
     fallback_map: &str,
@@ -283,7 +301,7 @@ pub fn load_from_menu_with_cancel(
     metadata: impl FnOnce(&str, &MatchConfig) -> Result<(), String>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Session, String), String> {
-    let bytes = read(path)?;
+    let bytes = read(path, cancelled)?;
     let h = header(&bytes)?;
     let map_name = h.map.unwrap_or(fallback_map).to_owned();
     if h.map.is_some() {

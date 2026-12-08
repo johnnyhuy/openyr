@@ -57,6 +57,75 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn menu_worker_cancels_a_saved_match_during_the_file_read() {
+    let fixture = install();
+    let map = "FIXTURE.MAP";
+    let directory = fixture.0.to_str().unwrap();
+    let checkpoint = fixture.0.join("read.oyrsave");
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let mut original = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    original
+        .sim
+        .set_terrain(yr_sim::TerrainGrid::new(0, 0, 256, 256));
+    let bytes = yr_app::snapshot::encode(&original).unwrap();
+    assert!(bytes.len() > 2 * 64 * 1024);
+    std::fs::write(&checkpoint, &bytes).unwrap();
+
+    let request = || LoadRequest {
+        kind: LoadKind::Match(Some(checkpoint.clone())),
+        directory: directory.into(),
+        map: map.into(),
+        scale: 1,
+        seed: 42,
+        options,
+        config: Default::default(),
+        reuse_front_preview: false,
+        back: Page::Load,
+        status: LoadStatus {
+            battle: true,
+            ..Default::default()
+        },
+    };
+    let (tx, rx) = mpsc::channel();
+    let reading = Cell::new(false);
+    let resolved = Cell::new(false);
+    let checks = Cell::new(0);
+    let stop = || {
+        for progress in rx.try_iter() {
+            if let LoadProgress::Status(status) = progress {
+                reading.set(true);
+                resolved.set(resolved.get() || !status.map_name.is_empty());
+            }
+        }
+        if reading.get() && !resolved.get() {
+            checks.set(checks.get() + 1);
+        }
+        checks.get() >= 4
+    };
+    let result = request().prepare(&tx, &stop);
+    assert!(
+        !resolved.get(),
+        "the worker published save metadata before observing Cancel"
+    );
+    assert!(matches!(result, Err(ref error) if error == "Loading cancelled"));
+    assert_eq!(checks.get(), 4);
+    assert_eq!(std::fs::read(&checkpoint).unwrap(), bytes);
+
+    let (tx, _rx) = mpsc::channel();
+    let Prepared::Match { session, .. } = request().prepare(&tx, &|| false).unwrap() else {
+        panic!("retry did not restore the match");
+    };
+    assert_eq!(yr_app::snapshot::encode(&session).unwrap(), bytes);
+    println!(
+        "Cancelled the {}-byte save read before loading metadata. Retry restored identical bytes.",
+        bytes.len()
+    );
+}
+
+#[test]
 fn menu_worker_cancels_simulation_terrain_before_rendering() {
     let fixture = install();
     let map = "FIXTURE.MAP";

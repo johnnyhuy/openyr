@@ -271,6 +271,11 @@ the state schema or tick semantics change. Versions 1 through 3 are readable;
 the older provenance fields default as above. Sparse-grid setup changes are
 checked separately by the match wrapper. Unsupported versions are rejected.
 
+The menu worker checks Cancel before opening a saved match and between
+64 KiB reads (#762). It discards the partial read without publishing save
+metadata. The same regular-file checks, metadata bounds and payload limits
+apply to menu and CLI loads.
+
 The app writes and syncs an exclusively created sibling temporary file before
 publishing it. Its short ASCII basename is
 `.openyr-save.<pid>.<process counter>.pending`, independent of the target's

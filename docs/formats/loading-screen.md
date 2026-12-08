@@ -95,7 +95,8 @@ check Cancel between tile and overlay batches while building the simulation
 terrain (#756). The battlefield renderer and live sprite bank also check
 Cancel between infantry sequence and map-unit art checks (#758). The sprite
 bank checks it between structures. The worker drops partial output and
-releases the slot for the next request. Missing art still uses the ordinary
+releases the slot for the next request. Saved-match reads check Cancel before
+opening the file and between 64 KiB chunks (#762). Missing art uses the ordinary
 marker fallback. Asset reads, individual decodes and other setup steps
 may finish their current operation before checking Cancel.
 Restart captures its Won, Lost or Abort dialog as the return page (#557).
