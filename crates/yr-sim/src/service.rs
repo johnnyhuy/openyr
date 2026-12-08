@@ -126,6 +126,7 @@ impl Sim {
     }
 
     pub(crate) fn release_structure(&mut self, building: &crate::Building) {
+        self.dismiss_slaves(building.id);
         self.repairs.remove(&building.id);
         if let Some(grid) = self.terrain.as_mut() {
             grid.set_building(
@@ -138,6 +139,28 @@ impl Sim {
         }
         for unit in &mut self.units {
             if unit.attack == Some(building.id) {
+                unit.attack = None;
+                unit.target = None;
+                unit.path.clear();
+            }
+        }
+    }
+
+    /// Pack slaves back into the structure. They leave no death event and
+    /// do not queue a replacement.
+    fn dismiss_slaves(&mut self, building_id: u32) {
+        let gone: Vec<u32> = self
+            .units
+            .iter()
+            .filter(|unit| unit.enslaver == Some(building_id))
+            .map(|unit| unit.id)
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.units.retain(|unit| unit.enslaver != Some(building_id));
+        for unit in &mut self.units {
+            if unit.attack.is_some_and(|id| gone.contains(&id)) {
                 unit.attack = None;
                 unit.target = None;
                 unit.path.clear();

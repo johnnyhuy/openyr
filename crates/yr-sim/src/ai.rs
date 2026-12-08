@@ -468,6 +468,7 @@ mod tests {
             adjacent: 2,
             base_normal: true,
             free_unit: None,
+            slaves: None,
         })
     }
 

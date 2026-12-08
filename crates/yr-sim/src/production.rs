@@ -40,6 +40,46 @@ impl Factory {
     }
 }
 
+/// Retail slave-miner roster copied onto a structure that gathers with slaves.
+/// Counts and rates are bounded before they reach the sim.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SlaveSpec {
+    pub kind: u16,
+    pub unit: UnitSpec,
+    /// `SlavesNumber=`, already clamped to 1..=16.
+    pub count: u8,
+    /// `SlaveReloadRate=` ticks between releases.
+    pub reload: u32,
+    /// `SlaveRegenRate=` ticks before a lost slave can return.
+    pub regen: u32,
+    /// `Storage=` bails on the slave.
+    pub capacity: u8,
+    /// `HarvestRate=` ticks to take one bail.
+    pub gather_ticks: u32,
+}
+
+impl SlaveSpec {
+    /// Reject a roster that could not have come from the bounded rules reader.
+    pub fn sane(&self) -> bool {
+        (1..=16).contains(&self.count)
+            && (1..=10_000).contains(&self.reload)
+            && (1..=10_000).contains(&self.regen)
+            && (1..=crate::HARVESTER_CAPACITY).contains(&self.capacity)
+            && (1..=10_000).contains(&self.gather_ticks)
+            && self.unit.hp > 0
+            && self.unit.hp <= i64::from(i32::MAX)
+    }
+}
+
+pub(crate) fn is_zero_u8(value: &u8) -> bool {
+    *value == 0
+}
+
+pub(crate) fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
 /// Everything the sim needs to spawn a produced unit.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -74,6 +114,10 @@ pub struct BuildingSpec {
     /// Rules `FreeUnit=`: a unit (kind tag, spec) that rolls out beside
     /// the building once it is placed.
     pub free_unit: Option<(u16, UnitSpec)>,
+    /// `Enslaves=` roster. Absent for ordinary structures, and omitted from
+    /// saves that never used it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slaves: Option<SlaveSpec>,
 }
 
 /// What a build order turns into when done.
@@ -94,6 +138,15 @@ impl Product {
         };
         if let Some(weapon) = unit.and_then(|unit| unit.weapon.as_mut()) {
             weapon.source = None;
+        }
+        if let Self::Building(building) = &mut self {
+            if let Some(weapon) = building
+                .slaves
+                .as_mut()
+                .and_then(|slaves| slaves.unit.weapon.as_mut())
+            {
+                weapon.source = None;
+            }
         }
         self
     }

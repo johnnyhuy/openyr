@@ -258,6 +258,20 @@ fn building_placement_keys_and_prerequisite_groups() {
         ),
         (None, Some(true), Some(false), Some("SMIN"), Some((2, 2)))
     );
+    assert_eq!(
+        (
+            yuri_refinery.enslaves.as_deref(),
+            yuri_refinery.slaves_number,
+            yuri_refinery.slave_reload_rate,
+            yuri_refinery.slave_regen_rate,
+        ),
+        (Some("SLAV"), Some(5), Some(25), Some(500))
+    );
+    let slave = rules.techno("SLAV").unwrap();
+    assert_eq!(
+        (slave.slaved, slave.storage, slave.harvest_rate),
+        (Some(true), Some(4), Some(150))
+    );
     let slave_miner = rules.techno("SMIN").unwrap();
     assert_eq!(
         (

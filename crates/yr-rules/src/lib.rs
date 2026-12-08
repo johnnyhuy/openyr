@@ -117,6 +117,20 @@ pub struct TechnoType {
     /// `ResourceDestination=`: accepts delivered ore/gems (includes Yuri's
     /// Slave Miner and its deployed refinery, which omit `Refinery=yes`).
     pub resource_destination: Option<bool>,
+    /// `Enslaves=`: infantry type this structure or vehicle releases to gather.
+    pub enslaves: Option<String>,
+    /// `SlavesNumber=`: how many of `Enslaves=` stay in the field.
+    pub slaves_number: Option<i64>,
+    /// `SlaveRegenRate=`: ticks before a lost slave can be replaced.
+    pub slave_regen_rate: Option<i64>,
+    /// `SlaveReloadRate=`: ticks between releasing slaves.
+    pub slave_reload_rate: Option<i64>,
+    /// `Slaved=`: this infantry type is released by an enslaving structure.
+    pub slaved: Option<bool>,
+    /// `Storage=`: bails a gatherer carries, or a structure's credit cap.
+    pub storage: Option<i64>,
+    /// `HarvestRate=`: ticks a slave spends gathering one bail.
+    pub harvest_rate: Option<i64>,
     pub construction_yard: Option<bool>,
     /// Building `Radar=`: provides a radar display while operational.
     pub radar: Option<bool>,
@@ -770,6 +784,13 @@ fn load_techno(
         free_unit: reference(sec, "FreeUnit"),
         refinery: sec.and_then(|x| x.get_bool("Refinery")),
         resource_destination: sec.and_then(|x| x.get_bool("ResourceDestination")),
+        enslaves: reference(sec, "Enslaves"),
+        slaves_number: int(sec, "SlavesNumber"),
+        slave_regen_rate: int(sec, "SlaveRegenRate"),
+        slave_reload_rate: int(sec, "SlaveReloadRate"),
+        slaved: sec.and_then(|x| x.get_bool("Slaved")),
+        storage: int(sec, "Storage"),
+        harvest_rate: int(sec, "HarvestRate"),
         construction_yard: sec.and_then(|x| x.get_bool("ConstructionYard")),
         radar: sec.and_then(|x| x.get_bool("Radar")),
         radar_invisible: sec.and_then(|x| x.get_bool("RadarInvisible")),

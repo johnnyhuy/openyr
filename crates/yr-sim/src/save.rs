@@ -230,6 +230,14 @@ impl Sim {
                 u.bails <= crate::HARVESTER_CAPACITY,
                 "too many carried bails",
             )?;
+            require(
+                u.capacity <= crate::HARVESTER_CAPACITY,
+                "gather capacity out of range",
+            )?;
+            if u.capacity > 0 {
+                require(u.bails <= u.capacity, "too many carried bails")?;
+            }
+            require(u.gather_ticks <= 10_000, "gather interval out of range")?;
             for &(x, y) in &u.path {
                 require(
                     self.terrain
@@ -265,6 +273,32 @@ impl Sim {
                     (y..=end_y.unwrap())
                         .all(|cy| (x..=end_x.unwrap()).all(|cx| g.cell(cx, cy).is_some())),
                     "building outside terrain",
+                )?;
+            }
+            if let Some(slaves) = b.slaves {
+                require(slaves.spec.sane(), "invalid slave roster")?;
+                require(
+                    slaves.dead <= slaves.spec.count,
+                    "slave losses out of range",
+                )?;
+                require(
+                    slaves.reload_left <= slaves.spec.reload,
+                    "slave reload out of range",
+                )?;
+                require(
+                    slaves.regen_left <= slaves.spec.regen,
+                    "slave regen out of range",
+                )?;
+                unit(slaves.spec.unit)?;
+            }
+        }
+        for u in &self.units {
+            if let Some(master) = u.enslaver {
+                require(
+                    self.buildings
+                        .iter()
+                        .any(|b| b.id == master && b.slaves.is_some()),
+                    "slave master missing",
                 )?;
             }
         }
@@ -379,6 +413,10 @@ pub(crate) fn product(p: Product) -> Result<(), SaveError> {
             )?;
             if let Some((_, u)) = b.free_unit {
                 unit(u)?;
+            }
+            if let Some(slaves) = b.slaves {
+                require(slaves.sane(), "invalid slave roster")?;
+                unit(slaves.unit)?;
             }
             Ok(())
         }

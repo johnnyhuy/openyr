@@ -11,6 +11,7 @@ fn spec(hp: i64) -> BuildingSpec {
         adjacent: 0,
         base_normal: true,
         free_unit: None,
+        slaves: None,
     }
 }
 
