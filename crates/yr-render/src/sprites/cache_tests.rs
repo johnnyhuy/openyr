@@ -513,7 +513,8 @@ fn authored_unit_bank() -> SpriteBank {
     );
     bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
     bank.vfs = AssetFs::from_files(vec![("UNIT.SHP".into(), sheet(220))]);
-    bank.infantry = load_infantry_sequences(&bank.vfs, &bank.rules, &bank.art_ini);
+    bank.infantry =
+        load_infantry_sequences(&bank.vfs, &bank.rules, &bank.art_ini, &|| false).unwrap();
     assert!(bank.infantry.contains_key("UNIT"));
     bank
 }

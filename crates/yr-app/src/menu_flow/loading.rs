@@ -239,7 +239,15 @@ impl LoadRequest {
                     cancelled,
                 )?;
                 report(LoadStage::Artwork, &map_name, &session.match_config)?;
-                let sprites = load_sprites(&self.directory, &map_name).map(Box::new);
+                let bank = yr_render::sprites::SpriteBank::open_with_cancel(
+                    &self.directory,
+                    &map_name,
+                    cancelled,
+                );
+                if cancelled() {
+                    return Err("Loading cancelled".into());
+                }
+                let sprites = sprites_or_markers(bank).map(Box::new);
                 Ok(Prepared::Match {
                     session: Box::new(session),
                     map,

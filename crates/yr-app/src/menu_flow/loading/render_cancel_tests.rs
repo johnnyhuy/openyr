@@ -126,6 +126,82 @@ fn menu_worker_cancels_simulation_terrain_before_rendering() {
 }
 
 #[test]
+fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
+    let fixture = install();
+    let path = fixture.0.join("FIXTURE.MAP");
+    let map = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        path,
+        format!(
+            "{map}\n[Structures]\n0=Neutral,GACNST,256,9,9,0,None,0,0,1,0,0,0,0,0\n\
+                 1=Neutral,GAPOWR,256,10,9,0,None,0,0,1,0,0,0,0,0\n"
+        ),
+    )
+    .unwrap();
+    let request = || LoadRequest {
+        kind: LoadKind::Match(None),
+        directory: fixture.0.to_str().unwrap().into(),
+        map: "FIXTURE.MAP".into(),
+        scale: 1,
+        seed: 42,
+        options: yr_app::session::StartOptions {
+            units: Some(0),
+            ..Default::default()
+        },
+        config: Default::default(),
+        reuse_front_preview: true,
+        back: Page::Skirmish,
+        status: LoadStatus {
+            battle: true,
+            ..Default::default()
+        },
+    };
+    let (tx, rx) = mpsc::channel();
+    let artwork = Cell::new(false);
+    let checks = Cell::new(0);
+    let stop = || {
+        for progress in rx.try_iter() {
+            if matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Artwork)
+            {
+                artwork.set(true);
+            }
+        }
+        if artwork.get() {
+            checks.set(checks.get() + 1);
+        }
+        checks.get() >= 5
+    };
+    let result = request().prepare(&tx, &stop);
+    assert!(
+        matches!(result, Err(ref error) if error == "Loading cancelled"),
+        "the worker completed Artwork after {} cancellation checks",
+        checks.get()
+    );
+    assert!(artwork.get());
+
+    let (tx, _rx) = mpsc::channel();
+    let Prepared::Match {
+        session, sprites, ..
+    } = request().prepare(&tx, &|| false).unwrap()
+    else {
+        panic!("retry did not prepare the match");
+    };
+    assert!(sprites.is_some());
+    let expected = yr_app::session::load_with_options(
+        fixture.0.to_str().unwrap(),
+        "FIXTURE.MAP",
+        42,
+        request().options,
+    )
+    .unwrap();
+    assert_eq!(
+        yr_app::snapshot::encode(&session).unwrap(),
+        yr_app::snapshot::encode(&expected).unwrap()
+    );
+    println!("Artwork cancelled during sprite-bank preparation. Retry returned a complete bank and identical match bytes.");
+}
+
+#[test]
 fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
     let fixture = install();
     let checkpoint = fixture.0.join("match.oyrsave");

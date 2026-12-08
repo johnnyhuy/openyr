@@ -1890,7 +1890,13 @@ fn load_sprites(
     gamedir: &str,
     map_name: &str,
 ) -> Option<std::cell::RefCell<yr_render::sprites::SpriteBank>> {
-    match yr_render::sprites::SpriteBank::open(gamedir, map_name) {
+    sprites_or_markers(yr_render::sprites::SpriteBank::open(gamedir, map_name))
+}
+
+fn sprites_or_markers(
+    bank: Result<yr_render::sprites::SpriteBank, String>,
+) -> Option<std::cell::RefCell<yr_render::sprites::SpriteBank>> {
+    match bank {
         Ok(b) => Some(std::cell::RefCell::new(b)),
         Err(e) => {
             eprintln!("OpenYR: no object art ({e}); drawing markers");

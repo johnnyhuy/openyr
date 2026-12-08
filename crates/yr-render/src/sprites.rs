@@ -6,6 +6,7 @@
 
 pub use crate::buildings::BuildingAnimation;
 use crate::buildings::{BuildingArt, Layer, Overlay};
+use crate::check_render_cancel;
 use std::collections::{HashMap, HashSet, VecDeque};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, Palette, ShpFile};
@@ -128,9 +129,11 @@ pub(crate) fn load_infantry_sequences(
     vfs: &AssetFs,
     rules: &Rules,
     art_ini: &IniFile,
-) -> HashMap<String, InfantrySequences> {
+    cancelled: &dyn Fn() -> bool,
+) -> Result<HashMap<String, InfantrySequences>, String> {
     let mut infantry = HashMap::new();
     for t in rules.infantry.iter() {
+        check_render_cancel(cancelled)?;
         let Some(section) = t.art.as_ref().and_then(|a| art_ini.section(&a.section)) else {
             continue;
         };
@@ -165,7 +168,7 @@ pub(crate) fn load_infantry_sequences(
             },
         );
     }
-    infantry
+    Ok(infantry)
 }
 
 pub(crate) fn standing_frame(sequences: Option<&InfantrySequences>, facing: u8) -> usize {
@@ -184,16 +187,15 @@ pub(crate) fn map_unit_kinds(
     infantry: &HashMap<String, InfantrySequences>,
     pal: &Palette,
     map: &MapFile,
-) -> HashSet<String> {
-    let mut kinds: HashSet<String> = map
-        .units
-        .iter()
-        .chain(&map.infantry)
-        .chain(&map.aircraft)
-        .map(|obj| obj.kind.to_ascii_uppercase())
-        .collect();
+    cancelled: &dyn Fn() -> bool,
+) -> Result<HashSet<String>, String> {
+    let mut kinds = HashSet::new();
+    for obj in map.units.iter().chain(&map.infantry).chain(&map.aircraft) {
+        check_render_cancel(cancelled)?;
+        kinds.insert(obj.kind.to_ascii_uppercase());
+    }
     let voxel_light = crate::voxels::light_table(vfs);
-    kinds.retain(|id| {
+    let is_live = |id: &str| {
         let Some(t) = rules.techno(id) else {
             return false;
         };
@@ -250,8 +252,15 @@ pub(crate) fn map_unit_kinds(
                         .decode_frame_canvas(frame + shp.frames.len() / 2)
                         .is_ok())
         })
-    });
-    kinds
+    };
+    let mut live = HashSet::new();
+    for id in kinds {
+        check_render_cancel(cancelled)?;
+        if is_live(&id) {
+            live.insert(id);
+        }
+    }
+    Ok(live)
 }
 
 /// One decoded object image in native (scale 1) pixels.
@@ -315,9 +324,21 @@ impl SpriteBank {
     /// Open the install and resolve the map's theater and rules (map INI
     /// overrides merged, as in game).
     pub fn open(gamedir: &str, map_name: &str) -> Result<SpriteBank, String> {
+        Self::open_with_cancel(gamedir, map_name, &|| false)
+    }
+
+    /// Prepare the live sprite bank with cancellation between object art checks.
+    pub fn open_with_cancel(
+        gamedir: &str,
+        map_name: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<SpriteBank, String> {
+        check_render_cancel(cancelled)?;
         let mut vfs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
+        check_render_cancel(cancelled)?;
         let raw = vfs.read_map(map_name)?;
         let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
+        check_render_cancel(cancelled)?;
         let theater = Theater::from_map_name(&map.theater)
             .ok_or_else(|| format!("unknown theater {}", map.theater))?;
         vfs.set_theater(theater);
@@ -335,21 +356,19 @@ impl SpriteBank {
         let rules = Rules::load(&rules_ini, &art_ini);
         // Map-house identity is presentation metadata. Session intentionally
         // groups pre-placed structures under the neutral simulation owner.
-        let map_structure_colors = map
-            .structures
-            .iter()
-            .filter(|obj| {
-                crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater).is_some()
-            })
-            .map(|obj| {
-                (
+        let mut map_structure_colors = HashMap::new();
+        for obj in &map.structures {
+            check_render_cancel(cancelled)?;
+            if crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater).is_some() {
+                map_structure_colors.insert(
                     (obj.kind.to_ascii_uppercase(), obj.x, obj.y),
                     crate::house_color(&rules_ini, &obj.owner),
-                )
-            })
-            .collect();
-        let infantry = load_infantry_sequences(&vfs, &rules, &art_ini);
-        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, &map);
+                );
+            }
+        }
+        let infantry = load_infantry_sequences(&vfs, &rules, &art_ini, cancelled)?;
+        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, &map, cancelled)?;
+        check_render_cancel(cancelled)?;
         Ok(SpriteBank {
             vfs,
             rules,

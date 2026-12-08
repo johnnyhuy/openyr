@@ -1252,6 +1252,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Fresh and saved worker requests stop during tile or overlay batches
       before preparing the battlefield raster. Retries reproduce the same
       match and save bytes (`docs/formats/loading-screen.md`).
+- [x] Cancel sprite preparation during menu loads (#758, #96, #97).
+      The battlefield renderer and live sprite bank stop between object art
+      checks. The Artwork test retries with a complete sprite bank and
+      identical match bytes (`docs/formats/loading-screen.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
