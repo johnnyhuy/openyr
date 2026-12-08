@@ -273,8 +273,11 @@ checked separately by the match wrapper. Unsupported versions are rejected.
 
 The menu worker checks Cancel before opening a saved match and between
 64 KiB reads (#762). It discards the partial read without publishing save
-metadata. The same regular-file checks, metadata bounds and payload limits
-apply to menu and CLI loads.
+metadata. After terrain reconstruction, the menu decoder also checks Cancel
+as it consumes each 64 KiB of simulation JSON (#769). It drops the partial
+simulation and an uninterrupted retry restores the exact original bytes.
+The menu and direct CLI decoders share the same header checks, payload limits
+and post-decode validation. Direct CLI loads still decode from the byte slice.
 
 The app writes and syncs an exclusively created sibling temporary file before
 publishing it. Its short ASCII basename is

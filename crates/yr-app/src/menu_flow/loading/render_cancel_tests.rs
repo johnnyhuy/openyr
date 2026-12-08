@@ -215,6 +215,64 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
 }
 
 #[test]
+fn saved_match_load_passes_cancellation_into_snapshot_decoding() {
+    let fixture = install();
+    let map = "FIXTURE.MAP";
+    let directory = fixture.0.to_str().unwrap();
+    let checkpoint = fixture.0.join("decode.oyrsave");
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let terrain_checks = Cell::new(0);
+    let mut original = yr_app::session::load_with_config_and_cancel(
+        directory,
+        map,
+        42,
+        options,
+        Default::default(),
+        &|| {
+            terrain_checks.set(terrain_checks.get() + 1);
+            false
+        },
+    )
+    .unwrap();
+    original
+        .sim
+        .set_terrain(yr_sim::TerrainGrid::new(0, 0, 128, 128));
+    let bytes = yr_app::snapshot::encode(&original).unwrap();
+    std::fs::write(&checkpoint, &bytes).unwrap();
+
+    let metadata_sent = Cell::new(false);
+    let checks = Cell::new(0);
+    let Err(error) = yr_app::snapshot::load_from_menu_with_cancel(
+        directory,
+        map,
+        &checkpoint,
+        |saved_map, _| {
+            assert_eq!(saved_map, map);
+            metadata_sent.set(true);
+            Ok(())
+        },
+        &|| {
+            if metadata_sent.get() {
+                checks.set(checks.get() + 1);
+            }
+            // Pass reconstruction and then cancel during simulation JSON decoding.
+            checks.get() == terrain_checks.get() + 3
+        },
+    ) else {
+        panic!("saved load must stop during decoding");
+    };
+    assert_eq!(error, "Loading cancelled");
+    assert_eq!(std::fs::read(&checkpoint).unwrap(), bytes);
+
+    let (retry, _) = yr_app::snapshot::load_from_menu(directory, map, &checkpoint).unwrap();
+    assert_eq!(yr_app::snapshot::encode(&retry).unwrap(), bytes);
+    println!("Saved-match decode cancelled after reconstruction. Retry restored the exact original envelope and simulation bytes.");
+}
+
+#[test]
 fn menu_worker_cancels_simulation_terrain_before_rendering() {
     let fixture = install();
     let map = "FIXTURE.MAP";
