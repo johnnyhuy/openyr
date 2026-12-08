@@ -14,12 +14,12 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     let map = std::fs::read_to_string(&two).unwrap();
     std::fs::write(
         &two,
-        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n2=9010\n"),
+        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n2=9010\n3=26026\n"),
     )
     .unwrap();
     std::fs::write(
         fixture.0.join("THREE.MAP"),
-        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n4=10012\n"),
+        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n4=10012\n6=26026\n"),
     )
     .unwrap();
     std::fs::write(
@@ -96,7 +96,7 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     assert!(app.menu.setup.config.second_computer.is_none());
     let baseline = yr_app::session::load(dir, "FIXTURE.MAP", 42).unwrap();
     let old_save = yr_app::snapshot::encode(&baseline).unwrap();
-    println!("Duplicate waypoint coordinates do not enable Free For All.");
+    println!("Duplicate and missing waypoint cells do not enable Free For All.");
 
     choose(&mut app, KeyCode::End);
     assert_eq!(app.map_name, "THREE.MAP");
@@ -128,6 +128,7 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     assert_eq!(app.menu.setup.participant(2).unwrap().start, Some(4));
     assert!(!app.menu.setup.available(Field::Start(1), 1));
     assert!(!app.menu.setup.available(Field::Start(1), 5));
+    assert!(!app.menu.setup.available(Field::Start(2), 7));
     assert!(!app.menu.setup.available(Field::Color(1), 2));
 
     field(&mut app, Field::Name(2));

@@ -102,7 +102,7 @@ pub struct Setup {
     pub popup: Option<Popup>,
     pub name_selected: bool,
     pub starts: [bool; 8],
-    pub distinct_starts: [bool; 8],
+    pub free_for_all_starts: [bool; 8],
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
@@ -129,7 +129,7 @@ impl Setup {
     }
 
     pub fn can_free_for_all(&self) -> bool {
-        self.distinct_starts
+        self.free_for_all_starts
             .iter()
             .filter(|&&available| available)
             .count()
@@ -407,11 +407,9 @@ impl Setup {
         fields
     }
 
-    pub fn set_starts(&mut self, starts: &[Option<(u16, u16)>; 8]) {
+    pub fn set_starts(&mut self, starts: &[Option<(u16, u16)>; 8], free_for_all_starts: [bool; 8]) {
         self.starts = starts.map(|s| s.is_some());
-        self.distinct_starts = std::array::from_fn(|index| {
-            starts[index].is_some() && !starts[..index].contains(&starts[index])
-        });
+        self.free_for_all_starts = free_for_all_starts;
         if !self.can_free_for_all() {
             self.config.second_computer = None;
         }
@@ -420,7 +418,7 @@ impl Setup {
 
     fn reset_unavailable_starts(&mut self) {
         let available = if self.config.second_computer.is_some() {
-            self.distinct_starts
+            self.free_for_all_starts
         } else {
             self.starts
         };
@@ -452,7 +450,7 @@ impl Setup {
             }
             Field::Start(row) => {
                 let starts = if self.config.second_computer.is_some() {
-                    &self.distinct_starts
+                    &self.free_for_all_starts
                 } else {
                     &self.starts
                 };
@@ -576,16 +574,19 @@ mod tests {
     #[test]
     fn participant_popup_skips_conflicts_and_keeps_authored_start_indices() {
         let mut setup = Setup::default();
-        setup.set_starts(&[
-            None,
-            Some((12, 14)),
-            None,
-            None,
-            Some((22, 24)),
-            None,
-            None,
-            None,
-        ]);
+        setup.set_starts(
+            &[
+                None,
+                Some((12, 14)),
+                None,
+                None,
+                Some((22, 24)),
+                None,
+                None,
+                None,
+            ],
+            [false; 8],
+        );
         setup.set(Field::Start(0), 5);
         assert_eq!(setup.config.players[0].start, Some(4));
         assert!(!setup.available(Field::Start(1), 5));
@@ -605,7 +606,7 @@ mod tests {
         setup.popup_hit(Some((700, 260)));
         assert!(setup.popup.is_none());
         assert_eq!(setup.config.players[1].country, Country::America);
-        setup.set_starts(&[Some((1, 1)); 8]);
+        setup.set_starts(&[Some((1, 1)); 8], [false; 8]);
         setup.set(Field::Team(0), 2);
         assert!(!setup.available(Field::Team(1), 2));
         setup.press(Field::Name(0), 59);
@@ -616,7 +617,7 @@ mod tests {
         setup.edit_name(Some(&"x".repeat(200)));
         assert_eq!(setup.config.players[0].name.chars().count(), 32);
         assert!(setup.config.validate().is_ok());
-        setup.set_starts(&[None; 8]);
+        setup.set_starts(&[None; 8], [false; 8]);
         assert!(setup.config.players.iter().all(|p| p.start.is_none()));
     }
     #[test]

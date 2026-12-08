@@ -33,6 +33,7 @@ fn preview() -> yr_app::frontend::Preview {
         authored: true,
         setup: Default::default(),
         starts: [None; 8],
+        free_for_all_starts: [false; 8],
         map_rect: (0, 0, 1, 1),
         local_rect: (0, 0, 1, 1),
     }
