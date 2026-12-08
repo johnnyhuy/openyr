@@ -49,7 +49,7 @@ fn desktop_menu_adjustment_preserves_values_and_plain_keys_recover() {
             {
                 for (code, delta) in keys {
                     let mut setup = Setup {
-                        starts: [true; 8],
+                        starts: std::array::from_fn(|index| Some((index as u16, 0))),
                         focus: Some(field),
                         ..Setup::default()
                     };

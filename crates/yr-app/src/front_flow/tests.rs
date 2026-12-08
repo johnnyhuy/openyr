@@ -836,7 +836,7 @@ fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
     );
     assert_eq!(generated.rgba, plain.rgba);
     assert_eq!(app.menu.setup.value(Field::Credits), 6100);
-    assert!(app.menu.setup.starts[0]);
+    assert_eq!(app.menu.setup.starts[0], Some((1, 1)));
     proof(&app, "thumbnail-01-generated-skirmish");
 
     let settle = |app: &mut App| {
@@ -1153,7 +1153,7 @@ fn skirmish_previews_the_external_map_after_returning_to_main() {
     assert_eq!(app.menu.setup.value(Field::Credits), 6100);
     assert_eq!(
         app.menu.setup.starts,
-        [false, false, true, false, false, false, false, false]
+        [None, None, Some((1, 1)), None, None, None, None, None]
     );
 
     std::fs::remove_file(&map_path).unwrap();

@@ -19,7 +19,7 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     .unwrap();
     std::fs::write(
         fixture.0.join("THREE.MAP"),
-        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n4=10012\n6=26026\n"),
+        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n2=11011\n4=10012\n6=26026\n"),
     )
     .unwrap();
     std::fs::write(
@@ -98,8 +98,36 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     let old_save = yr_app::snapshot::encode(&baseline).unwrap();
     println!("Duplicate and missing waypoint cells do not enable Free For All.");
 
+    field(&mut app, Field::Start(0));
+    app.menu_key_code(KeyCode::ArrowDown, None, false);
+    app.menu_key_code(KeyCode::Enter, None, false);
+    assert_eq!(app.menu.setup.participant(0).unwrap().start, Some(0));
+    assert!(!app.menu.setup.available(Field::Start(1), 3));
+    field(&mut app, Field::Start(1));
+    let (x, y, _, _) = app.menu.setup.popup_rect().unwrap();
+    click_at(&mut app, x + 4, y + 3 * 22 + 8);
+    assert!(app.menu.setup.participant(1).unwrap().start.is_none());
+
     choose(&mut app, KeyCode::End);
     assert_eq!(app.map_name, "THREE.MAP");
+    field(&mut app, Field::Start(1));
+    for key in [KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::Enter] {
+        app.menu_key_code(key, None, false);
+    }
+    assert_eq!(app.menu.setup.participant(1).unwrap().start, Some(2));
+    choose(&mut app, KeyCode::Home);
+    assert_eq!(app.menu.setup.participant(0).unwrap().start, Some(0));
+    assert!(app.menu.setup.participant(1).unwrap().start.is_none());
+    field(&mut app, Field::Start(1));
+    app.menu_key_code(KeyCode::ArrowDown, None, false);
+    assert_eq!(app.menu.setup.popup.unwrap().selected, 2);
+    app.menu_key_code(KeyCode::Escape, None, false);
+    field(&mut app, Field::Start(0));
+    app.menu_key_code(KeyCode::Home, None, false);
+    app.menu_key_code(KeyCode::Enter, None, false);
+    println!("Two-player setup reserves cells across waypoint aliases and clears the later conflicting start on map change.");
+
+    choose(&mut app, KeyCode::End);
     field(&mut app, Field::FreeForAll);
     assert!(app.menu.setup.config.second_computer.is_some());
     choose(&mut app, KeyCode::Home);

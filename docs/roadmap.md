@@ -784,6 +784,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Gate Skirmish Free For All on three distinct, passable start cells
       (#752). Setup shares the match loader's terrain check and omits missing
       or impassable cells from three-player start fields.
+- [x] Reserve two-player Skirmish starts across waypoint aliases (#754, #96).
+      Pointer and keyboard choices share the cell check. If two retained
+      choices refer to one cell after a map change, the computer returns
+      to Auto.
 
 - [x] Track each skirmish participant's explored and currently visible cells
       (#694). Integer sight updates after simulation movement and combat.

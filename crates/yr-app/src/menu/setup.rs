@@ -101,7 +101,7 @@ pub struct Setup {
     pub config: MatchConfig,
     pub popup: Option<Popup>,
     pub name_selected: bool,
-    pub starts: [bool; 8],
+    pub starts: [Option<(u16, u16)>; 8],
     pub free_for_all_starts: [bool; 8],
 }
 #[derive(Debug, Clone, Copy)]
@@ -408,7 +408,7 @@ impl Setup {
     }
 
     pub fn set_starts(&mut self, starts: &[Option<(u16, u16)>; 8], free_for_all_starts: [bool; 8]) {
-        self.starts = starts.map(|s| s.is_some());
+        self.starts = *starts;
         self.free_for_all_starts = free_for_all_starts;
         if !self.can_free_for_all() {
             self.config.second_computer = None;
@@ -416,23 +416,33 @@ impl Setup {
         self.reset_unavailable_starts();
     }
 
-    fn reset_unavailable_starts(&mut self) {
-        let available = if self.config.second_computer.is_some() {
-            self.free_for_all_starts
+    fn eligible_starts(&self) -> [Option<(u16, u16)>; 8] {
+        if self.config.second_computer.is_some() {
+            std::array::from_fn(|index| {
+                self.starts[index].filter(|_| self.free_for_all_starts[index])
+            })
         } else {
             self.starts
-        };
-        for player in self
+        }
+    }
+
+    fn reset_unavailable_starts(&mut self) {
+        let starts = self.eligible_starts();
+        let mut reserved = [None; 3];
+        for (row, player) in self
             .config
             .players
             .iter_mut()
             .chain(&mut self.config.second_computer)
+            .enumerate()
         {
-            if player
+            let cell = player
                 .start
-                .is_some_and(|start| !available.get(usize::from(start)).copied().unwrap_or(false))
-            {
+                .and_then(|start| starts.get(usize::from(start)).copied().flatten());
+            if cell.is_none() || reserved[..row].contains(&cell) {
                 player.start = None;
+            } else {
+                reserved[row] = cell;
             }
         }
     }
@@ -449,19 +459,22 @@ impl Setup {
                         .all(|player| usize::from(player.color) != index)
             }
             Field::Start(row) => {
-                let starts = if self.config.second_computer.is_some() {
-                    &self.free_for_all_starts
-                } else {
-                    &self.starts
-                };
+                let starts = self.eligible_starts();
                 self.participant(row).is_some()
                     && (index == 0
-                        || index <= starts.len()
-                            && starts[index - 1]
-                            && (0..3)
-                                .filter(|&i| i != row)
-                                .filter_map(|i| self.participant(i))
-                                .all(|player| player.start != Some((index - 1) as u8)))
+                        || starts
+                            .get(index - 1)
+                            .copied()
+                            .flatten()
+                            .is_some_and(|cell| {
+                                (0..3)
+                                    .filter(|&i| i != row)
+                                    .filter_map(|i| {
+                                        let start = self.participant(i)?.start?;
+                                        starts.get(usize::from(start)).copied().flatten()
+                                    })
+                                    .all(|other| other != cell)
+                            }))
             }
             Field::Team(row) => {
                 self.config.second_computer.is_none()
