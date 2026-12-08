@@ -81,11 +81,10 @@ country's image is present (#645). Country decoding requires exactly one
 Fresh starts keep the accepted Skirmish preview while the worker builds
 the match background (#731). This avoids reopening the map for a second
 thumbnail or rendering a second static preview from terrain. Restart and
-saved-match loads resolve a preview for the map they prepare. Saved-match
-loads initially hide the Skirmish preview because the saved map may differ.
-Once session reconstruction resolves the installed map, the worker sends
-that map name and its preview. Cancelled progress and images are discarded; a queued retry
-captures its own setup. The old active map changes only when loading succeeds.
+saved-match loads keep the pane black until the active worker sends a preview,
+even when the loaded map has the same name as the last Skirmish map (#765).
+The worker can report the resolved map before its preview is ready. The app
+discards cancelled progress and images. A queued retry captures its own setup. The old active map changes only when loading succeeds.
 A queued battle retry displays "Finishing the cancelled load..." until the
 previous worker stops (#630). The replacement worker restores the localized
 Loading label in the same position. Generated previews and match backgrounds
@@ -194,8 +193,8 @@ external directory, then run `cargo test -p yr-app loading -- --test-threads=1`.
 The retail test exports session, terrain and artwork-stage captures for EB1
 and Alamo. Synthetic tests check invalid headers, aspect ratio, missing art,
 small surfaces and scaled cancel hits. A controlled-worker test verifies that
-a saved Alamo preview replaces an EB1 thumbnail without committing the map,
-and that cancellation rejects later images. Front-flow tests additionally
+metadata for a saved EB1 or Alamo match keeps the pane black until that
+worker's preview arrives, and that cancellation rejects later images. Front-flow tests additionally
 exercise actual navigation, retry, start, save, restore and return handlers.
 
 The artwork and preview frame are observed from the supplied retail data.

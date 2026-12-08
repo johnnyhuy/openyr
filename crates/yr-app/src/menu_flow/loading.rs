@@ -18,7 +18,6 @@ pub(super) struct LoadRequest {
     seed: u64,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
-    reuse_front_preview: bool,
     back: Page,
     status: LoadStatus,
 }
@@ -117,13 +116,13 @@ impl App {
                     .as_ref()
                     .map_or_else(Default::default, |session| session.match_config.clone())
             },
-            reuse_front_preview,
             back: back.clone(),
             status: LoadStatus {
                 name,
                 stage,
                 map_name,
                 battle,
+                reuse_front_preview,
                 config: if self.menu.front {
                     self.menu.setup.config.clone()
                 } else {
@@ -182,6 +181,7 @@ impl LoadRequest {
                 stage,
                 map_name: map_name.to_owned(),
                 battle: self.status.battle,
+                reuse_front_preview: self.status.reuse_front_preview,
                 config: config.clone(),
             }));
             Ok(())
@@ -220,7 +220,7 @@ impl LoadRequest {
                     ),
                 };
                 report(LoadStage::Terrain, &map_name, &session.match_config)?;
-                if !self.reuse_front_preview {
+                if !self.status.reuse_front_preview {
                     if let Ok(preview) = yr_app::frontend::load_preview_with_cancel(
                         &self.directory,
                         &map_name,
@@ -418,54 +418,65 @@ mod tests {
                 local_rect: (0, 0, 1, 1),
             })
         }
-        let mut app = new_app(String::new(), "EB1.MMX".into(), 1);
-        app.menu.front = true;
-        app.front_preview = Some(*preview([255, 0, 0, 255]));
-        let (job, sender, progress) = LoadJob::channel(Page::Load);
-        app.load_job = Some(job);
-        app.menu.loading = LoadStatus {
-            name: "Alamo save".into(),
-            battle: true,
-            ..Default::default()
-        };
-        app.open_menu(Page::Loading);
-        let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
-        let at = (((100 + 450) * WIN_W + 240 + 608) * 4) as usize;
-        app.compose(&mut frame, WIN_W, WIN_H);
-        assert_eq!(
-            &frame[at..at + 4],
-            &[0, 0, 0, 255],
-            "no stale EB1 preview before saved map is known"
-        );
-        progress
-            .send(LoadProgress::Status(LoadStatus {
-                name: "Alamo save".into(),
-                map_name: "XMP29U2.MAP".into(),
+        for map_name in ["EB1.MMX", "XMP29U2.MAP"] {
+            let mut app = new_app(String::new(), "EB1.MMX".into(), 1);
+            app.menu.front = true;
+            app.front_preview = Some(*preview([255, 0, 0, 255]));
+            let (job, sender, progress) = LoadJob::channel(Page::Load);
+            app.load_job = Some(job);
+            app.menu.loading = LoadStatus {
+                name: "Saved match".into(),
                 battle: true,
-                stage: LoadStage::Terrain,
-                config: Default::default(),
-            }))
-            .unwrap();
-        progress
-            .send(LoadProgress::Preview(preview([0, 0, 255, 255])))
-            .unwrap();
-        app.poll_menu_load();
-        assert_eq!(app.menu.loading.map_name, "XMP29U2.MAP");
-        app.compose(&mut frame, WIN_W, WIN_H);
-        assert_eq!(&frame[at..at + 4], &[0, 0, 248, 255]);
-        assert_eq!(
-            app.map_name, "EB1.MMX",
-            "loading has not committed a replacement"
-        );
-        app.apply_menu_effect(Effect::CancelLoad);
-        progress
-            .send(LoadProgress::Preview(preview([0, 255, 0, 255])))
-            .unwrap();
-        sender.send(Err("cancelled".into())).unwrap();
-        app.poll_menu_load();
-        assert!(app.loading_preview.is_none());
-        assert_eq!(app.menu.page, Page::Load);
-        assert_eq!(app.map_name, "EB1.MMX");
+                ..Default::default()
+            };
+            app.open_menu(Page::Loading);
+            let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
+            let at = (((100 + 450) * WIN_W + 240 + 608) * 4) as usize;
+            app.compose(&mut frame, WIN_W, WIN_H);
+            assert_eq!(
+                &frame[at..at + 4],
+                &[0, 0, 0, 255],
+                "no stale EB1 preview before saved map is known"
+            );
+
+            progress
+                .send(LoadProgress::Status(LoadStatus {
+                    name: "Saved match".into(),
+                    map_name: map_name.into(),
+                    battle: true,
+                    stage: LoadStage::Terrain,
+                    ..Default::default()
+                }))
+                .unwrap();
+            app.poll_menu_load();
+            assert_eq!(app.menu.loading.map_name, map_name);
+            app.compose(&mut frame, WIN_W, WIN_H);
+            assert_eq!(
+                &frame[at..at + 4],
+                &[0, 0, 0, 255],
+                "no stale EB1 preview while the worker prepares {map_name}"
+            );
+
+            progress
+                .send(LoadProgress::Preview(preview([0, 0, 255, 255])))
+                .unwrap();
+            app.poll_menu_load();
+            app.compose(&mut frame, WIN_W, WIN_H);
+            assert_eq!(&frame[at..at + 4], &[0, 0, 248, 255]);
+            assert_eq!(
+                app.map_name, "EB1.MMX",
+                "loading has not committed a replacement"
+            );
+            app.apply_menu_effect(Effect::CancelLoad);
+            progress
+                .send(LoadProgress::Preview(preview([0, 255, 0, 255])))
+                .unwrap();
+            sender.send(Err("cancelled".into())).unwrap();
+            app.poll_menu_load();
+            assert!(app.loading_preview.is_none());
+            assert_eq!(app.menu.page, Page::Load);
+            assert_eq!(app.map_name, "EB1.MMX");
+        }
     }
 }
 
