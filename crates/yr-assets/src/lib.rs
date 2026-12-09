@@ -495,19 +495,24 @@ impl AssetFs {
         let Ok(mix) = MixArchive::parse(bytes) else {
             return Ok(());
         };
-        let base = bytes.as_ptr() as usize;
-        let mut index = HashMap::new();
+        let mut index = HashMap::with_capacity(mix.entries().len());
         for (position, entry) in mix.entries().iter().enumerate() {
             if (position + 1).is_multiple_of(256) {
                 check_cancel()?;
             }
-            if let Some(payload) = mix.get_by_id(entry.id) {
-                index.insert(
-                    entry.id,
-                    (start + (payload.as_ptr() as usize - base), payload.len()),
-                );
-            }
+            index
+                .entry(entry.id)
+                .or_insert((entry.offset as usize, entry.size as usize));
         }
+        // Match direct MIX lookup by retaining the first record for each ID
+        // before dropping ranges that fall outside this archive.
+        index.retain(|_, (offset, size)| {
+            let fits = bytes.get(*offset..).is_some_and(|tail| *size <= tail.len());
+            if fits {
+                *offset += start;
+            }
+            fits
+        });
         let label = if source == "<loose>" {
             upper
         } else {
@@ -646,6 +651,24 @@ mod tests {
         );
         assert_eq!(fs.locate("RULESMD.INI").unwrap().source, "<loose>");
         assert!(fs.read("MISSING.SHP").is_none());
+    }
+
+    #[test]
+    fn large_mount_keeps_the_first_duplicate_and_indexes_all_other_files() {
+        let names: Vec<_> = (0..4094).map(|i| format!("AUTHORED{i:04}.TXT")).collect();
+        let mut files: Vec<(&str, &[u8])> = names
+            .iter()
+            .map(|name| (name.as_str(), b"first".as_slice()))
+            .collect();
+        files.push((&names[1024], b"second"));
+        let archive = mix(&files);
+        let fs = AssetFs::from_files(vec![("RA2MD.MIX".into(), archive)]);
+
+        assert_eq!(fs.mounts[0].index.len(), names.len());
+        for name in names {
+            assert_eq!(fs.read(&name), Some(b"first".as_slice()), "{name}");
+        }
+        println!("Indexed 4,094 unique files and kept the first record for the duplicate ID.");
     }
 
     #[test]

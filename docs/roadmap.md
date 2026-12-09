@@ -1331,6 +1331,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Ready archives and batches of mount entries have checkpoints. Authored
       retries preserve base lookup precedence, preview pixels and save bytes
       (`docs/formats/vfs.md`).
+- [x] Index mounted MIX archives in linear time (#793, #96).
+      Authored high-count archives preserve lookups, duplicate precedence
+      and mount order. The same input exercises the loader before and after
+      the optimization (`docs/formats/vfs.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
