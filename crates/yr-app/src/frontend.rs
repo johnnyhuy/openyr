@@ -59,7 +59,7 @@ pub fn load_preview_with_cancel(
         rules.merge_from(&map.ini);
         let starts = start_points(&map.ini);
         let free_for_all_starts =
-            preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled);
+            preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled)?;
         check_cancel()?;
         let image = match map.preview_with_cancel(cancelled) {
             Err(error) if error.is_cancelled() => return Err(error.to_string()),
@@ -122,6 +122,7 @@ pub fn load_preview_with_cancel(
         let cancelled = error == yr_rules::LOAD_CANCELLED
             || error == yr_assets::LOOSE_SCAN_CANCELLED
             || error == yr_assets::BASE_MOUNT_CANCELLED
+            || error == yr_assets::THEATER_MOUNT_CANCELLED
             || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED);
         if let Some(thumbnail_error) = thumbnail_error.filter(|_| !cancelled) {
             format!("Could not render terrain: {error}. Invalid map thumbnail ({thumbnail_error})")
@@ -158,19 +159,22 @@ fn preview_free_for_all_starts(
     rules: &yr_formats::IniFile,
     starts: [Option<(u16, u16)>; 8],
     cancelled: &dyn Fn() -> bool,
-) -> [bool; 8] {
+) -> Result<[bool; 8], String> {
     if !crate::match_config::has_three_distinct_starts(starts) {
-        return [false; 8];
+        return Ok([false; 8]);
     }
     let Some(theater) = yr_assets::Theater::from_map_name(&map.theater) else {
-        return [false; 8];
+        return Ok([false; 8]);
     };
-    fs.set_theater(theater);
+    fs.set_theater_with_cancel(theater, cancelled)
+        .map_err(|error| error.to_string())?;
     let overlays = yr_render::type_list(rules, "OverlayTypes");
     // Keep thumbnails available even when the map's gameplay terrain cannot load.
-    yr_render::build_terrain_with_cancel(fs, map, &overlays, theater, cancelled)
-        .map(|grid| passable_start_points(starts, &grid).map(|cell| cell.is_some()))
-        .unwrap_or([false; 8])
+    Ok(
+        yr_render::build_terrain_with_cancel(fs, map, &overlays, theater, cancelled)
+            .map(|grid| passable_start_points(starts, &grid).map(|cell| cell.is_some()))
+            .unwrap_or([false; 8]),
+    )
 }
 
 pub(crate) fn passable_start_points(

@@ -20,6 +20,7 @@ mod addons;
 
 pub const LOOSE_SCAN_CANCELLED: &str = "Loose asset scan cancelled";
 pub const BASE_MOUNT_CANCELLED: &str = "Base archive mounting cancelled";
+pub const THEATER_MOUNT_CANCELLED: &str = "Theater archive mounting cancelled";
 
 /// YR 1.001 base lookup order after loose files, first match wins.
 /// `EXPANDMD##`, `ECACHE*` and `ELOCAL*` are expanded at their positions.
@@ -365,12 +366,28 @@ impl AssetFs {
     /// Switch the theater: unmount the previous theater's archives and mount
     /// this one's after the base set.
     pub fn set_theater(&mut self, theater: Theater) {
-        self.mounts.retain(|m| m.group != Group::Theater);
+        self.set_theater_with_cancel(theater, &|| false)
+            .expect("mounting without cancellation cannot be cancelled");
+    }
+
+    /// Switch theaters with cancellation checks during archive mounting.
+    /// Cancellation restores the previous theater and its lookup order.
+    pub fn set_theater_with_cancel(
+        &mut self,
+        theater: Theater,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<()> {
+        let base_end = self.mounts.partition_point(|m| m.group == Group::Base);
+        let previous = self.mounts.split_off(base_end);
         for name in theater.archives() {
-            self.mount(name, Group::Theater, &|| false)
-                .expect("mounting without cancellation cannot be cancelled");
+            if let Err(error) = self.mount(name, Group::Theater, cancelled) {
+                self.mounts.truncate(base_end);
+                self.mounts.extend(previous);
+                return Err(error);
+            }
         }
         self.theater = Some(theater);
+        Ok(())
     }
 
     pub fn theater(&self) -> Option<Theater> {
@@ -480,7 +497,10 @@ impl AssetFs {
     fn mount(&mut self, name: &str, group: Group, cancelled: &dyn Fn() -> bool) -> io::Result<()> {
         let check_cancel = || {
             if cancelled() {
-                return Err(io::Error::other(BASE_MOUNT_CANCELLED));
+                return Err(io::Error::other(match group {
+                    Group::Base => BASE_MOUNT_CANCELLED,
+                    Group::Theater => THEATER_MOUNT_CANCELLED,
+                }));
             }
             Ok(())
         };
@@ -742,6 +762,47 @@ mod tests {
         fs.set_theater(Theater::Snow);
         assert!(fs.read("CLEAR01.TEM").is_none());
         assert_eq!(Theater::from_map_name("newurban"), Some(Theater::NewUrban));
+    }
+
+    #[test]
+    fn cancelled_theater_switch_restores_the_previous_cascade() {
+        let mut fs = AssetFs::from_files(vec![
+            ("RA2MD.MIX".into(), mix(&[("BASE.TXT", b"base")])),
+            ("ISOTEMMD.MIX".into(), mix(&[("TILE.TXT", b"temperate")])),
+            ("TEMPERAT.MIX".into(), mix(&[("ART.TXT", b"temperate")])),
+            ("ISOSNOMD.MIX".into(), mix(&[("TILE.TXT", b"snow")])),
+            ("SNOW.MIX".into(), mix(&[("ART.TXT", b"snow")])),
+        ]);
+        fs.set_theater(Theater::Temperate);
+        let calls = std::cell::Cell::new(0);
+        let error = fs
+            .set_theater_with_cancel(Theater::Snow, &|| {
+                calls.set(calls.get() + 1);
+                calls.get() == 2
+            })
+            .unwrap_err();
+        assert_eq!(error.to_string(), THEATER_MOUNT_CANCELLED);
+        assert!(fs.theater() == Some(Theater::Temperate));
+        assert_eq!(
+            fs.mounts().collect::<Vec<_>>(),
+            ["RA2MD.MIX", "ISOTEMMD.MIX", "TEMPERAT.MIX"]
+        );
+        assert_eq!(fs.read("BASE.TXT"), Some(b"base".as_slice()));
+        assert_eq!(fs.read("TILE.TXT"), Some(b"temperate".as_slice()));
+        assert_eq!(fs.read("ART.TXT"), Some(b"temperate".as_slice()));
+
+        fs.set_theater_with_cancel(Theater::Snow, &|| false)
+            .unwrap();
+        assert!(fs.theater() == Some(Theater::Snow));
+        assert_eq!(
+            fs.mounts().collect::<Vec<_>>(),
+            ["RA2MD.MIX", "ISOSNOMD.MIX", "SNOW.MIX"]
+        );
+        assert_eq!(fs.read("TILE.TXT"), Some(b"snow".as_slice()));
+        assert_eq!(fs.read("ART.TXT"), Some(b"snow".as_slice()));
+        println!(
+            "A cancelled theater switch restored the old cascade and a retry selected the new one."
+        );
     }
 }
 

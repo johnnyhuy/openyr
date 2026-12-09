@@ -100,6 +100,9 @@ decoder checks cancellation again between 64 KiB of JSON input (#769).
 The preview, saved-map lookup, session, battlefield and sprite bank check
 Cancel while opening loose files from the data directory (#789) and while
 mounting and indexing the base archives (#791).
+Preview start validation, match setup, the battlefield raster and the
+sprite bank also check Cancel during theater mounts (#800). Cancel drops
+the partial switch and releases the worker for a retry.
 The preview, session, battlefield and sprite bank also check Cancel while
 reading an external map
 in 64 KiB chunks (#767). Both readers discard partial data on cancellation.
