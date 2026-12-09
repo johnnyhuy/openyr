@@ -38,9 +38,12 @@ yr-app -> yr-assets -> yr-formats
 
 ### Determinism first
 
-Replay compatibility is the fidelity acid test (OpenBW precedent): RA2/YR replays
-store commands, so a faithful engine must re-simulate identically. Rules adopted
-from Iron Curtain / RA2NE / VERA20k:
+OpenYR's simulation accepts an ordered command slice per tick. The authored
+replay test compares state hashes at every tick and detects a changed order on
+the first affected tick. Retail replay compatibility requires a recording with
+known inputs and a verified format (#689).
+
+The simulation follows rules drawn from Iron Curtain, RA2NE and VERA20k.
 
 - fixed-point maths only in `yr-sim` (`i32`/`i64` with a scale factor), never `f32`
 - no `HashMap`/`HashSet` iteration order in sim paths; use `BTreeMap`/`IndexMap`

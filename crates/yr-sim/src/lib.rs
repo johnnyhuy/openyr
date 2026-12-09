@@ -2157,6 +2157,62 @@ mod tests {
     }
 
     #[test]
+    fn authored_command_stream_diverges_at_the_first_reordered_tick() {
+        let spawn = Command::Spawn {
+            kind: 0,
+            x: Fix::ZERO,
+            y: Fix::ZERO,
+            loco: terrain::Loco::Track,
+            speed: Fix::from_int(4),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        };
+        let move_out = Command::Move {
+            id: 1,
+            x: Fix::from_int(16),
+            y: Fix::ZERO,
+        };
+        let move_back = Command::Move {
+            id: 1,
+            x: Fix::ZERO,
+            y: Fix::ZERO,
+        };
+        let stop = Command::Stop { id: 1 };
+        let stream: [&[Command]; 5] = [&[spawn], &[move_out], &[], &[stop, move_back], &[]];
+        let reordered_tick = 4;
+        let reversed_orders = [move_back, stop];
+        let mut reordered = stream;
+        reordered[reordered_tick - 1] = &reversed_orders;
+
+        let mut reference = Sim::new(42);
+        let mut repeated = Sim::new(42);
+        let mut changed = Sim::new(42);
+        let mut first_mismatch = None;
+        for (orders, changed_orders) in stream.into_iter().zip(reordered) {
+            reference.step(orders);
+            repeated.step(orders);
+            changed.step(changed_orders);
+
+            let tick = reference.tick();
+            let hash = reference.state_hash();
+            assert_eq!(
+                hash,
+                repeated.state_hash(),
+                "repeated stream at tick {tick}"
+            );
+            if hash != changed.state_hash() {
+                first_mismatch.get_or_insert(tick);
+            }
+        }
+
+        assert_eq!(reference.tick(), 5);
+        assert_eq!(first_mismatch, Some(reordered_tick as u64));
+        assert_eq!(reference.units()[0].x, Fix::ZERO);
+        assert_eq!(changed.units()[0].x, Fix::from_int(8));
+    }
+
+    #[test]
     fn different_seed_or_commands_diverge() {
         let (mut a, b, mut c) = (Sim::new(1), Sim::new(2), Sim::new(1));
         a.next_random();
