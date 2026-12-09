@@ -161,6 +161,22 @@ fn check_render_cancel(cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     }
 }
 
+fn load_tileset_index(
+    fs: &AssetFs,
+    theater: Theater,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<TileSetIndex, String> {
+    let (name, bytes) = theater
+        .tileset_inis()
+        .iter()
+        .find_map(|name| fs.read(name).map(|bytes| (name, bytes)))
+        .ok_or("tileset INI not found")?;
+    let ini = IniFile::parse_with_cancel(&String::from_utf8_lossy(bytes), cancelled)
+        .map_err(|error| error.to_string())?;
+    TileSetIndex::parse_with_cancel(&ini, theater.tile_extension(), cancelled)
+        .map_err(|error| format!("{name}: {error}"))
+}
+
 /// Render the selected map layers and stop at the next rendering checkpoint
 /// when the caller cancels. Cancellation never returns a partial raster.
 pub fn render_map_with_cancel(
@@ -185,18 +201,7 @@ pub fn render_map_with_cancel(
         .ok_or_else(|| format!("unknown theater {}", map.theater))?;
     vfs.set_theater(theater);
     map.terrain_dimensions().map_err(|e| e.to_string())?;
-    let ini_name = theater
-        .tileset_inis()
-        .iter()
-        .find(|n| vfs.read(n).is_some())
-        .ok_or("tileset INI not found")?;
-    let ini = IniFile::parse_with_cancel(
-        &String::from_utf8_lossy(vfs.read(ini_name).ok_or("tileset INI unreadable")?),
-        cancelled,
-    )
-    .map_err(|error| error.to_string())?;
-    let index = TileSetIndex::parse(&ini, theater.tile_extension())
-        .map_err(|e| format!("{ini_name}: {e}"))?;
+    let index = load_tileset_index(&vfs, theater, cancelled)?;
     let pal = Palette::parse(
         vfs.read(theater.palette())
             .ok_or("theater palette not found")?,
@@ -961,18 +966,7 @@ pub fn build_terrain_with_cancel(
 ) -> Result<yr_sim::TerrainGrid, String> {
     check_render_cancel(cancelled)?;
     map.terrain_dimensions().map_err(|e| e.to_string())?;
-    let ini_name = theater
-        .tileset_inis()
-        .iter()
-        .find(|n| fs.read(n).is_some())
-        .ok_or("tileset INI not found")?;
-    let ini = IniFile::parse_with_cancel(
-        &String::from_utf8_lossy(fs.read(ini_name).ok_or("tileset INI unreadable")?),
-        cancelled,
-    )
-    .map_err(|error| error.to_string())?;
-    let index = TileSetIndex::parse(&ini, theater.tile_extension())
-        .map_err(|e| format!("{ini_name}: {e}"))?;
+    let index = load_tileset_index(fs, theater, cancelled)?;
     let mut tmps: std::collections::HashMap<String, TmpFile> = std::collections::HashMap::new();
     let mut rows: Vec<(u16, u16, u8, u8, u8)> = Vec::new();
     for (i, t) in map.tiles.iter().enumerate() {

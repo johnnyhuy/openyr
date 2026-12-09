@@ -363,6 +363,10 @@ remain unchanged. Existing metadata within these bounds keeps the same names.
 Map rendering, simulation terrain setup and radar propagate contextual errors;
 the radar retains its existing optional-layer recovery policy.
 
+Terrain and raster workers also check cancellation at every 256th set or generated
+filename (#787). Cancellation discards the index under
+construction. The same count checks and storage budgets apply to a retry.
+
 Asset-independent tests cover huge/malformed/aggregate counts, long-prefix and
 aggregate storage rejection, the 65,536-name boundary and existing numbering.
 Synthetic in-memory/file assets exercise the real terrain, radar and map-render

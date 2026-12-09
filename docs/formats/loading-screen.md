@@ -108,6 +108,8 @@ file or thumbnail is published.
 Session construction, battlefield rendering and sprite preparation also
 check during typed rules conversion (#785). A cancelled conversion discards
 the registries built so far.
+Terrain setup and map rendering also check Cancel while expanding the
+theater tile index (#787). Partially generated filenames are discarded.
 The current compressed chunk or 64-line INI block can finish before the
 next check.
 Missing art uses the ordinary marker fallback. Mapped assets, individual
