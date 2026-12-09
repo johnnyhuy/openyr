@@ -19,7 +19,7 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     .unwrap();
     std::fs::write(
         fixture.0.join("THREE.MAP"),
-        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n2=11011\n4=10012\n6=26026\n"),
+        format!("{map}\n[Waypoints]\n0=9010\n1=12009\n2=11011\n3=9010\n4=10012\n6=26026\n"),
     )
     .unwrap();
     std::fs::write(
@@ -136,8 +136,22 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     field(&mut app, Field::FreeForAll);
     app.menu_key_code(KeyCode::Space, None, false);
     assert!(app.menu.setup.config.second_computer.is_none());
-    app.menu_key_code(KeyCode::Enter, None, false);
+    field(&mut app, Field::Start(0));
+    let (x, y, _, _) = app.menu.setup.popup_rect().unwrap();
+    click_at(&mut app, x + 4, y + 4 * 22 + 8);
+    assert_eq!(app.menu.setup.participant(0).unwrap().start, Some(3));
+    field(&mut app, Field::FreeForAll);
     assert!(app.menu.setup.config.second_computer.is_some());
+    assert_eq!(
+        app.menu.setup.participant(0).unwrap().start,
+        Some(3),
+        "switching modes must retain the selected passable waypoint number"
+    );
+    for row in 1..=2 {
+        assert!(!app.menu.setup.available(Field::Start(row), 1));
+        assert!(!app.menu.setup.available(Field::Start(row), 4));
+    }
+    println!("Enabling Free For All kept start 4 and reserved both 1 and 4 for the human.");
 
     field(&mut app, Field::Country(2));
     app.menu_key_code(KeyCode::Home, None, false);
@@ -147,9 +161,16 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
         Country::America
     );
     field(&mut app, Field::Start(0));
-    app.menu_key_code(KeyCode::ArrowDown, None, false);
+    app.menu_key_code(KeyCode::Home, None, false);
     app.menu_key_code(KeyCode::Enter, None, false);
-    assert_eq!(app.menu.setup.participant(0).unwrap().start, Some(0));
+    assert!(app.menu.setup.available(Field::Start(2), 1));
+    assert!(app.menu.setup.available(Field::Start(2), 4));
+    field(&mut app, Field::Start(0));
+    for _ in 0..4 {
+        app.menu_key_code(KeyCode::ArrowDown, None, false);
+    }
+    app.menu_key_code(KeyCode::Enter, None, false);
+    assert_eq!(app.menu.setup.participant(0).unwrap().start, Some(3));
     field(&mut app, Field::Start(2));
     app.menu_key_code(KeyCode::End, None, false);
     app.menu_key_code(KeyCode::Enter, None, false);

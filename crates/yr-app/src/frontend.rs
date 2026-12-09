@@ -145,12 +145,6 @@ pub(crate) fn start_points(ini: &yr_formats::IniFile) -> [Option<(u16, u16)>; 8]
     })
 }
 
-fn distinct_starts(starts: [Option<(u16, u16)>; 8]) -> [bool; 8] {
-    std::array::from_fn(|index| {
-        starts[index].is_some() && !starts[..index].contains(&starts[index])
-    })
-}
-
 fn preview_free_for_all_starts(
     fs: &mut yr_assets::AssetFs,
     map: &yr_formats::MapFile,
@@ -158,12 +152,7 @@ fn preview_free_for_all_starts(
     starts: [Option<(u16, u16)>; 8],
     cancelled: &dyn Fn() -> bool,
 ) -> [bool; 8] {
-    if distinct_starts(starts)
-        .into_iter()
-        .filter(|&start| start)
-        .count()
-        < 3
-    {
+    if !crate::match_config::has_three_distinct_starts(starts) {
         return [false; 8];
     }
     let Some(theater) = yr_assets::Theater::from_map_name(&map.theater) else {
@@ -173,7 +162,7 @@ fn preview_free_for_all_starts(
     let overlays = yr_render::type_list(rules, "OverlayTypes");
     // Keep thumbnails available even when the map's gameplay terrain cannot load.
     yr_render::build_terrain_with_cancel(fs, map, &overlays, theater, cancelled)
-        .map(|grid| distinct_starts(passable_start_points(starts, &grid)))
+        .map(|grid| passable_start_points(starts, &grid).map(|cell| cell.is_some()))
         .unwrap_or([false; 8])
 }
 

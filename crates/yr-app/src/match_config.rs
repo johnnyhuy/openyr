@@ -3,6 +3,16 @@ use serde::{Deserialize, Serialize};
 
 pub const SECOND_COMPUTER: u8 = 3;
 
+/// Count each occupied waypoint cell once, regardless of its authored numbers.
+pub(crate) fn has_three_distinct_starts(starts: [Option<(u16, u16)>; 8]) -> bool {
+    starts
+        .iter()
+        .enumerate()
+        .filter(|&(index, cell)| cell.is_some() && !starts[..index].contains(cell))
+        .count()
+        >= 3
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Country {
     #[default]
