@@ -70,6 +70,33 @@ and add its rules and art sections. An existing list key replaces its value.
 file. `mix-dump rules <gamedir> <unit>` shows the effective type with pack INIs
 applied.
 
+### Build a sample vehicle
+
+The Patchcrawler example generates a tracked vehicle and a pulse weapon.
+Its INIs and original pixel artwork are defined in the example source.
+Run this from the OpenYR checkout with the path to your existing install.
+
+```sh
+cargo run --locked -p yr-app --example patchcrawler -- "/path/to/RA2"
+cargo run --locked -p yr-app --bin openyr -- "/path/to/RA2" EB1.MMX
+```
+
+In the American sandbox, open the Vehicles tab and queue Patchcrawler from
+the War Factory. Select it after it rolls out and issue an attack order.
+The example creates `addons/patchcrawler` and refuses to replace an
+existing directory. Move that directory out of `addons`, then start a
+fresh match to return to the original roster.
+
+To author another buildable vehicle, start with the example's rules and art.
+Use a unique `[VehicleTypes]` key and type ID, and define the vehicle's
+`Owner=`, `TechLevel=`, `Cost=` and `Prerequisite=`. Use `Primary=` to
+reference the pack's weapon section, and `Warhead=` to reference the damage
+table. Put the sprite under `assets/` using the art ID as its filename.
+Vehicles appear after the built-in entries for eligible countries. A map
+that replaces a pack's type-list entry can remove it from the catalogue.
+Keep the pack installed to load a save made with its vehicle in the
+catalogue.
+
 ## Retail verification
 
 `crates/yr-assets/tests/retail.rs` against the local install:

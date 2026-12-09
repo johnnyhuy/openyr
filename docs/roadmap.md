@@ -1973,7 +1973,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Apply add-on rule and art INI patches in the same pack order. A unit
       registered by a pack resolves original art in static and live rendering
       (`docs/formats/vfs.md`, #22).
-- [ ] Prove an original add-on vehicle spawns and fights in the sandbox (#22).
+- [x] Prove an original add-on vehicle spawns and fights in the sandbox (#22).
+      Patchcrawler queues from the War Factory and fires a pack-defined
+      weapon. Removing the pack restores the vanilla roster and setup.
+      The example source generates the artwork and rules
+      (`docs/formats/vfs.md`).
 - [x] Rebind Attack Move and restore its default in Keyboard Options (#696).
 - [ ] QoL patch layer (widescreen UI, hotkeys, queue controls, resolution)
 - [ ] Docs for adding units
