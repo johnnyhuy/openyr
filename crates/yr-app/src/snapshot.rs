@@ -341,12 +341,13 @@ fn load_bytes(
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<Session, String> {
     let h = header(bytes)?;
-    let mut session = crate::session::load_with_config_and_cancel(
+    let mut session = crate::session::load_with_setup_hash(
         gamedir,
         map_name,
         h.seed,
         h.options,
         h.config,
+        Some(h.setup_hash),
         cancelled.unwrap_or(&|| false),
     )?;
     restore_with_cancel(&mut session, bytes, cancelled)?;

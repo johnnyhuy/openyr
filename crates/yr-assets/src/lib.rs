@@ -394,6 +394,11 @@ impl AssetFs {
             .expect("INI parsing without cancellation cannot be cancelled")
     }
 
+    /// Return the ordered pack patches for an INI, merged without its base.
+    pub fn addon_ini_patch(&self, name: &str) -> Option<&IniFile> {
+        self.addon_ini.get(&name.to_ascii_uppercase())
+    }
+
     /// Parse `name` and stop after each 64-line block. Cancellation returns no file.
     /// An absent name is `Ok(None)`. Add-on patches stay unmerged when parsing stops.
     pub fn read_ini_with_cancel(
@@ -406,7 +411,7 @@ impl AssetFs {
         };
         let mut ini = IniFile::parse_with_cancel(&String::from_utf8_lossy(bytes), cancelled)
             .map_err(|error| error.to_string())?;
-        if let Some(patch) = self.addon_ini.get(&name.to_ascii_uppercase()) {
+        if let Some(patch) = self.addon_ini_patch(name) {
             if cancelled() {
                 return Err("INI parsing cancelled".into());
             }

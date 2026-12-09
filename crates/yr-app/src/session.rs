@@ -9,6 +9,7 @@
 //! judges surviving structures; other matches also count surviving units.
 
 use crate::match_config::{Country, MatchConfig, Side, COLOR_NAMES, SECOND_COMPUTER};
+use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::MapFile;
 use yr_rules::{Armor, Rules, TechnoKind};
@@ -698,6 +699,18 @@ pub fn load_with_config_and_cancel(
     config: MatchConfig,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
+    load_with_setup_hash(gamedir, map_name, seed, options, config, None, cancelled)
+}
+
+pub(crate) fn load_with_setup_hash(
+    gamedir: &str,
+    map_name: &str,
+    seed: u64,
+    options: StartOptions,
+    config: MatchConfig,
+    saved_setup: Option<u64>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Session, String> {
     options.validate()?;
     config.validate()?;
     if !options.shared_forces && config != MatchConfig::default() {
@@ -723,23 +736,55 @@ pub fn load_with_config_and_cancel(
         rules.skirmish.unit_count = Some(i64::from(units));
     }
     let overlay_types = yr_render::type_list(&rules_ini, "OverlayTypes");
-    let mut session = setup_profile(
-        &mut fs,
-        &map,
-        &rules,
-        &overlay_types,
-        MatchSetup {
-            seed,
-            shared_forces: options.shared_forces,
-            config: &config,
-        },
-        cancelled,
-    )?;
+    let addon_vehicles = fs
+        .addon_ini_patch("RULESMD.INI")
+        .map_or_else(HashSet::new, |patch| addon_vehicle_ids(patch, &map.ini));
+    let mut profile = MatchSetup {
+        seed,
+        shared_forces: options.shared_forces,
+        config: &config,
+        addon_vehicles: &addon_vehicles,
+    };
+    let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
+    if !addon_vehicles.is_empty() && saved_setup.is_some_and(|hash| hash != session.setup_hash) {
+        // Existing saves keep their original slots so saved kind tags still resolve.
+        let empty = HashSet::new();
+        profile.addon_vehicles = &empty;
+        let legacy = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
+        if saved_setup == Some(legacy.setup_hash) {
+            session = legacy;
+        }
+    }
     session.start_options = options;
     if crate::snapshot::valid_map_reference(map_name) && fs.read(map_name).is_some() {
         session.source_map = Some(map_name.to_owned());
     }
     Ok(session)
+}
+
+fn addon_vehicle_ids(patch: &yr_formats::IniFile, map: &yr_formats::IniFile) -> HashSet<String> {
+    let Some(list) = patch.section("VehicleTypes") else {
+        return HashSet::new();
+    };
+    let by_key = |section: &yr_formats::IniSection| {
+        section
+            .entries
+            .iter()
+            .map(|(key, value)| (key.to_ascii_uppercase(), value.trim().to_ascii_uppercase()))
+            .collect::<HashMap<_, _>>()
+    };
+    let map_entries = map
+        .section("VehicleTypes")
+        .map_or_else(HashMap::new, by_key);
+    by_key(list)
+        .into_iter()
+        .filter(|(key, id)| {
+            map_entries
+                .get(key)
+                .is_none_or(|replacement| replacement == id)
+        })
+        .filter_map(|(_, id)| yr_rules::value::parse_ref(&id))
+        .collect()
 }
 
 /// Build a session for `map` on the opened install.
@@ -759,6 +804,7 @@ pub fn setup(
             seed,
             shared_forces: true,
             config: &MatchConfig::default(),
+            addon_vehicles: &HashSet::new(),
         },
         &|| false,
     )
@@ -841,10 +887,12 @@ fn match_starts(
     Ok([Some(player_at), enemy_at, None])
 }
 
+#[derive(Clone, Copy)]
 struct MatchSetup<'a> {
     seed: u64,
     shared_forces: bool,
     config: &'a MatchConfig,
+    addon_vehicles: &'a HashSet<String>,
 }
 
 fn setup_profile(
@@ -856,6 +904,7 @@ fn setup_profile(
         seed,
         shared_forces,
         config,
+        addon_vehicles,
     }: MatchSetup<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
@@ -883,16 +932,26 @@ fn setup_profile(
 
     let player_side = config.players[0].country.side();
     let [yard, power_plant, refinery, war_factory, barracks] = player_side.buildings();
-    let (buildables, mut kinds) =
-        catalog_buildables(fs, rules, Some(yard), config.players[0].country);
+    let (buildables, mut kinds) = catalog_buildables(
+        fs,
+        rules,
+        Some(yard),
+        config.players[0].country,
+        addon_vehicles,
+    );
     let computers: Vec<_> = config
         .participants()
         .zip(starts)
         .skip(1)
         .map(|((owner, player), start)| {
             let side = player.country.side();
-            let (catalog, computer_kinds) =
-                catalog_buildables(fs, rules, Some(side.buildings()[0]), player.country);
+            let (catalog, computer_kinds) = catalog_buildables(
+                fs,
+                rules,
+                Some(side.buildings()[0]),
+                player.country,
+                addon_vehicles,
+            );
             for id in &computer_kinds {
                 intern(&mut kinds, id);
             }
@@ -1285,13 +1344,14 @@ fn setup_fingerprint(
 /// Build time in ticks: `Cost * BuildSpeed` minutes per 1000 credits at
 /// 15 ticks/s (900 ticks per minute); exact integer maths on the decimal.
 pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
-    let t = cost.max(0) * build_speed_units * 900 / (1000 * 1_000_000);
-    t.clamp(1, i64::from(u32::MAX)) as u32
+    let product = i128::from(cost.max(0)) * i128::from(build_speed_units);
+    let ticks = product.saturating_mul(900) / (1000 * 1_000_000);
+    ticks.clamp(1, i128::from(u32::MAX)) as u32
 }
 
-/// Sidebar slots and the session kind table they start. Units are the
-/// sandbox picks above; structures are every `[BuildingTypes]` entry the
-/// player's side can build: `Prerequisite=` names the side's construction
+/// Sidebar slots and the session kind table they start. Add-on vehicles
+/// follow the built-in slots. Structures are every `[BuildingTypes]` entry
+/// the player's side can build: `Prerequisite=` names the side's construction
 /// yard (how YR gates side ownership), `TechLevel=` within the skirmish
 /// level, open to the selected country, with a cost and a `Foundation=`.
 /// Walls, water-bound shipyards and the yard itself (deployed from an
@@ -1302,6 +1362,7 @@ fn catalog_buildables(
     rules: &Rules,
     yard: Option<&str>,
     country: Country,
+    addon_vehicles: &HashSet<String>,
 ) -> (Vec<Buildable>, Vec<String>) {
     let side = country.side();
     let country = country.id();
@@ -1335,7 +1396,27 @@ fn catalog_buildables(
                 && t.construction_yard != Some(true)
         })
         .map(|t| (t.id.clone(), Factory::Building));
-    for (id, factory) in units.chain(structures) {
+    let pack_vehicles = rules.vehicles.iter().filter(|t| {
+        addon_vehicles.contains(&t.id.to_ascii_uppercase())
+            && t.defined
+            && t.owner
+                .iter()
+                .any(|owner| owner.eq_ignore_ascii_case(country))
+            && t.tech_level
+                .is_some_and(|level| (1..=tech_level).contains(&level))
+            && t.cost.is_some_and(|cost| cost >= 0)
+            && rules
+                .techno(&t.id)
+                .is_some_and(|kind| kind.kind == TechnoKind::Vehicle)
+            && !side
+                .vehicles()
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(&t.id))
+    });
+    for (id, factory) in units
+        .chain(structures)
+        .chain(pack_vehicles.map(|t| (t.id.clone(), Factory::Vehicle)))
+    {
         let Some(t) = rules.techno(&id) else { continue };
         let Some(cost) = t.cost else { continue };
         if !house_allows(t, country) {
@@ -1684,6 +1765,37 @@ impl Session {
 #[cfg(test)]
 mod starting_force_tests {
     use super::*;
+
+    #[test]
+    fn pack_catalogue_keeps_effective_eligible_vehicles_after_builtin_slots() {
+        let mut rules = IniFile::parse(
+            "[VehicleTypes]\n0=MTNK\n1=RETAIL\n[MTNK]\nCost=100\n[RETAIL]\nCost=100\n",
+        );
+        let patch = IniFile::parse(
+            "[VehicleTypes]\n0=MTNK\n10=old\n10=FIRST\n11=MASKED\n12=SECOND\n13=FOREIGN\n14=LOCKED\n15=BANNED\n16=MISSING\n17=BADPRICE\n\
+             [FIRST]\nOwner=americans\nTechLevel=2\nCost=90\n\
+             [SECOND]\nOwner=Americans\nTechLevel=10\nCost=200\n\
+             [FOREIGN]\nOwner=British\nTechLevel=2\nCost=100\n\
+             [LOCKED]\nOwner=Americans\nTechLevel=11\nCost=100\n\
+             [BANNED]\nOwner=Americans\nForbiddenHouses=Americans\nTechLevel=2\nCost=100\n\
+             [BADPRICE]\nOwner=Americans\nTechLevel=2\nCost=-10\n\
+             [MASKED]\nOwner=Americans\nTechLevel=2\nCost=100\n",
+        );
+        let map = IniFile::parse(
+            "[VehicleTypes]\n11=LOCAL\n18=MASKED\n[LOCAL]\nOwner=Americans\nTechLevel=2\nCost=100\n",
+        );
+        rules.merge_from(&patch);
+        rules.merge_from(&map);
+        let addon_ids = addon_vehicle_ids(&patch, &map);
+        let rules = Rules::load(&rules, &IniFile::parse(""));
+        let fs = AssetFs::from_files(Vec::new());
+        let (slots, kinds) = catalog_buildables(&fs, &rules, None, Country::America, &addon_ids);
+        assert_eq!(kinds, ["MTNK", "FIRST", "SECOND"]);
+        assert!(slots.iter().all(|slot| slot.factory == Factory::Vehicle));
+        let (_, kinds) = catalog_buildables(&fs, &rules, None, Country::America, &HashSet::new());
+        assert_eq!(kinds, ["MTNK"]);
+        assert_eq!(build_ticks(i64::MAX, i64::MAX), u32::MAX);
+    }
 
     #[test]
     fn free_for_all_reserves_explicit_starts_and_skips_duplicate_missing_and_impassable_cells() {
