@@ -1,0 +1,20 @@
+Authored fixture in a 1280x800 native Linux Xorg window.
+Source commit 2a7385e15860bc856ab26651967ff6521858d1c2
+Source tree: 1b884de5b9020a665cd0e554038bd37a22a8b693
+SHA256: 4461d57d603fbb1b2f3de58f03c03ddc0417025b101917f806cd97c815804f5f
+[Waypoints]
+0=14013
+1=18023
+4=22019
+2=15025
+3=14013
+
+Verified: /workspace/openyr-core-20261209-062319/.tmp/proof-build-waypoint-alias/program
+  Absolute upper-left X:  0
+  Absolute upper-left Y:  0
+  Width: 1280
+  Height: 800
+Escape X11 keycode 9
+Battle and checked Free For All both display the same 28 ink pixels for start 4.
+The computer's dropdown grays out both 1 and 4. The unclaimed start 2 stays yellow.
+xkill:  killing creator of resource 0x200002

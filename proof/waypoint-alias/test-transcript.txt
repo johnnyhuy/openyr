@@ -1,0 +1,77 @@
+Starting source 08fc0912ce5ee1f32e0e09942d4e8f01b8b35ec0
+Duplicate and missing waypoint cells do not enable Free For All.
+Two-player setup reserves cells across waypoint aliases and clears the later conflicting start on map change.
+
+thread 'menu_flow::loading::free_for_all_tests::skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all' (631946) panicked at crates/yr-app/src/menu_flow/loading/free_for_all_tests.rs:145:5:
+assertion `left == right` failed: switching modes must retain the selected passable waypoint number
+  left: None
+ right: Some(3)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test menu_flow::loading::free_for_all_tests::skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all ... FAILED
+
+failures:
+
+failures:
+    menu_flow::loading::free_for_all_tests::skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 334 filtered out; finished in 0.19s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
+
+Tested source 2a7385e15860bc856ab26651967ff6521858d1c2
+$ cargo test -p yr-app --bin openyr --locked skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all -- --nocapture
+Duplicate and missing waypoint cells do not enable Free For All.
+Two-player setup reserves cells across waypoint aliases and clears the later conflicting start on map change.
+Enabling Free For All kept start 4 and reserved both 1 and 4 for the human.
+Both computers paid for production from separate accounts.
+The selected third participant started and reloaded with exact bytes. Defeating the first computer kept play active. Defeating the second won. The two-player save still loaded exactly.
+test menu_flow::loading::free_for_all_tests::skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 334 filtered out; finished in 0.34s
+
+$ RUST_TEST_THREADS=5 cargo test --workspace --locked
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.89s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 176 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 10.08s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 335 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 121.21s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 100 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 110 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.33s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 97 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+936 tests with 0 failures and 4 ignored.
+
+$ cargo clippy --workspace --all-targets --locked -- -D warnings
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261209-062319/crates/yr-render)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261209-062319/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261209-062319/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261209-062319/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.55s
+
+$ cargo fmt --all --check
+Passed.
+
+$ git diff --check HEAD^ HEAD
+Passed.
