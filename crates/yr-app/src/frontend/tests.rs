@@ -323,6 +323,7 @@ fn preview_client_fits_both_axes_and_keeps_invalid_images_black() {
         free_for_all_starts: [false; 8],
         map_rect: (0, 0, 0, 0),
         local_rect: (0, 0, 0, 0),
+        generated_start_pixels: [None; 8],
     };
     let wide = render(Some(&map));
     assert_eq!(pixel(&wide, 644, 57), red);
@@ -596,6 +597,7 @@ fn authored_previews_show_numbered_fallback_markers_with_missing_art() {
         free_for_all_starts: [false; 8],
         map_rect: (0, 0, 40, 40),
         local_rect: (0, 0, 40, 40),
+        generated_start_pixels: [None; 8],
     };
     let mut frame = vec![0; 800 * 600 * 4];
     for (page, positions) in [
@@ -665,6 +667,7 @@ fn preview_markers_clip_to_the_control_and_keep_sparse_start_numbers() {
         free_for_all_starts: [false; 8],
         map_rect: (0, 0, 2, 2),
         local_rect: (1, 1, 2, 12),
+        generated_start_pixels: [None; 8],
     };
     map.starts[7] = Some((0, 0));
     let mut art = Art {

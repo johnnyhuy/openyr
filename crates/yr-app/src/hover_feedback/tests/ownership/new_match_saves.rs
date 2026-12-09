@@ -216,6 +216,7 @@ fn new_match_save_target_waits_for_success_not_preview_failure_or_cancellation()
             free_for_all_starts: [false; 8],
             map_rect: (0, 0, 1, 1),
             local_rect: (0, 0, 1, 1),
+            generated_start_pixels: [None; 8],
         })),
     );
     assert_eq!(app.menu.page, Page::Skirmish);

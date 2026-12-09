@@ -753,7 +753,7 @@ fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
     let scratch = Scratch::new();
     let terrain = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n\
         [IsoMapPack5]\n1=EwAPACABAAEAAAAAAAAAAAAAAAARAAA=\n\
-        [MultiplayerDialogSettings]\nMoney=6100\n[Waypoints]\n0=1001\n";
+        [MultiplayerDialogSettings]\nMoney=6100\n[Waypoints]\n0=1001\n7=2002\n";
     let invalid_thumbnail = "[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=invalid!\n";
     for (name, map) in [
         ("CORRUPT.MAP", format!("{terrain}{invalid_thumbnail}")),
@@ -798,6 +798,16 @@ fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
     let directory = scratch.0.to_str().unwrap();
     let plain = yr_app::frontend::load_preview(directory, "PLAIN.MAP", 1).unwrap();
     assert!(!plain.authored);
+    assert_eq!(plain.generated_start_pixels[0], Some((120, 215)));
+    assert_eq!(plain.generated_start_pixels[7], None);
+    for scale in [2, 4] {
+        let scaled = yr_app::frontend::load_preview(directory, "PLAIN.MAP", scale).unwrap();
+        assert_eq!(
+            scaled.generated_start_pixels[0],
+            Some((120 / scale, 215 / scale))
+        );
+        assert_eq!(scaled.generated_start_pixels[7], None);
+    }
     assert_eq!(
         plain
             .rgba
@@ -837,6 +847,18 @@ fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
     assert_eq!(generated.rgba, plain.rgba);
     assert_eq!(app.menu.setup.value(Field::Credits), 6100);
     assert_eq!(app.menu.setup.starts[0], Some((1, 1)));
+    let check_marker = |app: &App, (x, y): (usize, usize)| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        app.compose(&mut frame, 800, 600);
+        let at = (y * 800 + x) * 4;
+        assert_eq!(
+            &frame[at..at + 4],
+            &[88, 100, 112, 255],
+            "{:?} start marker border at ({x}, {y})",
+            app.menu.page,
+        );
+    };
+    check_marker(&app, (708, 121));
     proof(&app, "thumbnail-01-generated-skirmish");
 
     let settle = |app: &mut App| {
@@ -851,6 +873,8 @@ fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
     settle(&mut app);
     assert_eq!(app.menu.maps.ready, Some(0));
     assert_eq!(app.chooser_preview.as_ref().unwrap().rgba, plain.rgba);
+    check_marker(&app, (708, 122));
+    println!("Both generated preview surfaces drew start 1. The missing start 8 tile stayed unmarked at scales 1, 2 and 4.");
     proof(&app, "thumbnail-02-generated-chooser");
     app.menu_key_code(KeyCode::ArrowDown, None, false);
     settle(&mut app);
@@ -1410,6 +1434,7 @@ fn abandoned_battle_button_presses_keep_list_keyboard_focus() {
                 free_for_all_starts: [false; 8],
                 map_rect: (0, 0, 1, 1),
                 local_rect: (0, 0, 1, 1),
+                generated_start_pixels: [None; 8],
             });
             app
         };
@@ -1509,6 +1534,7 @@ fn battle_chooser_button_cue_follows_keyboard_focus() {
                     free_for_all_starts: [false; 8],
                     map_rect: (0, 0, 1, 1),
                     local_rect: (0, 0, 1, 1),
+                    generated_start_pixels: [None; 8],
                 });
             }
             let key = |app: &mut App, code| {

@@ -92,6 +92,16 @@ impl RenderedMap {
         )
     }
 
+    /// Project an elevated tile's diamond center into the rendered raster.
+    pub fn terrain_center_pixel(&self, tile: yr_formats::IsoTile) -> Option<(u32, u32)> {
+        let (x, y) = cell_screen(tile.x, tile.y, tile.level);
+        let scale = self.scale.max(1);
+        let x = u32::try_from(i64::from(x) - i64::from(self.origin_x)).ok()? / scale;
+        let y = u32::try_from(i64::from(y) + i64::from(HALF_H) - i64::from(self.origin_y)).ok()?
+            / scale;
+        (x < self.width && y < self.height).then_some((x, y))
+    }
+
     /// Inverse of [`Self::cell_to_px`]: buffer pixel -> fractional cell.
     pub fn px_to_cell(&self, px: f32, py: f32) -> (f32, f32) {
         let s = self.scale.max(1) as f32;
@@ -107,6 +117,13 @@ const HALF_W: i32 = 30;
 const HALF_H: i32 = 15;
 const LEVEL_H: i32 = 15;
 mod raster_bounds;
+
+fn cell_screen(x: u16, y: u16, level: u8) -> (i32, i32) {
+    (
+        (i32::from(x) - i32::from(y)) * HALF_W,
+        (i32::from(x) + i32::from(y)) * HALF_H - i32::from(level) * LEVEL_H,
+    )
+}
 
 /// Render `map_name` (a loose file in the game dir, or a path) at
 /// downscale `scale` (1, 2 or 4).
@@ -217,12 +234,6 @@ pub fn render_map_with_cancel(
     }
     let missing = tmps.values().filter(|t| t.is_none()).count();
 
-    let cell_screen = |x: u16, y: u16, level: u8| {
-        (
-            (i32::from(x) - i32::from(y)) * HALF_W,
-            (i32::from(x) + i32::from(y)) * HALF_H - i32::from(level) * LEVEL_H,
-        )
-    };
     // Canvas bounds over diamonds and extras.
     let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
     let mut grow = |ax: i64, ay: i64, bx: i64, by: i64| {
@@ -1038,6 +1049,32 @@ mod tests {
         assert_eq!(remap_rgba(&palette, 31, Some(blue)), [4, 14, 27, 255]);
         assert_eq!(remap_rgba(&palette, 31, None), palette.rgba(31));
         assert_eq!(remap_rgba(&palette, 32, Some(gold)), palette.rgba(32));
+    }
+
+    #[test]
+    fn terrain_centers_use_the_raster_origin_scale_and_tile_height() {
+        let map = RenderedMap {
+            width: 100,
+            height: 100,
+            rgba: Vec::new(),
+            terrain_coverage: None,
+            summary: String::new(),
+            origin_x: -90,
+            origin_y: 50,
+            scale: 2,
+        };
+        let mut tile = yr_formats::IsoTile {
+            x: 4,
+            y: 5,
+            tile: None,
+            subtile: 0,
+            level: 3,
+        };
+        assert_eq!(map.terrain_center_pixel(tile), Some((30, 27)));
+        tile.level = 0;
+        assert_eq!(map.terrain_center_pixel(tile), Some((30, 50)));
+        tile.y = 8;
+        assert_eq!(map.terrain_center_pixel(tile), None);
     }
 
     #[test]

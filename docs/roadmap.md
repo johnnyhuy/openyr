@@ -1261,6 +1261,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Skirmish and Battle use numbered fallback badges at the same projected
       positions. Partial fonts preserve the available source markers
       (`docs/formats/front-preview.md`).
+- [x] Show numbered starts on generated map previews (#774, #96).
+      Skirmish and Battle place the existing markers from tile height and raster
+      geometry. Authored tests cover missing start tiles, scales 1, 2 and 4,
+      and the invalid-thumbnail recovery route (`docs/formats/front-preview.md`).
 - [x] Reuse the accepted Skirmish preview during fresh starts (#731, #96).
       The match worker builds the background without reloading the preview.
       Authored loader checks verify restart and saved-load previews and exact

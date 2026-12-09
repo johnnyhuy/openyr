@@ -64,6 +64,7 @@ fn obsolete_chooser_worker_releases_slot_without_publishing_after_return() {
                 free_for_all_starts: [false; 8],
                 map_rect: (0, 0, 2, 2),
                 local_rect: (0, 0, 2, 2),
+                generated_start_pixels: [None; 8],
             })
         };
         send.send(late).ok().unwrap();

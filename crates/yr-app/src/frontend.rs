@@ -23,6 +23,8 @@ pub struct Preview {
     pub free_for_all_starts: [bool; 8],
     pub map_rect: (i32, i32, i32, i32),
     pub local_rect: (i32, i32, i32, i32),
+    /// Elevated tile centers in the generated raster, indexed by start number.
+    pub generated_start_pixels: [Option<(u32, u32)>; 8],
 }
 pub fn load_preview(directory: &str, map_name: &str, scale: u32) -> Result<Preview, String> {
     load_preview_with_cancel(directory, map_name, scale, &|| false)
@@ -42,7 +44,7 @@ pub fn load_preview_with_cancel(
         }
     };
     check_cancel()?;
-    let (image, starts, free_for_all_starts, map_rect, local_rect, setup) = {
+    let (image, starts, free_for_all_starts, start_tiles, map_rect, local_rect, setup) = {
         let mut fs =
             yr_assets::AssetFs::open(std::path::Path::new(directory)).map_err(|e| e.to_string())?;
         check_cancel()?;
@@ -55,10 +57,23 @@ pub fn load_preview_with_cancel(
         let free_for_all_starts =
             preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled);
         check_cancel()?;
+        let image = map.preview();
+        let start_tiles = if matches!(image, Ok(Some(_))) {
+            [None; 8]
+        } else {
+            starts.map(|cell| {
+                let (x, y) = cell?;
+                map.tiles
+                    .iter()
+                    .rfind(|tile| (tile.x, tile.y) == (x, y))
+                    .copied()
+            })
+        };
         (
-            map.preview(),
+            image,
             starts,
             free_for_all_starts,
+            start_tiles,
             map.size,
             map.local_size,
             crate::menu::setup::Profile::from_ini(&rules),
@@ -83,6 +98,7 @@ pub fn load_preview_with_cancel(
                 free_for_all_starts,
                 map_rect,
                 local_rect,
+                generated_start_pixels: [None; 8],
             });
         }
         Ok(None) => None,
@@ -102,6 +118,7 @@ pub fn load_preview_with_cancel(
             error
         }
     })?;
+    let generated_start_pixels = start_tiles.map(|tile| map.terrain_center_pixel(tile?));
     Ok(Preview {
         width: map.width,
         height: map.height,
@@ -112,6 +129,7 @@ pub fn load_preview_with_cancel(
         free_for_all_starts,
         map_rect,
         local_rect,
+        generated_start_pixels,
     })
 }
 

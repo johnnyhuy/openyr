@@ -416,6 +416,7 @@ mod tests {
                 free_for_all_starts: [false; 8],
                 map_rect: (0, 0, 1, 1),
                 local_rect: (0, 0, 1, 1),
+                generated_start_pixels: [None; 8],
             })
         }
         for map_name in ["EB1.MMX", "XMP29U2.MAP"] {
