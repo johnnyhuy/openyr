@@ -35,7 +35,7 @@ Image=OYRBOLT
 Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 "#;
 
-const ART: &str = "[OYRPC]\nVoxel=no\n";
+const ART: &str = "[OYRPC]\nVoxel=no\nCameo=OYRPCICON\n";
 
 const HULL: [&[u8; 17]; 17] = [
     b".......O.O.......",
@@ -71,9 +71,11 @@ pub fn install(gamedir: &Path) -> io::Result<PathBuf> {
         fs::write(dir.join("rulesmd.ini"), RULES)?;
         fs::write(dir.join("artmd.ini"), ART)?;
         fs::write(assets.join(format!("{VEHICLE}.SHP")), vehicle_sprite())?;
+        fs::write(assets.join("OYRPCICON.SHP"), cameo_sprite())?;
         fs::write(
             assets.join("OYRBOLT.SHP"),
             shp(
+                5,
                 5,
                 &[vec![
                     0, 0, 27, 0, 0, 0, 28, 29, 28, 0, 27, 29, 31, 29, 27, 0, 28, 29, 28, 0, 0, 0,
@@ -87,6 +89,34 @@ pub fn install(gamedir: &Path) -> io::Result<PathBuf> {
         return Err(error);
     }
     Ok(dir)
+}
+
+fn hull_colour(pixel: u8) -> u8 {
+    match pixel {
+        b'=' => 4,
+        b'O' => 23,
+        b'#' => 27,
+        b'+' => 31,
+        _ => 0,
+    }
+}
+
+fn cameo_sprite() -> Vec<u8> {
+    const WIDTH: u16 = 60;
+    const HEIGHT: u16 = 48;
+    let width = usize::from(WIDTH);
+    let mut frame = vec![2; width * usize::from(HEIGHT)];
+    for (y, row) in HULL.iter().enumerate() {
+        for (x, pixel) in row.iter().enumerate() {
+            let colour = hull_colour(*pixel);
+            if colour != 0 {
+                let offset = (7 + y * 2) * width + 13 + x * 2;
+                frame[offset..offset + 2].fill(colour);
+                frame[offset + width..offset + width + 2].fill(colour);
+            }
+        }
+    }
+    shp(WIDTH, HEIGHT, &[frame])
 }
 
 fn vehicle_sprite() -> Vec<u8> {
@@ -109,16 +139,10 @@ fn vehicle_sprite() -> Vec<u8> {
                 let source_x = (cos * x - sin * y + 128).div_euclid(256) + 8;
                 let source_y = (sin * x + cos * y + 128).div_euclid(256) + 8;
                 pixels.push(
-                    match HULL
-                        .get(source_y as usize)
+                    HULL.get(source_y as usize)
                         .and_then(|row| row.get(source_x as usize))
-                    {
-                        Some(b'=') => 4,
-                        Some(b'O') => 23,
-                        Some(b'#') => 27,
-                        Some(b'+') => 31,
-                        _ => 0,
-                    },
+                        .copied()
+                        .map_or(0, hull_colour),
                 );
             }
         }
@@ -129,18 +153,18 @@ fn vehicle_sprite() -> Vec<u8> {
         .map(|frame| frame.iter().map(|&pixel| u8::from(pixel != 0)).collect())
         .collect();
     frames.extend(shadows);
-    shp(SIZE, &frames)
+    shp(SIZE, SIZE, &frames)
 }
 
-fn shp(size: u16, frames: &[Vec<u8>]) -> Vec<u8> {
+fn shp(width: u16, height: u16, frames: &[Vec<u8>]) -> Vec<u8> {
     let mut data = Vec::new();
     let count = u16::try_from(frames.len()).expect("demo frame count fits u16");
-    for field in [0, size, size, count] {
+    for field in [0, width, height, count] {
         data.extend(field.to_le_bytes());
     }
     let mut offset = 8 + 24 * u32::from(count);
     for pixels in frames {
-        for field in [0, 0, size, size] {
+        for field in [0, 0, width, height] {
             data.extend(field.to_le_bytes());
         }
         data.extend(1u32.to_le_bytes());

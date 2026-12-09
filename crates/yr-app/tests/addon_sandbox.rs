@@ -85,6 +85,15 @@ fn run_combat(session: &mut Session, directory: &Path, save_proof: bool) {
         .iter()
         .position(|item| item.id == pack::VEHICLE)
         .unwrap();
+    let (width, height, pixels) = session.buildables[slot]
+        .cameo
+        .as_ref()
+        .expect("Patchcrawler has a visible Vehicles tab icon");
+    assert_eq!((*width, *height), (60, 48));
+    let (rgba, remainder) = pixels.as_chunks::<4>();
+    assert!(remainder.is_empty());
+    assert_eq!(rgba.len(), 60 * 48);
+    assert!(rgba.iter().any(|pixel| *pixel != rgba[0]));
     let queue = session
         .produce(slot)
         .expect("the American war factory can produce Patchcrawler");

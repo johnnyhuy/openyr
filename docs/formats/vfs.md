@@ -92,6 +92,8 @@ Use a unique `[VehicleTypes]` key and type ID, and define the vehicle's
 `Owner=`, `TechLevel=`, `Cost=` and `Prerequisite=`. Use `Primary=` to
 reference the pack's weapon section, and `Warhead=` to reference the damage
 table. Put the sprite under `assets/` using the art ID as its filename.
+Set `Cameo=` in the vehicle's art section and supply that SHP to give it
+a visible button in the Vehicles tab.
 Vehicles appear after the built-in entries for eligible countries. A map
 that replaces a pack's type-list entry can remove it from the catalogue.
 Keep the pack installed to load a save made with its vehicle in the
