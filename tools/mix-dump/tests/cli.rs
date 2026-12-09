@@ -34,6 +34,29 @@ fn scan_fails_for_an_invalid_archive_after_printing_the_census() {
 }
 
 #[test]
+fn scan_reports_trailer_range_on_a_duplicate_record_and_keeps_valid_entries() {
+    let fixture = Fixture::new();
+    let classic = archive(&[b"[first]\nvalue=1\n", b"[second]\nvalue=2\n"]);
+    let mut mix = 0x0001_0000u32.to_le_bytes().to_vec();
+    mix.extend(classic);
+    let body_size = u32::from_le_bytes(mix[6..10].try_into().unwrap());
+    mix[22..26].copy_from_slice(&1u32.to_le_bytes());
+    mix[26..30].copy_from_slice(&body_size.to_le_bytes());
+    mix.extend([0; 20]);
+    fs::write(fixture.0.join("test.mix"), mix).unwrap();
+
+    let output = fixture.command("scan").output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("test.mix/0x00000001 (16 B)"), "{text}");
+    assert!(
+        text.contains("errors (1):\n  test.mix/0x00000001: entry out of range"),
+        "{text}"
+    );
+    println!("Inspector counted the valid record and reported the duplicate range in the checksum trailer.");
+}
+
+#[test]
 fn scan_reports_nested_asset_errors_and_continues_to_valid_assets() {
     let fixture = Fixture::new();
     let nested = archive(&[b"RIFF", b" FSC"]);

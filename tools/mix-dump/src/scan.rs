@@ -114,7 +114,7 @@ fn collect(data: &[u8], depth: usize, ids: &mut HashSet<u32>, inis: &mut Vec<Ini
     };
     for e in mix.entries() {
         ids.insert(e.id);
-        let Some(payload) = mix.get_by_id(e.id) else {
+        let Some(payload) = mix.get_entry(e) else {
             continue;
         };
         if is_ini(payload) {
@@ -131,7 +131,7 @@ fn walk(data: &[u8], path: &str, depth: usize, names: &NameDb, c: &mut Census, v
         return;
     };
     for e in mix.entries() {
-        let Some(payload) = mix.get_by_id(e.id) else {
+        let Some(payload) = mix.get_entry(e) else {
             c.errors
                 .push(format!("{path}/0x{:08x}: entry out of range", e.id));
             continue;

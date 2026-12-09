@@ -71,6 +71,10 @@ Johnny on 2026-10-31.
 - [x] Reject truncated unencrypted flagged MIX headers before reading fields
       (#365). All short prefixes of authored zero/checksum-flag archives return
       errors without panic; complete payloads remain intact (`docs/formats/mix.md`).
+- [x] Keep MIX entry ranges inside the declared body (#795). Direct lookup
+      and nested VFS mounts share checked bounds. Authored fixtures cover
+      the checksum trailer, empty entries, duplicate IDs and valid sibling
+      records. The inspector reports invalid records (`docs/formats/mix.md`).
 - [x] Filename hash (TS/CRC32 variant) with known-answer tests
 - [x] CSF reader (labels, UTF-16 inverted strings)
 - [x] Bound multi-value CSF label storage (#401). Shared immutable names prevent

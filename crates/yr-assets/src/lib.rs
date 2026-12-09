@@ -502,12 +502,12 @@ impl AssetFs {
             }
             index
                 .entry(entry.id)
-                .or_insert((entry.offset as usize, entry.size as usize));
+                .or_insert((entry.offset, entry.size as usize));
         }
         // Match direct MIX lookup by retaining the first record for each ID
-        // before dropping ranges that fall outside this archive.
+        // before dropping ranges that fall outside this archive's body.
         index.retain(|_, (offset, size)| {
-            let fits = bytes.get(*offset..).is_some_and(|tail| *size <= tail.len());
+            let fits = mix.entry_range(*offset, *size).is_some();
             if fits {
                 *offset += start;
             }
@@ -669,6 +669,40 @@ mod tests {
             assert_eq!(fs.read(&name), Some(b"first".as_slice()), "{name}");
         }
         println!("Indexed 4,094 unique files and kept the first record for the duplicate ID.");
+    }
+
+    #[test]
+    fn nested_mount_skips_out_of_body_records_and_keeps_archive_order() {
+        let classic = mix(&[
+            ("DUPLICATE.TXT", b"first"),
+            ("DUPLICATE.TXT", b"second"),
+            ("SIBLING.TXT", b"keep"),
+        ]);
+        let mut nested = 0x0001_0000u32.to_le_bytes().to_vec();
+        nested.extend(classic);
+        let body_size = u32::from_le_bytes(nested[6..10].try_into().unwrap());
+        let first_duplicate = nested[10..46]
+            .as_chunks::<12>()
+            .0
+            .iter()
+            .position(|entry| entry[..4] == mix_id("DUPLICATE.TXT").to_le_bytes())
+            .unwrap();
+        let offset = 10 + first_duplicate * 12 + 4;
+        nested[offset..offset + 4].copy_from_slice(&body_size.to_le_bytes());
+        nested.extend([0; 20]);
+
+        let fs = AssetFs::from_files(vec![
+            ("RA2MD.MIX".into(), mix(&[("CACHEMD.MIX", &nested)])),
+            ("LOCALMD.MIX".into(), mix(&[("DUPLICATE.TXT", b"fallback")])),
+        ]);
+        assert_eq!(fs.read("DUPLICATE.TXT"), Some(b"fallback".as_slice()));
+        assert_eq!(fs.locate("DUPLICATE.TXT").unwrap().source, "LOCALMD.MIX");
+        assert_eq!(fs.read("SIBLING.TXT"), Some(b"keep".as_slice()));
+        assert_eq!(
+            fs.locate("SIBLING.TXT").unwrap().source,
+            "RA2MD.MIX/CACHEMD.MIX"
+        );
+        println!("Nested lookup kept its valid sibling and used the next archive for an invalid first duplicate.");
     }
 
     #[test]
