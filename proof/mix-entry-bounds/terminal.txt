@@ -1,0 +1,50 @@
+Script started on 2026-12-09 20:29:31+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+52220acd26899f5545e3eebd37793aa9674000d2
+4741e471bb0d3acd889838385d86e222f6452b53
+++ git status --porcelain
++ test -z ''
++ printf '%s\n' 'Initial targeted preflight before the test fixture lint fix'
+Initial targeted preflight before the test fixture lint fix
++ printf '%s\n' 'cargo test -p yr-formats -p yr-assets -p mix-dump --locked --lib -- --nocapture'
+cargo test -p yr-formats -p yr-assets -p mix-dump --locked --lib -- --nocapture
++ rg 'same body bounds|Nested lookup|large_index_offsets|declared_body|test result:' .tmp/preflight-lib.log
+19:Nested lookup kept its valid sibling and used the next archive for an invalid first duplicate.
+25:test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+83:Classic, plain flagged and checksummed records follow the same body bounds.
+85:test mix::tests::entry_payloads_stay_inside_the_declared_body ... ok
+93:test mix::tests::large_index_offsets_remain_out_of_range ... ok
+152:test result: ok. 103 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
++ printf '%s\n' 'cargo test -p mix-dump --test cli --locked scan_reports_trailer_range_on_a_duplicate_record_and_keeps_valid_entries -- --nocapture'
+cargo test -p mix-dump --test cli --locked scan_reports_trailer_range_on_a_duplicate_record_and_keeps_valid_entries -- --nocapture
++ rg 'Inspector counted|test scan_reports_trailer|test result:' .tmp/preflight-cli.log
+10:Inspector counted the valid record and reported the duplicate range in the checksum trailer.
+11:test scan_reports_trailer_range_on_a_duplicate_record_and_keeps_valid_entries ... ok
+13:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-rules v0.1.0 (/workspace/openyr-core-20261209-202256/crates/yr-rules)
+    Checking yr-sim v0.1.0 (/workspace/openyr-core-20261209-202256/crates/yr-sim)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261209-202256/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261209-202256/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.07s
++ cargo fmt --all --check
++ cargo test -p yr-assets --locked --lib nested_mount_skips_out_of_body_records_and_keeps_archive_order -- --nocapture
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261209-202256/crates/yr-assets)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-assets/422f9d988e2f8f8d/out/yr_assets-422f9d988e2f8f8d)
+
+running 1 test
+Nested lookup kept its valid sibling and used the next archive for an invalid first duplicate.
+test tests::nested_mount_skips_out_of_body_records_and_keeps_archive_order ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+32 suites, 947 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-09 20:31:32+00:00 [COMMAND_EXIT_CODE="0"]
