@@ -358,7 +358,7 @@ impl SpriteBank {
         let art_ini = vfs
             .read_ini_with_cancel("ARTMD.INI", cancelled)?
             .ok_or("artmd.ini not found")?;
-        let rules = Rules::load(&rules_ini, &art_ini);
+        let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
         // Map-house identity is presentation metadata. Session intentionally
         // groups pre-placed structures under the neutral simulation owner.
         let mut map_structure_colors = HashMap::new();

@@ -1314,6 +1314,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       preparation stop after every 64 lines. A cancelled parse publishes
       nothing. Authored retries reproduce the same preview pixels and match
       bytes (`docs/formats/loading-screen.md`, `docs/formats/rules.md`).
+- [x] Cancel typed rules conversion during menu loads (#785, #96).
+      Session, battlefield and sprite preparation check between registry
+      entries. The authored fixture cancels both match load paths, then
+      reproduces the preview pixels and saved-match bytes
+      (`docs/formats/rules.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

@@ -105,6 +105,9 @@ Those same paths now check Cancel between compressed terrain chunks
 authored thumbnails (#779). Rules, art and theater tileset parses on
 those paths stop after every 64 lines (#783). No partial map, rules
 file or thumbnail is published.
+Session construction, battlefield rendering and sprite preparation also
+check during typed rules conversion (#785). A cancelled conversion discards
+the registries built so far.
 The current compressed chunk or 64-line INI block can finish before the
 next check.
 Missing art uses the ordinary marker fallback. Mapped assets, individual
