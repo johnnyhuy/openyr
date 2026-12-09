@@ -853,6 +853,69 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
 }
 
 #[test]
+fn menu_loads_cancel_base_archive_mounts_and_retry() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    let expected = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let expected_save = yr_app::snapshot::encode(&expected).unwrap();
+
+    // A classic MIX with 256 independent one-byte entries.
+    let mut ids: Vec<_> = (0..256)
+        .map(|i| yr_formats::mix_id(&format!("AUTHORED{i:03}.TXT")))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 256);
+    let mut archive = Vec::new();
+    archive.extend(256u16.to_le_bytes());
+    archive.extend(256u32.to_le_bytes());
+    for (offset, id) in ids.into_iter().enumerate() {
+        archive.extend(id.to_le_bytes());
+        archive.extend((offset as u32).to_le_bytes());
+        archive.extend(1u32.to_le_bytes());
+    }
+    archive.extend([42; 256]);
+    std::fs::write(fixture.0.join("LANGMD.MIX"), &archive).unwrap();
+    std::fs::write(fixture.0.join("RA2MD.MIX"), &archive).unwrap();
+
+    // After the preview entry check, the three checkpoints are the first
+    // archive, its first full index batch, and the next archive.
+    for (stop_at, checkpoint) in [
+        (2, "first archive"),
+        (3, "index batch"),
+        (4, "next archive"),
+    ] {
+        let checks = Cell::new(0);
+        let stop = || {
+            checks.set(checks.get() + 1);
+            checks.get() >= stop_at
+        };
+        let error = yr_app::frontend::load_preview_with_cancel(directory, map, 1, &stop)
+            .err()
+            .expect("preview cancelled");
+        assert_eq!(error, "Base archive mounting cancelled", "{checkpoint}");
+        assert_eq!(checks.get(), stop_at);
+        println!("Preview stopped at the {checkpoint} checkpoint.");
+    }
+
+    let fs = yr_assets::AssetFs::open(&fixture.0).unwrap();
+    assert_eq!(fs.mounts().collect::<Vec<_>>(), ["LANGMD.MIX", "RA2MD.MIX"]);
+    assert_eq!(fs.locate("AUTHORED200.TXT").unwrap().source, "LANGMD.MIX");
+    assert_eq!(fs.read("AUTHORED200.TXT"), Some([42].as_slice()));
+    let preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    assert_eq!(preview.rgba, expected_preview.rgba);
+    let session = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected_save);
+    println!("Retry preserved base archive precedence, preview pixels and match bytes.");
+}
+
+#[test]
 fn menu_worker_cancels_a_loose_asset_scan_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

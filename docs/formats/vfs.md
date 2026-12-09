@@ -38,9 +38,10 @@ including ECACHE ordering in RA2/YR). Vanilla YR ranks `LANG*.MIX` above
 The menu preview, saved-map lookup, session and raster/sprite paths check
 Cancel at every 64th loose directory entry (#789). Cancellation drops the
 partially opened namespace and releases its mappings. A retry opens the
-same asset sources in the existing lookup order. An individual file mapping,
-add-on loading and archive mounts each finish their current work before the
-next check.
+same asset sources in the existing lookup order. Opening the base cascade
+also checks before each available MIX and every 256 entries during mount
+index construction (#791). A single file mapping, add-on load or MIX parse
+can finish before the next checkpoint.
 
 ## OpenYR add-on packs
 
