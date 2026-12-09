@@ -1,0 +1,43 @@
+Script started on 2026-12-09 22:34:33+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+6b28605181e23ed369fc1bc69dbcabdb8e3ae310
+f25ff8fa18bc5cbed4d53a698cc06280c89b958e
+++ git status --porcelain
++ test -z ''
++ printf '%s\n' 'Targeted fixtures on the same source before commit'
+Targeted fixtures on the same source before commit
++ printf '%s\n' 'cargo test -p yr-assets --locked --lib cancelled_theater_switch_restores_the_previous_cascade -- --nocapture'
+cargo test -p yr-assets --locked --lib cancelled_theater_switch_restores_the_previous_cascade -- --nocapture
++ rg '^A cancelled theater switch|^test ' .tmp/targeted-assets.log
+7:A cancelled theater switch restored the old cascade and a retry selected the new one.
+8:test tests::cancelled_theater_switch_restores_the_previous_cascade ... ok
+10:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
++ printf '%s\n' 'cargo test -p yr-app --bin openyr --locked archive_mounts_and_retry -- --nocapture'
+cargo test -p yr-app --bin openyr --locked archive_mounts_and_retry -- --nocapture
++ rg '^Preview stopped|^Retry preserved|^The preview stopped|^The session stopped|^Battlefield and sprite|^test ' .tmp/targeted-app.log
+11:Preview stopped at the first archive checkpoint.
+13:Preview stopped at the index batch checkpoint.
+14:Preview stopped at the next archive checkpoint.
+18:Retry preserved base archive precedence, preview pixels and match bytes.
+19:test menu_flow::loading::render_cancel_tests::menu_loads_cancel_base_archive_mounts_and_retry ... ok
+20:The preview stopped while indexing its theater and the retry kept its starts and pixels.
+24:The session stopped while indexing its theater. Retry kept the raster and saved state (saved=false).
+29:The session stopped while indexing its theater. Retry kept the raster and saved state (saved=true).
+30:Battlefield and sprite preparation stopped at the batch checkpoint. Archive order was unchanged on retry.
+31:test menu_flow::loading::render_cancel_tests::menu_loads_cancel_theater_archive_mounts_and_retry ... ok
+33:test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 339 filtered out; finished in 0.13s
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 4 .tmp/clippy.log
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261209-222928/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261209-222928/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261209-222928/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.80s
++ cargo fmt --all --check
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 955 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-09 22:36:59+00:00 [COMMAND_EXIT_CODE="0"]
