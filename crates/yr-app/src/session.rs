@@ -689,7 +689,7 @@ pub fn load_with_config(
     load_with_config_and_cancel(gamedir, map_name, seed, options, config, &|| false)
 }
 
-/// Reconstruct a match while allowing gameplay terrain preparation to stop.
+/// Reconstruct a match while allowing rules parsing and terrain preparation to stop.
 pub fn load_with_config_and_cancel(
     gamedir: &str,
     map_name: &str,
@@ -707,9 +707,13 @@ pub fn load_with_config_and_cancel(
     let raw = fs.read_map_with_cancel(map_name, cancelled)?;
     let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
         .map_err(|e| e.to_string())?;
-    let mut rules_ini = fs.read_ini("RULESMD.INI").ok_or("rulesmd.ini not found")?;
+    let mut rules_ini = fs
+        .read_ini_with_cancel("RULESMD.INI", cancelled)?
+        .ok_or("rulesmd.ini not found")?;
     rules_ini.merge_from(&map.ini);
-    let art_ini = fs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;
+    let art_ini = fs
+        .read_ini_with_cancel("ARTMD.INI", cancelled)?
+        .ok_or("artmd.ini not found")?;
     let mut rules = Rules::load(&rules_ini, &art_ini);
     if let Some(credits) = options.credits {
         rules.skirmish.money = Some(credits);

@@ -169,6 +169,7 @@ impl App {
 fn error_is_cancelled(error: &str) -> bool {
     error == "map parsing cancelled"
         || error == "Preview loading cancelled"
+        || error == "INI parsing cancelled"
         || error.ends_with("map pack decoding cancelled")
 }
 

@@ -1309,6 +1309,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       of terrain or thumbnail base64. A cancelled parse publishes nothing.
       Authored retries reproduce the same preview pixels and match bytes
       (`docs/formats/map.md`, `docs/formats/loading-screen.md`).
+- [x] Cancel rules, art and tileset parsing during menu loads (#783, #96,
+      #97). Preview, fresh start, saved load, battlefield render and sprite
+      preparation stop after every 64 lines. A cancelled parse publishes
+      nothing. Authored retries reproduce the same preview pixels and match
+      bytes (`docs/formats/loading-screen.md`, `docs/formats/rules.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
