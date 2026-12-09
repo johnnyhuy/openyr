@@ -33,6 +33,11 @@ Source for steps 2 to 8: ModEnc "MIX" (loading hierarchy table and notes,
 including ECACHE ordering in RA2/YR). Vanilla YR ranks `LANG*.MIX` above
 `EXPANDMD##`; Ares reverses that, and this VFS follows vanilla.
 
+Each mount builds its lookup table from the parsed archive offsets in a
+linear pass (#793). A repeated ID keeps its first index record, as in direct
+MIX lookup. Records outside their archive are excluded before lookup,
+including when the archive is nested.
+
 ## Cancellation during menu loads
 
 The menu preview, saved-map lookup, session and raster/sprite paths check
