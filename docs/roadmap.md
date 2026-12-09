@@ -1299,6 +1299,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Preview, session, battlefield and sprite preparation stop between
       compressed terrain chunks. Authored retries reproduce the same preview
       pixels and match bytes (`docs/formats/map.md`).
+- [x] Cancel map text decoding during menu loads (#779, #96, #97).
+      The same paths stop after every 64 map INI lines and every 4096 bytes
+      of terrain or thumbnail base64. A cancelled parse publishes nothing.
+      Authored retries reproduce the same preview pixels and match bytes
+      (`docs/formats/map.md`, `docs/formats/loading-screen.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

@@ -166,6 +166,12 @@ impl App {
     }
 }
 
+fn error_is_cancelled(error: &str) -> bool {
+    error == "map parsing cancelled"
+        || error == "Preview loading cancelled"
+        || error.ends_with("map pack decoding cancelled")
+}
+
 impl LoadRequest {
     fn prepare(
         self,
@@ -221,13 +227,17 @@ impl LoadRequest {
                 };
                 report(LoadStage::Terrain, &map_name, &session.match_config)?;
                 if !self.status.reuse_front_preview {
-                    if let Ok(preview) = yr_app::frontend::load_preview_with_cancel(
+                    match yr_app::frontend::load_preview_with_cancel(
                         &self.directory,
                         &map_name,
                         self.scale,
                         cancelled,
                     ) {
-                        let _ = progress.send(LoadProgress::Preview(Box::new(preview)));
+                        Ok(preview) => {
+                            let _ = progress.send(LoadProgress::Preview(Box::new(preview)));
+                        }
+                        Err(error) if error_is_cancelled(&error) => return Err(error),
+                        Err(_) => {}
                     }
                     report(LoadStage::Terrain, &map_name, &session.match_config)?;
                 }

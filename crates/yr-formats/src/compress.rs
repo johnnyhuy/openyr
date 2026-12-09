@@ -33,19 +33,39 @@ impl std::error::Error for DecompressError {}
 
 type Result<T> = std::result::Result<T, DecompressError>;
 
+/// Base64 input bytes scanned between cancellation checks.
+pub(crate) const BASE64_CANCEL_BYTES: usize = 4096;
+
 /// Standard base64 (`A-Z a-z 0-9 + /`, `=` padding); whitespace ignored.
 pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
+    base64_decode_with_cancel(text, &|| false)
+}
+
+pub(crate) fn base64_decode_with_cancel(
+    text: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
     let (mut acc, mut bits) = (0u32, 0u32);
-    for c in text.bytes() {
+    for (index, c) in text.bytes().enumerate() {
         let v = match c {
             b'A'..=b'Z' => c - b'A',
             b'a'..=b'z' => c - b'a' + 26,
             b'0'..=b'9' => c - b'0' + 52,
             b'+' => 62,
             b'/' => 63,
-            b'=' => break,
-            c if c.is_ascii_whitespace() => continue,
+            b'=' => {
+                if (index + 1).is_multiple_of(BASE64_CANCEL_BYTES) && cancelled() {
+                    return Err(DecompressError::Cancelled);
+                }
+                break;
+            }
+            c if c.is_ascii_whitespace() => {
+                if (index + 1).is_multiple_of(BASE64_CANCEL_BYTES) && cancelled() {
+                    return Err(DecompressError::Cancelled);
+                }
+                continue;
+            }
             _ => return Err(DecompressError::BadBase64),
         };
         acc = (acc << 6) | u32::from(v);
@@ -53,6 +73,9 @@ pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
         if bits >= 8 {
             bits -= 8;
             out.push((acc >> bits) as u8);
+        }
+        if (index + 1).is_multiple_of(BASE64_CANCEL_BYTES) && cancelled() {
+            return Err(DecompressError::Cancelled);
         }
     }
     Ok(out)
@@ -334,6 +357,16 @@ mod tests {
         assert_eq!(base64_decode("TWE=").unwrap(), b"Ma");
         assert_eq!(base64_decode("TW\nE=").unwrap(), b"Ma");
         assert!(base64_decode("T*").is_err());
+        assert_eq!(
+            base64_decode_with_cancel("T*", &|| true),
+            Err(DecompressError::BadBase64)
+        );
+        let padded = format!("{}TWFu", " ".repeat(BASE64_CANCEL_BYTES));
+        assert_eq!(
+            base64_decode_with_cancel(&padded, &|| true),
+            Err(DecompressError::Cancelled)
+        );
+        assert_eq!(base64_decode(&padded).unwrap(), b"Man");
     }
 
     #[test]

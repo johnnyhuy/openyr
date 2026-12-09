@@ -101,9 +101,9 @@ The preview, session,
 battlefield and sprite bank also check Cancel while reading an external map
 in 64 KiB chunks (#767). Both readers discard partial data on cancellation.
 Those same paths now check Cancel between compressed terrain chunks
-(#777). No partial map is published. The current decode chunk and the
-INI, base64 and authored thumbnail work can finish before cancellation
-is checked.
+(#777) and between blocks of map INI lines and pack base64, including
+authored thumbnails (#779). No partial map or thumbnail is published.
+The current compressed chunk can finish before the next check.
 Missing art uses the ordinary marker fallback. Mapped assets, individual
 decodes and other setup steps may finish their current operation before
 checking Cancel.
