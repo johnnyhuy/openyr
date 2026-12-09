@@ -694,3 +694,160 @@ fn fresh_skirmish_start_reuses_the_accepted_preview() {
         dimensions.0, dimensions.1
     );
 }
+
+#[test]
+fn menu_worker_cancels_map_text_decoding_and_retries() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let path = fixture.0.join(map);
+    let original = std::fs::read_to_string(&path).unwrap();
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let ini_text = format!("{}{original}", "; pad\n".repeat(64));
+    let (header, encoded) = original.split_once("[IsoMapPack5]\n1=").unwrap();
+    let (prefix, rest) = encoded.split_at(4);
+    let base64_text = format!(
+        "{header}[IsoMapPack5]\n1={prefix}{}{rest}",
+        " ".repeat(4096)
+    );
+    let payload = "EAAMAB0KFB4KFB4KFB4KFB4RAAA=";
+    let (thumb_prefix, thumb_rest) = payload.split_at(4);
+    let thumbnail = format!(
+        "{original}[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1={thumb_prefix}{}{thumb_rest}\n",
+        " ".repeat(4096)
+    );
+
+    let run = |text: &str, stage: LoadStage, saved: bool, stop_after: usize, expected: &str| {
+        std::fs::write(&path, text).unwrap();
+        let baseline_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+        let baseline_match =
+            yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+        let baseline_save = yr_app::snapshot::encode(&baseline_match).unwrap();
+        let save_path = fixture.0.join("text.oyrsave");
+        std::fs::write(&save_path, &baseline_save).unwrap();
+
+        let battle = stage != LoadStage::Preview;
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| save_path.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle && !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                match progress {
+                    LoadProgress::Status(status) if status.stage == stage => {
+                        reports.set(reports.get() + 1);
+                    }
+                    LoadProgress::Preview(_) => panic!("cancelled worker published a preview"),
+                    LoadProgress::Status(_) => {}
+                }
+            }
+            if reports.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            checks.get() >= stop_after
+        };
+        let error = request()
+            .prepare(&tx, &stop)
+            .err()
+            .expect("worker cancelled");
+        assert_eq!(error, expected, "{stage:?}, saved={saved}");
+        assert_eq!(checks.get(), stop_after, "{stage:?}, saved={saved}");
+        assert_eq!(std::fs::read(&save_path).unwrap(), baseline_save);
+
+        let (tx, _rx) = mpsc::channel();
+        match request().prepare(&tx, &|| false).unwrap() {
+            Prepared::Preview(preview) if !battle => {
+                assert_eq!(preview.rgba, baseline_preview.rgba);
+            }
+            Prepared::Match { session, .. } if battle => {
+                assert_eq!(yr_app::snapshot::encode(&session).unwrap(), baseline_save);
+            }
+            _ => panic!("retry prepared the wrong result"),
+        }
+        println!("{stage:?}, saved={saved}, stopped with {expected}. Retry matched the uninterrupted result.");
+    };
+
+    for (stage, saved, stop_after) in [
+        (LoadStage::Preview, false, 3),
+        (LoadStage::Session, false, 1),
+        (LoadStage::Session, true, 1),
+    ] {
+        run(&ini_text, stage, saved, stop_after, "map parsing cancelled");
+    }
+    for (stage, saved, stop_after) in [
+        (LoadStage::Preview, false, 3),
+        (LoadStage::Session, false, 1),
+        (LoadStage::Session, true, 1),
+    ] {
+        run(
+            &base64_text,
+            stage,
+            saved,
+            stop_after,
+            "[IsoMapPack5]: map pack decoding cancelled",
+        );
+    }
+    run(
+        &thumbnail,
+        LoadStage::Preview,
+        false,
+        5,
+        "[PreviewPack]: map pack decoding cancelled",
+    );
+
+    std::fs::write(&path, &ini_text).unwrap();
+    for (label, stop_at) in [("battlefield", 3usize), ("sprites", 3)] {
+        let checks = Cell::new(0);
+        let stop = || {
+            checks.set(checks.get() + 1);
+            checks.get() >= stop_at
+        };
+        let error = if label == "battlefield" {
+            yr_render::render_map_with_cancel(
+                directory,
+                map,
+                1,
+                yr_render::MapLayers::MatchBackground,
+                &stop,
+            )
+            .err()
+        } else {
+            yr_render::sprites::SpriteBank::open_with_cancel(directory, map, &stop).err()
+        }
+        .expect(label);
+        assert_eq!(error, "map parsing cancelled", "{label}");
+        assert_eq!(checks.get(), stop_at, "{label}");
+        println!("{label} stopped while reading the map text.");
+    }
+    yr_render::render_map_with_cancel(
+        directory,
+        map,
+        1,
+        yr_render::MapLayers::MatchBackground,
+        &|| false,
+    )
+    .unwrap();
+    yr_render::sprites::SpriteBank::open(directory, map).unwrap();
+    println!("Battlefield and sprite preparation retried the same padded map.");
+}

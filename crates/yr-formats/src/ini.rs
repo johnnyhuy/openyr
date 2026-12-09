@@ -44,6 +44,14 @@ impl IniSection {
     }
 }
 
+/// Lines read between cancellation checks. A short file finishes in one block.
+pub(crate) const PARSE_CANCEL_LINES: usize = 64;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum IniError {
+    Cancelled,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct IniFile {
     pub sections: Vec<IniSection>,
@@ -52,47 +60,59 @@ pub struct IniFile {
 
 impl IniFile {
     pub fn parse(text: &str) -> IniFile {
+        Self::parse_with_cancel(text, &|| false)
+            .expect("INI parsing without cancellation cannot be cancelled")
+    }
+
+    /// Read `text` and stop after each block of [`PARSE_CANCEL_LINES`].
+    /// Cancellation returns no file.
+    pub fn parse_with_cancel(
+        text: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<IniFile, IniError> {
         let mut file = IniFile::default();
         let mut current: Option<usize> = None;
-        for line in text.lines() {
+        for (index, line) in text.lines().enumerate() {
             let line = strip_comment(line).trim();
-            if line.is_empty() {
-                continue;
-            }
-            // The section name runs to the first `]`; anything after it is
-            // ignored. Retail rulesmd.ini has `[MirageWH]\t// Supposed to be
-            // a heat ray.`, which must still open [MirageWH].
-            if let Some(name) = line
-                .strip_prefix('[')
-                .and_then(|l| l.split_once(']'))
-                .map(|(n, _)| n)
-            {
-                let name = name.trim().to_string();
-                let key = name.to_ascii_uppercase();
-                current = match file.index.get(&key) {
-                    // Reopened section: keep appending to the first occurrence.
-                    Some(&i) => Some(i),
-                    None => {
-                        file.sections.push(IniSection {
-                            name,
-                            entries: Vec::new(),
-                        });
-                        let i = file.sections.len() - 1;
-                        file.index.insert(key, i);
-                        Some(i)
+            if !line.is_empty() {
+                // The section name runs to the first `]`; anything after it is
+                // ignored. Retail rulesmd.ini has `[MirageWH]\t// Supposed to be
+                // a heat ray.`, which must still open [MirageWH].
+                if let Some(name) = line
+                    .strip_prefix('[')
+                    .and_then(|l| l.split_once(']'))
+                    .map(|(n, _)| n)
+                {
+                    let name = name.trim().to_string();
+                    let key = name.to_ascii_uppercase();
+                    current = match file.index.get(&key) {
+                        // Reopened section: keep appending to the first occurrence.
+                        Some(&i) => Some(i),
+                        None => {
+                            file.sections.push(IniSection {
+                                name,
+                                entries: Vec::new(),
+                            });
+                            let i = file.sections.len() - 1;
+                            file.index.insert(key, i);
+                            Some(i)
+                        }
+                    };
+                } else if let Some(eq) = line.find('=') {
+                    if let Some(i) = current {
+                        let key = line[..eq].trim().to_string();
+                        let value = line[eq + 1..].trim().to_string();
+                        file.sections[i].entries.push((key, value));
                     }
-                };
-            } else if let Some(eq) = line.find('=') {
-                if let Some(i) = current {
-                    let key = line[..eq].trim().to_string();
-                    let value = line[eq + 1..].trim().to_string();
-                    file.sections[i].entries.push((key, value));
                 }
+                // Lines outside any section that are not comments: ignored
+                // (retail INIs are well formed).
             }
-            // Lines outside any section that are not comments: ignored
-            // (retail INIs are well formed).
+            if (index + 1).is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
+                return Err(IniError::Cancelled);
+            }
         }
-        file
+        Ok(file)
     }
 
     pub fn section(&self, name: &str) -> Option<&IniSection> {
@@ -209,5 +229,34 @@ mod tests {
         assert_eq!(ini.sections.len(), 1);
         assert_eq!(ini.value("A", "x"), Some("2"));
         assert_eq!(ini.value("A", "y"), Some("3"));
+    }
+
+    #[test]
+    fn parsing_can_stop_after_a_block_of_lines() {
+        let body = (0..PARSE_CANCEL_LINES - 1)
+            .map(|i| format!("k{i}={i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let full = format!("[A]\n{body}\n");
+        assert!(matches!(
+            IniFile::parse_with_cancel(&full, &|| true),
+            Err(IniError::Cancelled)
+        ));
+        let short = full
+            .lines()
+            .take(PARSE_CANCEL_LINES - 1)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let parsed = IniFile::parse_with_cancel(&short, &|| true).unwrap();
+        assert_eq!(
+            parsed.section("A").unwrap().entries.len(),
+            PARSE_CANCEL_LINES - 2
+        );
+        assert_eq!(
+            IniFile::parse_with_cancel(&full, &|| false)
+                .unwrap()
+                .value("A", "k0"),
+            Some("0")
+        );
     }
 }

@@ -58,7 +58,10 @@ pub fn load_preview_with_cancel(
         let free_for_all_starts =
             preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled);
         check_cancel()?;
-        let image = map.preview();
+        let image = match map.preview_with_cancel(cancelled) {
+            Err(error) if error.is_cancelled() => return Err(error.to_string()),
+            image => image,
+        };
         let start_tiles = if matches!(image, Ok(Some(_))) {
             [None; 8]
         } else {

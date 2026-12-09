@@ -2,7 +2,8 @@
 //! sections. Spec with evidence: `docs/formats/map.md`.
 
 use crate::compress::{
-    base64_decode, lcw_decompress, lzo1x_decompress, unpack_chunks_with_cancel, DecompressError,
+    base64_decode_with_cancel, lcw_decompress, lzo1x_decompress, unpack_chunks_with_cancel,
+    DecompressError,
 };
 use crate::ini::{IniFile, IniSection};
 
@@ -49,6 +50,7 @@ impl MapObject {
 
 #[derive(Debug)]
 pub enum MapError {
+    Cancelled,
     MissingSection(&'static str),
     BadValue(&'static str),
     TerrainExtent,
@@ -58,6 +60,7 @@ pub enum MapError {
 impl std::fmt::Display for MapError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            MapError::Cancelled => write!(f, "map parsing cancelled"),
             MapError::MissingSection(s) => write!(f, "map has no [{s}]"),
             MapError::BadValue(k) => write!(f, "map has an invalid {k}"),
             MapError::TerrainExtent => {
@@ -69,6 +72,16 @@ impl std::fmt::Display for MapError {
 }
 
 impl std::error::Error for MapError {}
+
+impl MapError {
+    /// Cancellation while reading map text or a packed section.
+    pub fn is_cancelled(&self) -> bool {
+        matches!(
+            self,
+            MapError::Cancelled | MapError::Pack(_, DecompressError::Cancelled)
+        )
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct MapFile {
@@ -118,8 +131,17 @@ impl MapFile {
     }
 
     pub fn preview(&self) -> Result<Option<crate::MapPreview>, MapError> {
-        crate::MapPreview::parse(&self.ini)
+        self.preview_with_cancel(&|| false)
     }
+
+    /// Decode an authored thumbnail, stopping between its text and pack blocks.
+    pub fn preview_with_cancel(
+        &self,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<crate::MapPreview>, MapError> {
+        crate::MapPreview::parse_with_cancel(&self.ini, cancelled)
+    }
+
     pub fn parse(text: &str) -> Result<MapFile, MapError> {
         Self::parse_with_cancel(text, &|| false)
     }
@@ -130,7 +152,7 @@ impl MapFile {
         text: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<MapFile, MapError> {
-        let ini = IniFile::parse(text);
+        let ini = IniFile::parse_with_cancel(text, cancelled).map_err(|_| MapError::Cancelled)?;
         let map = ini.section("Map").ok_or(MapError::MissingSection("Map"))?;
         let rect = |key: &'static str| -> Result<(i32, i32, i32, i32), MapError> {
             let v: Vec<i32> = map
@@ -152,7 +174,8 @@ impl MapFile {
         let size = rect("Size")?;
         let local_size = rect("LocalSize").unwrap_or(size);
 
-        let iso = pack(&ini, "IsoMapPack5")?.ok_or(MapError::MissingSection("IsoMapPack5"))?;
+        let iso =
+            pack(&ini, "IsoMapPack5", cancelled)?.ok_or(MapError::MissingSection("IsoMapPack5"))?;
         let raw = unpack_chunks_with_cancel(&iso, lzo1x_decompress, cancelled)
             .map_err(|e| MapError::Pack("IsoMapPack5", e))?;
         // Retail packs are 11-byte entries plus a 4-byte zero trailer
@@ -231,7 +254,11 @@ impl MapFile {
 }
 
 /// Concatenate a pack section's numbered lines in key order and base64-decode.
-fn pack(ini: &IniFile, section: &'static str) -> Result<Option<Vec<u8>>, MapError> {
+fn pack(
+    ini: &IniFile,
+    section: &'static str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<Vec<u8>>, MapError> {
     let Some(sec) = ini.section(section) else {
         return Ok(None);
     };
@@ -242,7 +269,7 @@ fn pack(ini: &IniFile, section: &'static str) -> Result<Option<Vec<u8>>, MapErro
         .collect();
     lines.sort_by_key(|l| l.0);
     let text: String = lines.into_iter().map(|l| l.1).collect();
-    base64_decode(&text)
+    base64_decode_with_cancel(&text, cancelled)
         .map(Some)
         .map_err(|e| MapError::Pack(section, e))
 }
@@ -254,7 +281,7 @@ fn overlay_pack(
     fill: u8,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, MapError> {
-    match pack(ini, section)? {
+    match pack(ini, section, cancelled)? {
         Some(data) => {
             let v = unpack_chunks_with_cancel(&data, lcw_decompress, cancelled)
                 .map_err(|e| MapError::Pack(section, e))?;
@@ -414,6 +441,73 @@ mod tests {
         assert_eq!(map.overlay, vec![NO_OVERLAY; MAX_TERRAIN_CELLS]);
         assert_eq!(map.overlay_data, vec![7; MAX_TERRAIN_CELLS]);
         println!("All 18 chunks decoded on retry with the expected tile and overlay grids.");
+    }
+
+    #[test]
+    fn map_text_decoding_can_stop_before_the_terrain_chunks() {
+        let mut entry = Vec::new();
+        entry.extend(10u16.to_le_bytes());
+        entry.extend(20u16.to_le_bytes());
+        entry.extend(5i32.to_le_bytes());
+        entry.extend([1, 3, 0, 0, 0, 0, 0]);
+        let mut lzo = vec![17 + 15];
+        lzo.extend(&entry);
+        lzo.extend([0x11, 0, 0]);
+        let mut chunk = Vec::new();
+        chunk.extend((lzo.len() as u16).to_le_bytes());
+        chunk.extend(15u16.to_le_bytes());
+        chunk.extend(&lzo);
+        let body = format!(
+            "[Map]\nTheater=TEMPERATE\nSize=0,0,50,50\n[IsoMapPack5]\n1={}\n",
+            b64(&chunk)
+        );
+        let padded_lines = format!("{}{body}", "; pad\n".repeat(crate::ini::PARSE_CANCEL_LINES));
+        let checks = std::cell::Cell::new(0);
+        let error = MapFile::parse_with_cancel(&padded_lines, &|| {
+            checks.set(checks.get() + 1);
+            true
+        })
+        .unwrap_err();
+        assert!(matches!(error, MapError::Cancelled), "{error}");
+        assert_eq!(checks.get(), 1);
+        assert_eq!(MapFile::parse(&padded_lines).unwrap().tiles[0].level, 3);
+
+        let (header, encoded) = body.split_once("1=").unwrap();
+        let (prefix, rest) = encoded.split_at(4);
+        // Internal spaces survive INI trimming and are ignored by base64.
+        let wide = format!(
+            "{header}1={prefix}{}{rest}",
+            " ".repeat(crate::compress::BASE64_CANCEL_BYTES)
+        );
+        let checks_of = |text: &str| {
+            let checks = std::cell::Cell::new(0);
+            MapFile::parse_with_cancel(text, &|| {
+                checks.set(checks.get() + 1);
+                false
+            })
+            .unwrap();
+            checks.get()
+        };
+        assert_eq!(checks_of(&body), 1);
+        assert_eq!(checks_of(&wide), 2);
+        let checks = std::cell::Cell::new(0);
+        let error = MapFile::parse_with_cancel(&wide, &|| {
+            checks.set(checks.get() + 1);
+            true
+        })
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                MapError::Pack("IsoMapPack5", DecompressError::Cancelled)
+            ),
+            "{error}"
+        );
+        assert_eq!(checks.get(), 1);
+        assert_eq!(MapFile::parse(&wide).unwrap().tiles[0].level, 3);
+        println!(
+            "INI and base64 cancellation stopped before any terrain chunk. Retry kept the tile."
+        );
     }
 
     #[test]

@@ -271,11 +271,13 @@ shape (entry stream + zero trailer; exactly 262,144 overlay bytes).
 Unit tests cover truncated chunks, lying chunk sizes, a corrupted iso
 trailer, and a short overlay pack.
 
-The menu workers pass their cancellation signal to the map parser (#777).
+The menu workers pass their cancellation signal to the map parser (#777, #779).
 It checks before decoding each IsoMapPack5, OverlayPack and OverlayDataPack
-chunk and discards the partial map on cancel. The current chunk, INI and
-base64 conversion finish without polling. The ordinary parser uses the
-same format checks.
+chunk, after every 64 INI lines, and after every 4096 bytes of pack base64.
+A cancelled parse returns no map. The current compressed chunk finishes
+before the next check. Authored thumbnails use the same base64 interval and
+check again before each of their chunks. The ordinary parser uses the same
+format checks.
 
 ## Authored preview
 
