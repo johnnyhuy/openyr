@@ -320,7 +320,8 @@ pub fn load_from_menu_with_cancel(
     let h = header(&bytes)?;
     let map_name = h.map.unwrap_or(fallback_map).to_owned();
     if h.map.is_some() {
-        let fs = yr_assets::AssetFs::open(Path::new(gamedir)).map_err(|e| e.to_string())?;
+        let fs = yr_assets::AssetFs::open_with_cancel(Path::new(gamedir), cancelled)
+            .map_err(|e| e.to_string())?;
         if fs.read(&map_name).is_none() {
             return Err(format!(
                 "saved map {map_name} is missing from the selected game data"

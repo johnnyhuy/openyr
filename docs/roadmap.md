@@ -1323,6 +1323,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Terrain setup and both raster paths check between batches of sets
       and filenames. Authored retries reproduce raster pixels and saved-match
       bytes (`docs/formats/map.md`).
+- [x] Cancel loose asset scans during menu loads (#789, #96).
+      Preview, saved-map lookup, session, battlefield and sprite paths stop
+      during loose directory enumeration. Authored retries reproduce preview
+      pixels and saved-match bytes (`docs/formats/vfs.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

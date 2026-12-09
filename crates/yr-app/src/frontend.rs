@@ -46,7 +46,8 @@ pub fn load_preview_with_cancel(
     check_cancel()?;
     let (image, starts, free_for_all_starts, start_tiles, map_rect, local_rect, setup) = {
         let mut fs =
-            yr_assets::AssetFs::open(std::path::Path::new(directory)).map_err(|e| e.to_string())?;
+            yr_assets::AssetFs::open_with_cancel(std::path::Path::new(directory), cancelled)
+                .map_err(|e| e.to_string())?;
         check_cancel()?;
         let bytes = fs.read_map_with_cancel(map_name, cancelled)?;
         let map =
@@ -119,6 +120,7 @@ pub fn load_preview_with_cancel(
     )
     .map_err(|error| {
         let cancelled = error == yr_rules::LOAD_CANCELLED
+            || error == yr_assets::LOOSE_SCAN_CANCELLED
             || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED);
         if let Some(thumbnail_error) = thumbnail_error.filter(|_| !cancelled) {
             format!("Could not render terrain: {error}. Invalid map thumbnail ({thumbnail_error})")

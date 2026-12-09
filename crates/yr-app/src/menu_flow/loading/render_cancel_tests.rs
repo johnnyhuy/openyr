@@ -853,6 +853,115 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
 }
 
 #[test]
+fn menu_worker_cancels_a_loose_asset_scan_and_retries() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    let expected = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let expected_save = yr_app::snapshot::encode(&expected).unwrap();
+    let checkpoint = fixture.0.join("loose-scan.oyrsave");
+    std::fs::write(&checkpoint, &expected_save).unwrap();
+    for i in 0..128 {
+        std::fs::write(fixture.0.join(format!("UNUSED{i:03}.TXT")), b"authored").unwrap();
+    }
+
+    let saved_read_checks = 3 + expected_save.len() / (64 * 1024);
+    for (stage, saved, stop_after) in [
+        (LoadStage::Preview, false, 2),
+        (LoadStage::Session, false, 1),
+        (LoadStage::Session, true, saved_read_checks + 1),
+    ] {
+        let battle = stage != LoadStage::Preview;
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| checkpoint.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: directory.into(),
+            map: (if saved { "missing-fallback.map" } else { map }).into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle && !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let started = Cell::new(false);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                assert!(!started.get(), "cancel before the next progress event");
+                assert!(matches!(progress, LoadProgress::Status(status) if status.stage == stage));
+                started.set(true);
+            }
+            if started.get() {
+                checks.set(checks.get() + 1);
+            }
+            checks.get() >= stop_after
+        };
+        let error = request()
+            .prepare(&tx, &stop)
+            .err()
+            .expect("worker cancelled");
+        assert_eq!(
+            error, "Loose asset scan cancelled",
+            "{stage:?}, saved={saved}"
+        );
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), expected_save);
+
+        let (tx, _rx) = mpsc::channel();
+        match request().prepare(&tx, &|| false).unwrap() {
+            Prepared::Preview(preview) if !battle => {
+                assert_eq!(preview.rgba, expected_preview.rgba)
+            }
+            Prepared::Match {
+                session, map_name, ..
+            } if battle => {
+                assert_eq!(map_name, map);
+                assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected_save);
+            }
+            _ => panic!("retry prepared the wrong result"),
+        }
+        println!("{stage:?}, saved={saved}, stopped during the loose scan. Retry reproduced the original output.");
+    }
+
+    let checks = Cell::new(0);
+    let stop = || {
+        checks.set(checks.get() + 1);
+        // Both rendering paths poll once before opening the asset directory.
+        checks.get() >= 2
+    };
+    let error = yr_render::render_map_with_cancel(
+        directory,
+        map,
+        1,
+        yr_render::MapLayers::MatchBackground,
+        &stop,
+    )
+    .err()
+    .expect("background cancelled");
+    assert_eq!(error, "Loose asset scan cancelled");
+    checks.set(0);
+    let error = yr_render::sprites::SpriteBank::open_with_cancel(directory, map, &stop)
+        .err()
+        .expect("sprite bank cancelled");
+    assert_eq!(error, "Loose asset scan cancelled");
+    yr_render::sprites::SpriteBank::open(directory, map).unwrap();
+    println!("Battlefield rendering and sprite preparation stopped inside the same loose scan.");
+}
+
+#[test]
 fn menu_worker_cancels_tileset_index_expansion_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();
