@@ -1,0 +1,78 @@
+Script started on 2026-12-09 18:30:00+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+bfac8b629c49233c50485f0965af6eaec8bcee13
+bcea30c4d1aa4a30129e3ccf635f662edd433d51
+++ cat .tmp/base-commit
++ printf 'Baseline source %s\n' 37712b3cd571ed326de84b5d08b17e3ba5854c47
+Baseline source 37712b3cd571ed326de84b5d08b17e3ba5854c47
+++ git status --porcelain
++ test -z ''
++ cargo build -p mix-dump --locked
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261209-182659/crates/yr-assets)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261209-182659/crates/yr-render)
+   Compiling mix-dump v0.1.0 (/workspace/openyr-core-20261209-182659/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.31s
++ cp /workspace/openyr-target/debug/mix-dump .tmp/mix-dump-after
++ sha256sum .tmp/mix-dump-before .tmp/mix-dump-after
+c14a42df397432e742d5c5c1e2ca3eece2a00fb1e7f40529c9e4d735951c8f6b  .tmp/mix-dump-before
+5bd70475c91c428a61409e6321f75312a7ccf322e58ca4469f1702ee32206d10  .tmp/mix-dump-after
++ tee .tmp/bench-final.log
++ python3 .tmp/mount-bench.py .tmp/mix-dump-before .tmp/mix-dump-after
+16 authored classic archives with 4,095 entries each.
+Mount order and lookup output matched byte-for-byte.
+PART00_0000.TXT               1 B  EXPANDMD00.MIX
+PART03_0256.TXT               1 B  EXPANDMD03.MIX
+PART15_4094.TXT               1 B  EXPANDMD15.MIX
+MISSING.TXT                   -    not found
+
+mix-dump-before: median 677.366 ms, samples [874.859, 763.068, 677.366, 785.076, 530.86, 480.139, 561.646]
+mix-dump-after: median 40.309 ms, samples [74.363, 39.919, 44.86, 45.803, 38.463, 40.309, 35.354]
+Median process speedup: 16.8x
++ cargo test -p yr-assets --locked --lib -- --nocapture
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261209-182659/crates/yr-assets)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.57s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-assets/422f9d988e2f8f8d/out/yr_assets-422f9d988e2f8f8d)
+
+running 11 tests
+test loose_open_tests::addon_assets_reject_case_collisions_within_a_pack ... ok
+test loose_open_tests::addon_ini_rejects_case_collisions_within_a_pack ... ok
+test loose_open_tests::addon_ini_merges_patches_in_pack_order_and_preserves_base_reads ... ok
+Both physical creation orders reject ambiguous rule names on repeated opens and preserve every original file byte.
+test loose_open_tests::loose_open_rejects_ambiguous_case_names_in_either_creation_order_without_writes ... ok
+test tests::loose_files_win ... ok
+test tests::engine_lookup_order ... ok
+Synthetic palette resolved from 02-last, then 01-first, then the base archive as packs were removed.
+Unique mixed-case files retain exact loose/read bytes; empty files and directories stay ignored.
+test tests::theater_mounts_swap ... ok
+test loose_open_tests::loose_open_retains_unique_lookup_empty_file_and_directory_policies ... ok
+test tests::loose_only_lookup_never_searches_mounted_namespaces ... ok
+test loose_open_tests::addon_assets_resolve_by_pack_order_and_restore_the_base_on_removal ... ok
+Indexed 4,094 unique files and kept the first record for the duplicate ID.
+test tests::large_mount_keeps_the_first_duplicate_and_indexes_all_other_files ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
++ cargo test -p yr-app --bin openyr --locked menu_loads_cancel_base_archive_mounts_and_retry -- --nocapture
++ rg -n '^Preview stopped at the|^Retry preserved base|^test .*ok$|^test result:' .tmp/targeted.log
+12:Preview stopped at the first archive checkpoint.
+13:Preview stopped at the index batch checkpoint.
+14:Preview stopped at the next archive checkpoint.
+18:Retry preserved base archive precedence, preview pixels and match bytes.
+19:test menu_flow::loading::render_cancel_tests::menu_loads_cancel_base_archive_mounts_and_retry ... ok
+21:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 339 filtered out; finished in 0.05s
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+32 suites, 943 passed, 0 failed, 4 ignored
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261209-182659/crates/yr-render)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261209-182659/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261209-182659/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261209-182659/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 19.68s
++ cargo fmt --all --check
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-09 18:33:49+00:00 [COMMAND_EXIT_CODE="0"]
