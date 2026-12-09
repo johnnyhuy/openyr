@@ -852,20 +852,8 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
     println!("Battlefield and sprite preparation retried the same padded map.");
 }
 
-#[test]
-fn menu_loads_cancel_base_archive_mounts_and_retry() {
-    let fixture = install();
-    let directory = fixture.0.to_str().unwrap();
-    let map = "FIXTURE.MAP";
-    let options = yr_app::session::StartOptions {
-        units: Some(0),
-        ..Default::default()
-    };
-    let expected_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
-    let expected = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
-    let expected_save = yr_app::snapshot::encode(&expected).unwrap();
-
-    // A classic MIX with 256 independent one-byte entries.
+/// A classic MIX with 256 independent one-byte entries.
+fn authored_mount_archive() -> Vec<u8> {
     let mut ids: Vec<_> = (0..256)
         .map(|i| yr_formats::mix_id(&format!("AUTHORED{i:03}.TXT")))
         .collect();
@@ -881,6 +869,23 @@ fn menu_loads_cancel_base_archive_mounts_and_retry() {
         archive.extend(1u32.to_le_bytes());
     }
     archive.extend([42; 256]);
+    archive
+}
+
+#[test]
+fn menu_loads_cancel_base_archive_mounts_and_retry() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    let expected = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let expected_save = yr_app::snapshot::encode(&expected).unwrap();
+
+    let archive = authored_mount_archive();
     std::fs::write(fixture.0.join("LANGMD.MIX"), &archive).unwrap();
     std::fs::write(fixture.0.join("RA2MD.MIX"), &archive).unwrap();
 
@@ -913,6 +918,147 @@ fn menu_loads_cancel_base_archive_mounts_and_retry() {
     let session = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
     assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected_save);
     println!("Retry preserved base archive precedence, preview pixels and match bytes.");
+}
+
+#[test]
+fn menu_loads_cancel_theater_archive_mounts_and_retry() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let path = fixture.0.join(map);
+    let map_text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!("{map_text}\n[Waypoints]\n0=10010\n1=12012\n2=11011\n"),
+    )
+    .unwrap();
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let baseline_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    assert!(baseline_preview.free_for_all_starts[..3]
+        .iter()
+        .all(|&start| start));
+    let baseline = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let save = yr_app::snapshot::encode(&baseline).unwrap();
+    let save_path = fixture.0.join("theater-mount.oyrsave");
+    std::fs::write(&save_path, &save).unwrap();
+    let baseline_background = yr_render::render_map_with_cancel(
+        directory,
+        map,
+        1,
+        yr_render::MapLayers::MatchBackground,
+        &|| false,
+    )
+    .unwrap();
+
+    let archive = authored_mount_archive();
+    std::fs::write(fixture.0.join("ISOTEMMD.MIX"), &archive).unwrap();
+    std::fs::write(fixture.0.join("ISOTEMP.MIX"), &archive).unwrap();
+    let cancelled = yr_assets::THEATER_MOUNT_CANCELLED;
+    let checks = Cell::new(0);
+    let stop_at = |count| {
+        checks.set(checks.get() + 1);
+        checks.get() >= count
+    };
+    // Entry, directory and terrain chunk checks precede the two mount checks.
+    assert_eq!(
+        yr_app::frontend::load_preview_with_cancel(directory, map, 1, &|| stop_at(5))
+            .err()
+            .as_deref(),
+        Some(cancelled)
+    );
+    let preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    assert_eq!(preview.rgba, baseline_preview.rgba);
+    assert_eq!(
+        preview.free_for_all_starts,
+        baseline_preview.free_for_all_starts
+    );
+    println!(
+        "The preview stopped while indexing its theater and the retry kept its starts and pixels."
+    );
+
+    for saved in [false, true] {
+        let request = || LoadRequest {
+            kind: LoadKind::Match(saved.then(|| save_path.clone())),
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle: true,
+                reuse_front_preview: !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        checks.set(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                assert!(
+                    matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Session)
+                );
+                reports.set(reports.get() + 1);
+            }
+            // After the final Session report, the map chunk and archive
+            // entry checks precede the index batch checkpoint.
+            reports.get() == 1 + usize::from(saved) && stop_at(3)
+        };
+        assert_eq!(
+            request().prepare(&tx, &stop).err().as_deref(),
+            Some(cancelled)
+        );
+        assert_eq!(std::fs::read(&save_path).unwrap(), save);
+        let (tx, _rx) = mpsc::channel();
+        let Prepared::Match {
+            session,
+            map,
+            sprites,
+            ..
+        } = request().prepare(&tx, &|| false).unwrap()
+        else {
+            panic!("retry did not prepare a match");
+        };
+        assert!(sprites.is_some());
+        assert_eq!(map.rgba, baseline_background.rgba);
+        assert_eq!(yr_app::snapshot::encode(&session).unwrap(), save);
+        println!("The session stopped while indexing its theater. Retry kept the raster and saved state (saved={saved}).");
+    }
+
+    // Renderer and sprite setup poll four times before the mount.
+    checks.set(0);
+    assert_eq!(
+        yr_render::render_map_with_cancel(
+            directory,
+            map,
+            1,
+            yr_render::MapLayers::MatchBackground,
+            &|| stop_at(6),
+        )
+        .err()
+        .as_deref(),
+        Some(cancelled)
+    );
+    checks.set(0);
+    assert_eq!(
+        yr_render::sprites::SpriteBank::open_with_cancel(directory, map, &|| stop_at(6))
+            .err()
+            .as_deref(),
+        Some(cancelled)
+    );
+    let mut fs = yr_assets::AssetFs::open(&fixture.0).unwrap();
+    fs.set_theater(yr_assets::Theater::Temperate);
+    assert_eq!(
+        fs.mounts().collect::<Vec<_>>(),
+        ["ISOTEMMD.MIX", "ISOTEMP.MIX"]
+    );
+    assert_eq!(fs.locate("AUTHORED200.TXT").unwrap().source, "ISOTEMMD.MIX");
+    println!("Battlefield and sprite preparation stopped at the batch checkpoint. Archive order was unchanged on retry.");
 }
 
 #[test]

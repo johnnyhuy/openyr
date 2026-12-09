@@ -343,7 +343,8 @@ impl SpriteBank {
         check_render_cancel(cancelled)?;
         let theater = Theater::from_map_name(&map.theater)
             .ok_or_else(|| format!("unknown theater {}", map.theater))?;
-        vfs.set_theater(theater);
+        vfs.set_theater_with_cancel(theater, cancelled)
+            .map_err(|error| error.to_string())?;
         let pal = vfs
             .read(theater.palette())
             .and_then(Palette::parse)

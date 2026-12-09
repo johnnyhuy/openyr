@@ -909,7 +909,8 @@ fn setup_profile(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
     let theater = Theater::from_map_name(&map.theater).ok_or("unknown theater")?;
-    fs.set_theater(theater);
+    fs.set_theater_with_cancel(theater, cancelled)
+        .map_err(|error| error.to_string())?;
     config.validate()?;
     for (_, player) in config.participants() {
         validate_country_setup(fs, rules, theater, player.country)?;

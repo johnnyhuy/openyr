@@ -200,7 +200,8 @@ pub fn render_map_with_cancel(
     check_render_cancel(cancelled)?;
     let theater = Theater::from_map_name(&map.theater)
         .ok_or_else(|| format!("unknown theater {}", map.theater))?;
-    vfs.set_theater(theater);
+    vfs.set_theater_with_cancel(theater, cancelled)
+        .map_err(|error| error.to_string())?;
     map.terrain_dimensions().map_err(|e| e.to_string())?;
     let index = load_tileset_index(&vfs, theater, cancelled)?;
     let pal = Palette::parse(

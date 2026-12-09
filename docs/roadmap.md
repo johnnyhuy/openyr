@@ -1335,6 +1335,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Ready archives and batches of mount entries have checkpoints. Authored
       retries preserve base lookup precedence, preview pixels and save bytes
       (`docs/formats/vfs.md`).
+- [x] Cancel theater archive mounts during menu loads (#800, #96, #97).
+      A partial switch restores the previous mount order. Preview, session,
+      battlefield and sprite retries preserve authored output
+      (`docs/formats/vfs.md`, `docs/formats/loading-screen.md`).
 - [x] Index mounted MIX archives in linear time (#793, #96).
       Authored high-count archives preserve lookups, duplicate precedence
       and mount order. The same input exercises the loader before and after
