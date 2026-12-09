@@ -190,9 +190,11 @@ pub fn render_map_with_cancel(
         .iter()
         .find(|n| vfs.read(n).is_some())
         .ok_or("tileset INI not found")?;
-    let ini = IniFile::parse(&String::from_utf8_lossy(
-        vfs.read(ini_name).ok_or("tileset INI unreadable")?,
-    ));
+    let ini = IniFile::parse_with_cancel(
+        &String::from_utf8_lossy(vfs.read(ini_name).ok_or("tileset INI unreadable")?),
+        cancelled,
+    )
+    .map_err(|error| error.to_string())?;
     let index = TileSetIndex::parse(&ini, theater.tile_extension())
         .map_err(|e| format!("{ini_name}: {e}"))?;
     let pal = Palette::parse(
@@ -210,9 +212,13 @@ pub fn render_map_with_cancel(
         .unwrap_or_else(|| pal.clone());
 
     // Game data for objects: map INI overrides merge into rules, as in game.
-    let mut rules_ini = vfs.read_ini("RULESMD.INI").ok_or("rulesmd.ini not found")?;
+    let mut rules_ini = vfs
+        .read_ini_with_cancel("RULESMD.INI", cancelled)?
+        .ok_or("rulesmd.ini not found")?;
     rules_ini.merge_from(&map.ini);
-    let art_ini = vfs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;
+    let art_ini = vfs
+        .read_ini_with_cancel("ARTMD.INI", cancelled)?
+        .ok_or("artmd.ini not found")?;
     let rules = Rules::load(&rules_ini, &art_ini);
     let infantry = sprites::load_infantry_sequences(&vfs, &rules, &art_ini, cancelled)?;
     check_render_cancel(cancelled)?;
@@ -960,9 +966,11 @@ pub fn build_terrain_with_cancel(
         .iter()
         .find(|n| fs.read(n).is_some())
         .ok_or("tileset INI not found")?;
-    let ini = IniFile::parse(&String::from_utf8_lossy(
-        fs.read(ini_name).ok_or("tileset INI unreadable")?,
-    ));
+    let ini = IniFile::parse_with_cancel(
+        &String::from_utf8_lossy(fs.read(ini_name).ok_or("tileset INI unreadable")?),
+        cancelled,
+    )
+    .map_err(|error| error.to_string())?;
     let index = TileSetIndex::parse(&ini, theater.tile_extension())
         .map_err(|e| format!("{ini_name}: {e}"))?;
     let mut tmps: std::collections::HashMap<String, TmpFile> = std::collections::HashMap::new();

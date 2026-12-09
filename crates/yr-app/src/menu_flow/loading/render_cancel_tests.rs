@@ -851,3 +851,165 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
     yr_render::sprites::SpriteBank::open(directory, map).unwrap();
     println!("Battlefield and sprite preparation retried the same padded map.");
 }
+
+#[test]
+fn menu_worker_cancels_rules_art_and_tileset_parsing_and_retries() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let pad = |name: &str| {
+        let path = fixture.0.join(name);
+        let original = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{}{original}", "; pad\n".repeat(64))).unwrap();
+        original
+    };
+    let restore = |name: &str, original: &str| {
+        std::fs::write(fixture.0.join(name), original).unwrap();
+    };
+
+    let run = |file: &str, stage: LoadStage, saved: bool, stop_after: usize| {
+        let original = pad(file);
+        let baseline_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+        let baseline_match =
+            yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+        let baseline_save = yr_app::snapshot::encode(&baseline_match).unwrap();
+        let save_path = fixture.0.join(format!(
+            "{}.oyrsave",
+            file.trim_end_matches(".INI").to_ascii_lowercase()
+        ));
+        std::fs::write(&save_path, &baseline_save).unwrap();
+        let battle = stage != LoadStage::Preview;
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| save_path.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle && !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                match progress {
+                    LoadProgress::Status(status) if status.stage == stage => {
+                        reports.set(reports.get() + 1);
+                    }
+                    LoadProgress::Preview(_) => panic!("cancelled worker published a preview"),
+                    LoadProgress::Status(_) => {}
+                }
+            }
+            if reports.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            checks.get() >= stop_after
+        };
+        let error = request()
+            .prepare(&tx, &stop)
+            .err()
+            .expect("worker cancelled");
+        assert_eq!(
+            error, "INI parsing cancelled",
+            "{file} {stage:?} saved={saved}"
+        );
+        assert_eq!(checks.get(), stop_after, "{file} {stage:?} saved={saved}");
+        assert_eq!(std::fs::read(&save_path).unwrap(), baseline_save);
+
+        let (tx, _rx) = mpsc::channel();
+        match request().prepare(&tx, &|| false).unwrap() {
+            Prepared::Preview(preview) if !battle => {
+                assert_eq!(preview.rgba, baseline_preview.rgba);
+            }
+            Prepared::Match { session, .. } if battle => {
+                assert_eq!(yr_app::snapshot::encode(&session).unwrap(), baseline_save);
+            }
+            _ => panic!("retry prepared the wrong result"),
+        }
+        restore(file, &original);
+        println!(
+            "{file} {stage:?} saved={saved} stopped after {stop_after} setup checks. Retry matched."
+        );
+    };
+
+    run("RULESMD.INI", LoadStage::Preview, false, 4);
+    run("RULESMD.INI", LoadStage::Session, false, 2);
+    run("RULESMD.INI", LoadStage::Session, true, 2);
+    run("ARTMD.INI", LoadStage::Session, false, 2);
+    run("ARTMD.INI", LoadStage::Session, true, 2);
+
+    let direct = |file: &str, stop_at: usize, terrain: bool| {
+        let original = pad(file);
+        let checks = Cell::new(0);
+        let stop = || {
+            checks.set(checks.get() + 1);
+            checks.get() >= stop_at
+        };
+        let error = if terrain {
+            let mut fs = yr_assets::AssetFs::open(std::path::Path::new(directory)).unwrap();
+            let parsed =
+                yr_formats::MapFile::parse(&std::fs::read_to_string(fixture.0.join(map)).unwrap())
+                    .unwrap();
+            let theater = yr_assets::Theater::from_map_name(&parsed.theater).unwrap();
+            fs.set_theater(theater);
+            yr_render::build_terrain_with_cancel(&mut fs, &parsed, &[], theater, &stop).err()
+        } else if file == "TEMPERATMD.INI" {
+            yr_render::render_map_with_cancel(
+                directory,
+                map,
+                1,
+                yr_render::MapLayers::MatchBackground,
+                &stop,
+            )
+            .err()
+        } else {
+            yr_render::sprites::SpriteBank::open_with_cancel(directory, map, &stop).err()
+        }
+        .expect(file);
+        assert_eq!(error, "INI parsing cancelled", "{file}");
+        assert_eq!(checks.get(), stop_at, "{file}");
+        if terrain {
+            let mut fs = yr_assets::AssetFs::open(std::path::Path::new(directory)).unwrap();
+            let parsed =
+                yr_formats::MapFile::parse(&std::fs::read_to_string(fixture.0.join(map)).unwrap())
+                    .unwrap();
+            let theater = yr_assets::Theater::from_map_name(&parsed.theater).unwrap();
+            fs.set_theater(theater);
+            yr_render::build_terrain_with_cancel(&mut fs, &parsed, &[], theater, &|| false)
+                .unwrap();
+        } else if file == "TEMPERATMD.INI" {
+            yr_render::render_map_with_cancel(
+                directory,
+                map,
+                1,
+                yr_render::MapLayers::MatchBackground,
+                &|| false,
+            )
+            .unwrap();
+        } else {
+            yr_render::sprites::SpriteBank::open(directory, map).unwrap();
+        }
+        restore(file, &original);
+        println!("{file} stopped while parsing setup INI. Retry completed.");
+    };
+
+    direct("RULESMD.INI", 5, false);
+    direct("ARTMD.INI", 5, false);
+    direct("TEMPERATMD.INI", 5, false);
+    direct("TEMPERATMD.INI", 2, true);
+}

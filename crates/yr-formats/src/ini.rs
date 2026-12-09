@@ -52,6 +52,16 @@ pub enum IniError {
     Cancelled,
 }
 
+impl std::fmt::Display for IniError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IniError::Cancelled => write!(f, "INI parsing cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for IniError {}
+
 #[derive(Debug, Clone, Default)]
 pub struct IniFile {
     pub sections: Vec<IniSection>,
@@ -238,10 +248,11 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let full = format!("[A]\n{body}\n");
-        assert!(matches!(
-            IniFile::parse_with_cancel(&full, &|| true),
-            Err(IniError::Cancelled)
-        ));
+        let cancelled = IniFile::parse_with_cancel(&full, &|| true);
+        assert_eq!(
+            cancelled.expect_err("padded file stops").to_string(),
+            "INI parsing cancelled"
+        );
         let short = full
             .lines()
             .take(PARSE_CANCEL_LINES - 1)

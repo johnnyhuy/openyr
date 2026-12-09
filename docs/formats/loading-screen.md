@@ -102,8 +102,11 @@ battlefield and sprite bank also check Cancel while reading an external map
 in 64 KiB chunks (#767). Both readers discard partial data on cancellation.
 Those same paths now check Cancel between compressed terrain chunks
 (#777) and between blocks of map INI lines and pack base64, including
-authored thumbnails (#779). No partial map or thumbnail is published.
-The current compressed chunk can finish before the next check.
+authored thumbnails (#779). Rules, art and theater tileset parses on
+those paths stop after every 64 lines (#783). No partial map, rules
+file or thumbnail is published.
+The current compressed chunk or 64-line INI block can finish before the
+next check.
 Missing art uses the ordinary marker fallback. Mapped assets, individual
 decodes and other setup steps may finish their current operation before
 checking Cancel.

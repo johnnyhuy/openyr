@@ -375,11 +375,29 @@ impl AssetFs {
 
     /// Parse the base INI and apply any add-on patches in pack order.
     pub fn read_ini(&self, name: &str) -> Option<IniFile> {
-        let mut ini = IniFile::parse(&String::from_utf8_lossy(self.read(name)?));
+        self.read_ini_with_cancel(name, &|| false)
+            .expect("INI parsing without cancellation cannot be cancelled")
+    }
+
+    /// Parse `name` and stop after each 64-line block. Cancellation returns no file.
+    /// An absent name is `Ok(None)`. Add-on patches stay unmerged when parsing stops.
+    pub fn read_ini_with_cancel(
+        &self,
+        name: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<IniFile>, String> {
+        let Some(bytes) = self.read(name) else {
+            return Ok(None);
+        };
+        let mut ini = IniFile::parse_with_cancel(&String::from_utf8_lossy(bytes), cancelled)
+            .map_err(|error| error.to_string())?;
         if let Some(patch) = self.addon_ini.get(&name.to_ascii_uppercase()) {
+            if cancelled() {
+                return Err("INI parsing cancelled".into());
+            }
             ini.merge_from(patch);
         }
-        Some(ini)
+        Ok(Some(ini))
     }
 
     /// A match map can name an installed asset or a file outside the install.

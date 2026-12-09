@@ -351,9 +351,13 @@ impl SpriteBank {
             .read(theater.unit_palette())
             .and_then(Palette::parse)
             .unwrap_or(pal);
-        let mut rules_ini = vfs.read_ini("RULESMD.INI").ok_or("rulesmd.ini not found")?;
+        let mut rules_ini = vfs
+            .read_ini_with_cancel("RULESMD.INI", cancelled)?
+            .ok_or("rulesmd.ini not found")?;
         rules_ini.merge_from(&map.ini);
-        let art_ini = vfs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;
+        let art_ini = vfs
+            .read_ini_with_cancel("ARTMD.INI", cancelled)?
+            .ok_or("artmd.ini not found")?;
         let rules = Rules::load(&rules_ini, &art_ini);
         // Map-house identity is presentation metadata. Session intentionally
         // groups pre-placed structures under the neutral simulation owner.

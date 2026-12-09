@@ -52,7 +52,9 @@ pub fn load_preview_with_cancel(
         let map =
             yr_formats::MapFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
                 .map_err(|e| e.to_string())?;
-        let mut rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
+        let mut rules = fs
+            .read_ini_with_cancel("RULESMD.INI", cancelled)?
+            .unwrap_or_default();
         rules.merge_from(&map.ini);
         let starts = start_points(&map.ini);
         let free_for_all_starts =
