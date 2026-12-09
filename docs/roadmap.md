@@ -1254,6 +1254,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Source palette and font-backed checks cover pause, save names,
       confirmations and scrolling diagnostics. Invalid configured installs fail
       and the optional home fallback remains available (`docs/formats/menus.md`).
+- [x] Keep passable waypoint aliases in Free For All (#781, #96).
+      The setup counts distinct passable cells and retains all their authored
+      numbers. Native menu checks retain a selected alias through enabling the
+      third participant, starting the match and reloading the save
+      (`docs/formats/skirmish-setup.md`).
 - [x] Stop obsolete Battle chooser preview renders (#722, #96, #97).
       Navigation and reopening cancel obsolete work. Controlled results
       verify that a stale success or error cannot affect Use Map.

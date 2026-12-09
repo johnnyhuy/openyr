@@ -1,4 +1,6 @@
-use crate::match_config::{Country, GameSpeed, MatchConfig, Participant, COLOR_LABELS};
+use crate::match_config::{
+    has_three_distinct_starts, Country, GameSpeed, MatchConfig, Participant, COLOR_LABELS,
+};
 use crate::session::StartOptions;
 use yr_formats::IniFile;
 
@@ -129,11 +131,7 @@ impl Setup {
     }
 
     pub fn can_free_for_all(&self) -> bool {
-        self.free_for_all_starts
-            .iter()
-            .filter(|&&available| available)
-            .count()
-            >= 3
+        has_three_distinct_starts(self.passable_starts())
     }
 
     fn set_free_for_all(&mut self, enabled: bool) {
@@ -416,11 +414,13 @@ impl Setup {
         self.reset_unavailable_starts();
     }
 
+    fn passable_starts(&self) -> [Option<(u16, u16)>; 8] {
+        std::array::from_fn(|index| self.starts[index].filter(|_| self.free_for_all_starts[index]))
+    }
+
     fn eligible_starts(&self) -> [Option<(u16, u16)>; 8] {
         if self.config.second_computer.is_some() {
-            std::array::from_fn(|index| {
-                self.starts[index].filter(|_| self.free_for_all_starts[index])
-            })
+            self.passable_starts()
         } else {
             self.starts
         }
