@@ -47,6 +47,13 @@ every truncated prefix of zero-flag and checksum-flag archives and retain each
 complete payload. This guard does not change complete classic/encrypted parsing
 or the strict size identity.
 
+Index offsets are converted to archive-relative offsets with checked
+arithmetic (#795). A readable entry lies entirely in the declared body.
+An empty entry may sit at the body end. Direct lookup keeps the first
+record for a repeated ID and treats an invalid first range as missing.
+The inspector scans each record and reports invalid ranges while reading
+valid siblings, even when they share an ID.
+
 ### Encrypted headers
 
 The 80-byte `key_source` yields a 56-byte Blowfish key (XCC `get_blowfish_key`):

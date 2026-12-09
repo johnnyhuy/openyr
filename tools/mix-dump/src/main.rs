@@ -114,7 +114,7 @@ fn cmd_list(path: &str, stdout: &mut dyn Write) -> crate::CommandResult {
     entries.reverse();
     for e in entries {
         let head = mix
-            .get_by_id(e.id)
+            .get_entry(e)
             .map(|d| &d[..d.len().min(12)])
             .unwrap_or(&[]);
         writeln!(
@@ -184,7 +184,7 @@ fn cmd_names(path: &str, stdout: &mut dyn Write) -> crate::CommandResult {
     for e in mix.entries() {
         let name = known_name(e.id).map(str::to_string).unwrap_or_else(|| {
             let head = mix
-                .get_by_id(e.id)
+                .get_entry(e)
                 .map(|d| &d[..d.len().min(8)])
                 .unwrap_or(&[]);
             format!("? ({})", sniff(head))

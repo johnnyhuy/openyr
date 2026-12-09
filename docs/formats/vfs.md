@@ -35,8 +35,9 @@ including ECACHE ordering in RA2/YR). Vanilla YR ranks `LANG*.MIX` above
 
 Each mount builds its lookup table from the parsed archive offsets in a
 linear pass (#793). A repeated ID keeps its first index record, as in direct
-MIX lookup. Records outside their archive are excluded before lookup,
-including when the archive is nested.
+MIX lookup. The index excludes ranges outside the declared body (#795),
+including when the archive is nested. An invalid first record leaves the
+ID absent in that mount, so lookup can continue through the cascade.
 
 ## Cancellation during menu loads
 

@@ -27,8 +27,8 @@ const WESTWOOD_EXPONENT: u32 = 0x1_0001;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MixEntry {
     pub id: u32,
-    /// Offset from the start of the body (already resolved to archive-relative).
-    pub offset: u32,
+    /// Offset from the start of the archive.
+    pub offset: usize,
     pub size: u32,
 }
 
@@ -105,7 +105,9 @@ impl<'a> MixArchive<'a> {
         }
         let index_len = count * ENTRY_LEN;
         let body_start = 6 + index_len;
-        let expected = body_start + data_size;
+        let expected = body_start
+            .checked_add(data_size)
+            .ok_or(MixError::BadHeader)?;
         if data.len() != expected {
             return Err(MixError::SizeMismatch {
                 expected,
@@ -180,20 +182,23 @@ impl<'a> MixArchive<'a> {
             (count, data_size, Vec::new(), body_start)
         };
 
-        let entries = if encrypted {
-            Self::read_index(&header_index, 6, count, body_start)?
-        } else {
-            Self::read_index(data, 4 + 6, count, body_start)?
-        };
-
         let checksum_len = if checksummed { 20 } else { 0 };
-        let expected = body_start + data_size + checksum_len;
+        let expected = body_start
+            .checked_add(data_size)
+            .and_then(|end| end.checked_add(checksum_len))
+            .ok_or(MixError::BadHeader)?;
         if data.len() != expected {
             return Err(MixError::SizeMismatch {
                 expected,
                 actual: data.len(),
             });
         }
+
+        let entries = if encrypted {
+            Self::read_index(&header_index, 6, count, body_start)?
+        } else {
+            Self::read_index(data, 4 + 6, count, body_start)?
+        };
 
         Ok(MixArchive {
             data,
@@ -219,15 +224,13 @@ impl<'a> MixArchive<'a> {
                 return Err(MixError::BadIndex);
             }
             let id = u32::from_le_bytes([src[o], src[o + 1], src[o + 2], src[o + 3]]);
-            let mut offset =
+            let relative_offset =
                 u32::from_le_bytes([src[o + 4], src[o + 5], src[o + 6], src[o + 7]]) as usize;
+            let offset = body_start
+                .checked_add(relative_offset)
+                .ok_or(MixError::BadIndex)?;
             let size = u32::from_le_bytes([src[o + 8], src[o + 9], src[o + 10], src[o + 11]]);
-            offset += body_start;
-            entries.push(MixEntry {
-                id,
-                offset: offset as u32,
-                size,
-            });
+            entries.push(MixEntry { id, offset, size });
         }
         Ok(entries)
     }
@@ -252,6 +255,19 @@ impl<'a> MixArchive<'a> {
         self.body_start..self.body_start + self.data_size
     }
 
+    /// Validate an archive-relative byte range against the declared body.
+    pub fn entry_range(&self, offset: usize, size: usize) -> Option<std::ops::Range<usize>> {
+        let body = self.body_range();
+        let end = offset.checked_add(size)?;
+        (offset >= body.start && end <= body.end).then_some(offset..end)
+    }
+
+    /// Read the payload of a specific index record, even if its ID is repeated.
+    pub fn get_entry(&self, entry: &MixEntry) -> Option<&'a [u8]> {
+        self.data
+            .get(self.entry_range(entry.offset, entry.size as usize)?)
+    }
+
     /// SHA-1 trailer (if present) as raw bytes.
     pub fn checksum_trailer(&self) -> Option<&[u8]> {
         if self.checksummed {
@@ -274,8 +290,7 @@ impl<'a> MixArchive<'a> {
 
     pub fn get_by_id(&self, id: u32) -> Option<&'a [u8]> {
         let entry = self.entries.iter().find(|e| e.id == id)?;
-        self.data
-            .get(entry.offset as usize..entry.offset as usize + entry.size as usize)
+        self.get_entry(entry)
     }
 
     /// Look up a file by name using the RA2/YR hash (or TD hash for classic).
@@ -408,5 +423,62 @@ mod tests {
         assert!(mix.has_checksum());
         assert!(!mix.is_encrypted());
         assert_eq!(mix.get("test.bin"), Some(&[1, 2, 3][..]));
+    }
+
+    #[test]
+    fn entry_payloads_stay_inside_the_declared_body() {
+        let records: [(u32, u32, u32); 7] = [
+            (1, 0, 3),
+            (1, 2, 2),
+            (2, 3, 0),
+            (3, 3, 1),
+            (4, 2, 2),
+            (4, 0, 3),
+            (5, 4, 0),
+        ];
+        for flags in [None, Some(0u32), Some(FLAG_CHECKSUM)] {
+            let mut bytes = Vec::new();
+            if let Some(flags) = flags {
+                bytes.extend(flags.to_le_bytes());
+            }
+            bytes.extend((records.len() as u16).to_le_bytes());
+            bytes.extend(3u32.to_le_bytes());
+            for (id, offset, size) in records {
+                bytes.extend(id.to_le_bytes());
+                bytes.extend(offset.to_le_bytes());
+                bytes.extend(size.to_le_bytes());
+            }
+            bytes.extend(b"abc");
+            if flags == Some(FLAG_CHECKSUM) {
+                bytes.extend([0; 20]);
+            }
+            let mix = MixArchive::parse(&bytes).unwrap();
+            assert_eq!(mix.get_by_id(1), Some(b"abc".as_slice()));
+            assert_eq!(mix.get_by_id(2), Some(b"".as_slice()));
+            assert_eq!(mix.get_by_id(3), None);
+            assert_eq!(mix.get_by_id(4), None);
+            assert_eq!(mix.get_by_id(5), None);
+            assert_eq!(mix.get_entry(&mix.entries()[1]), None);
+            assert_eq!(mix.get_entry(&mix.entries()[5]), Some(b"abc".as_slice()));
+            assert_eq!(mix.entry_range(usize::MAX, 1), None);
+        }
+        println!("Classic, plain flagged and checksummed records follow the same body bounds.");
+    }
+
+    #[test]
+    fn large_index_offsets_remain_out_of_range() {
+        let mut bytes = build_classic();
+        bytes[10..14].copy_from_slice(&u32::MAX.to_le_bytes());
+        match MixArchive::parse(&bytes) {
+            Ok(mix) => {
+                assert_eq!(
+                    mix.entries()[0].offset.checked_sub(mix.body_range().start),
+                    Some(u32::MAX as usize)
+                );
+                assert_eq!(mix.get_by_id(0x1234_5678), None);
+            }
+            Err(MixError::BadIndex) if usize::BITS == 32 => {}
+            Err(other) => panic!("{other}"),
+        }
     }
 }
