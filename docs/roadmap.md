@@ -1913,7 +1913,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 
 - [ ] `parity-digest`: state-hash comparison vs Wine oracle runs
 - [ ] AI (original team/attack logic), superweapons, chronosphere-style teleports
-- [ ] Replays: read `.rmx` command streams and re-simulate
+- [x] Compare an authored command stream across independent simulation runs
+      and detect the first changed tick when two orders are reversed (#689).
+- [ ] Capture a controlled retail match recording, verify its format and
+      re-simulate the observed commands (#689). A
+      [base Red Alert 2 guide](https://cncnz.com/features/technical-support-help-guides/recording-red-alert-2-games/)
+      describes `SESSION.IPB`. The local RA2/YR install contained no loose
+      `.ipb` or `.rmx` files, and `mix-dump vfs` found no `SESSION.IPB` in the
+      mounted assets. The expansion's recording format remains unverified.
 
 ## M7: Modding surface (pulled forward, right after the baseline)
 
