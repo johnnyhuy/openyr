@@ -1295,6 +1295,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Preview, session, battlefield and sprite preparation stop between 64 KiB
       reads. The unchanged authored map renders and loads identically on
       retry (`docs/formats/loading-screen.md`).
+- [x] Cancel packed map decoding during menu loads (#777, #96, #97).
+      Preview, session, battlefield and sprite preparation stop between
+      compressed terrain chunks. Authored retries reproduce the same preview
+      pixels and match bytes (`docs/formats/map.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

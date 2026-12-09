@@ -2,7 +2,7 @@
 //! sections. Spec with evidence: `docs/formats/map.md`.
 
 use crate::compress::{
-    base64_decode, lcw_decompress, lzo1x_decompress, unpack_chunks, DecompressError,
+    base64_decode, lcw_decompress, lzo1x_decompress, unpack_chunks_with_cancel, DecompressError,
 };
 use crate::ini::{IniFile, IniSection};
 
@@ -121,6 +121,15 @@ impl MapFile {
         crate::MapPreview::parse(&self.ini)
     }
     pub fn parse(text: &str) -> Result<MapFile, MapError> {
+        Self::parse_with_cancel(text, &|| false)
+    }
+
+    /// Decode the terrain packs with a cancellation check before each chunk.
+    /// A cancelled parse returns no map.
+    pub fn parse_with_cancel(
+        text: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<MapFile, MapError> {
         let ini = IniFile::parse(text);
         let map = ini.section("Map").ok_or(MapError::MissingSection("Map"))?;
         let rect = |key: &'static str| -> Result<(i32, i32, i32, i32), MapError> {
@@ -144,8 +153,8 @@ impl MapFile {
         let local_size = rect("LocalSize").unwrap_or(size);
 
         let iso = pack(&ini, "IsoMapPack5")?.ok_or(MapError::MissingSection("IsoMapPack5"))?;
-        let raw =
-            unpack_chunks(&iso, lzo1x_decompress).map_err(|e| MapError::Pack("IsoMapPack5", e))?;
+        let raw = unpack_chunks_with_cancel(&iso, lzo1x_decompress, cancelled)
+            .map_err(|e| MapError::Pack("IsoMapPack5", e))?;
         // Retail packs are 11-byte entries plus a 4-byte zero trailer
         // (verified on all 234 retail maps; see docs/formats/map.md). Any
         // other shape is a corrupt or hostile pack, not a partial map.
@@ -178,8 +187,8 @@ impl MapFile {
         terrain_dimensions(&tiles)?;
 
         let grid = OVERLAY_GRID * OVERLAY_GRID;
-        let overlay = overlay_pack(&ini, "OverlayPack", grid, NO_OVERLAY)?;
-        let overlay_data = overlay_pack(&ini, "OverlayDataPack", grid, 0)?;
+        let overlay = overlay_pack(&ini, "OverlayPack", grid, NO_OVERLAY, cancelled)?;
+        let overlay_data = overlay_pack(&ini, "OverlayDataPack", grid, 0, cancelled)?;
 
         let terrain = ini
             .section("Terrain")
@@ -243,10 +252,12 @@ fn overlay_pack(
     section: &'static str,
     len: usize,
     fill: u8,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, MapError> {
     match pack(ini, section)? {
         Some(data) => {
-            let v = unpack_chunks(&data, lcw_decompress).map_err(|e| MapError::Pack(section, e))?;
+            let v = unpack_chunks_with_cancel(&data, lcw_decompress, cancelled)
+                .map_err(|e| MapError::Pack(section, e))?;
             // Retail packs decode to exactly the 512x512 grid; a different
             // size means the pack is corrupt, not a smaller map.
             if v.len() != len {
@@ -348,6 +359,61 @@ mod tests {
             (80, 96, Some(64))
         );
         assert!(map.overlay_at(10, 20).is_none());
+    }
+
+    #[test]
+    fn map_pack_decoding_can_stop_between_chunks_in_each_terrain_pack() {
+        let chunk = |data: &[u8], size: u16| {
+            let mut packed = (data.len() as u16).to_le_bytes().to_vec();
+            packed.extend(size.to_le_bytes());
+            packed.extend(data);
+            packed
+        };
+        let mut iso = chunk(&[28, 10, 0, 20, 0, 5, 0, 0, 0, 1, 3, 0, 0x11, 0, 0], 11);
+        iso.extend(chunk(&[21, 0, 0, 0, 0, 0x11, 0, 0], 4));
+        let overlay = chunk(&[0xfe, 0, 0x80, NO_OVERLAY, 0x80], 32768).repeat(8);
+        let overlay_data = chunk(&[0xfe, 0, 0x80, 7, 0x80], 32768).repeat(8);
+        let text = format!(
+            "[Map]\nTheater=TEMPERATE\nSize=0,0,50,50\n[IsoMapPack5]\n1={}\n\
+             [OverlayPack]\n1={}\n[OverlayDataPack]\n1={}\n",
+            b64(&iso),
+            b64(&overlay),
+            b64(&overlay_data)
+        );
+
+        for (second_chunk, section) in [
+            (2, "IsoMapPack5"),
+            (4, "OverlayPack"),
+            (12, "OverlayDataPack"),
+        ] {
+            let checks = std::cell::Cell::new(0);
+            let result = MapFile::parse_with_cancel(&text, &|| {
+                checks.set(checks.get() + 1);
+                checks.get() >= second_chunk
+            });
+            assert!(matches!(
+                result,
+                Err(MapError::Pack(name, DecompressError::Cancelled)) if name == section
+            ));
+            assert_eq!(checks.get(), second_chunk);
+            println!("{section} stopped before its second chunk.");
+        }
+
+        let checks = std::cell::Cell::new(0);
+        let map = MapFile::parse_with_cancel(&text, &|| {
+            checks.set(checks.get() + 1);
+            false
+        })
+        .unwrap();
+        assert_eq!(checks.get(), 18);
+        assert_eq!(map.tiles.len(), 1);
+        assert_eq!(
+            (map.tiles[0].x, map.tiles[0].y, map.tiles[0].level),
+            (10, 20, 3)
+        );
+        assert_eq!(map.overlay, vec![NO_OVERLAY; MAX_TERRAIN_CELLS]);
+        assert_eq!(map.overlay_data, vec![7; MAX_TERRAIN_CELLS]);
+        println!("All 18 chunks decoded on retry with the expected tile and overlay grids.");
     }
 
     #[test]

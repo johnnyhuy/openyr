@@ -178,7 +178,8 @@ pub fn render_map_with_cancel(
     let mut vfs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
     check_render_cancel(cancelled)?;
     let raw = vfs.read_map_with_cancel(map_name, cancelled)?;
-    let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
+    let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
+        .map_err(|e| e.to_string())?;
     check_render_cancel(cancelled)?;
     let theater = Theater::from_map_name(&map.theater)
         .ok_or_else(|| format!("unknown theater {}", map.theater))?;
