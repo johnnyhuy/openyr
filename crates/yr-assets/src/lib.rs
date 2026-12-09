@@ -18,6 +18,8 @@ use yr_formats::{mix_id, mix_id_td, IniFile, MixArchive, MixVersion};
 
 mod addons;
 
+pub const LOOSE_SCAN_CANCELLED: &str = "Loose asset scan cancelled";
+
 /// YR 1.001 base lookup order after loose files, first match wins.
 /// `EXPANDMD##`, `ECACHE*` and `ELOCAL*` are expanded at their positions.
 const BASE_ORDER: &[&str] = &[
@@ -267,6 +269,12 @@ impl AssetFs {
     /// Open a game directory, its add-on packs and its base archive cascade.
     /// Keep mapped files unmodified for the lifetime of the asset filesystem.
     pub fn open(dir: &Path) -> io::Result<AssetFs> {
+        Self::open_with_cancel(dir, &|| false)
+    }
+
+    /// Open the namespace with cancellation checks during the loose file scan.
+    /// A cancelled scan returns no asset filesystem.
+    pub fn open_with_cancel(dir: &Path, cancelled: &dyn Fn() -> bool) -> io::Result<Self> {
         let mut fs = AssetFs {
             roots: Vec::new(),
             loose: HashMap::new(),
@@ -275,7 +283,10 @@ impl AssetFs {
             mounts: Vec::new(),
             theater: None,
         };
-        for entry in std::fs::read_dir(dir)? {
+        for (index, entry) in std::fs::read_dir(dir)?.enumerate() {
+            if (index + 1).is_multiple_of(64) && cancelled() {
+                return Err(io::Error::other(LOOSE_SCAN_CANCELLED));
+            }
             let entry = entry?;
             if !entry.file_type()?.is_file() {
                 continue;

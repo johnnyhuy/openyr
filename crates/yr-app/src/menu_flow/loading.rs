@@ -171,6 +171,7 @@ fn error_is_cancelled(error: &str) -> bool {
         || error == "Preview loading cancelled"
         || error == "INI parsing cancelled"
         || error == yr_rules::LOAD_CANCELLED
+        || error == yr_assets::LOOSE_SCAN_CANCELLED
         || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED)
         || error.ends_with("map pack decoding cancelled")
 }

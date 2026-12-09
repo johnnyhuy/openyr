@@ -33,6 +33,15 @@ Source for steps 2 to 8: ModEnc "MIX" (loading hierarchy table and notes,
 including ECACHE ordering in RA2/YR). Vanilla YR ranks `LANG*.MIX` above
 `EXPANDMD##`; Ares reverses that, and this VFS follows vanilla.
 
+## Cancellation during menu loads
+
+The menu preview, saved-map lookup, session and raster/sprite paths check
+Cancel at every 64th loose directory entry (#789). Cancellation drops the
+partially opened namespace and releases its mappings. A retry opens the
+same asset sources in the existing lookup order. An individual file mapping,
+add-on loading and archive mounts each finish their current work before the
+next check.
+
 ## OpenYR add-on packs
 
 Place original `.shp`, `.vxl`, `.hva` and `.pal` files directly in
