@@ -39,6 +39,15 @@ fn retail_sound() -> Option<SoundData> {
     Some(SoundData::load(&ini))
 }
 
+fn retail_ai() -> Option<yr_rules::AiData> {
+    let dir = retail_directory()?;
+    let fs = AssetFs::open(&dir).expect("install opens");
+    let ini = IniFile::parse(&String::from_utf8_lossy(
+        fs.read("AIMD.INI").expect("AIMD.INI"),
+    ));
+    Some(yr_rules::AiData::load(&ini))
+}
+
 #[test]
 fn registries_match_type_lists() {
     let Some(r) = retail() else {
@@ -325,4 +334,64 @@ fn building_placement_keys_and_prerequisite_groups() {
     );
     assert!(group("RADAR").unwrap().iter().any(|i| i == "AMRADR"));
     assert_eq!(group("GACNST"), None);
+}
+
+#[test]
+fn allied_bombard_team_matches_retail_aimd() {
+    let Some(ai) = retail_ai() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    assert_eq!(ai.task_forces.len(), 132);
+    assert_eq!(ai.scripts.len(), 88);
+    assert_eq!(ai.teams.len(), 163);
+    assert_eq!(ai.triggers.len(), 165);
+    assert!(ai.issues.is_empty(), "{:#?}", ai.issues);
+
+    let team = ai.teams.get("0A6E452C-G").unwrap();
+    assert_eq!(team.name.as_deref(), Some("Allied Bombard - E1"));
+    assert_eq!(team.task_force.as_deref(), Some("0A6E441C-G"));
+    assert_eq!(team.script.as_deref(), Some("0607B8FC-G"));
+    assert_eq!(team.max, Some(1));
+    assert_eq!(team.priority, Some(5));
+    assert_eq!(team.autocreate, Some(true));
+    assert_eq!(team.suicide, Some(false));
+    assert_eq!(team.is_base_defense, Some(false));
+    assert_eq!(team.house.as_deref(), Some("<none>"));
+
+    let force = ai
+        .task_forces
+        .get(team.task_force.as_deref().unwrap())
+        .unwrap();
+    assert_eq!(force.name.as_deref(), Some("2 Prism Tanks"));
+    assert_eq!(force.group, Some(-1));
+    assert_eq!(force.members.len(), 1);
+    assert_eq!(force.members[0].index, 0);
+    assert_eq!(force.members[0].count, 2);
+    assert_eq!(force.members[0].kind, "SREF");
+
+    let script = ai.scripts.get(team.script.as_deref().unwrap()).unwrap();
+    assert_eq!(script.name.as_deref(), Some("General Base Defense Attack"));
+    assert_eq!(
+        script
+            .steps
+            .iter()
+            .map(|step| (step.index, step.action, step.argument))
+            .collect::<Vec<_>>(),
+        vec![
+            (0, 54, 0),
+            (1, 53, 0),
+            (2, 0, 7),
+            (3, 49, 0),
+            (4, 0, 2),
+            (5, 0, 1)
+        ]
+    );
+
+    let trigger = ai.triggers.get("0C0C7AEC-G").unwrap();
+    assert_eq!(trigger.name, "Allied Bombard - E1");
+    assert_eq!(trigger.team, "0A6E452C-G");
+    assert_eq!(trigger.fields[0], "<all>");
+    assert_eq!(trigger.fields[3], "GATECH");
+    assert_eq!(trigger.fields.len(), 16);
 }

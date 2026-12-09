@@ -1956,7 +1956,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 ## M6: Fidelity pass
 
 - [ ] `parity-digest`: state-hash comparison vs Wine oracle runs
-- [ ] AI (original team/attack logic), superweapons, chronosphere-style teleports
+- [ ] Issue one original AI attack, then superweapons and chronosphere-style
+      teleports (#688, #687).
+- [x] Read retail task forces, scripts, teams and triggers from `AIMD.INI`
+      (#797, #688). Allied Bombard - E1 keeps its two prism tanks, six
+      verbatim script steps and the trigger row that names the team.
+      A member count is stored on one slot. An index or count that does
+      not fit in an integer is rejected. Action numbers stay unnamed and
+      no orders are issued (`docs/formats/ai.md`).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and
