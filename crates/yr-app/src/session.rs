@@ -705,7 +705,8 @@ pub fn load_with_config_and_cancel(
     }
     let mut fs = AssetFs::open(std::path::Path::new(gamedir)).map_err(|e| e.to_string())?;
     let raw = fs.read_map_with_cancel(map_name, cancelled)?;
-    let map = MapFile::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
+    let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
+        .map_err(|e| e.to_string())?;
     let mut rules_ini = fs.read_ini("RULESMD.INI").ok_or("rulesmd.ini not found")?;
     rules_ini.merge_from(&map.ini);
     let art_ini = fs.read_ini("ARTMD.INI").ok_or("artmd.ini not found")?;

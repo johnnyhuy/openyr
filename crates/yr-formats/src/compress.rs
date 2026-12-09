@@ -8,6 +8,7 @@
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DecompressError {
+    Cancelled,
     BadBase64,
     Truncated,
     BadReference,
@@ -17,6 +18,7 @@ pub enum DecompressError {
 impl std::fmt::Display for DecompressError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            DecompressError::Cancelled => write!(f, "map pack decoding cancelled"),
             DecompressError::BadBase64 => write!(f, "invalid base64"),
             DecompressError::Truncated => write!(f, "compressed data truncated"),
             DecompressError::BadReference => write!(f, "back-reference before start of output"),
@@ -59,9 +61,20 @@ pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
 /// Map pack container: repeated `u16 in_size, u16 out_size, in_size bytes`,
 /// each chunk decoded independently and concatenated.
 pub fn unpack_chunks(data: &[u8], decode: fn(&[u8], usize) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    unpack_chunks_with_cancel(data, decode, &|| false)
+}
+
+pub(crate) fn unpack_chunks_with_cancel(
+    data: &[u8],
+    decode: fn(&[u8], usize) -> Result<Vec<u8>>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut pos = 0;
     while pos < data.len() {
+        if cancelled() {
+            return Err(DecompressError::Cancelled);
+        }
         let head = data.get(pos..pos + 4).ok_or(DecompressError::Truncated)?;
         let in_size = usize::from(u16::from_le_bytes([head[0], head[1]]));
         let out_size = usize::from(u16::from_le_bytes([head[2], head[3]]));

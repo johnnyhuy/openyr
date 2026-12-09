@@ -49,8 +49,9 @@ pub fn load_preview_with_cancel(
             yr_assets::AssetFs::open(std::path::Path::new(directory)).map_err(|e| e.to_string())?;
         check_cancel()?;
         let bytes = fs.read_map_with_cancel(map_name, cancelled)?;
-        let map = yr_formats::MapFile::parse(&String::from_utf8_lossy(&bytes))
-            .map_err(|e| e.to_string())?;
+        let map =
+            yr_formats::MapFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
+                .map_err(|e| e.to_string())?;
         let mut rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
         rules.merge_from(&map.ini);
         let starts = start_points(&map.ini);

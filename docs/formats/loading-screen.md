@@ -100,6 +100,10 @@ decoder checks cancellation again between 64 KiB of JSON input (#769).
 The preview, session,
 battlefield and sprite bank also check Cancel while reading an external map
 in 64 KiB chunks (#767). Both readers discard partial data on cancellation.
+Those same paths now check Cancel between compressed terrain chunks
+(#777). No partial map is published. The current decode chunk and the
+INI, base64 and authored thumbnail work can finish before cancellation
+is checked.
 Missing art uses the ordinary marker fallback. Mapped assets, individual
 decodes and other setup steps may finish their current operation before
 checking Cancel.

@@ -57,6 +57,106 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn menu_worker_cancels_between_map_pack_chunks_and_retries() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let path = fixture.0.join(map);
+    let original = std::fs::read_to_string(&path).unwrap();
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let baseline_preview = yr_app::frontend::load_preview(directory, map, 2).unwrap();
+    let baseline_match = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let baseline_save = yr_app::snapshot::encode(&baseline_match).unwrap();
+    let save_path = fixture.0.join("chunks.oyrsave");
+    std::fs::write(&save_path, &baseline_save).unwrap();
+
+    // Split the same 16 tile records and trailer into two LZO chunks.
+    let chunks = concat!(
+        "XABYAGkJAAkAAAAAAAAAAAoACQAAAAAAAAAACwAJAAAAAAAAAAAMAAkAAAAAAAAAAAkACgAAAAAA",
+        "AAAACgAKAAAAAAAAAAALAAoAAAAAAAAAAAwACgAAAAAAAAAAEQAAYABcAG0JAAsAAAAAAAAAAA",
+        "oACwAAAAAAAAAACwALAAAAAAAAAAAMAAsAAAAAAAAAAAkADAAAAAAAAAAACgAMAAAAAAAAAAAL",
+        "AAwAAAAAAAAAAAwADAAAAAAAAAAAAAAAABEAAA=="
+    );
+    let (header, _) = original.split_once("[IsoMapPack5]\n").unwrap();
+    std::fs::write(path, format!("{header}[IsoMapPack5]\n1={chunks}\n")).unwrap();
+
+    for (stage, saved, stop_after) in [
+        (LoadStage::Preview, false, 4),
+        (LoadStage::Session, false, 2),
+        (LoadStage::Session, true, 2),
+        (LoadStage::Terrain, false, 4),
+    ] {
+        let battle = stage != LoadStage::Preview;
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| save_path.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: directory.into(),
+            map: map.into(),
+            scale: 2,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle && !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                match progress {
+                    LoadProgress::Status(status) if status.stage == stage => {
+                        reports.set(reports.get() + 1);
+                    }
+                    LoadProgress::Preview(_) => panic!("cancelled worker published a preview"),
+                    LoadProgress::Status(_) => {}
+                }
+            }
+            if reports.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            checks.get() >= stop_after
+        };
+        let error = request()
+            .prepare(&tx, &stop)
+            .err()
+            .expect("worker cancelled");
+        assert_eq!(
+            error, "[IsoMapPack5]: map pack decoding cancelled",
+            "{stage:?}, saved={saved}"
+        );
+        assert_eq!(checks.get(), stop_after);
+        assert_eq!(std::fs::read(&save_path).unwrap(), baseline_save);
+
+        let (tx, _rx) = mpsc::channel();
+        match request().prepare(&tx, &|| false).unwrap() {
+            Prepared::Preview(preview) if !battle => {
+                assert_eq!(
+                    (preview.width, preview.height),
+                    (baseline_preview.width, baseline_preview.height)
+                );
+                assert_eq!(preview.rgba, baseline_preview.rgba);
+            }
+            Prepared::Match { session, .. } if battle => {
+                assert_eq!(yr_app::snapshot::encode(&session).unwrap(), baseline_save);
+            }
+            _ => panic!("retry prepared the wrong result"),
+        }
+        println!("{stage:?}, saved={saved}, stopped before decoding the second chunk. Retry reproduced the original output.");
+    }
+}
+
+#[test]
 fn menu_worker_cancels_external_map_reads_before_finishing_the_file() {
     let fixture = install();
     let external = Scratch::new();
@@ -319,7 +419,8 @@ fn menu_worker_cancels_simulation_terrain_before_rendering() {
             if sessions.get() == 1 + usize::from(saved) {
                 checks.set(checks.get() + 1);
             }
-            checks.get() >= 2
+            // The installed fixture has one packed terrain chunk before grid setup.
+            checks.get() >= 3
         };
         let error = request().prepare(&tx, &stop).err().unwrap();
         let label = if saved {
@@ -329,7 +430,7 @@ fn menu_worker_cancels_simulation_terrain_before_rendering() {
         };
         assert!(!advanced.get(), "{label} entered background preparation");
         assert_eq!(error, "Map rendering cancelled");
-        assert_eq!(checks.get(), 2);
+        assert_eq!(checks.get(), 3);
         assert_eq!(std::fs::read(&checkpoint).unwrap(), expected);
 
         let (tx, _rx) = mpsc::channel();
@@ -385,7 +486,8 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
         if artwork.get() {
             checks.set(checks.get() + 1);
         }
-        checks.get() >= 5
+        // One check now occurs during map decoding, before loading object art.
+        checks.get() >= 6
     };
     let result = request().prepare(&tx, &stop);
     assert!(
