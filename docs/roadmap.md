@@ -1319,6 +1319,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       entries. The authored fixture cancels both match load paths, then
       reproduces the preview pixels and saved-match bytes
       (`docs/formats/rules.md`).
+- [x] Cancel theater tile index expansion during menu loads (#787, #96).
+      Terrain setup and both raster paths check between batches of sets
+      and filenames. Authored retries reproduce raster pixels and saved-match
+      bytes (`docs/formats/map.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

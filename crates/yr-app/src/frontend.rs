@@ -118,8 +118,9 @@ pub fn load_preview_with_cancel(
         cancelled,
     )
     .map_err(|error| {
-        if let Some(thumbnail_error) = thumbnail_error.filter(|_| error != yr_rules::LOAD_CANCELLED)
-        {
+        let cancelled = error == yr_rules::LOAD_CANCELLED
+            || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED);
+        if let Some(thumbnail_error) = thumbnail_error.filter(|_| !cancelled) {
             format!("Could not render terrain: {error}. Invalid map thumbnail ({thumbnail_error})")
         } else {
             error

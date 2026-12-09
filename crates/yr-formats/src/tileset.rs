@@ -14,9 +14,12 @@ use crate::ini::IniFile;
 
 const MAX_FILES: usize = 65_536;
 const MAX_STORAGE_BYTES: usize = 16 * 1024 * 1024;
+const CANCEL_BATCH: usize = 256;
+pub const EXPANSION_CANCELLED: &str = "theater tile index expansion cancelled";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TileSetError {
+    Cancelled,
     InvalidCount,
     TooManyFiles,
     TooMuchStorage,
@@ -26,6 +29,7 @@ pub enum TileSetError {
 impl std::fmt::Display for TileSetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Cancelled => EXPANSION_CANCELLED,
             Self::InvalidCount => "invalid theater TilesInSet count",
             Self::TooManyFiles => "theater tile index exceeds 65536 filenames",
             Self::TooMuchStorage => "theater tile index exceeds 16 MiB storage budget",
@@ -47,6 +51,22 @@ impl TileSetIndex {
     /// extension without a dot (e.g. `"TEM"`). Sets with `TilesInSet = 0`
     /// (retired sets kept for old-map conversion) occupy no tile numbers.
     pub fn parse(ini: &IniFile, extension: &str) -> Result<TileSetIndex, TileSetError> {
+        Self::parse_with_cancel(ini, extension, &|| false)
+    }
+
+    /// Check cancellation while walking sets and expanding filename batches.
+    /// A cancelled parse returns no index.
+    pub fn parse_with_cancel(
+        ini: &IniFile,
+        extension: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, TileSetError> {
+        let check_batch = |index: usize| {
+            if (index + 1).is_multiple_of(CANCEL_BATCH) && cancelled() {
+                return Err(TileSetError::Cancelled);
+            }
+            Ok(())
+        };
         let mut files = Vec::new();
         let mut storage = 0usize;
         let extension = extension.to_ascii_uppercase();
@@ -54,6 +74,7 @@ impl TileSetIndex {
             let Some(sec) = ini.section(&format!("TileSet{n:04}")) else {
                 break;
             };
+            check_batch(n)?;
             let Some(base) = sec.get("FileName") else {
                 continue;
             };
@@ -88,6 +109,7 @@ impl TileSetIndex {
                 .try_reserve_exact(count)
                 .map_err(|_| TileSetError::Allocation)?;
             for i in 1..=count {
+                check_batch(files.len())?;
                 files.push(format!("{base}{i:02}.{extension}"));
             }
         }
@@ -114,6 +136,53 @@ mod tests {
         assert_eq!(idx.files, ["CLEAR01.TEM", "CLIFF01.TEM", "CLIFF02.TEM"]);
         assert_eq!(idx.file_for(2), Some("CLIFF02.TEM"));
         assert_eq!(idx.file_for(3), None);
+    }
+
+    #[test]
+    fn cancellation_checks_empty_sets_and_cumulative_filename_batches() {
+        use std::{cell::Cell, fmt::Write as _};
+
+        let mut text = String::new();
+        for n in 0..CANCEL_BATCH {
+            writeln!(text, "[TileSet{n:04}]\nFileName=Unused\nTilesInSet=0").unwrap();
+        }
+        let empty_sets = IniFile::parse(&text);
+        assert_eq!(
+            TileSetIndex::parse_with_cancel(&empty_sets, "tem", &|| true),
+            Err(TileSetError::Cancelled)
+        );
+        assert!(TileSetIndex::parse(&empty_sets, "tem")
+            .unwrap()
+            .files
+            .is_empty());
+        println!("The empty-set walk stopped at its first checkpoint.");
+
+        let files = IniFile::parse(
+            "[TileSet0000]\nFileName=Clear\nTilesInSet=255\n\
+             [TileSet0001]\nFileName=Slope\nTilesInSet=257\n",
+        );
+        let checks = Cell::new(0);
+        let stop = || {
+            checks.set(checks.get() + 1);
+            true
+        };
+        assert_eq!(
+            TileSetIndex::parse_with_cancel(&files, "tem", &stop),
+            Err(TileSetError::Cancelled)
+        );
+        assert_eq!(checks.get(), 1);
+        checks.set(0);
+        let retry = TileSetIndex::parse_with_cancel(&files, "tem", &|| {
+            checks.set(checks.get() + 1);
+            false
+        })
+        .unwrap();
+        assert_eq!(checks.get(), 2);
+        assert_eq!(retry, TileSetIndex::parse(&files, "tem").unwrap());
+        assert_eq!(retry.file_for(254), Some("CLEAR255.TEM"));
+        assert_eq!(retry.file_for(255), Some("SLOPE01.TEM"));
+        assert_eq!(retry.file_for(511), Some("SLOPE257.TEM"));
+        println!("Filename expansion stopped across a set boundary. The retry kept all 512 names and indexes.");
     }
 
     #[test]

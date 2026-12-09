@@ -853,6 +853,105 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
 }
 
 #[test]
+fn menu_worker_cancels_tileset_index_expansion_and_retries() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    assert!(!expected_preview.authored);
+    let expected = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let expected_save = yr_app::snapshot::encode(&expected).unwrap();
+    let checkpoint = fixture.0.join("tileset-index.oyrsave");
+    std::fs::write(&checkpoint, &expected_save).unwrap();
+
+    // Keep the used clear template at index 0 and add an unused large set.
+    let tileset = fixture.0.join("TEMPERATMD.INI");
+    let original = std::fs::read_to_string(&tileset).unwrap();
+    std::fs::write(
+        tileset,
+        format!("{original}\n[TileSet0001]\nFileName=Extra\nTilesInSet=1024\n"),
+    )
+    .unwrap();
+
+    for saved in [false, true] {
+        let request = || LoadRequest {
+            kind: LoadKind::Match(saved.then(|| checkpoint.clone())),
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle: true,
+                reuse_front_preview: !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let sessions = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                assert!(
+                    matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Session)
+                );
+                sessions.set(sessions.get() + 1);
+            }
+            if sessions.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            // Skip map chunk decoding and the terrain entry check.
+            checks.get() >= 3
+        };
+        let error = request()
+            .prepare(&tx, &stop)
+            .err()
+            .expect("worker cancelled");
+        assert_eq!(
+            error, "TEMPERATMD.INI: theater tile index expansion cancelled",
+            "saved={saved}"
+        );
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), expected_save);
+
+        let (tx, _rx) = mpsc::channel();
+        let Prepared::Match { session, .. } = request().prepare(&tx, &|| false).unwrap() else {
+            panic!("retry did not prepare a match");
+        };
+        assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected_save);
+        println!("Saved={saved} stopped while expanding the index. Retry reproduced identical match bytes.");
+    }
+
+    let checks = Cell::new(0);
+    let stop = || {
+        checks.set(checks.get() + 1);
+        // Skip the renderer entry, asset open, map chunk and map parse checks.
+        checks.get() >= 5
+    };
+    for layers in [
+        yr_render::MapLayers::Full,
+        yr_render::MapLayers::MatchBackground,
+    ] {
+        let error = yr_render::render_map_with_cancel(directory, map, 1, layers, &stop)
+            .err()
+            .expect("renderer cancelled");
+        assert_eq!(
+            error,
+            "TEMPERATMD.INI: theater tile index expansion cancelled"
+        );
+        checks.set(0);
+    }
+    let preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    assert_eq!(preview.rgba, expected_preview.rgba);
+    println!("Both raster modes stopped in index expansion. The generated preview retry reproduced identical pixels.");
+}
+
+#[test]
 fn menu_worker_cancels_typed_rules_conversion_and_retries() {
     use std::fmt::Write as _;
 
