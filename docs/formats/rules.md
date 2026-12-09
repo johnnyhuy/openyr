@@ -266,6 +266,15 @@ simulation work. Known answers live in `crates/yr-rules/tests/retail.rs`
 `GADUMY` grants `ChronoWarpSpecial`). Inspect with
 `mix-dump rules <gamedir> [NukeSpecial]`.
 
+## AI teams
+
+`AIMD.INI` is separate from the rules pair. `AiData::load` reads
+`[TaskForces]`, `[ScriptTypes]`, `[TeamTypes]` and `[AITriggerTypes]`.
+Script steps and the trigger columns after the team id stay verbatim.
+The file records those numbers and does not define the orders they cause,
+so loading them does not issue an attack. Retail Allied Bombard - E1 is the
+known answer (`docs/formats/ai.md`).
+
 ## Sound data (soundmd.ini)
 
 `SoundData::load` reads `soundmd.ini` separately from the rules pair. Events

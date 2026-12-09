@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use yr_assets::AssetFs;
 use yr_formats::{CsfFile, IniFile};
+use yr_rules::ai::{AiData, AiTrigger, ScriptType, TaskForce, TeamType};
 use yr_rules::{Armor, Rules, Severity, SoundData, SuperWeaponType, TechnoType};
 
 pub fn cmd_rules(args: &[&str], stdout: &mut dyn Write) -> crate::CommandResult {
@@ -21,10 +22,13 @@ pub fn cmd_rules(args: &[&str], stdout: &mut dyn Write) -> crate::CommandResult 
     let sound = fs
         .read("SOUNDMD.INI")
         .map(|d| SoundData::load(&IniFile::parse(&String::from_utf8_lossy(d))));
+    let ai = fs
+        .read("AIMD.INI")
+        .map(|d| AiData::load(&IniFile::parse(&String::from_utf8_lossy(d))));
     let csf = fs.read("RA2MD.CSF").and_then(|d| CsfFile::parse(d).ok());
 
     if ids.is_empty() {
-        summary(&rules, sound.as_ref(), stdout)?;
+        summary(&rules, sound.as_ref(), ai.as_ref(), stdout)?;
         return Ok(());
     }
     for id in ids {
@@ -32,6 +36,8 @@ pub fn cmd_rules(args: &[&str], stdout: &mut dyn Write) -> crate::CommandResult 
             techno(&fs, &rules, &rules_ini, &art_ini, csf.as_ref(), t, stdout)?;
         } else if let Some(sw) = rules.superweapons.get(id) {
             superweapon(sw, &rules_ini, stdout)?;
+        } else if let Some(ai) = ai.as_ref().filter(|ai| ai_record(ai, id)) {
+            write_ai(ai, id, stdout)?;
         } else if let Some(ev) = sound.as_ref().and_then(|s| s.events.get(id)) {
             writeln!(stdout, "{id}: sound event #{}", ev.index)?;
             writeln!(stdout, "  sounds    {}", ev.sounds.join(" "))?;
@@ -45,9 +51,10 @@ pub fn cmd_rules(args: &[&str], stdout: &mut dyn Write) -> crate::CommandResult 
             )?;
             writeln!(stdout)?;
         } else {
-            return Err(
-                format!("{id}: not a registered techno, superweapon or sound event").into(),
-            );
+            return Err(format!(
+                "{id}: not a registered techno, superweapon, sound event or AI record"
+            )
+            .into());
         }
     }
     Ok(())
@@ -91,6 +98,7 @@ fn superweapon(
 fn summary(
     rules: &Rules,
     sound: Option<&SoundData>,
+    ai: Option<&AiData>,
     stdout: &mut dyn Write,
 ) -> crate::CommandResult {
     writeln!(stdout,
@@ -114,6 +122,17 @@ fn summary(
             opt(&s.defaults.limit)
         )?,
         None => writeln!(stdout, "sounds    (SOUNDMD.INI not found)")?,
+    }
+    match ai {
+        Some(ai) => writeln!(
+            stdout,
+            "ai        {} task forces  {} scripts  {} teams  {} triggers",
+            ai.task_forces.len(),
+            ai.scripts.len(),
+            ai.teams.len(),
+            ai.triggers.len()
+        )?,
+        None => writeln!(stdout, "ai        (AIMD.INI not found)")?,
     }
     writeln!(
         stdout,
@@ -144,6 +163,120 @@ fn summary(
             writeln!(stdout, "  {sev}  [{}] {}", i.section, i.message)?;
         }
     }
+    if let Some(ai) = ai {
+        writeln!(stdout, "\nai issues ({}):", ai.issues.len())?;
+        for i in &ai.issues {
+            let sev = match i.severity {
+                Severity::Warning => "warn",
+                Severity::Note => "note",
+            };
+            writeln!(stdout, "  {sev}  [{}] {}", i.section, i.message)?;
+        }
+    }
+    Ok(())
+}
+
+fn ai_record(ai: &AiData, id: &str) -> bool {
+    ai.teams.contains(id)
+        || ai.task_forces.contains(id)
+        || ai.scripts.contains(id)
+        || ai.triggers.contains(id)
+}
+
+fn write_ai(ai: &AiData, id: &str, stdout: &mut dyn Write) -> crate::CommandResult {
+    if let Some(team) = ai.teams.get(id) {
+        write_team(ai, team, stdout)?;
+    } else if let Some(force) = ai.task_forces.get(id) {
+        write_task_force(force, stdout)?;
+    } else if let Some(script) = ai.scripts.get(id) {
+        write_script(script, stdout)?;
+    } else if let Some(trigger) = ai.triggers.get(id) {
+        write_trigger(trigger, stdout)?;
+    }
+    Ok(())
+}
+
+fn write_team(ai: &AiData, team: &TeamType, stdout: &mut dyn Write) -> crate::CommandResult {
+    writeln!(
+        stdout,
+        "{}: {}",
+        team.id,
+        team.name.as_deref().unwrap_or("?")
+    )?;
+    writeln!(
+        stdout,
+        "  autocreate {}  max {}  priority {}  base defense {}  suicide {}",
+        opt(&team.autocreate),
+        opt(&team.max),
+        opt(&team.priority),
+        opt(&team.is_base_defense),
+        opt(&team.suicide)
+    )?;
+    if let Some(id) = &team.task_force {
+        match ai.task_forces.get(id) {
+            Some(force) => write_task_force(force, stdout)?,
+            None => writeln!(stdout, "  task force {id} (not registered)")?,
+        }
+    }
+    if let Some(id) = &team.script {
+        match ai.scripts.get(id) {
+            Some(script) => write_script(script, stdout)?,
+            None => writeln!(stdout, "  script {id} (not registered)")?,
+        }
+    }
+    let mut named = false;
+    for trigger in ai.triggers.iter() {
+        if trigger.team.eq_ignore_ascii_case(&team.id) {
+            if !named {
+                writeln!(stdout, "  triggers")?;
+                named = true;
+            }
+            writeln!(stdout, "    {}: {}", trigger.id, trigger.name)?;
+        }
+    }
+    writeln!(stdout)?;
+    Ok(())
+}
+
+fn write_task_force(force: &TaskForce, stdout: &mut dyn Write) -> crate::CommandResult {
+    writeln!(
+        stdout,
+        "  task force {}: {}",
+        force.id,
+        force.name.as_deref().unwrap_or("?")
+    )?;
+    for member in &force.members {
+        writeln!(
+            stdout,
+            "    {}: {} {}",
+            member.index, member.count, member.kind
+        )?;
+    }
+    Ok(())
+}
+
+fn write_script(script: &ScriptType, stdout: &mut dyn Write) -> crate::CommandResult {
+    writeln!(
+        stdout,
+        "  script {}: {}",
+        script.id,
+        script.name.as_deref().unwrap_or("?")
+    )?;
+    for step in &script.steps {
+        writeln!(
+            stdout,
+            "    {}: {},{}",
+            step.index, step.action, step.argument
+        )?;
+    }
+    Ok(())
+}
+
+fn write_trigger(trigger: &AiTrigger, stdout: &mut dyn Write) -> crate::CommandResult {
+    writeln!(stdout, "{}: {}", trigger.id, trigger.name)?;
+    writeln!(stdout, "  team {}", trigger.team)?;
+    writeln!(stdout, "  columns {}", trigger.fields.join(","))?;
+    writeln!(stdout)?;
     Ok(())
 }
 

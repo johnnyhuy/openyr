@@ -9,12 +9,14 @@
 //! filled in where documented, so nothing here guesses a number the original
 //! game would compute differently.
 
+pub mod ai;
 pub mod value;
 
 use std::collections::HashMap;
 use value::{parse_list, parse_ref};
 use yr_formats::{IniFile, IniSection};
 
+pub use ai::AiData;
 pub use value::{Armor, Decimal};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -416,7 +418,7 @@ impl<T> Registry<T> {
         self.items.is_empty()
     }
 
-    fn insert(&mut self, id: &str, item: T) -> bool {
+    pub(crate) fn insert(&mut self, id: &str, item: T) -> bool {
         let key = id.to_ascii_uppercase();
         if self.index.contains_key(&key) {
             return false;
@@ -661,7 +663,7 @@ impl Rules {
     }
 }
 
-fn issue(severity: Severity, section: &str, message: String) -> Issue {
+pub(crate) fn issue(severity: Severity, section: &str, message: String) -> Issue {
     Issue {
         severity,
         section: section.to_string(),
@@ -671,7 +673,7 @@ fn issue(severity: Severity, section: &str, message: String) -> Issue {
 
 /// Values of a type-list section in engine order. A reused index keeps its
 /// first position but takes the last value (later lines overwrite).
-fn type_list(rules: &IniFile, section: &str, issues: &mut Vec<Issue>) -> Vec<String> {
+pub(crate) fn type_list(rules: &IniFile, section: &str, issues: &mut Vec<Issue>) -> Vec<String> {
     let Some(sec) = rules.section(section) else {
         issues.push(issue(
             Severity::Warning,
