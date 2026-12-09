@@ -19,6 +19,7 @@ use yr_formats::{mix_id, mix_id_td, IniFile, MixArchive, MixVersion};
 mod addons;
 
 pub const LOOSE_SCAN_CANCELLED: &str = "Loose asset scan cancelled";
+pub const BASE_MOUNT_CANCELLED: &str = "Base archive mounting cancelled";
 
 /// YR 1.001 base lookup order after loose files, first match wins.
 /// `EXPANDMD##`, `ECACHE*` and `ELOCAL*` are expanded at their positions.
@@ -272,8 +273,8 @@ impl AssetFs {
         Self::open_with_cancel(dir, &|| false)
     }
 
-    /// Open the namespace with cancellation checks during the loose file scan.
-    /// A cancelled scan returns no asset filesystem.
+    /// Open the namespace with cancellation checks during loose scans and base mounts.
+    /// A cancelled open returns no asset filesystem.
     pub fn open_with_cancel(dir: &Path, cancelled: &dyn Fn() -> bool) -> io::Result<Self> {
         let mut fs = AssetFs {
             roots: Vec::new(),
@@ -307,7 +308,7 @@ impl AssetFs {
             fs.loose.insert(name, fs.roots.len() - 1);
         }
         fs.load_addons(dir)?;
-        fs.mount_base();
+        fs.mount_base(cancelled)?;
         Ok(fs)
     }
 
@@ -327,11 +328,12 @@ impl AssetFs {
             fs.loose
                 .insert(name.to_ascii_uppercase(), fs.roots.len() - 1);
         }
-        fs.mount_base();
+        fs.mount_base(&|| false)
+            .expect("mounting without cancellation cannot be cancelled");
         fs
     }
 
-    fn mount_base(&mut self) {
+    fn mount_base(&mut self, cancelled: &dyn Fn() -> bool) -> io::Result<()> {
         let mut loose: Vec<String> = self.loose.keys().cloned().collect();
         loose.sort();
         for &name in BASE_ORDER {
@@ -339,7 +341,7 @@ impl AssetFs {
                 // Higher numbers load first (ModEnc).
                 "<EXPANDMD>" => {
                     for n in (0..100).rev() {
-                        self.mount(&format!("EXPANDMD{n:02}.MIX"), Group::Base);
+                        self.mount(&format!("EXPANDMD{n:02}.MIX"), Group::Base, cancelled)?;
                     }
                 }
                 // Alphabetical ascending as listed by the file system (ModEnc).
@@ -349,14 +351,15 @@ impl AssetFs {
                         .iter()
                         .filter(|f| f.starts_with(prefix) && f.ends_with(".MIX"))
                     {
-                        self.mount(file, Group::Base);
+                        self.mount(file, Group::Base, cancelled)?;
                     }
                 }
                 name => {
-                    self.mount(name, Group::Base);
+                    self.mount(name, Group::Base, cancelled)?;
                 }
             }
         }
+        Ok(())
     }
 
     /// Switch the theater: unmount the previous theater's archives and mount
@@ -364,7 +367,8 @@ impl AssetFs {
     pub fn set_theater(&mut self, theater: Theater) {
         self.mounts.retain(|m| m.group != Group::Theater);
         for name in theater.archives() {
-            self.mount(name, Group::Theater);
+            self.mount(name, Group::Theater, &|| false)
+                .expect("mounting without cancellation cannot be cancelled");
         }
         self.theater = Some(theater);
     }
@@ -467,36 +471,43 @@ impl AssetFs {
         Some((addon.root, &addon.source))
     }
 
-    /// Mount `name` (resolved through the current cascade) as an archive.
-    /// Returns false when it is absent or not a MIX.
-    fn mount(&mut self, name: &str, group: Group) -> bool {
+    /// Mount `name` (resolved through the current cascade) when it is a MIX.
+    fn mount(&mut self, name: &str, group: Group, cancelled: &dyn Fn() -> bool) -> io::Result<()> {
+        let check_cancel = || {
+            if cancelled() {
+                return Err(io::Error::other(BASE_MOUNT_CANCELLED));
+            }
+            Ok(())
+        };
         let upper = name.to_ascii_uppercase();
         if self
             .mounts
             .iter()
             .any(|m| m.label.rsplit('/').next() == Some(upper.as_str()))
         {
-            return false;
+            return Ok(());
         }
         let Some((root, start, len, source)) = self.find(name) else {
-            return false;
+            return Ok(());
         };
+        check_cancel()?;
         let bytes = &self.roots[root][start..start + len];
         let Ok(mix) = MixArchive::parse(bytes) else {
-            return false;
+            return Ok(());
         };
         let base = bytes.as_ptr() as usize;
-        let index = mix
-            .entries()
-            .iter()
-            .filter_map(|e| {
-                let payload = mix.get_by_id(e.id)?;
-                Some((
-                    e.id,
+        let mut index = HashMap::new();
+        for (position, entry) in mix.entries().iter().enumerate() {
+            if (position + 1).is_multiple_of(256) {
+                check_cancel()?;
+            }
+            if let Some(payload) = mix.get_by_id(entry.id) {
+                index.insert(
+                    entry.id,
                     (start + (payload.as_ptr() as usize - base), payload.len()),
-                ))
-            })
-            .collect();
+                );
+            }
+        }
         let label = if source == "<loose>" {
             upper
         } else {
@@ -509,7 +520,7 @@ impl AssetFs {
             index,
             group,
         });
-        true
+        Ok(())
     }
 }
 

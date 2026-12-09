@@ -98,7 +98,8 @@ releases the slot for the next request. Saved-match reads check Cancel before
 opening the file and between 64 KiB chunks (#762). The saved simulation
 decoder checks cancellation again between 64 KiB of JSON input (#769).
 The preview, saved-map lookup, session, battlefield and sprite bank check
-Cancel while opening loose files from the data directory (#789).
+Cancel while opening loose files from the data directory (#789) and while
+mounting and indexing the base archives (#791).
 The preview, session, battlefield and sprite bank also check Cancel while
 reading an external map
 in 64 KiB chunks (#767). Both readers discard partial data on cancellation.

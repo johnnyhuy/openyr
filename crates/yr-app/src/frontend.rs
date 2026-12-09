@@ -121,6 +121,7 @@ pub fn load_preview_with_cancel(
     .map_err(|error| {
         let cancelled = error == yr_rules::LOAD_CANCELLED
             || error == yr_assets::LOOSE_SCAN_CANCELLED
+            || error == yr_assets::BASE_MOUNT_CANCELLED
             || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED);
         if let Some(thumbnail_error) = thumbnail_error.filter(|_| !cancelled) {
             format!("Could not render terrain: {error}. Invalid map thumbnail ({thumbnail_error})")

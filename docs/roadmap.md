@@ -1327,6 +1327,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Preview, saved-map lookup, session, battlefield and sprite paths stop
       during loose directory enumeration. Authored retries reproduce preview
       pixels and saved-match bytes (`docs/formats/vfs.md`).
+- [x] Cancel base archive mounts during menu loads (#791, #96).
+      Ready archives and batches of mount entries have checkpoints. Authored
+      retries preserve base lookup precedence, preview pixels and save bytes
+      (`docs/formats/vfs.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
