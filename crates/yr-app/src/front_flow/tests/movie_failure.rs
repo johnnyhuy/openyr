@@ -36,6 +36,7 @@ fn preview() -> yr_app::frontend::Preview {
         free_for_all_starts: [false; 8],
         map_rect: (0, 0, 1, 1),
         local_rect: (0, 0, 1, 1),
+        generated_start_pixels: [None; 8],
     }
 }
 

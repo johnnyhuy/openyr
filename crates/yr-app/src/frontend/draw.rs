@@ -604,35 +604,24 @@ fn map_preview(
     let image_x = x + (width - tw as i32 + i32::from(chooser)) / 2;
     let image_y = y + (height - th as i32 + i32::from(chooser)) / 2;
     c.image((image_x, image_y), &image);
-    // Generated terrain images have different bounds from authored thumbnails.
-    if !map.authored {
-        return;
-    }
-    let map_width = i64::from(map.map_rect.2);
-    let (local_x, local_y, local_width, local_height) = map.local_rect;
-    let header_width = i64::from(local_width) - 1;
-    let header_height = i64::from(local_height) + map_width.rem_euclid(2);
-    if map_width <= 0 || header_width <= 0 || header_height <= 0 {
-        return;
-    }
-    for (index, (start, marker)) in map.starts.iter().zip(markers).enumerate() {
-        let Some((cell_x, cell_y)) = *start else {
+    let anchors = if map.authored {
+        authored_start_anchors(map, (image_x, image_y), (tw, th), chooser)
+    } else {
+        map.generated_start_pixels.map(|point| {
+            let (sx, sy) = point?;
+            (sx < map.width && sy < map.height).then(|| {
+                (
+                    i64::from(image_x) + (u64::from(sx) * tw / sw) as i64,
+                    i64::from(image_y) + (u64::from(sy) * th / sh) as i64,
+                )
+            })
+        })
+    };
+    for (index, (anchor, marker)) in anchors.into_iter().zip(markers).enumerate() {
+        let Some((anchor_x, anchor_y)) = anchor else {
             continue;
         };
-        let (cell_x, cell_y) = (i64::from(cell_x), i64::from(cell_y));
-        let relative_x = (cell_x - cell_y).div_euclid(2) + map_width / 2 - i64::from(local_x);
-        // The chooser uses the projected x directly. Skirmish has the
-        // separately observed one-eighth-pixel sampling bias.
-        let marker_x = i64::from(image_x)
-            + (8 * relative_x * tw as i64 - if chooser { 0 } else { header_width })
-                .div_euclid(8 * header_width)
-            - 9;
-        // Round the scaled absolute coordinates before subtracting. The Heck
-        // capture distinguishes this from scaling their integer difference.
-        let scale_y = th as f64 / header_height as f64;
-        let point_y = (((cell_x + cell_y + 1) / 2) as f64 * scale_y) as f32;
-        let origin_y = ((map_width / 2 + i64::from(local_y) + 1) as f64 * scale_y) as f32;
-        let marker_y = i64::from(image_y) + (point_y - origin_y).floor() as i64 - 6;
+        let (marker_x, marker_y) = (anchor_x - 9, anchor_y - 6);
         let fallback;
         let pixels = match marker.as_ref().filter(|image| {
             image.width == 18 && image.height == 18 && image.pixels.len() == 18 * 18 * 4
@@ -654,6 +643,38 @@ fn map_preview(
             }
         }
     }
+}
+
+fn authored_start_anchors(
+    map: &super::Preview,
+    (image_x, image_y): (i32, i32),
+    (tw, th): (u64, u64),
+    chooser: bool,
+) -> [Option<(i64, i64)>; 8] {
+    let map_width = i64::from(map.map_rect.2);
+    let (local_x, local_y, local_width, local_height) = map.local_rect;
+    let header_width = i64::from(local_width) - 1;
+    let header_height = i64::from(local_height) + map_width.rem_euclid(2);
+    if map_width <= 0 || header_width <= 0 || header_height <= 0 {
+        return [None; 8];
+    }
+    map.starts.map(|start| {
+        let (cell_x, cell_y) = start?;
+        let (cell_x, cell_y) = (i64::from(cell_x), i64::from(cell_y));
+        let relative_x = (cell_x - cell_y).div_euclid(2) + map_width / 2 - i64::from(local_x);
+        // The chooser uses the projected x directly. Skirmish has the
+        // separately observed one-eighth-pixel sampling bias.
+        let anchor_x = i64::from(image_x)
+            + (8 * relative_x * tw as i64 - if chooser { 0 } else { header_width })
+                .div_euclid(8 * header_width);
+        // Round the scaled absolute coordinates before subtracting. The Heck
+        // capture distinguishes this from scaling their integer difference.
+        let scale_y = th as f64 / header_height as f64;
+        let point_y = (((cell_x + cell_y + 1) / 2) as f64 * scale_y) as f32;
+        let origin_y = ((map_width / 2 + i64::from(local_y) + 1) as f64 * scale_y) as f32;
+        let anchor_y = i64::from(image_y) + (point_y - origin_y).floor() as i64;
+        Some((anchor_x, anchor_y))
+    })
 }
 
 fn fallback_start_marker(index: usize) -> [u8; 18 * 18 * 4] {

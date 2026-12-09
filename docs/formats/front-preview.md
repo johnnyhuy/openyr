@@ -153,10 +153,13 @@ both kinds of marker. Synthetic checks cover partial top/left and bottom/right
 markers, sparse starts 1 and 8, outlying cells, extreme rectangle values and
 missing or malformed art.
 
-Generated terrain previews retain the raw starts but do not draw these markers.
-Their raster bounds differ from authored thumbnails; calibrating that projection
-and the separate chooser layout remains part of #96. This slice changes only
-the Skirmish presentation of authored thumbnails.
+Generated terrain previews place markers at the elevated centers of the
+numbered start tiles (#774). The loader subtracts the rendered raster origin
+and applies the raster downscale. The compositor fits those pixel coordinates
+into the thumbnail and uses the same marker offsets and clipping as the
+authored path. Missing start tiles or centers outside the raster are omitted.
+The generated projection is native. Original authored chooser calibration
+remains in #164.
 
 | Map | Asset | Starts | Raster x,y,w,h | Original region RGBA FNV-1a |
 | --- | --- | --- | --- | --- |
