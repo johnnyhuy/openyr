@@ -714,7 +714,7 @@ pub fn load_with_config_and_cancel(
     let art_ini = fs
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
-    let mut rules = Rules::load(&rules_ini, &art_ini);
+    let mut rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
     if let Some(credits) = options.credits {
         rules.skirmish.money = Some(credits);
     }

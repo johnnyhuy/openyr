@@ -498,14 +498,35 @@ pub struct Rules {
     pub issues: Vec<Issue>,
 }
 
+pub const LOAD_CANCELLED: &str = "Rules loading cancelled";
+
+fn check_rule_batch(index: usize, cancelled: &dyn Fn() -> bool) -> Result<(), &'static str> {
+    if (index + 1).is_multiple_of(64) && cancelled() {
+        return Err(LOAD_CANCELLED);
+    }
+    Ok(())
+}
+
 impl Rules {
     pub fn load(rules: &IniFile, art: &IniFile) -> Rules {
+        Self::load_with_cancel(rules, art, &|| false)
+            .expect("Rules loading without cancellation cannot be cancelled")
+    }
+
+    /// Build typed registries in their usual order, checking before every 64th
+    /// entry in each list. A cancelled load returns no rules.
+    pub fn load_with_cancel(
+        rules: &IniFile,
+        art: &IniFile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
         let mut out = Rules::default();
         for kind in TechnoKind::ALL {
             for (index, id) in type_list(rules, kind.list_section(), &mut out.issues)
                 .into_iter()
                 .enumerate()
             {
+                check_rule_batch(index, cancelled)?;
                 let t = load_techno(rules, art, &id, kind, index, &mut out.issues);
                 let reg = out.registry_mut(kind);
                 if !reg.insert(&id, t) {
@@ -528,7 +549,8 @@ impl Rules {
                     .map(|w| (w.to_string(), t.id.clone()))
             })
             .collect();
-        for (w, user) in refs {
+        for (index, (w, user)) in refs.into_iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
             if out.weapons.contains(&w) {
                 continue;
             }
@@ -546,7 +568,8 @@ impl Rules {
         // Warheads: the [Warheads] list, then any referenced by weapons.
         let mut warhead_ids = type_list(rules, "Warheads", &mut out.issues);
         warhead_ids.extend(out.weapons.iter().filter_map(|w| w.warhead.clone()));
-        for id in warhead_ids {
+        for (index, id) in warhead_ids.into_iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
             if !out.warheads.contains(&id) {
                 let wh = load_warhead(rules, &id, &mut out.issues);
                 out.warheads.insert(&id, wh);
@@ -558,7 +581,8 @@ impl Rules {
             .iter()
             .filter_map(|w| w.projectile.clone())
             .collect();
-        for id in projectile_ids {
+        for (index, id) in projectile_ids.into_iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
             if !out.projectiles.contains(&id) {
                 let p = load_projectile(rules, &id);
                 if !p.defined {
@@ -582,7 +606,8 @@ impl Rules {
                 .flat_map(|&k| out.registry(k).iter())
                 .filter_map(|t| t.super_weapon.clone()),
         );
-        for id in super_ids {
+        for (index, id) in super_ids.into_iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
             if !out.superweapons.contains(&id) {
                 let sw = load_superweapon(rules, &id, &mut out.issues);
                 out.superweapons.insert(&id, sw);
@@ -590,8 +615,8 @@ impl Rules {
         }
         out.globals = load_globals(rules);
         out.skirmish = load_skirmish(rules);
-        out.houses = load_houses(rules);
-        out
+        out.houses = load_houses(rules, cancelled)?;
+        Ok(out)
     }
 
     pub fn registry(&self, kind: TechnoKind) -> &Registry<TechnoType> {
@@ -1040,17 +1065,21 @@ fn load_skirmish(rules: &IniFile) -> SkirmishDefaults {
     }
 }
 
-fn load_houses(rules: &IniFile) -> Registry<House> {
+fn load_houses(
+    rules: &IniFile,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Registry<House>, &'static str> {
     let mut out = Registry::default();
     let Some(sides) = rules.section("Sides") else {
-        return out;
+        return Ok(out);
     };
     let colors = rules.section("Colors");
     for side in ["GDI", "Nod", "ThirdSide", "Civilian", "Mutant"] {
         let Some(list) = sides.get(side) else {
             continue;
         };
-        for id in parse_list(list) {
+        for (index, id) in parse_list(list).into_iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
             let sec = rules.section(&id);
             let color = reference(sec, "Color");
             let color_hsv = color.as_ref().and_then(|name| {
@@ -1072,7 +1101,7 @@ fn load_houses(rules: &IniFile) -> Registry<House> {
             out.insert(&id, house);
         }
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]

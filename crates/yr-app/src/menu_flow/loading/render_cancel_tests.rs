@@ -853,6 +853,109 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
 }
 
 #[test]
+fn menu_worker_cancels_typed_rules_conversion_and_retries() {
+    use std::fmt::Write as _;
+
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let rules_path = fixture.0.join("RULESMD.INI");
+    let mut rules = std::fs::read_to_string(&rules_path).unwrap();
+    rules.push_str("\n[VehicleTypes]\n");
+    for i in 0..64 {
+        writeln!(rules, "{}=EXTRA{i}", i + 3).unwrap();
+    }
+    let ini_checks = rules.lines().count() / 64;
+    std::fs::write(rules_path, &rules).unwrap();
+
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let baseline_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    assert!(!baseline_preview.authored);
+    let baseline = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let baseline_save = yr_app::snapshot::encode(&baseline).unwrap();
+    let checkpoint = fixture.0.join("typed-rules.oyrsave");
+    std::fs::write(&checkpoint, &baseline_save).unwrap();
+
+    for saved in [false, true] {
+        let request = || LoadRequest {
+            kind: LoadKind::Match(saved.then(|| checkpoint.clone())),
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle: true,
+                reuse_front_preview: !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let sessions = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                assert!(
+                    matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Session)
+                );
+                sessions.set(sessions.get() + 1);
+            }
+            if sessions.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            // The map has one compressed chunk. Rules conversion starts
+            // after the subsequent INI line checks.
+            checks.get() >= 2 + ini_checks
+        };
+        let error = request()
+            .prepare(&tx, &stop)
+            .err()
+            .expect("worker cancelled");
+        assert_eq!(error, "Rules loading cancelled", "saved={saved}");
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), baseline_save);
+
+        let (tx, _rx) = mpsc::channel();
+        let Prepared::Match { session, .. } = request().prepare(&tx, &|| false).unwrap() else {
+            panic!("retry did not prepare a match");
+        };
+        assert_eq!(yr_app::snapshot::encode(&session).unwrap(), baseline_save);
+        println!("Typed vehicle conversion stopped for saved={saved}. Retry produced identical match bytes.");
+    }
+
+    let checks = Cell::new(0);
+    let stop = || {
+        checks.set(checks.get() + 1);
+        // The render entry points check three times around the map parse,
+        // which also checks once before its only compressed chunk.
+        checks.get() >= 5 + ini_checks
+    };
+    for layers in [
+        yr_render::MapLayers::Full,
+        yr_render::MapLayers::MatchBackground,
+    ] {
+        let error = yr_render::render_map_with_cancel(directory, map, 1, layers, &stop)
+            .err()
+            .expect("render cancelled");
+        assert_eq!(error, "Rules loading cancelled");
+        checks.set(0);
+    }
+    let error = yr_render::sprites::SpriteBank::open_with_cancel(directory, map, &stop)
+        .err()
+        .expect("sprite bank cancelled");
+    assert_eq!(error, "Rules loading cancelled");
+
+    let preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    assert_eq!(preview.rgba, baseline_preview.rgba);
+    yr_render::sprites::SpriteBank::open(directory, map).unwrap();
+    println!("Both raster modes and the sprite bank stopped within typed conversion. The preview retry produced identical pixels.");
+}
+
+#[test]
 fn menu_worker_cancels_rules_art_and_tileset_parsing_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

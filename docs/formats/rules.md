@@ -5,8 +5,10 @@ and projectiles (`Rules::load`). `mix-dump rules <gamedir> [ID...]` prints the
 summary and issue report, or a fully resolved unit: display name, stats,
 weapon chain with damage per armor type, art files with their archive, and
 the raw INI lines. Menu loads stop a rules, art or tileset parse after every
-64 lines and return no file. Typed loading still runs once both INIs are in
-memory (`docs/formats/loading-screen.md`).
+64 lines and return no file. With both INIs in memory, typed loading checks
+before every 64th entry in each registry list (#785). A cancelled conversion
+returns no rules. The order of entries and format checks stay the same
+(`docs/formats/loading-screen.md`).
 
 ## INI parsing rules
 
