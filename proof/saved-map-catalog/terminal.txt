@@ -1,0 +1,38 @@
+Script started on 2026-12-10 18:32:33+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+bc14f11a2ca115c2ad1ffd292256483ad0f05e75
+962695097eb9f629771bdd9cd5d0221fd5ec475b
+++ git status --porcelain
++ test -z ''
++ printf '%s\n' 'Targeted results from before the change to the add-on cancellation test fixture'
+Targeted results from before the change to the add-on cancellation test fixture
++ printf '%s\n' 'cargo test -p yr-app --bin openyr --locked saved_match_lookup_reuses_catalog_during_reconstruction -- --nocapture'
+cargo test -p yr-app --bin openyr --locked saved_match_lookup_reuses_catalog_during_reconstruction -- --nocapture
++ rg 'Saved-map metadata survived|version 1 save|^test .*saved_match_lookup_reuses' .tmp/targeted-app.log
+17:Saved-map metadata survived a rename. Reconstruction and explicit loading preserved the exact save bytes, and a new lookup reported the missing map.
+25:A version 1 save used the fallback map and retained its exact bytes.
+26:test menu_flow::loading::render_cancel_tests::saved_match_lookup_reuses_catalog_during_reconstruction ... ok
++ printf '%s\n' 'cargo test -p yr-app --bin openyr --locked saved_match_load_passes_cancellation_into_snapshot_decoding -- --nocapture'
+cargo test -p yr-app --bin openyr --locked saved_match_load_passes_cancellation_into_snapshot_decoding -- --nocapture
++ rg 'Saved-match decode cancelled|^test .*saved_match_load_passes' .tmp/targeted-cancel.log
+15:Saved-match decode cancelled after reconstruction. Retry restored the exact original envelope and simulation bytes.
+16:test menu_flow::loading::render_cancel_tests::saved_match_load_passes_cancellation_into_snapshot_decoding ... ok
++ cargo test -p yr-app --bin openyr --locked menu_worker_cancels_an_addon_patch_and_retries -- --nocapture
++ rg 'cancelled an add-on patch|^test .*menu_worker_cancels_an_addon_patch' .tmp/targeted-addon.log
+9:Preview, saved=false: cancelled an add-on patch and retried with identical output.
+13:Session, saved=false: cancelled an add-on patch and retried with identical output.
+18:Session, saved=true: cancelled an add-on patch and retried with identical output.
+19:test menu_flow::loading::render_cancel_tests::menu_worker_cancels_an_addon_patch_and_retries ... ok
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 4 .tmp/clippy.log
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261210-182610/crates/yr-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.77s
++ cargo fmt --all --check
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 989 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-10 18:34:31+00:00 [COMMAND_EXIT_CODE="0"]
