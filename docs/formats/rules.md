@@ -118,6 +118,10 @@ complete snapshots and continued state with baseline production code.
   warnings**: every referenced section exists and every armor parses.
 - `HTNK` (UI "Rhino Heavy Tank" from `RA2MD.CSF`): 400 HP, heavy armor,
   900 credits. `120mm`: damage 90, ROF 65, range 5.75 cells (1,472 leptons).
+- `[General] AISafeDistance=20`, the gather ring for script action 53.
+  Map `[General]` overrides replace it. Values outside 1 to 64 cells are
+  stored and rejected at team setup, so they never size the ring search
+  (`docs/formats/ai.md`).
 - `MirageWH` loads as its own warhead (wood 30%), and `LUNARWH` keeps its own
   `Verses`.
 

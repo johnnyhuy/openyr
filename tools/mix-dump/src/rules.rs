@@ -136,9 +136,10 @@ fn summary(
     }
     writeln!(
         stdout,
-        "globals   build_speed {}  refund {}  houses {}  skirmish money {} (units {})",
+        "globals   build_speed {}  refund {}  ai_safe_distance {}  houses {}  skirmish money {} (units {})",
         opt(&rules.globals.build_speed),
         opt(&rules.globals.refund_percent),
+        opt(&rules.globals.ai_safe_distance),
         rules.houses.len(),
         opt(&rules.skirmish.money),
         opt(&rules.skirmish.unit_count)
