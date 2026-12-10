@@ -1,0 +1,46 @@
+Script started on 2026-12-10 02:28:42+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+a10a00f08321db3296394a6ccee4ecc355e73b0b
+2e24e08e625f01395ab520e2501c75101b3ed43c
+++ git status --porcelain
++ test -z ''
++ printf '%s\n' 'Targeted fixtures on the same source before commit'
+Targeted fixtures on the same source before commit
++ printf '%s\n' 'cargo test -p yr-formats --locked --lib map::tests:: -- --nocapture'
+cargo test -p yr-formats --locked --lib map::tests:: -- --nocapture
++ rg 'stopped during placed-record|^test ' .tmp/targeted-formats.log
+8:test map::tests::parses_iso_pack_objects_and_terrain ... ok
+10:test map::tests::map_text_decoding_can_stop_before_the_terrain_chunks ... ok
+11:test map::tests::rejects_iso_pack_without_zero_trailer ... ok
+12:test map::tests::rejects_short_overlay_pack ... ok
+13:Terrain stopped during placed-record conversion. Retry kept the valid records in order.
+14:Structures stopped during placed-record conversion. Retry kept the valid records in order.
+15:Units stopped during placed-record conversion. Retry kept the valid records in order.
+17:Infantry stopped during placed-record conversion. Retry kept the valid records in order.
+18:Aircraft stopped during placed-record conversion. Retry kept the valid records in order.
+19:test map::tests::placed_map_records_can_stop_after_ini_and_keep_order_on_retry ... ok
+21:test map::tests::map_pack_decoding_can_stop_between_chunks_in_each_terrain_pack ... ok
+23:test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 98 filtered out; finished in 0.01s
++ printf '%s\n' 'cargo test -p yr-app --bin openyr --locked menu_worker_cancels_placed_map_record_parsing_and_retries -- --nocapture'
+cargo test -p yr-app --bin openyr --locked menu_worker_cancels_placed_map_record_parsing_and_retries -- --nocapture
++ rg 'cancelled placed records|^test ' .tmp/targeted-app.log
+14:Preview, saved=false: cancelled placed records and retried with identical output.
+18:Session, saved=false: cancelled placed records and retried with identical output.
+23:Session, saved=true: cancelled placed records and retried with identical output.
+24:test menu_flow::loading::render_cancel_tests::menu_worker_cancels_placed_map_record_parsing_and_retries ... ok
+26:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 342 filtered out; finished in 0.08s
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 4 .tmp/clippy.log
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261210-022510/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261210-022510/tools/mix-dump)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261210-022510/tools/sim-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.93s
++ cargo fmt --all --check
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 961 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-10 02:31:12+00:00 [COMMAND_EXIT_CODE="0"]
