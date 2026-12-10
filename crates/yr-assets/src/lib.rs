@@ -19,6 +19,7 @@ use yr_formats::{mix_id, mix_id_td, IniFile, MixArchive, MixVersion};
 mod addons;
 
 pub const LOOSE_SCAN_CANCELLED: &str = "Loose asset scan cancelled";
+pub const ADDON_LOAD_CANCELLED: &str = "Add-on loading cancelled";
 pub const BASE_MOUNT_CANCELLED: &str = "Base archive mounting cancelled";
 pub const THEATER_MOUNT_CANCELLED: &str = "Theater archive mounting cancelled";
 
@@ -274,7 +275,7 @@ impl AssetFs {
         Self::open_with_cancel(dir, &|| false)
     }
 
-    /// Open the namespace with cancellation checks during loose scans and base mounts.
+    /// Open the namespace with cancellation checks during scans and base mounts.
     /// A cancelled open returns no asset filesystem.
     pub fn open_with_cancel(dir: &Path, cancelled: &dyn Fn() -> bool) -> io::Result<Self> {
         let mut fs = AssetFs {
@@ -308,7 +309,7 @@ impl AssetFs {
             fs.roots.push(Backing::Mapped(map));
             fs.loose.insert(name, fs.roots.len() - 1);
         }
-        fs.load_addons(dir)?;
+        fs.load_addons(dir, cancelled)?;
         fs.mount_base(cancelled)?;
         Ok(fs)
     }

@@ -1062,6 +1062,90 @@ fn menu_loads_cancel_theater_archive_mounts_and_retry() {
 }
 
 #[test]
+fn menu_worker_cancels_an_addon_patch_and_retries() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let pack = fixture.0.join("addons/authored");
+    std::fs::create_dir_all(&pack).unwrap();
+    let patch = format!("[General]\nProbe=authored\n{}", "; padding\n".repeat(128));
+    std::fs::write(pack.join("rulesmd.ini"), patch).unwrap();
+
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    let expected_match = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let save = yr_app::snapshot::encode(&expected_match).unwrap();
+    let save_path = fixture.0.join("addon-patch.oyrsave");
+    std::fs::write(&save_path, &save).unwrap();
+
+    for (stage, saved, stop_at) in [
+        (LoadStage::Preview, false, 3),
+        (LoadStage::Session, false, 2),
+        (LoadStage::Session, true, 2),
+    ] {
+        let battle = stage == LoadStage::Session;
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| save_path.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle && !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        let calls = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                assert!(matches!(progress, LoadProgress::Status(status) if status.stage == stage));
+                reports.set(reports.get() + 1);
+            }
+            if reports.get() == 1 + usize::from(saved) {
+                calls.set(calls.get() + 1);
+            }
+            // Preview checks its entry first. Each load then checks before the
+            // pack and after the first batch of INI lines.
+            calls.get() >= stop_at
+        };
+        assert_eq!(
+            request().prepare(&tx, &stop).err().as_deref(),
+            Some(yr_assets::ADDON_LOAD_CANCELLED),
+            "{stage:?}, saved={saved}"
+        );
+        assert_eq!(std::fs::read(&save_path).unwrap(), save);
+
+        let (tx, _rx) = mpsc::channel();
+        match request().prepare(&tx, &|| false).unwrap() {
+            Prepared::Preview(preview) if !battle => {
+                assert_eq!(preview.rgba, expected_preview.rgba);
+            }
+            Prepared::Match {
+                session, sprites, ..
+            } if battle => {
+                assert!(sprites.is_some());
+                assert_eq!(yr_app::snapshot::encode(&session).unwrap(), save);
+            }
+            _ => panic!("retry prepared the wrong result"),
+        }
+        println!("{stage:?}, saved={saved}: cancelled an add-on patch and retried with identical output.");
+    }
+}
+
+#[test]
 fn menu_worker_cancels_a_loose_asset_scan_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

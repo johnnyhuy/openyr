@@ -1,4 +1,4 @@
-use super::{map_nonempty_file, AssetFs, Backing};
+use super::{map_nonempty_file, AssetFs, Backing, ADDON_LOAD_CANCELLED};
 use std::collections::HashSet;
 use std::fs::{self, ReadDir};
 use std::io;
@@ -11,25 +11,30 @@ pub(super) struct AddonAsset {
 }
 
 impl AssetFs {
-    pub(super) fn load_addons(&mut self, dir: &Path) -> io::Result<()> {
+    pub(super) fn load_addons(
+        &mut self,
+        dir: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<()> {
         let Some(packs) = optional_directory(&dir.join("addons"))? else {
             return Ok(());
         };
-        let mut packs = packs.collect::<io::Result<Vec<_>>>()?;
+        let mut packs = cancellable_entries(packs, cancelled).collect::<io::Result<Vec<_>>>()?;
         packs.sort_by_key(fs::DirEntry::file_name);
 
         for pack in packs {
+            check_cancel(cancelled)?;
             if !pack.file_type()?.is_dir() {
                 continue;
             }
             let pack_path = pack.path();
-            self.load_addon_ini(&pack_path)?;
+            self.load_addon_ini(&pack_path, cancelled)?;
             let Some(assets) = optional_directory(&pack_path.join("assets"))? else {
                 continue;
             };
             let source = format!("addons/{}/assets", pack.file_name().to_string_lossy());
             let mut names = HashSet::new();
-            for entry in assets {
+            for entry in cancellable_entries(assets, cancelled) {
                 let entry = entry?;
                 let name = entry.file_name().to_string_lossy().to_ascii_uppercase();
                 if !matches!(
@@ -62,9 +67,9 @@ impl AssetFs {
         Ok(())
     }
 
-    fn load_addon_ini(&mut self, pack: &Path) -> io::Result<()> {
+    fn load_addon_ini(&mut self, pack: &Path, cancelled: &dyn Fn() -> bool) -> io::Result<()> {
         let mut names = HashSet::new();
-        for entry in fs::read_dir(pack)? {
+        for entry in cancellable_entries(fs::read_dir(pack)?, cancelled) {
             let entry = entry?;
             let name = entry.file_name().to_ascii_uppercase();
             let Some(name @ ("RULESMD.INI" | "ARTMD.INI")) = name.to_str() else {
@@ -82,7 +87,8 @@ impl AssetFs {
                     format!("ambiguous add-on INI {name:?} in {}", pack.display()),
                 ));
             }
-            let patch = IniFile::parse(&String::from_utf8_lossy(&bytes));
+            let patch = IniFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
+                .map_err(|_| io::Error::other(ADDON_LOAD_CANCELLED))?;
             self.addon_ini
                 .entry(name.to_owned())
                 .or_default()
@@ -90,6 +96,25 @@ impl AssetFs {
         }
         Ok(())
     }
+}
+
+fn check_cancel(cancelled: &dyn Fn() -> bool) -> io::Result<()> {
+    if cancelled() {
+        return Err(io::Error::other(ADDON_LOAD_CANCELLED));
+    }
+    Ok(())
+}
+
+fn cancellable_entries(
+    entries: ReadDir,
+    cancelled: &dyn Fn() -> bool,
+) -> impl Iterator<Item = io::Result<fs::DirEntry>> + '_ {
+    entries.enumerate().map(move |(index, entry)| {
+        if (index + 1).is_multiple_of(64) {
+            check_cancel(cancelled)?;
+        }
+        entry
+    })
 }
 
 fn optional_directory(path: &Path) -> io::Result<Option<ReadDir>> {

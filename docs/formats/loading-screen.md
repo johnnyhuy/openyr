@@ -100,6 +100,8 @@ decoder checks cancellation again between 64 KiB of JSON input (#769).
 The preview, saved-map lookup, session, battlefield and sprite bank check
 Cancel while opening loose files from the data directory (#789) and while
 mounting and indexing the base archives (#791).
+The same paths also check Cancel while scanning installed add-ons and
+parsing their INI patches (#802). A retry keeps the existing pack order.
 Preview start validation, match setup, the battlefield raster and the
 sprite bank also check Cancel during theater mounts (#800). Cancel drops
 the partial switch and releases the worker for a retry.

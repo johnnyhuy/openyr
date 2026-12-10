@@ -1331,6 +1331,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Preview, saved-map lookup, session, battlefield and sprite paths stop
       during loose directory enumeration. Authored retries reproduce preview
       pixels and saved-match bytes (`docs/formats/vfs.md`).
+- [x] Cancel installed add-on scans during menu loads (#802, #96, #97).
+      Directory scans and patch parsing stop at bounded checkpoints.
+      Authored retries keep pack precedence, preview pixels and save bytes
+      (`docs/formats/vfs.md`, `docs/formats/loading-screen.md`).
 - [x] Cancel base archive mounts during menu loads (#791, #96).
       Ready archives and batches of mount entries have checkpoints. Authored
       retries preserve base lookup precedence, preview pixels and save bytes

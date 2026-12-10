@@ -47,8 +47,11 @@ partially opened namespace and releases its mappings. A retry opens the
 same asset sources in the existing lookup order. Opening the base cascade
 also checks before each available MIX and every 256 entries during mount
 index construction (#791). Theater mounts use the same checkpoints (#800).
-A cancelled theater switch restores the previous mounts in order. A single
-file mapping, add-on load or MIX parse can finish before the next checkpoint.
+A cancelled theater switch restores the previous mounts in order.
+Installed add-ons check Cancel every 64 directory entries, before handling
+each sorted pack candidate and every 64 INI lines (#802). A cancelled open
+releases partially loaded pack assets and patches. An individual mapping,
+pack sort, patch merge or MIX parse can finish before the next checkpoint.
 
 ## OpenYR add-on packs
 
