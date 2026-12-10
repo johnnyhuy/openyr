@@ -1441,6 +1441,94 @@ fn menu_worker_cancels_tileset_index_expansion_and_retries() {
 }
 
 #[test]
+fn menu_worker_cancels_ini_override_merges_and_retries() {
+    use std::fmt::Write as _;
+    use yr_app::match_config::{MatchConfig, COLOR_NAMES};
+
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let name = "FIXTURE.MAP";
+    let path = fixture.0.join(name);
+    let config = MatchConfig::default();
+    let color = COLOR_NAMES[usize::from(config.players[0].color)];
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    writeln!(&mut text, "\n[Colors]\n{color}=0,0,42\n[UnusedRules]").unwrap();
+    for i in 0..128 {
+        writeln!(&mut text, "Key{i}={i}").unwrap();
+    }
+    let ini_checks = text.lines().count() / 64;
+    std::fs::write(path, text).unwrap();
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected = yr_app::frontend::load_preview(directory, name, 1).unwrap();
+    let session = yr_app::session::load_with_options(directory, name, 42, options).unwrap();
+    assert_eq!(session.owner_colors[0], [42; 3]);
+    let save = yr_app::snapshot::encode(&session).unwrap();
+    let save_path = fixture.0.join("ini-overrides.oyrsave");
+    std::fs::write(&save_path, &save).unwrap();
+
+    for (stage, saved, extra_checks) in [
+        (LoadStage::Preview, false, 4),
+        (LoadStage::Session, false, 2),
+        (LoadStage::Session, true, 2),
+    ] {
+        let battle = stage == LoadStage::Session;
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| save_path.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: directory.into(),
+            map: name.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: config.clone(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle && !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                assert!(matches!(progress, LoadProgress::Status(status) if status.stage == stage));
+                reports.set(reports.get() + 1);
+            }
+            if reports.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            // Preview has two entry checks. After the INI scan and its
+            // single terrain chunk, stop at the first merge batch.
+            checks.get() >= ini_checks + extra_checks
+        };
+        assert_eq!(
+            request().prepare(&tx, &stop).err().as_deref(),
+            Some(yr_formats::ini::MERGE_CANCELLED),
+            "{stage:?}, saved={saved}"
+        );
+        assert_eq!(std::fs::read(&save_path).unwrap(), save);
+        let (tx, _rx) = mpsc::channel();
+        match request().prepare(&tx, &|| false).unwrap() {
+            Prepared::Preview(preview) if !battle => assert_eq!(preview.rgba, expected.rgba),
+            Prepared::Match { session, .. } if battle => {
+                assert_eq!(session.owner_colors[0], [42; 3]);
+                assert_eq!(yr_app::snapshot::encode(&session).unwrap(), save);
+            }
+            _ => panic!("retry prepared the wrong result"),
+        }
+        println!("{stage:?}, saved={saved}: cancelled the INI merge. Retry kept pixels, colors and save bytes.");
+    }
+}
+
+#[test]
 fn menu_worker_cancels_typed_rules_conversion_and_retries() {
     use std::fmt::Write as _;
 

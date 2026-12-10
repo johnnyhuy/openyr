@@ -721,10 +721,11 @@ pub(crate) fn load_with_setup_hash(
     let raw = fs.read_map_with_cancel(map_name, cancelled)?;
     let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
         .map_err(|e| e.to_string())?;
-    let mut rules_ini = fs
+    let rules_ini = fs
         .read_ini_with_cancel("RULESMD.INI", cancelled)?
-        .ok_or("rulesmd.ini not found")?;
-    rules_ini.merge_from(&map.ini);
+        .ok_or("rulesmd.ini not found")?
+        .merge_with_cancel(&map.ini, cancelled)
+        .map_err(|error| error.to_string())?;
     let art_ini = fs
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
@@ -744,6 +745,7 @@ pub(crate) fn load_with_setup_hash(
         shared_forces: options.shared_forces,
         config: &config,
         addon_vehicles: &addon_vehicles,
+        rules_ini: Some(&rules_ini),
     };
     let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
     if !addon_vehicles.is_empty() && saved_setup.is_some_and(|hash| hash != session.setup_hash) {
@@ -805,6 +807,7 @@ pub fn setup(
             shared_forces: true,
             config: &MatchConfig::default(),
             addon_vehicles: &HashSet::new(),
+            rules_ini: None,
         },
         &|| false,
     )
@@ -893,6 +896,7 @@ struct MatchSetup<'a> {
     shared_forces: bool,
     config: &'a MatchConfig,
     addon_vehicles: &'a HashSet<String>,
+    rules_ini: Option<&'a yr_formats::IniFile>,
 }
 
 fn setup_profile(
@@ -905,6 +909,7 @@ fn setup_profile(
         shared_forces,
         config,
         addon_vehicles,
+        rules_ini,
     }: MatchSetup<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
@@ -1195,14 +1200,23 @@ fn setup_profile(
                 .collect(),
         );
     }
-    let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules);
-    radar.reset(&sim, &kinds);
-    let mut color_rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
-    color_rules.merge_from(&map.ini);
+    let fallback_rules;
+    let color_rules = match rules_ini {
+        Some(ini) => ini,
+        None => {
+            fallback_rules = fs
+                .read_ini_with_cancel("RULESMD.INI", cancelled)?
+                .unwrap_or_default()
+                .merge_with_cancel(&map.ini, cancelled)
+                .map_err(|error| error.to_string())?;
+            &fallback_rules
+        }
+    };
     let color_palette =
-        std::array::from_fn(|i| yr_render::named_color(&color_rules, COLOR_NAMES[i]));
+        std::array::from_fn(|i| yr_render::named_color(color_rules, COLOR_NAMES[i]));
     let owner_colors = participant_colors(config, &color_palette);
-    radar.set_colors(owner_colors);
+    let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors);
+    radar.reset(&sim, &kinds);
     Ok(Session {
         map_unit_houses,
         match_config: config.clone(),

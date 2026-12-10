@@ -120,6 +120,9 @@ after the INI is read (#805). A cancelled parse returns no partial map.
 Session construction, battlefield rendering and sprite preparation also
 check during typed rules conversion (#785). A cancelled conversion discards
 the registries built so far.
+Map overrides and add-on patches check Cancel while merging their INIs
+(#818). A cancelled merge discards the partial rules. Match setup uses
+the same merged INI for participant and radar colors.
 Terrain setup and map rendering also check Cancel while expanding the
 theater tile index (#787). Partially generated filenames are discarded.
 The current compressed chunk or 64-line INI block can finish before the

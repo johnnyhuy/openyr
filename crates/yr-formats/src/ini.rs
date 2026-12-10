@@ -46,16 +46,19 @@ impl IniSection {
 
 /// Lines read between cancellation checks. A short file finishes in one block.
 pub(crate) const PARSE_CANCEL_LINES: usize = 64;
+pub const MERGE_CANCELLED: &str = "INI merge cancelled";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum IniError {
     Cancelled,
+    MergeCancelled,
 }
 
 impl std::fmt::Display for IniError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             IniError::Cancelled => write!(f, "INI parsing cancelled"),
+            IniError::MergeCancelled => f.write_str(MERGE_CANCELLED),
         }
     }
 }
@@ -134,7 +137,35 @@ impl IniFile {
     /// Layer `other` on top of this file, as maps override rules: sections
     /// merge, and `other`'s keys are appended so they win on lookup.
     pub fn merge_from(&mut self, other: &IniFile) {
+        self.merge_entries(other, &|| false)
+            .expect("merging without cancellation cannot be cancelled");
+    }
+
+    /// Layer overrides onto an owned file. Cancellation drops the partial result.
+    pub fn merge_with_cancel(
+        mut self,
+        other: &IniFile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, IniError> {
+        self.merge_entries(other, cancelled)?;
+        Ok(self)
+    }
+
+    fn merge_entries(
+        &mut self,
+        other: &IniFile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), IniError> {
+        let mut processed = 0usize;
+        let mut check = || {
+            processed += 1;
+            if processed.is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
+                return Err(IniError::MergeCancelled);
+            }
+            Ok(())
+        };
         for sec in &other.sections {
+            check()?;
             let key = sec.name.to_ascii_uppercase();
             let i = match self.index.get(&key) {
                 Some(&i) => i,
@@ -147,8 +178,12 @@ impl IniFile {
                     self.sections.len() - 1
                 }
             };
-            self.sections[i].entries.extend(sec.entries.iter().cloned());
+            for entry in &sec.entries {
+                check()?;
+                self.sections[i].entries.push(entry.clone());
+            }
         }
+        Ok(())
     }
 
     /// Convenience for `[Section] Key=Value` two-level lookups.
@@ -221,6 +256,54 @@ mod tests {
                 None
             ]
         );
+    }
+
+    #[test]
+    fn merge_with_cancel_drops_partial_layers_and_preserves_order_on_retry() {
+        use std::fmt::Write as _;
+
+        let base = IniFile::parse("[Base]\nProbe=base\n[Unchanged]\n");
+        let mut text = "[base]\nProbe=middle\n".to_owned();
+        for index in 0..128 {
+            writeln!(&mut text, "Key{index}={index}").unwrap();
+        }
+        text.push_str("pRoBe=last\n[Added]\n");
+        let patch = IniFile::parse(&text);
+        assert_eq!(
+            base.clone()
+                .merge_with_cancel(&patch, &|| true)
+                .unwrap_err(),
+            IniError::MergeCancelled
+        );
+        assert_eq!(base.value("base", "probe"), Some("base"));
+        let expected_names = ["Base", "Unchanged", "Added"];
+        let merged = base.merge_with_cancel(&patch, &|| false).unwrap();
+        assert_eq!(
+            merged
+                .sections
+                .iter()
+                .map(|sec| sec.name.as_str())
+                .collect::<Vec<_>>(),
+            expected_names
+        );
+        let section = merged.section("Base").unwrap();
+        assert_eq!(section.entries[0].1, "base");
+        assert_eq!(section.entries[1].1, "middle");
+        assert_eq!(section.entries[2].0, "Key0");
+        assert_eq!(section.entries[129].0, "Key127");
+        assert_eq!(section.get("probe"), Some("last"));
+
+        let mut empty = String::new();
+        for index in 0..64 {
+            writeln!(&mut empty, "[Empty{index}]").unwrap();
+        }
+        assert_eq!(
+            IniFile::default()
+                .merge_with_cancel(&IniFile::parse(&empty), &|| true)
+                .unwrap_err(),
+            IniError::MergeCancelled
+        );
+        println!("Cancelled merges stopped within a large section and across empty sections. Retry kept key and section order.");
     }
 
     #[test]

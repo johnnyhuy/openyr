@@ -274,6 +274,53 @@ fn addon_ini_merges_patches_in_pack_order_and_preserves_base_reads() {
 }
 
 #[test]
+fn addon_ini_merges_cancel_during_collection_and_base_layering() {
+    use std::fmt::Write as _;
+
+    let dir = Install::new();
+    fs::create_dir_all(dir.0.join("addons/authored")).unwrap();
+    dir.write("RULESMD.INI", b"[Fixture]\nValue=base\n");
+    let mut patch = "[Fixture]\nValue=first\n".to_owned();
+    for index in 0..128 {
+        writeln!(&mut patch, "Key{index}={index}").unwrap();
+    }
+    patch.push_str("value=last\n");
+    dir.write("addons/authored/rulesmd.ini", patch.as_bytes());
+
+    let calls = std::cell::Cell::new(0);
+    let stop_at = |limit| {
+        calls.set(calls.get() + 1);
+        calls.get() >= limit
+    };
+    // Skip the pack entry and both INI parse checkpoints.
+    let Err(error) = AssetFs::open_with_cancel(&dir.0, &|| stop_at(4)) else {
+        panic!("cancelled patch collection returned a filesystem");
+    };
+    assert_eq!(error.to_string(), super::ADDON_LOAD_CANCELLED);
+
+    let fs = AssetFs::open(&dir.0).unwrap();
+    calls.set(0);
+    assert_eq!(
+        fs.read_ini_with_cancel("RULESMD.INI", &|| stop_at(2))
+            .unwrap_err(),
+        yr_formats::ini::MERGE_CANCELLED
+    );
+    assert_eq!(
+        fs.read_ini("RULESMD.INI")
+            .unwrap()
+            .value("Fixture", "Value"),
+        Some("last")
+    );
+    assert_eq!(
+        fs.read("RULESMD.INI"),
+        Some(b"[Fixture]\nValue=base\n".as_slice())
+    );
+    println!(
+        "Both add-on merge paths cancelled. Retry kept the last patch value and the base bytes."
+    );
+}
+
+#[test]
 fn addon_ini_rejects_case_collisions_within_a_pack() {
     let dir = Install::new();
     fs::create_dir_all(dir.0.join("addons/fixture")).unwrap();
