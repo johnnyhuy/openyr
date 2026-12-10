@@ -1,0 +1,39 @@
+Script started on 2026-12-10 10:28:08+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+c772da777b7254cbd737f54cc4ed3952e3437e28
+861d3df79e0220635f3650d91ab35a29f7407b3b
+++ git status --porcelain
++ test -z ''
++ printf '%s\n' 'Targeted fixtures on the same source before commit'
+Targeted fixtures on the same source before commit
++ printf '%s\n' 'cargo test -p yr-app --lib --locked preview_finishing -- --nocapture'
+cargo test -p yr-app --lib --locked preview_finishing -- --nocapture
++ rg 'stopped|^test ' .tmp/targeted-preview.log
+11:Generated start lookup stopped between batches. Retry kept sparse starts, aliases and the last tile.
+12:test frontend::tests::preview_finishing_cancels_generated_start_lookup ... ok
+13:Authored color conversion stopped at a batch boundary. Retry kept every RGBA byte.
+14:test frontend::tests::preview_finishing_cancels_authored_color_conversion ... ok
+16:test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 180 filtered out; finished in 0.00s
++ printf '%s\n' 'cargo test -p yr-app --bin openyr --locked skirmish_uses_terrain_when_an_authored_preview_is_invalid -- --nocapture'
+cargo test -p yr-app --bin openyr --locked skirmish_uses_terrain_when_an_authored_preview_is_invalid -- --nocapture
++ rg 'reached Skirmish|surfaces|Thumbnail and terrain|^test ' .tmp/targeted-app.log
+6:Initial map with damaged thumbnail reached Skirmish
+7:Both generated preview surfaces drew start 1. The missing start 8 tile stayed unmarked at scales 1, 2 and 4.
+8:Thumbnail and terrain error: Could not render terrain: unknown theater UNKNOWN. Invalid map thumbnail ([PreviewPack]: invalid base64)
+9:test front_flow::tests::skirmish_uses_terrain_when_an_authored_preview_is_invalid ... ok
+11:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 342 filtered out; finished in 0.23s
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 4 .tmp/clippy.log
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261210-102441/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261210-102441/tools/mix-dump)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261210-102441/tools/sim-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.33s
++ cargo fmt --all --check
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 980 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-10 10:30:18+00:00 [COMMAND_EXIT_CODE="0"]
