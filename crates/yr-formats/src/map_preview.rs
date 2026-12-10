@@ -100,7 +100,7 @@ impl MapPreview {
         if total != expected {
             return Err(MapError::BadValue("PreviewPack"));
         }
-        let rgb = unpack_chunks_with_cancel(&packed, lzo1x_decompress, cancelled)
+        let rgb = unpack_chunks_with_cancel(&packed, lzo1x_decompress, expected, cancelled)
             .map_err(|e| MapError::Pack("PreviewPack", e))?;
         if rgb.len() != expected {
             return Err(MapError::BadValue("PreviewPack"));

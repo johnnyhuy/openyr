@@ -265,9 +265,12 @@ grid must span the tile extents, not the rectangle.
 ## Hostile-input posture
 
 Chunk headers, counts and sizes are never trusted: decoders bound output
-by the declared per-chunk size, require exact size matches, and the map
-parser rejects packs whose decompressed shape is not exactly the retail
-shape (entry stream + zero trailer; exactly 262,144 overlay bytes).
+by the declared per-chunk size and require exact size matches. Before
+decoding each chunk, the map parser checks the aggregate output limit
+with checked arithmetic (#807). The terrain pack allows up to 262,144
+eleven-byte records plus its four-byte zero trailer. Each overlay pack
+allows exactly 262,144 bytes. The final entry and trailer checks still
+apply.
 Unit tests cover truncated chunks, lying chunk sizes, a corrupted iso
 trailer, and a short overlay pack.
 

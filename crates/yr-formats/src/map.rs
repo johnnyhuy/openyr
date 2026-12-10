@@ -11,6 +11,9 @@ use crate::ini::{IniFile, IniSection, PARSE_CANCEL_LINES};
 pub const OVERLAY_GRID: usize = 512;
 /// Native resource budget, not an original-engine coordinate limit.
 pub const MAX_TERRAIN_CELLS: usize = OVERLAY_GRID * OVERLAY_GRID;
+const ISO_ENTRY_BYTES: usize = 11;
+const ISO_TRAILER_BYTES: usize = 4;
+const MAX_ISO_PACK_BYTES: usize = ISO_ENTRY_BYTES * MAX_TERRAIN_CELLS + ISO_TRAILER_BYTES;
 /// No overlay in this cell.
 pub const NO_OVERLAY: u8 = 0xFF;
 
@@ -176,22 +179,19 @@ impl MapFile {
 
         let iso =
             pack(&ini, "IsoMapPack5", cancelled)?.ok_or(MapError::MissingSection("IsoMapPack5"))?;
-        let raw = unpack_chunks_with_cancel(&iso, lzo1x_decompress, cancelled)
+        let raw = unpack_chunks_with_cancel(&iso, lzo1x_decompress, MAX_ISO_PACK_BYTES, cancelled)
             .map_err(|e| MapError::Pack("IsoMapPack5", e))?;
         // Retail packs are 11-byte entries plus a 4-byte zero trailer
         // (verified on all 234 retail maps; see docs/formats/map.md). Any
         // other shape is a corrupt or hostile pack, not a partial map.
-        if raw.len() < 4 || (raw.len() - 4) % 11 != 0 || raw[raw.len() - 4..] != [0, 0, 0, 0] {
+        let Some(entries) = raw.strip_suffix(&[0; ISO_TRAILER_BYTES]) else {
+            return Err(MapError::BadValue("IsoMapPack5"));
+        };
+        let (entries, remainder) = entries.as_chunks::<ISO_ENTRY_BYTES>();
+        if !remainder.is_empty() {
             return Err(MapError::BadValue("IsoMapPack5"));
         }
-        // At most one entry per overlay-grid cell (retail maps have no
-        // duplicate cells); more than that is a hostile pack.
-        if raw.len() - 4 > 11 * OVERLAY_GRID * OVERLAY_GRID {
-            return Err(MapError::BadValue("IsoMapPack5"));
-        }
-        let tiles = raw[..raw.len() - 4]
-            .as_chunks::<11>()
-            .0
+        let tiles = entries
             .iter()
             .map(|c| {
                 let tile = i32::from_le_bytes([c[4], c[5], c[6], c[7]]);
@@ -280,7 +280,7 @@ fn overlay_pack(
 ) -> Result<Vec<u8>, MapError> {
     match pack(ini, section, cancelled)? {
         Some(data) => {
-            let v = unpack_chunks_with_cancel(&data, lcw_decompress, cancelled)
+            let v = unpack_chunks_with_cancel(&data, lcw_decompress, len, cancelled)
                 .map_err(|e| MapError::Pack(section, e))?;
             // Retail packs decode to exactly the 512x512 grid; a different
             // size means the pack is corrupt, not a smaller map.
@@ -643,6 +643,67 @@ mod tests {
             MapFile::parse(&text),
             Err(MapError::BadValue("OverlayPack"))
         ));
+    }
+
+    #[test]
+    fn terrain_and_overlay_packs_enforce_their_output_boundaries() {
+        let header = "[Map]\nTheater=TEMPERATE\nSize=0,0,50,50\n";
+
+        let mut raw = vec![0; MAX_ISO_PACK_BYTES];
+        // One ordinary tile, followed by zero-coordinate padding and trailer.
+        raw[..4].copy_from_slice(&[1, 0, 1, 0]);
+        let mut iso = Vec::new();
+        for bytes in raw.chunks(60 * 1024) {
+            // An extended LZO literal run, followed by the end marker.
+            let length = bytes.len() - 19;
+            let mut lzo = vec![0; 1 + length / 255];
+            lzo.push((1 + length % 255) as u8);
+            lzo.extend_from_slice(bytes);
+            lzo.extend([0x11, 0, 0]);
+            iso.extend(u16::try_from(lzo.len()).unwrap().to_le_bytes());
+            iso.extend(u16::try_from(bytes.len()).unwrap().to_le_bytes());
+            iso.extend(lzo);
+        }
+
+        let exact_iso = format!("{header}[IsoMapPack5]\n1={}\n", b64(&iso));
+        let exact_map = MapFile::parse(&exact_iso).unwrap();
+        assert_eq!(exact_map.tiles.len(), 1);
+        assert_eq!((exact_map.tiles[0].x, exact_map.tiles[0].y), (1, 1));
+        iso.extend([1, 0, 1, 0, 0]);
+        let over_iso = format!("{header}[IsoMapPack5]\n1={}\n", b64(&iso));
+        assert!(matches!(
+            MapFile::parse(&over_iso),
+            Err(MapError::Pack(
+                "IsoMapPack5",
+                DecompressError::OutputLimit {
+                    limit: MAX_ISO_PACK_BYTES
+                }
+            ))
+        ));
+        println!("IsoMapPack5 decoded at {MAX_ISO_PACK_BYTES} bytes and rejected the next chunk.");
+
+        let iso = b64(&[8, 0, 4, 0, 21, 0, 0, 0, 0, 0x11, 0, 0]);
+        let prefix = format!("{header}[IsoMapPack5]\n1={iso}\n");
+        let overlay = [5, 0, 0, 0x80, 0xfe, 0, 0x80, 7, 0x80].repeat(8);
+        let exact = b64(&overlay);
+        let mut over = overlay;
+        over.extend([1, 0, 1, 0, 0x81]);
+        let over = b64(&over);
+        for section in ["OverlayPack", "OverlayDataPack"] {
+            let map = MapFile::parse(&format!("{prefix}[{section}]\n1={exact}\n")).unwrap();
+            let bytes = if section == "OverlayPack" {
+                map.overlay
+            } else {
+                map.overlay_data
+            };
+            assert_eq!(bytes, vec![7; MAX_TERRAIN_CELLS]);
+            assert!(matches!(
+                MapFile::parse(&format!("{prefix}[{section}]\n1={over}\n")),
+                Err(MapError::Pack(name, DecompressError::OutputLimit { limit: MAX_TERRAIN_CELLS }))
+                    if name == section
+            ));
+            println!("{section} decoded at {MAX_TERRAIN_CELLS} bytes and rejected the next chunk.");
+        }
     }
 }
 
