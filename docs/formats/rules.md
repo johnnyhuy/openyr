@@ -129,7 +129,8 @@ complete snapshots and continued state with baseline production code.
   `AITriggerFailureWeightDelta=-50` and
   `AITriggerTrackRecordCoefficient=1`. Allied Bombard starts at weight
   50, between 10 and 50. Action 49,0 is the success mark scored when
-  that team dissolves (`docs/formats/ai.md`).
+  that team dissolves. The skirmish session arms that team after the
+  setup fingerprint (`docs/formats/ai.md`).
 - `MirageWH` loads as its own warhead (wood 30%), and `LUNARWH` keeps its own
   `Verses`.
 

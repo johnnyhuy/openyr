@@ -2,8 +2,8 @@
 //! Decisions run after external commands, before production, at fixed sim ticks.
 //!
 //! An armed attack team can follow one retail script beside that controller.
-//! The default skirmish opponent leaves the team unset, so existing waves
-//! and save bytes stay as they are.
+//! `SkirmishAi::new` leaves the team unset. The skirmish session arms Allied
+//! Bombard after the setup fingerprint when `AIMD.INI` resolves.
 
 use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAYER};
 use std::collections::BTreeMap;
