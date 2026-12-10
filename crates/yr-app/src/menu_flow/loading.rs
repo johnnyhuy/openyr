@@ -213,8 +213,8 @@ impl LoadRequest {
             }
             LoadKind::Match(path) => {
                 report(LoadStage::Session, &self.status.map_name, &self.config)?;
-                let (session, map_name) = match &path {
-                    Some(path) => yr_app::snapshot::load_from_menu_with_cancel(
+                let (loaded, map_name) = match &path {
+                    Some(path) => yr_app::snapshot::load_from_menu_with_map_and_cancel(
                         &self.directory,
                         &self.map,
                         path,
@@ -222,7 +222,7 @@ impl LoadRequest {
                         cancelled,
                     )?,
                     None => (
-                        yr_app::session::load_with_config_and_cancel(
+                        yr_app::session::load_with_map_and_cancel(
                             &self.directory,
                             &self.map,
                             self.seed,
@@ -233,9 +233,12 @@ impl LoadRequest {
                         self.map,
                     ),
                 };
+                let yr_app::session::LoadedSession {
+                    session,
+                    mut assets,
+                    map: source_map,
+                } = loaded;
                 report(LoadStage::Terrain, &map_name, &session.match_config)?;
-                let (mut assets, source_map) =
-                    yr_render::load_map_with_cancel(&self.directory, &map_name, cancelled)?;
                 if !self.status.reuse_front_preview {
                     match yr_app::frontend::preview_from_parsed_map_with_cancel(
                         &mut assets,

@@ -84,10 +84,11 @@ thumbnail or rendering a second static preview from terrain. Restart and
 saved-match loads keep the pane black until the active worker sends a preview,
 even when the loaded map has the same name as the last Skirmish map (#765).
 Restart and saved-match workers use the same parsed map and asset catalog
-for the loading preview and battlefield raster (#827). An authored check
-renames the source map after the worker sends the preview and verifies that
-the preview pixels, battlefield pixels and saved state match the uninterrupted
-load.
+for the loading preview and battlefield raster (#827). Fresh starts,
+restarts and saved loads carry those inputs forward from session setup
+(#829). Authored checks rename the source map when Terrain begins and
+compare preview and battlefield pixels, live artwork and complete save bytes
+with uninterrupted loads.
 The worker can report the resolved map before its preview is ready. The app
 discards cancelled progress and images. A queued retry captures its own setup. The old active map changes only when loading succeeds.
 A queued battle retry displays "Finishing the cancelled load..." until the
@@ -102,11 +103,9 @@ bank checks it between structures. The worker drops partial output and
 releases the slot for the next request. Saved-match reads check Cancel before
 opening the file and between 64 KiB chunks (#762). The saved simulation
 decoder checks cancellation again between 64 KiB of JSON input (#769).
-The match worker hands the parsed map and mounted asset catalog from the
-battlefield renderer to the live sprite bank (#823). Both stages use the
-same object records when deciding which sprites to draw. An authored test
-removes the external map at the start of Artwork and verifies that the
-bank and save bytes match an uninterrupted load.
+The match worker hands the parsed map and mounted asset catalog to the live
+sprite bank (#823). The battlefield renderer and sprite bank use the same
+object records when deciding which sprites to draw.
 The preview, saved-map lookup, session, battlefield and sprite bank check
 Cancel while opening loose files from the data directory (#789) and while
 mounting and indexing the base archives (#791).

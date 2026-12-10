@@ -198,8 +198,10 @@ fn preview_free_for_all_starts(
     let Some(theater) = yr_assets::Theater::from_map_name(&map.theater) else {
         return Ok([false; 8]);
     };
-    fs.set_theater_with_cancel(theater, cancelled)
-        .map_err(|error| error.to_string())?;
+    if fs.theater() != Some(theater) {
+        fs.set_theater_with_cancel(theater, cancelled)
+            .map_err(|error| error.to_string())?;
+    }
     let overlays = yr_render::type_list(rules, "OverlayTypes");
     // Keep thumbnails available even when the map's gameplay terrain cannot load.
     Ok(

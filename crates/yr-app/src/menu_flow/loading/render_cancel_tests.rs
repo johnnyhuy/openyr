@@ -87,7 +87,6 @@ fn menu_worker_cancels_between_map_pack_chunks_and_retries() {
         (LoadStage::Preview, false, 4),
         (LoadStage::Session, false, 2),
         (LoadStage::Session, true, 2),
-        (LoadStage::Terrain, false, 4),
     ] {
         let battle = stage != LoadStage::Preview;
         let request = || LoadRequest {
@@ -166,11 +165,7 @@ fn menu_worker_cancels_external_map_reads_before_finishing_the_file() {
     assert!(bytes.len() > 3 * 64 * 1024);
     std::fs::write(&path, &bytes).unwrap();
 
-    for (stage, stop_after) in [
-        (LoadStage::Preview, 4),
-        (LoadStage::Session, 2),
-        (LoadStage::Terrain, 4),
-    ] {
+    for (stage, stop_after) in [(LoadStage::Preview, 4), (LoadStage::Session, 2)] {
         let battle = stage != LoadStage::Preview;
         let request = LoadRequest {
             kind: if battle {
@@ -585,7 +580,7 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
 }
 
 #[test]
-fn match_artwork_reuses_the_background_map_after_its_external_file_disappears() {
+fn fresh_match_reuses_the_session_map_after_its_external_file_disappears() {
     let fixture = install();
     std::fs::write(fixture.0.join("ARTMD.INI"), "[GACNST]\nFoundation=1x1\n").unwrap();
     // A 1x1 body and its shadow, with a 24-byte header per frame.
@@ -654,23 +649,23 @@ fn match_artwork_reuses_the_background_map_after_its_external_file_disappears() 
     let (tx, _rx) = mpsc::channel();
     let baseline = summarize(request().prepare(&tx, &|| false).unwrap());
     let (tx, rx) = mpsc::channel();
-    let remove_after_background = || {
+    let remove_after_session = || {
         for progress in rx.try_iter() {
-            if matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Artwork)
+            if matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Terrain)
             {
                 std::fs::rename(&path, path.with_extension("moved")).unwrap();
             }
         }
         false
     };
-    let result = summarize(request().prepare(&tx, &remove_after_background).unwrap());
+    let result = summarize(request().prepare(&tx, &remove_after_session).unwrap());
     assert!(!path.exists());
     assert_eq!(result, baseline);
-    println!("Removing the external map at Artwork kept the background pixels, live yard color and save bytes identical.");
+    println!("Removing the external map at Terrain kept the background pixels, live yard colour and save bytes identical.");
 }
 
 #[test]
-fn battle_terrain_reuses_the_map_after_publishing_its_loading_preview() {
+fn battle_preview_and_terrain_reuse_the_session_map() {
     for saved in [false, true] {
         let fixture = install();
         let directory = fixture.0.to_str().unwrap();
@@ -698,11 +693,21 @@ fn battle_terrain_reuses_the_map_after_publishing_its_loading_preview() {
 
         let (progress, events) = mpsc::channel();
         let sent_preview = Cell::new(None);
-        let move_after_preview = || {
+        let moved = Cell::new(false);
+        let move_after_session = || {
             for event in events.try_iter() {
-                if let LoadProgress::Preview(preview) = event {
-                    assert!(sent_preview.replace(Some(preview)).is_none());
-                    std::fs::rename(&map_path, map_path.with_extension("moved")).unwrap();
+                match event {
+                    LoadProgress::Status(status)
+                        if status.stage == LoadStage::Terrain && !moved.replace(true) =>
+                    {
+                        assert_eq!(status.map_name, map_name);
+                        std::fs::rename(&map_path, map_path.with_extension("moved")).unwrap();
+                    }
+                    LoadProgress::Preview(preview) => {
+                        assert!(moved.get());
+                        assert!(sent_preview.replace(Some(preview)).is_none());
+                    }
+                    LoadProgress::Status(_) => {}
                 }
             }
             false
@@ -710,7 +715,7 @@ fn battle_terrain_reuses_the_map_after_publishing_its_loading_preview() {
         let request = LoadRequest {
             kind: LoadKind::Match(saved.then_some(checkpoint)),
             directory: directory.into(),
-            map: map_name.into(),
+            map: if saved { "unused.map" } else { map_name }.into(),
             scale: 2,
             seed: 42,
             options,
@@ -726,7 +731,7 @@ fn battle_terrain_reuses_the_map_after_publishing_its_loading_preview() {
             session,
             sprites,
             ..
-        } = request.prepare(&progress, &move_after_preview).unwrap()
+        } = request.prepare(&progress, &move_after_session).unwrap()
         else {
             panic!("expected the loaded battle");
         };
@@ -745,6 +750,21 @@ fn battle_terrain_reuses_the_map_after_publishing_its_loading_preview() {
         );
         assert_eq!(map.rgba, expected_map.rgba);
         assert_eq!(yr_app::snapshot::encode(&session).unwrap(), bytes);
+        if let Some(dir) = std::env::var_os("OPENYR_SHARED_MAP_PROOF") {
+            let dir = PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let name = if saved { "saved" } else { "restart" };
+            for (layer, width, height, rgba) in [
+                ("preview", preview.width, preview.height, &preview.rgba),
+                ("terrain", map.width, map.height, &map.rgba),
+            ] {
+                std::fs::write(
+                    dir.join(format!("{name}-{layer}.png")),
+                    yr_render::png::encode_rgba(width, height, rgba),
+                )
+                .unwrap();
+            }
+        }
         println!(
             "{} retained its {} preview, battlefield pixels and save bytes after the map was renamed.",
             if saved { "Saved match" } else { "Restart" },
