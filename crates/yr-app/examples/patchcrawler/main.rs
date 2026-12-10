@@ -1,3 +1,5 @@
+#[path = "../addon_support/mod.rs"]
+mod addon_support;
 mod pack;
 
 use std::path::PathBuf;
