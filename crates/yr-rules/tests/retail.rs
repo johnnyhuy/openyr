@@ -396,4 +396,21 @@ fn allied_bombard_team_matches_retail_aimd() {
     assert_eq!(trigger.fields[0], "<all>");
     assert_eq!(trigger.fields[3], "GATECH");
     assert_eq!(trigger.fields.len(), 16);
+    assert_eq!(trigger.starting_weight, Some(Decimal::from_int(50)));
+    assert_eq!(trigger.minimum_weight, Some(Decimal::from_int(10)));
+    assert_eq!(trigger.maximum_weight, Some(Decimal::from_int(50)));
+}
+
+#[test]
+fn allied_bombard_weight_deltas_match_retail_rules() {
+    let Some(rules) = retail() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    assert_eq!(rules.globals.ai_trigger_success_weight_delta, Some(20));
+    assert_eq!(rules.globals.ai_trigger_failure_weight_delta, Some(-50));
+    assert_eq!(
+        rules.globals.ai_trigger_track_record_coefficient,
+        Some(Decimal::ONE)
+    );
 }

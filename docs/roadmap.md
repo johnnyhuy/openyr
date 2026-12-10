@@ -2000,6 +2000,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       size. Retail rules use 20, and a map `[General]` override wins.
       The live opponent still does not arm the team
       (`docs/formats/ai.md`).
+- [x] Adjust the Allied Bombard trigger weight when the team dissolves
+      (#688). Retail success delta is 20, failure delta is -50, and the
+      track-record coefficient is 1. The trigger starts at 50, between
+      10 and 50. Action 49,0 marks that life a success. Dissolving adds
+      the historical term and the matching delta, then clamps. The live
+      opponent still does not arm the team (`docs/formats/ai.md`).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and

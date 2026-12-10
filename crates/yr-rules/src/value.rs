@@ -26,6 +26,7 @@ const SCALE: i64 = 1_000_000;
 
 impl Decimal {
     pub const ZERO: Decimal = Decimal(0);
+    pub const HALF: Decimal = Decimal(SCALE / 2);
     pub const ONE: Decimal = Decimal(SCALE);
 
     /// Whole integer to millionths, saturating at the stored i64 limits.
@@ -93,6 +94,36 @@ impl Decimal {
         (i128::from(self.0) * i128::from(v) / i128::from(SCALE))
             .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
+
+    /// Saturating sum of two six-place decimals.
+    pub const fn saturating_add(self, other: Decimal) -> Decimal {
+        Decimal(self.0.saturating_add(other.0))
+    }
+
+    /// Saturating difference of two six-place decimals.
+    pub const fn saturating_sub(self, other: Decimal) -> Decimal {
+        Decimal(self.0.saturating_sub(other.0))
+    }
+
+    /// Product, truncated toward zero at six places. The stored result saturates.
+    pub fn saturating_mul(self, other: Decimal) -> Decimal {
+        let units = i128::from(self.0) * i128::from(other.0) / i128::from(SCALE);
+        Decimal(clamp_units(units))
+    }
+
+    /// `numer / denom`, truncated toward zero at six places.
+    /// A zero denominator is `None`. The stored result saturates.
+    pub fn trunc_ratio(numer: u64, denom: u64) -> Option<Decimal> {
+        if denom == 0 {
+            return None;
+        }
+        let units = i128::from(numer) * i128::from(SCALE) / i128::from(denom);
+        Some(Decimal(clamp_units(units)))
+    }
+}
+
+fn clamp_units(units: i128) -> i64 {
+    units.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
 }
 
 impl fmt::Display for Decimal {
@@ -197,6 +228,28 @@ mod tests {
         assert!(Decimal::parse("abc").is_none());
         assert!(Decimal::parse("").is_none());
         assert!(Decimal::parse("1.2.3").is_none());
+    }
+
+    #[test]
+    fn decimal_arithmetic_stays_at_six_places() {
+        let half = Decimal::parse("0.5").unwrap();
+        assert_eq!(half, Decimal::HALF);
+        assert_eq!(half.saturating_mul(Decimal::from_int(2)), Decimal::ONE);
+        assert_eq!(
+            Decimal::parse("-0.5")
+                .unwrap()
+                .saturating_mul(Decimal::from_int(2)),
+            Decimal::from_int(-1)
+        );
+        assert_eq!(Decimal::trunc_ratio(1, 3).unwrap().units(), 333_333);
+        assert_eq!(Decimal::trunc_ratio(2, 2).unwrap(), Decimal::ONE);
+        assert!(Decimal::trunc_ratio(1, 0).is_none());
+        assert_eq!(
+            Decimal::from_int(40)
+                .saturating_add(half)
+                .saturating_sub(Decimal::parse("0.333334").unwrap()),
+            Decimal::parse("40.166666").unwrap()
+        );
     }
 
     #[test]

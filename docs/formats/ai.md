@@ -55,8 +55,25 @@ ModEnc's script-action list names the four actions this team uses:
   enemy unit or building, and 0 cancels the attack. Other arguments hold
   the team on that line. The nearest quarry wins, and the lowest id
   breaks a tie. The line completes when none remain.
-- 49 records success and continues. Reaching it once is the retail
-  success mark for the trigger weight. Weights are not adjusted yet.
+- 49 with argument 0 records success and continues. Any other argument
+  holds the team on that line. The mark is scored when that life
+  dissolves, which is when the script finishes or every member is gone.
+  The weight then moves and stays inside the trigger minimum and maximum.
+
+  Retail Allied Bombard starts at 50, with minimum 10 and maximum 50.
+  Those three columns follow the comparator. `[General]` sets
+  `AITriggerSuccessWeightDelta=20`, `AITriggerFailureWeightDelta=-50`
+  and `AITriggerTrackRecordCoefficient=1`. A missing key or a value that
+  does not parse is not used. A map `[General]` override replaces the
+  rules value. An integer delta is kept even at the `i64` limits. A
+  coefficient that does not fit in a six-place decimal is dropped.
+
+  The count includes the dissolution being scored. `successes /
+  dissolutions` is truncated to six decimal places. On success the
+  historical term is `max(0, successes * (ratio - 0.5))`. On failure it
+  is `min(0, successes * ((ratio - 0.5) * coefficient))`. That term is
+  added to the current weight with the matching delta. The live opponent
+  does not arm the team, so its waves and save bytes stay unchanged.
 
 Any other action number holds the team on that line. A destroyed team
 does not reform once `max` teams have been formed. Team members stay out
@@ -66,6 +83,8 @@ index round-trip through the simulation save.
 ```sh
 cargo test -p yr-sim allied_bombard_regroups_then_attacks_the_defense_before_the_base -- --nocapture
 cargo test -p yr-sim gather_ring_uses_retail_ai_safe_distance -- --nocapture
+cargo test -p yr-sim action_49_adjusts_the_weight_when_the_script_finishes -- --nocapture
+cargo test -p yr-sim a_destroyed_team_that_missed_action_49_loses_weight -- --nocapture
 ```
 
 ```sh

@@ -122,6 +122,11 @@ complete snapshots and continued state with baseline production code.
   Map `[General]` overrides replace it. Values outside 1 to 64 cells are
   stored and rejected at team setup, so they never size the ring search
   (`docs/formats/ai.md`).
+- `[General] AITriggerSuccessWeightDelta=20`,
+  `AITriggerFailureWeightDelta=-50` and
+  `AITriggerTrackRecordCoefficient=1`. Allied Bombard starts at weight
+  50, between 10 and 50. Action 49,0 is the success mark scored when
+  that team dissolves (`docs/formats/ai.md`).
 - `MirageWH` loads as its own warhead (wood 30%), and `LUNARWH` keeps its own
   `Verses`.
 

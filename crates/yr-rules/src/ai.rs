@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use yr_formats::{IniFile, IniSection};
 
-use crate::{issue, type_list, Issue, Registry, Severity};
+use crate::{issue, type_list, Decimal, Issue, Registry, Severity};
 
 /// One `count,Type` line in a task force. `index` is the numbered key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,7 +94,8 @@ pub struct TeamType {
 /// One `[AITriggerTypes]` row.
 ///
 /// `fields` holds every comma column after the team id, trimmed, in file
-/// order. Those columns are not named here.
+/// order. The three weight columns are also parsed. The other columns stay
+/// unnamed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiTrigger {
     pub id: String,
@@ -103,6 +104,12 @@ pub struct AiTrigger {
     pub name: String,
     pub team: String,
     pub fields: Vec<String>,
+    /// Starting weight. Column after the comparator. Retail Bombard uses 50.
+    pub starting_weight: Option<Decimal>,
+    /// Minimum weight. Retail Bombard uses 10.
+    pub minimum_weight: Option<Decimal>,
+    /// Maximum weight. Retail Bombard uses 50.
+    pub maximum_weight: Option<Decimal>,
 }
 
 /// Typed `aimd.ini`.
@@ -376,6 +383,30 @@ fn empty_team(id: &str, index: usize) -> TeamType {
     }
 }
 
+/// Weight columns sit after the comparator: starting, minimum, maximum.
+/// A missing column stays unset. Text that is not a decimal is a warning
+/// and stays unset. It is never an allocation size.
+fn weight_column(
+    fields: &[String],
+    index: usize,
+    id: &str,
+    label: &str,
+    issues: &mut Vec<Issue>,
+) -> Option<Decimal> {
+    let text = fields.get(index)?;
+    match Decimal::parse(text) {
+        Some(value) => Some(value),
+        None => {
+            issues.push(issue(
+                Severity::Warning,
+                id,
+                format!("{label} weight {text} is not a decimal"),
+            ));
+            None
+        }
+    }
+}
+
 fn load_triggers(ini: &IniFile, out: &mut AiData) {
     let Some(sec) = ini.section("AITriggerTypes") else {
         out.issues.push(issue(
@@ -416,12 +447,16 @@ fn load_triggers(ini: &IniFile, out: &mut AiData) {
             ));
             continue;
         }
+        let fields = columns[2..].to_vec();
         let trigger = AiTrigger {
             id: id.clone(),
             index,
             name: columns[0].clone(),
             team: columns[1].clone(),
-            fields: columns[2..].to_vec(),
+            starting_weight: weight_column(&fields, 5, id, "starting", &mut out.issues),
+            minimum_weight: weight_column(&fields, 6, id, "minimum", &mut out.issues),
+            maximum_weight: weight_column(&fields, 7, id, "maximum", &mut out.issues),
+            fields,
         };
         let _ = out.triggers.insert(id, trigger);
     }
@@ -698,6 +733,43 @@ TaskForce=TF
         assert_eq!(trigger.fields[0], "<all>");
         assert_eq!(trigger.fields[3], "GATECH");
         assert_eq!(trigger.fields.len(), 16);
+        assert_eq!(trigger.starting_weight, Some(Decimal::from_int(50)));
+        assert_eq!(trigger.minimum_weight, Some(Decimal::from_int(10)));
+        assert_eq!(trigger.maximum_weight, Some(Decimal::from_int(50)));
+    }
+
+    #[test]
+    fn a_trigger_weight_that_is_not_decimal_stays_unset() {
+        let ai = AiData::load(&IniFile::parse(
+            "\
+[AITriggerTypes]
+TRIG=Name,TEAM,<all>,8,1,GATECH,0100,nope,10.000000,wide
+SHORT=Name,TEAM
+",
+        ));
+        let trigger = ai.triggers.get("trig").unwrap();
+        assert_eq!(trigger.starting_weight, None);
+        assert_eq!(trigger.minimum_weight, Some(Decimal::from_int(10)));
+        assert_eq!(trigger.maximum_weight, None);
+        let short = ai.triggers.get("short").unwrap();
+        assert_eq!(short.starting_weight, None);
+        assert_eq!(short.minimum_weight, None);
+        assert_eq!(short.maximum_weight, None);
+        let warnings: Vec<_> = ai
+            .issues
+            .iter()
+            .filter(|issue| issue.severity == Severity::Warning)
+            .map(|issue| issue.message.as_str())
+            .collect();
+        assert!(warnings
+            .iter()
+            .any(|message| message.contains("starting weight")));
+        assert!(warnings
+            .iter()
+            .any(|message| message.contains("maximum weight")));
+        assert!(!warnings
+            .iter()
+            .any(|message| message.contains("minimum weight")));
     }
 
     #[test]
