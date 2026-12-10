@@ -1,7 +1,7 @@
 //! Match save envelope and app-side disk I/O. Presentation is rebuilt on load.
 
 use crate::match_config::MatchConfig;
-use crate::session::{Outcome, Session, StartOptions};
+use crate::session::{LoadedSession, Outcome, Session, StartOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use yr_assets::AssetFs;
@@ -293,6 +293,7 @@ pub fn load(gamedir: &str, map_name: &str, path: &Path) -> Result<Session, Strin
         &bytes,
         None,
     )
+    .map(|loaded| loaded.session)
 }
 
 /// Menu loads follow a saved install-relative map; legacy saves use the
@@ -323,6 +324,18 @@ pub fn load_from_menu_with_cancel(
     metadata: impl FnOnce(&str, &MatchConfig) -> Result<(), String>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Session, String), String> {
+    load_from_menu_with_map_and_cancel(gamedir, fallback_map, path, metadata, cancelled)
+        .map(|(loaded, map_name)| (loaded.session, map_name))
+}
+
+/// Restore a menu save and retain the resolved map inputs for rendering.
+pub fn load_from_menu_with_map_and_cancel(
+    gamedir: &str,
+    fallback_map: &str,
+    path: &Path,
+    metadata: impl FnOnce(&str, &MatchConfig) -> Result<(), String>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(LoadedSession, String), String> {
     let bytes = read(path, cancelled)?;
     let h = header(&bytes)?;
     let map_name = h.map.unwrap_or(fallback_map).to_owned();
@@ -341,14 +354,14 @@ pub fn load_from_menu_with_cancel(
         None
     };
     metadata(&map_name, &h.config)?;
-    let session = load_bytes(
+    let loaded = load_bytes(
         || assets.map_or_else(open_assets, Ok),
         &map_name,
         path,
         &bytes,
         Some(cancelled),
     )?;
-    Ok((session, map_name))
+    Ok((loaded, map_name))
 }
 
 fn load_bytes(
@@ -357,9 +370,9 @@ fn load_bytes(
     path: &Path,
     bytes: &[u8],
     cancelled: Option<&dyn Fn() -> bool>,
-) -> Result<Session, String> {
+) -> Result<LoadedSession, String> {
     let h = header(bytes)?;
-    let mut session = crate::session::load_with_setup_hash(
+    let mut loaded = crate::session::load_with_setup_hash(
         open_assets,
         map_name,
         h.seed,
@@ -368,7 +381,8 @@ fn load_bytes(
         Some(h.setup_hash),
         cancelled.unwrap_or(&|| false),
     )?;
-    restore_with_cancel(&mut session, bytes, cancelled)?;
+    let session = &mut loaded.session;
+    restore_with_cancel(session, bytes, cancelled)?;
     println!(
         "OpenYR: loaded {} at tick {}, hash {:016x}, {:?}",
         path.display(),
@@ -376,7 +390,7 @@ fn load_bytes(
         session.sim.state_hash(),
         session.outcome
     );
-    Ok(session)
+    Ok(loaded)
 }
 
 /// Replace a save only after all bytes reach a sibling temporary file.

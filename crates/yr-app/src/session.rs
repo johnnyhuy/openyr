@@ -699,6 +699,26 @@ pub fn load_with_config_and_cancel(
     config: MatchConfig,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
+    load_with_map_and_cancel(gamedir, map_name, seed, options, config, cancelled)
+        .map(|loaded| loaded.session)
+}
+
+/// Session and the map inputs used to construct it.
+pub struct LoadedSession {
+    pub session: Session,
+    pub assets: AssetFs,
+    pub map: MapFile,
+}
+
+/// Keep the parsed map and mounted catalog for subsequent rendering.
+pub fn load_with_map_and_cancel(
+    gamedir: &str,
+    map_name: &str,
+    seed: u64,
+    options: StartOptions,
+    config: MatchConfig,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<LoadedSession, String> {
     load_with_setup_hash(
         || {
             AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
@@ -721,7 +741,7 @@ pub(crate) fn load_with_setup_hash(
     config: MatchConfig,
     saved_setup: Option<u64>,
     cancelled: &dyn Fn() -> bool,
-) -> Result<Session, String> {
+) -> Result<LoadedSession, String> {
     options.validate()?;
     config.validate()?;
     if !options.shared_forces && config != MatchConfig::default() {
@@ -771,7 +791,11 @@ pub(crate) fn load_with_setup_hash(
     if crate::snapshot::valid_map_reference(map_name) && fs.read(map_name).is_some() {
         session.source_map = Some(map_name.to_owned());
     }
-    Ok(session)
+    Ok(LoadedSession {
+        session,
+        assets: fs,
+        map,
+    })
 }
 
 fn addon_vehicle_ids(patch: &yr_formats::IniFile, map: &yr_formats::IniFile) -> HashSet<String> {
