@@ -3,7 +3,9 @@
 //!
 //! An armed attack team can follow one retail script beside that controller.
 //! `SkirmishAi::new` leaves the team unset. The skirmish session arms Allied
-//! Bombard after the setup fingerprint when `AIMD.INI` resolves.
+//! Bombard after the setup fingerprint when `AIMD.INI` resolves. While that
+//! team still needs members, the factory that builds them queues the missing
+//! kind and leaves the generic vehicle alone.
 
 use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAYER};
 use std::collections::BTreeMap;
@@ -189,6 +191,24 @@ impl SkirmishAi {
     /// Replace any armed script. The team stays idle until its members exist.
     pub fn set_attack_team(&mut self, team: AttackTeam) {
         self.attack_team = Some(Box::new(team));
+    }
+
+    /// Add a production choice. A factory that already offers this kind is unchanged.
+    pub fn offer_build(&mut self, build: AiBuild) -> bool {
+        if self
+            .builds
+            .iter()
+            .any(|existing| existing.factory == build.factory && existing.kind == build.kind)
+        {
+            return false;
+        }
+        self.builds.push(build);
+        true
+    }
+
+    /// Factory and kind of each offered build, in decision order.
+    pub fn offered(&self) -> impl Iterator<Item = (Factory, u16)> + '_ {
+        self.builds.iter().map(|build| (build.factory, build.kind))
     }
 
     pub fn attack_team(&self) -> Option<&AttackTeam> {
@@ -403,6 +423,22 @@ impl SkirmishAi {
             {
                 continue;
             }
+            if let Some(build) = self.team_build(sim, factory) {
+                // Hold this factory for the missing team member. A generic
+                // vehicle would spend the queue before the retail prerequisites
+                // allow the task-force kind.
+                if self.allowed(sim, build) {
+                    sim.queue_produce(
+                        self.owner,
+                        build.factory,
+                        build.kind,
+                        build.product,
+                        build.cost,
+                        build.ticks,
+                    );
+                }
+                continue;
+            }
             if factory != Factory::Building
                 && army
                     + sim
@@ -427,6 +463,34 @@ impl SkirmishAi {
                 sim.queue_produce(self.owner, b.factory, b.kind, b.product, b.cost, b.ticks);
             }
         }
+    }
+
+    /// Living units plus unit orders of this kind. Building orders do not count.
+    fn stock(&self, sim: &Sim, kind: u16) -> usize {
+        let living = sim
+            .units
+            .iter()
+            .filter(|unit| unit.owner == self.owner && unit.hp > 0 && unit.kind == kind)
+            .count();
+        let queued = sim
+            .production_of(self.owner)
+            .iter()
+            .filter(|order| order.kind == kind && matches!(order.product, Product::Unit(_)))
+            .count();
+        living.saturating_add(queued)
+    }
+
+    fn team_shortfall(&self, sim: &Sim) -> Option<u16> {
+        self.attack_team
+            .as_deref()
+            .and_then(|team| team.recruitment_shortfall(|kind| self.stock(sim, kind)))
+    }
+
+    fn team_build(&self, sim: &Sim, factory: Factory) -> Option<&AiBuild> {
+        let kind = self.team_shortfall(sim)?;
+        self.builds
+            .iter()
+            .find(|build| build.factory == factory && build.kind == kind)
     }
 
     pub(crate) fn hash(&self, h: &mut Hasher) {
@@ -687,6 +751,23 @@ impl AttackTeam {
 
     pub fn member_ids(&self) -> &[u32] {
         &self.ids
+    }
+
+    /// Kind indexes of the task force, in slot order.
+    pub fn member_kinds(&self) -> impl Iterator<Item = u16> + '_ {
+        self.members.iter().map(|member| member.kind)
+    }
+
+    /// The first slot that is still short of living and queued units.
+    /// A team that is already in the field, or that has formed `max` times,
+    /// does not ask for more.
+    fn recruitment_shortfall(&self, stock: impl Fn(u16) -> usize) -> Option<u16> {
+        if self.formed >= self.max || !self.ids.is_empty() {
+            return None;
+        }
+        self.members.iter().find_map(|member| {
+            (stock(member.kind) < usize::from(member.count)).then_some(member.kind)
+        })
     }
 
     fn validate(&self) -> Result<(), crate::save::SaveError> {
@@ -2078,5 +2159,139 @@ mod tests {
         assert!(!team.succeeded());
         assert_eq!(team.trigger_weight(), Some((Decimal::from_int(10), 0, 1)));
         println!("A team destroyed before action 49,0 clamped its weight from 30 down to 10.");
+    }
+
+    fn team_vehicle(kind: u16, prerequisites: Vec<Vec<u16>>) -> AiBuild {
+        AiBuild {
+            factory: Factory::Vehicle,
+            kind,
+            product: Product::Unit(soldier(Loco::Track)),
+            cost: 100,
+            ticks: 30,
+            prerequisites,
+            unit_prerequisites: BTreeMap::new(),
+        }
+    }
+
+    fn arm_team(sim: &mut Sim, build: AiBuild) {
+        let Some(ComputerPlayers::Single(ai)) = &mut sim.ai else {
+            panic!("expected a single opponent");
+        };
+        assert!(ai.offer_build(build));
+        ai.set_attack_team(bombard());
+    }
+
+    #[test]
+    fn war_factory_queues_the_attack_team_before_the_generic_vehicle() {
+        let mut sim = scenario();
+        arm_team(&mut sim, team_vehicle(7, vec![vec![10]]));
+        while sim.tick() <= 30 {
+            sim.step(&[]);
+        }
+        let queued = sim
+            .production_of(E)
+            .iter()
+            .find(|order| order.factory == Factory::Vehicle)
+            .expect("war factory queued the team");
+        assert_eq!(queued.kind, 7);
+        while sim
+            .units
+            .iter()
+            .filter(|unit| unit.owner == E && unit.kind == 7 && unit.hp > 0)
+            .count()
+            < 2
+            && sim.tick() < 400
+        {
+            sim.step(&[]);
+        }
+        assert_eq!(
+            sim.units
+                .iter()
+                .filter(|unit| unit.owner == E && unit.kind == 7 && unit.hp > 0)
+                .count(),
+            2
+        );
+        while sim
+            .production_of(E)
+            .iter()
+            .any(|order| order.factory == Factory::Vehicle && order.kind == 7)
+            && sim.tick() < 500
+        {
+            sim.step(&[]);
+        }
+        while sim.tick() < 600
+            && sim
+                .production_of(E)
+                .iter()
+                .all(|order| order.factory != Factory::Vehicle)
+        {
+            sim.step(&[]);
+        }
+        let generic = sim
+            .production_of(E)
+            .iter()
+            .find(|order| order.factory == Factory::Vehicle)
+            .expect("generic vehicle follows the team");
+        assert_eq!(generic.kind, 0);
+        let saved = sim.save_bytes().unwrap();
+        assert_eq!(
+            Sim::from_save_bytes(&saved).unwrap().save_bytes().unwrap(),
+            saved
+        );
+        println!(
+            "The war factory built two kind-7 team units by tick {}, then queued generic kind 0.",
+            sim.tick()
+        );
+
+        let mut blocked = scenario();
+        arm_team(&mut blocked, team_vehicle(7, vec![vec![99]]));
+        while blocked.tick() < 120 {
+            blocked.step(&[]);
+        }
+        assert!(
+            blocked
+                .production_of(E)
+                .iter()
+                .all(|order| order.factory != Factory::Vehicle),
+            "an unmet team prerequisite holds the war factory"
+        );
+        assert!(
+            blocked
+                .units
+                .iter()
+                .any(|unit| unit.owner == E && unit.kind == 1)
+                || blocked
+                    .production_of(E)
+                    .iter()
+                    .any(|order| order.factory == Factory::Infantry),
+            "the barracks still trains the generic infantry"
+        );
+
+        let mut filled = scenario();
+        arm_team(&mut filled, team_vehicle(7, vec![vec![10]]));
+        let first = filled.next_id_peek();
+        let second = first + 1;
+        filled.step(&[
+            tank(7, 8, 8),
+            Command::AssignOwner {
+                id: first,
+                owner: E,
+            },
+            tank(7, 9, 8),
+            Command::AssignOwner {
+                id: second,
+                owner: E,
+            },
+        ]);
+        while filled.tick() < 60 {
+            filled.step(&[]);
+        }
+        let ready = filled
+            .production_of(E)
+            .iter()
+            .find(|order| order.factory == Factory::Vehicle)
+            .expect("a full team releases the war factory");
+        assert_eq!(ready.kind, 0);
+        println!("Two existing team units left the war factory on generic kind 0.");
     }
 }

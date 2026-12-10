@@ -1171,12 +1171,15 @@ fn setup_profile(
     {
         return Err("Free-for-all requires room for a construction yard at each start".into());
     }
+    let mut catalogs = Vec::new();
     let mut controllers: Vec<_> = computers
         .into_iter()
         .filter(|(_, _, start, _)| start.is_some())
         .map(|(owner, side, _, catalog)| {
             sim.set_credits_of(owner, rules.skirmish.money.unwrap_or(10_000));
-            computer_controller(owner, side, &catalog, rules, &mut kinds)
+            let controller = computer_controller(owner, side, &catalog, rules, &mut kinds);
+            catalogs.push(catalog);
+            controller
         })
         .collect();
     install_computers(&mut sim, &controllers)?;
@@ -1192,13 +1195,16 @@ fn setup_profile(
     let deployments = Deployment::load_all(rules, &mut kinds, player_side);
     // Arm after the fingerprint. Earlier saves still match this setup, and an
     // unarmed payload keeps loading. New matches store the team in the sim.
+    // Team production is offered here too, so the setup key stays on the
+    // generic build list.
     if let Some(ini) = fs.read_ini_with_cancel("AIMD.INI", cancelled)? {
         if cancelled() {
             return Err("Loading cancelled".into());
         }
         let ai = yr_rules::AiData::load(&ini);
         if let Some(team) = allied_bombard_team(&ai, rules, &mut kinds) {
-            for controller in &mut controllers {
+            for (controller, catalog) in controllers.iter_mut().zip(&catalogs) {
+                supply_team_builds(controller, &team, catalog, rules, &kinds);
                 controller.set_attack_team(team.clone());
             }
             install_computers(&mut sim, &controllers)?;
@@ -1265,17 +1271,8 @@ fn setup_profile(
     })
 }
 
-fn computer_controller(
-    owner: u8,
-    enemy_side: Side,
-    enemy_buildables: &[Buildable],
-    rules: &Rules,
-    kinds: &mut Vec<String>,
-) -> yr_sim::ai::SkirmishAi {
-    let enemy_base = enemy_side.buildings();
-    // Resolve the computer country's factory types and prerequisite groups
-    // once; decisions live in yr-sim.
-    let proc_alternates: Vec<_> = kinds
+fn proc_alternate_kinds(rules: &Rules, kinds: &[String]) -> Vec<u16> {
+    kinds
         .iter()
         .enumerate()
         .filter(|(_, id)| {
@@ -1286,7 +1283,20 @@ fn computer_controller(
                 .any(|alternate| alternate.eq_ignore_ascii_case(id))
         })
         .map(|(index, _)| index as u16)
-        .collect();
+        .collect()
+}
+
+fn computer_controller(
+    owner: u8,
+    enemy_side: Side,
+    enemy_buildables: &[Buildable],
+    rules: &Rules,
+    kinds: &mut Vec<String>,
+) -> yr_sim::ai::SkirmishAi {
+    let enemy_base = enemy_side.buildings();
+    // Resolve the computer country's factory types and prerequisite groups
+    // once; decisions live in yr-sim.
+    let proc_alternates = proc_alternate_kinds(rules, kinds);
     let mut choices = Vec::new();
     for id in [
         enemy_side.force()[2],
@@ -1299,56 +1309,168 @@ fn computer_controller(
         let Some(b) = enemy_buildables.iter().find(|b| b.id == id) else {
             continue;
         };
-        let prerequisites = b
-            .prerequisite
-            .iter()
-            .map(|token| {
-                let group = rules
-                    .globals
-                    .prerequisite_groups
-                    .iter()
-                    .find(|(t, _)| t.eq_ignore_ascii_case(token))
-                    .map(|(_, ids)| ids);
-                kinds
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, id)| {
-                        group.map_or_else(
-                            || token.eq_ignore_ascii_case(id),
-                            |ids| ids.iter().any(|g| g.eq_ignore_ascii_case(id)),
-                        )
-                    })
-                    .map(|(i, _)| i as u16)
-                    .collect()
-            })
-            .collect();
-        let mut product = b.product;
-        // Economy-lite supplies income; do not also grant free harvesters.
-        if let Product::Building(spec) = &mut product {
-            spec.free_unit = None;
-            if let Some(techno) = rules.techno(&b.id) {
-                spec.slaves = slave_roster(rules, kinds, techno);
-            }
-        }
-        choices.push(yr_sim::ai::AiBuild {
-            factory: b.factory,
-            kind: intern(kinds, &b.id),
-            product,
-            cost: b.cost,
-            ticks: b.ticks,
-            prerequisites,
-            unit_prerequisites: b
-                .prerequisite
-                .iter()
-                .enumerate()
-                .filter(|(_, token)| {
-                    !proc_alternates.is_empty() && token.eq_ignore_ascii_case("PROC")
-                })
-                .map(|(index, _)| (index, proc_alternates.clone()))
-                .collect(),
-        });
+        let kind = intern(kinds, &b.id);
+        choices.push(ai_choice(b, kind, rules, kinds, &proc_alternates));
     }
     yr_sim::ai::SkirmishAi::new(owner, PLAYER, choices)
+}
+
+fn ai_choice(
+    buildable: &Buildable,
+    kind: u16,
+    rules: &Rules,
+    kinds: &mut Vec<String>,
+    proc_alternates: &[u16],
+) -> yr_sim::ai::AiBuild {
+    let prerequisites = buildable
+        .prerequisite
+        .iter()
+        .map(|token| prerequisite_kinds(rules, kinds, token))
+        .collect();
+    let mut product = buildable.product;
+    // Economy-lite supplies income; do not also grant free harvesters.
+    if let Product::Building(spec) = &mut product {
+        spec.free_unit = None;
+        if let Some(techno) = rules.techno(&buildable.id) {
+            spec.slaves = slave_roster(rules, kinds, techno);
+        }
+    }
+    let unit_prerequisites = buildable
+        .prerequisite
+        .iter()
+        .enumerate()
+        .filter(|(_, token)| !proc_alternates.is_empty() && token.eq_ignore_ascii_case("PROC"))
+        .map(|(index, _)| (index, proc_alternates.to_vec()))
+        .collect();
+    yr_sim::ai::AiBuild {
+        factory: buildable.factory,
+        kind,
+        product,
+        cost: buildable.cost,
+        ticks: buildable.ticks,
+        prerequisites,
+        unit_prerequisites,
+    }
+}
+
+fn prerequisite_kinds(rules: &Rules, kinds: &[String], token: &str) -> Vec<u16> {
+    let group = rules
+        .globals
+        .prerequisite_groups
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(token))
+        .map(|(_, ids)| ids);
+    kinds
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| {
+            group.map_or_else(
+                || token.eq_ignore_ascii_case(id),
+                |ids| ids.iter().any(|group_id| group_id.eq_ignore_ascii_case(id)),
+            )
+        })
+        .map(|(index, _)| index as u16)
+        .collect()
+}
+
+/// Offer the attack team's members and the buildings that unlock them.
+/// Choices already on the controller stay put. New kind strings are not
+/// appended, so the setup fingerprint keeps its table.
+struct TeamSupply<'a> {
+    controller: &'a mut yr_sim::ai::SkirmishAi,
+    catalog: &'a [Buildable],
+    rules: &'a Rules,
+    kinds: &'a [String],
+    proc_alternates: &'a [u16],
+    seen: HashSet<String>,
+}
+
+impl TeamSupply<'_> {
+    /// Walk prerequisites before the build that needs them. Depth is a
+    /// fixed cap, not a size taken from a file.
+    fn offer(&mut self, id: &str, depth: u8) {
+        if depth > 8 || !self.seen.insert(id.to_ascii_uppercase()) {
+            return;
+        }
+        let Some(index) = self
+            .catalog
+            .iter()
+            .position(|buildable| buildable.id.eq_ignore_ascii_case(id))
+        else {
+            return;
+        };
+        let tokens = self.catalog[index].prerequisite.clone();
+        for token in &tokens {
+            if let Some(next) = first_catalog_id(self.rules, self.catalog, token) {
+                self.offer(&next, depth + 1);
+            }
+        }
+        let buildable = &self.catalog[index];
+        let Some(kind) = self.kinds.iter().position(|known| known == &buildable.id) else {
+            return;
+        };
+        let Ok(kind) = u16::try_from(kind) else {
+            return;
+        };
+        let mut staged = self.kinds.to_vec();
+        let before = staged.len();
+        let mut choice = ai_choice(
+            buildable,
+            kind,
+            self.rules,
+            &mut staged,
+            self.proc_alternates,
+        );
+        if staged.len() != before {
+            if let Product::Building(spec) = &mut choice.product {
+                spec.slaves = None;
+            }
+        }
+        self.controller.offer_build(choice);
+    }
+}
+
+fn supply_team_builds(
+    controller: &mut yr_sim::ai::SkirmishAi,
+    team: &yr_sim::ai::AttackTeam,
+    catalog: &[Buildable],
+    rules: &Rules,
+    kinds: &[String],
+) {
+    let proc_alternates = proc_alternate_kinds(rules, kinds);
+    let mut supply = TeamSupply {
+        controller,
+        catalog,
+        rules,
+        kinds,
+        proc_alternates: &proc_alternates,
+        seen: HashSet::new(),
+    };
+    for kind in team.member_kinds() {
+        let Some(id) = kinds.get(usize::from(kind)) else {
+            continue;
+        };
+        let id = id.clone();
+        supply.offer(&id, 0);
+    }
+}
+
+/// The first building in a prerequisite group that this catalog can build.
+/// A direct type id is used when the token is not a group.
+fn first_catalog_id(rules: &Rules, catalog: &[Buildable], token: &str) -> Option<String> {
+    let grouped = rules.prerequisite_group(token);
+    let candidates: Vec<&str> = match grouped {
+        Some(ids) => ids.iter().map(String::as_str).collect(),
+        None => vec![token],
+    };
+    candidates
+        .into_iter()
+        .find(|id| {
+            catalog
+                .iter()
+                .any(|buildable| buildable.id.eq_ignore_ascii_case(id))
+        })
+        .map(str::to_string)
 }
 
 fn install_computers(sim: &mut Sim, controllers: &[yr_sim::ai::SkirmishAi]) -> Result<(), String> {
@@ -2839,5 +2961,166 @@ TaskForce=TF
             .filter(|unit| unit.owner == ENEMY)
             .all(|unit| unit.attack.is_none()));
         println!("Defense list stopped at 32. Building D32 was not interned and was not attacked.");
+    }
+
+    fn slot(id: &str, factory: Factory, prerequisite: &[&str], product: Product) -> Buildable {
+        Buildable {
+            id: id.to_string(),
+            name: id.to_string(),
+            category: BuildCategory::Structures,
+            factory,
+            cost: 100,
+            ticks: 10,
+            cameo: None,
+            prerequisite: prerequisite
+                .iter()
+                .map(|token| (*token).to_string())
+                .collect(),
+            product,
+        }
+    }
+
+    fn plain_unit() -> Product {
+        Product::Unit(UnitSpec {
+            loco: Loco::Track,
+            speed: Fix::from_raw(128),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+            role: Role::Combat,
+        })
+    }
+
+    fn plain_building() -> Product {
+        Product::Building(BuildingSpec {
+            w: 2,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: 0,
+            role: Role::Combat,
+            adjacent: 2,
+            base_normal: true,
+            free_unit: None,
+            slaves: None,
+        })
+    }
+
+    #[test]
+    fn allied_bombard_session_offers_radar_lab_and_prism_tank_without_new_kinds() {
+        let parsed = rules(
+            "\
+[General]
+AISafeDistance=6
+AITriggerSuccessWeightDelta=20
+AITriggerFailureWeightDelta=-50
+AITriggerTrackRecordCoefficient=1
+PrerequisiteRadar=GAAIRC,AMRADR
+PrerequisitePower=GAPOWR
+PrerequisiteProc=GAREFN
+[VehicleTypes]
+0=SREF
+1=MTNK
+[BuildingTypes]
+0=GAWEAP
+1=GAPOWR
+2=GAREFN
+3=GAPILE
+4=GACNST
+5=AMRADR
+6=GATECH
+[GAWEAP]
+Prerequisite=PROC,GAPILE,GACNST
+Factory=UnitType
+[GAPOWR]
+Prerequisite=GACNST
+[GAREFN]
+Prerequisite=POWER,GACNST
+[GAPILE]
+Prerequisite=GACNST
+[GACNST]
+ConstructionYard=yes
+[AMRADR]
+Prerequisite=GAREFN,GACNST
+[GATECH]
+Prerequisite=GAWEAP,RADAR,GACNST
+[SREF]
+Prerequisite=GAWEAP,GATECH
+Strength=150
+[MTNK]
+Strength=300
+",
+        );
+        let ai = aimd(
+            "0=2,SREF",
+            "0=54,0",
+            "50.000000,10.000000,50.000000,1,0,1,0,<none>,0,0,0",
+        );
+        let mut kinds = [
+            "MTNK", "E1", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE", "GACNST", "AMRADR", "GATECH",
+            "SREF",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+        let before = kinds.clone();
+        let team = allied_bombard_team(&ai, &parsed, &mut kinds).expect("armed");
+        assert_eq!(kinds, before, "the kind table stays on the fingerprint");
+        let catalog = vec![
+            slot("MTNK", Factory::Vehicle, &["GAWEAP"], plain_unit()),
+            slot(
+                "GAWEAP",
+                Factory::Building,
+                &["PROC", "GAPILE", "GACNST"],
+                plain_building(),
+            ),
+            slot("GAPOWR", Factory::Building, &["GACNST"], plain_building()),
+            slot(
+                "GAREFN",
+                Factory::Building,
+                &["POWER", "GACNST"],
+                plain_building(),
+            ),
+            slot("GAPILE", Factory::Building, &["GACNST"], plain_building()),
+            slot(
+                "AMRADR",
+                Factory::Building,
+                &["GAREFN", "GACNST"],
+                plain_building(),
+            ),
+            slot(
+                "GATECH",
+                Factory::Building,
+                &["GAWEAP", "RADAR", "GACNST"],
+                plain_building(),
+            ),
+            slot(
+                "SREF",
+                Factory::Vehicle,
+                &["GAWEAP", "GATECH"],
+                plain_unit(),
+            ),
+        ];
+        let mut controller = yr_sim::ai::SkirmishAi::new(ENEMY, PLAYER, Vec::new());
+        for id in ["MTNK", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE"] {
+            let buildable = catalog.iter().find(|slot| slot.id == id).unwrap();
+            let kind = kinds.iter().position(|known| known == id).unwrap() as u16;
+            controller.offer_build(ai_choice(buildable, kind, &parsed, &mut kinds, &[]));
+        }
+        assert_eq!(kinds, before);
+        supply_team_builds(&mut controller, &team, &catalog, &parsed, &kinds);
+        assert_eq!(kinds, before);
+        let names: Vec<_> = controller
+            .offered()
+            .map(|(_, kind)| kinds[usize::from(kind)].clone())
+            .collect();
+        assert_eq!(
+            names,
+            ["MTNK", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE", "AMRADR", "GATECH", "SREF"]
+        );
+        println!(
+            "Allied Bombard offered AMRADR, GATECH and SREF after the generic list. The kind table stayed at {} entries.",
+            kinds.len()
+        );
     }
 }

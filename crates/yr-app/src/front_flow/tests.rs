@@ -278,8 +278,8 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     .unwrap();
     let legacy_hash = old.sim.state_hash();
     assert_eq!(
-        legacy_hash, 0x00c9e6eb10539c98,
-        "fresh legacy-profile EB1 includes corrected map state, exploration and Allied Bombard"
+        legacy_hash, 0x8de545ffd9aebcea,
+        "fresh legacy-profile EB1 includes corrected map state, exploration, Allied Bombard and its prism-tank build offers"
     );
     let path = temp.join("Legacy.oyrsave");
     yr_app::snapshot::save(&old, &path).unwrap();
