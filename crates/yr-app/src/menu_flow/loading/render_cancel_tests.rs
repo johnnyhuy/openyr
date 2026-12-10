@@ -315,6 +315,72 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
 }
 
 #[test]
+fn saved_match_lookup_reuses_catalog_during_reconstruction() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let map_path = fixture.0.join(map);
+    let moved_map = map_path.with_extension("moved");
+    let checkpoint = fixture.0.join("catalog.oyrsave");
+    let original = yr_app::session::load(directory, map, 42).unwrap();
+    let bytes = yr_app::snapshot::encode(&original).unwrap();
+    std::fs::write(&checkpoint, &bytes).unwrap();
+
+    let explicit = yr_app::snapshot::load(directory, map, &checkpoint).unwrap();
+    assert_eq!(yr_app::snapshot::encode(&explicit).unwrap(), bytes);
+    let (restored, resolved) = yr_app::snapshot::load_from_menu_with_metadata(
+        directory,
+        "unused-fallback.map",
+        &checkpoint,
+        |saved_map, config| {
+            assert_eq!(saved_map, map);
+            assert_eq!(config, &original.match_config);
+            std::fs::rename(&map_path, &moved_map).unwrap();
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(resolved, map);
+    assert_eq!(restored.sim.state_hash(), original.sim.state_hash());
+    assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), bytes);
+    assert_eq!(std::fs::read(&checkpoint).unwrap(), bytes);
+
+    let Err(error) =
+        yr_app::snapshot::load_from_menu_with_metadata(directory, map, &checkpoint, |_, _| {
+            panic!("missing maps must be rejected before reporting metadata")
+        })
+    else {
+        panic!("a new load must report the missing map");
+    };
+    assert_eq!(
+        error,
+        "saved map FIXTURE.MAP is missing from the selected game data"
+    );
+    println!("Saved-map metadata survived a rename. Reconstruction and explicit loading preserved the exact save bytes, and a new lookup reported the missing map.");
+
+    let fallback = moved_map.to_str().unwrap();
+    let legacy = yr_app::session::load_with_options(
+        directory,
+        fallback,
+        42,
+        yr_app::session::StartOptions {
+            shared_forces: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let legacy_bytes = yr_app::snapshot::encode(&legacy).unwrap();
+    assert_eq!(&legacy_bytes[8..12], &1u32.to_le_bytes());
+    let legacy_path = fixture.0.join("legacy.oyrsave");
+    std::fs::write(&legacy_path, &legacy_bytes).unwrap();
+    let (restored, resolved) =
+        yr_app::snapshot::load_from_menu(directory, fallback, &legacy_path).unwrap();
+    assert_eq!(resolved, fallback);
+    assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), legacy_bytes);
+    println!("A version 1 save used the fallback map and retained its exact bytes.");
+}
+
+#[test]
 fn saved_match_load_passes_cancellation_into_snapshot_decoding() {
     let fixture = install();
     let map = "FIXTURE.MAP";
@@ -1252,10 +1318,11 @@ fn menu_worker_cancels_an_addon_patch_and_retries() {
     let save_path = fixture.0.join("addon-patch.oyrsave");
     std::fs::write(&save_path, &save).unwrap();
 
+    let saved_read_checks = 3 + save.len() / (64 * 1024);
     for (stage, saved, stop_at) in [
         (LoadStage::Preview, false, 3),
         (LoadStage::Session, false, 2),
-        (LoadStage::Session, true, 2),
+        (LoadStage::Session, true, saved_read_checks + 2),
     ] {
         let battle = stage == LoadStage::Session;
         let request = || LoadRequest {
@@ -1278,18 +1345,18 @@ fn menu_worker_cancels_an_addon_patch_and_retries() {
             },
         };
         let (tx, rx) = mpsc::channel();
-        let reports = Cell::new(0);
+        let started = Cell::new(false);
         let calls = Cell::new(0);
         let stop = || {
             for progress in rx.try_iter() {
                 assert!(matches!(progress, LoadProgress::Status(status) if status.stage == stage));
-                reports.set(reports.get() + 1);
+                assert!(!started.replace(true), "cancel before map metadata");
             }
-            if reports.get() == 1 + usize::from(saved) {
+            if started.get() {
                 calls.set(calls.get() + 1);
             }
-            // Preview checks its entry first. Each load then checks before the
-            // pack and after the first batch of INI lines.
+            // Preview checks its entry first, and saved loads read the
+            // checkpoint before checking the add-on patch during map lookup.
             calls.get() >= stop_at
         };
         assert_eq!(

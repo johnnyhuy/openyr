@@ -699,11 +699,22 @@ pub fn load_with_config_and_cancel(
     config: MatchConfig,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
-    load_with_setup_hash(gamedir, map_name, seed, options, config, None, cancelled)
+    load_with_setup_hash(
+        || {
+            AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
+                .map_err(|e| e.to_string())
+        },
+        map_name,
+        seed,
+        options,
+        config,
+        None,
+        cancelled,
+    )
 }
 
 pub(crate) fn load_with_setup_hash(
-    gamedir: &str,
+    open_assets: impl FnOnce() -> Result<AssetFs, String>,
     map_name: &str,
     seed: u64,
     options: StartOptions,
@@ -716,8 +727,7 @@ pub(crate) fn load_with_setup_hash(
     if !options.shared_forces && config != MatchConfig::default() {
         return Err("Legacy starting forces cannot use participant overrides".into());
     }
-    let mut fs = AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
-        .map_err(|e| e.to_string())?;
+    let mut fs = open_assets()?;
     let raw = fs.read_map_with_cancel(map_name, cancelled)?;
     let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
         .map_err(|e| e.to_string())?;

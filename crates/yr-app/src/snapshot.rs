@@ -4,6 +4,7 @@ use crate::match_config::MatchConfig;
 use crate::session::{Outcome, Session, StartOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use yr_assets::AssetFs;
 
 mod storage;
 
@@ -285,7 +286,13 @@ fn read(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
 
 pub fn load(gamedir: &str, map_name: &str, path: &Path) -> Result<Session, String> {
     let bytes = read(path, &|| false)?;
-    load_bytes(gamedir, map_name, path, &bytes, None)
+    load_bytes(
+        || AssetFs::open(Path::new(gamedir)).map_err(|error| error.to_string()),
+        map_name,
+        path,
+        &bytes,
+        None,
+    )
 }
 
 /// Menu loads follow a saved install-relative map; legacy saves use the
@@ -319,22 +326,33 @@ pub fn load_from_menu_with_cancel(
     let bytes = read(path, cancelled)?;
     let h = header(&bytes)?;
     let map_name = h.map.unwrap_or(fallback_map).to_owned();
-    if h.map.is_some() {
-        let fs = yr_assets::AssetFs::open_with_cancel(Path::new(gamedir), cancelled)
-            .map_err(|e| e.to_string())?;
+    let open_assets = || {
+        AssetFs::open_with_cancel(Path::new(gamedir), cancelled).map_err(|error| error.to_string())
+    };
+    let assets = if h.map.is_some() {
+        let fs = open_assets()?;
         if fs.read(&map_name).is_none() {
             return Err(format!(
                 "saved map {map_name} is missing from the selected game data"
             ));
         }
-    }
+        Some(fs)
+    } else {
+        None
+    };
     metadata(&map_name, &h.config)?;
-    let session = load_bytes(gamedir, &map_name, path, &bytes, Some(cancelled))?;
+    let session = load_bytes(
+        || assets.map_or_else(open_assets, Ok),
+        &map_name,
+        path,
+        &bytes,
+        Some(cancelled),
+    )?;
     Ok((session, map_name))
 }
 
 fn load_bytes(
-    gamedir: &str,
+    open_assets: impl FnOnce() -> Result<AssetFs, String>,
     map_name: &str,
     path: &Path,
     bytes: &[u8],
@@ -342,7 +360,7 @@ fn load_bytes(
 ) -> Result<Session, String> {
     let h = header(bytes)?;
     let mut session = crate::session::load_with_setup_hash(
-        gamedir,
+        open_assets,
         map_name,
         h.seed,
         h.options,
