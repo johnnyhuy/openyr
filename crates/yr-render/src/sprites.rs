@@ -333,18 +333,23 @@ impl SpriteBank {
         map_name: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<SpriteBank, String> {
-        check_render_cancel(cancelled)?;
-        let mut vfs = AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
-            .map_err(|e| e.to_string())?;
-        check_render_cancel(cancelled)?;
-        let raw = vfs.read_map_with_cancel(map_name, cancelled)?;
-        let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
-            .map_err(|e| e.to_string())?;
+        let (vfs, map) = crate::load_map_with_cancel(gamedir, map_name, cancelled)?;
+        Self::from_parsed_map_with_cancel(vfs, &map, cancelled)
+    }
+
+    /// Prepare live art using an already loaded map and asset catalog.
+    pub fn from_parsed_map_with_cancel(
+        mut vfs: AssetFs,
+        map: &MapFile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<SpriteBank, String> {
         check_render_cancel(cancelled)?;
         let theater = Theater::from_map_name(&map.theater)
             .ok_or_else(|| format!("unknown theater {}", map.theater))?;
-        vfs.set_theater_with_cancel(theater, cancelled)
-            .map_err(|error| error.to_string())?;
+        if vfs.theater() != Some(theater) {
+            vfs.set_theater_with_cancel(theater, cancelled)
+                .map_err(|error| error.to_string())?;
+        }
         let pal = vfs
             .read(theater.palette())
             .and_then(Palette::parse)
@@ -375,7 +380,7 @@ impl SpriteBank {
             }
         }
         let infantry = load_infantry_sequences(&vfs, &rules, &art_ini, cancelled)?;
-        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, &map, cancelled)?;
+        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, map, cancelled)?;
         check_render_cancel(cancelled)?;
         Ok(SpriteBank {
             vfs,

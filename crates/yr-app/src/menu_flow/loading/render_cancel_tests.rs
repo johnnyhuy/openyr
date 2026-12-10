@@ -486,7 +486,6 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
         if artwork.get() {
             checks.set(checks.get() + 1);
         }
-        // One check now occurs during map decoding, before loading object art.
         checks.get() >= 6
     };
     let result = request().prepare(&tx, &stop);
@@ -517,6 +516,91 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
         yr_app::snapshot::encode(&expected).unwrap()
     );
     println!("Artwork cancelled during sprite-bank preparation. Retry returned a complete bank and identical match bytes.");
+}
+
+#[test]
+fn match_artwork_reuses_the_background_map_after_its_external_file_disappears() {
+    let fixture = install();
+    std::fs::write(fixture.0.join("ARTMD.INI"), "[GACNST]\nFoundation=1x1\n").unwrap();
+    // A 1x1 body and its shadow, with a 24-byte header per frame.
+    let mut yard = Vec::new();
+    for value in [0u16, 1, 1, 2] {
+        yard.extend(value.to_le_bytes());
+    }
+    for offset in [56u32, 57] {
+        for value in [0u16, 0, 1, 1] {
+            yard.extend(value.to_le_bytes());
+        }
+        yard.extend(1u32.to_le_bytes());
+        yard.extend([0; 8]);
+        yard.extend(offset.to_le_bytes());
+    }
+    yard.extend([1, 0]);
+    std::fs::write(fixture.0.join("GACNST.SHP"), yard).unwrap();
+    let external = Scratch::new();
+    let path = external.0.join("external.map");
+    let terrain = std::fs::read_to_string(fixture.0.join("FIXTURE.MAP")).unwrap();
+    std::fs::write(
+        &path,
+        format!("{terrain}\n[Colors]\nFixtureBlue=160,255,200\n[FixtureHouse]\nColor=FixtureBlue\n[Structures]\n0=FixtureHouse,GACNST,256,9,9,0\n"),
+    )
+    .unwrap();
+    let request = || LoadRequest {
+        kind: LoadKind::Match(None),
+        directory: fixture.0.to_str().unwrap().into(),
+        map: path.to_str().unwrap().into(),
+        scale: 2,
+        seed: 42,
+        options: yr_app::session::StartOptions {
+            units: Some(0),
+            ..Default::default()
+        },
+        config: Default::default(),
+        back: Page::Skirmish,
+        status: LoadStatus {
+            battle: true,
+            reuse_front_preview: true,
+            ..Default::default()
+        },
+    };
+    let summarize = |prepared| {
+        let Prepared::Match {
+            map,
+            session,
+            sprites: Some(sprites),
+            ..
+        } = prepared
+        else {
+            panic!("expected a complete match and sprite bank");
+        };
+        let color = sprites
+            .borrow()
+            .map_structure_color("GACNST", (9, 9))
+            .expect("map construction yard uses live artwork");
+        (
+            map.width,
+            map.height,
+            map.rgba,
+            color,
+            yr_app::snapshot::encode(&session).unwrap(),
+        )
+    };
+    let (tx, _rx) = mpsc::channel();
+    let baseline = summarize(request().prepare(&tx, &|| false).unwrap());
+    let (tx, rx) = mpsc::channel();
+    let remove_after_background = || {
+        for progress in rx.try_iter() {
+            if matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Artwork)
+            {
+                std::fs::rename(&path, path.with_extension("moved")).unwrap();
+            }
+        }
+        false
+    };
+    let result = summarize(request().prepare(&tx, &remove_after_background).unwrap());
+    assert!(!path.exists());
+    assert_eq!(result, baseline);
+    println!("Removing the external map at Artwork kept the background pixels, live yard color and save bytes identical.");
 }
 
 #[test]

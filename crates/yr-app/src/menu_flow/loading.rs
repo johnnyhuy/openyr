@@ -249,17 +249,20 @@ impl LoadRequest {
                     }
                     report(LoadStage::Terrain, &map_name, &session.match_config)?;
                 }
-                let map = yr_render::render_map_with_cancel(
-                    &self.directory,
+                let (mut assets, source_map) =
+                    yr_render::load_map_with_cancel(&self.directory, &map_name, cancelled)?;
+                let map = yr_render::render_parsed_map_with_cancel(
+                    &mut assets,
+                    &source_map,
                     &map_name,
                     self.scale,
                     yr_render::MapLayers::MatchBackground,
                     cancelled,
                 )?;
                 report(LoadStage::Artwork, &map_name, &session.match_config)?;
-                let bank = yr_render::sprites::SpriteBank::open_with_cancel(
-                    &self.directory,
-                    &map_name,
+                let bank = yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(
+                    assets,
+                    &source_map,
                     cancelled,
                 );
                 if cancelled() {
