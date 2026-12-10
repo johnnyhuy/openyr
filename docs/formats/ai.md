@@ -83,8 +83,14 @@ ModEnc's script-action list names the four actions this team uses:
   arms this weight with the script. Inverted bounds leave the script
   armed and the weight unset. A missing delta or coefficient does the
   same. Team members stay out of the generic scout and attack wave.
-  The war factory still queues its first allowed vehicle, so a stock
-  match does not build the prism tanks on its own.
+  While the team still needs members, the factory that builds them
+  queues that kind and does not spend the queue on the first generic
+  vehicle. The session offers those members, and the catalog buildings
+  that unlock them, after the setup fingerprint. For Allied Bombard
+  that is the country's radar, the battle lab, and `SREF`. A missing
+  prerequisite holds the war factory. Once two prism tanks are in the
+  field the generic vehicle is queued again. A team that has already
+  formed its maximum does not ask for replacements.
 
 Any other action number holds the team on that line. A destroyed team
 does not reform once `max` teams have been formed. Team members stay out
@@ -96,8 +102,10 @@ cargo test -p yr-sim allied_bombard_regroups_then_attacks_the_defense_before_the
 cargo test -p yr-sim gather_ring_uses_retail_ai_safe_distance -- --nocapture
 cargo test -p yr-sim action_49_adjusts_the_weight_when_the_script_finishes -- --nocapture
 cargo test -p yr-sim a_destroyed_team_that_missed_action_49_loses_weight -- --nocapture
+cargo test -p yr-sim war_factory_queues_the_attack_team_before_the_generic_vehicle -- --nocapture
 cargo test -p yr-app --lib allied_bombard_session -- --nocapture
 cargo test -p yr-app --test retail eb1_arms_allied_bombard_and_regroups_prism_tanks -- --nocapture
+cargo test -p yr-app --test retail eb1_builds_allied_bombard_prism_tanks -- --nocapture
 ```
 
 ```sh

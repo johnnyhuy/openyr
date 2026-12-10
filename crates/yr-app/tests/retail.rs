@@ -513,6 +513,114 @@ fn eb1_arms_allied_bombard_and_regroups_prism_tanks() {
     );
 }
 
+/// A stock EB1 opponent builds the Allied Bombard prism tanks. The war
+/// factory does not spend its first queue on the generic vehicle, and the
+/// radar and battle lab are offered so the retail prerequisites can be met.
+#[test]
+fn eb1_builds_allied_bombard_prism_tanks() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let mut fs = AssetFs::open(&dir).expect("install opens");
+    let map =
+        MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).expect("EB1 parses");
+    let mut rules_ini = IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
+    rules_ini.merge_from(&map.ini);
+    let art_ini = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
+    let rules = Rules::load(&rules_ini, &art_ini);
+    let overlay_types = yr_render::type_list(&rules_ini, "OverlayTypes");
+    let mut session = setup(&mut fs, &map, &rules, &overlay_types, 11).expect("session sets up");
+    let kind = |id: &str| {
+        session
+            .kinds
+            .iter()
+            .position(|known| known == id)
+            .unwrap_or(usize::MAX)
+    };
+    let sref = kind("SREF");
+    let radar = kind("AMRADR");
+    let lab = kind("GATECH");
+    let grizzly = kind("MTNK");
+    assert!(sref < usize::MAX && radar < usize::MAX && lab < usize::MAX);
+    let offers: Vec<_> = session
+        .sim
+        .ai()
+        .expect("computer")
+        .offered()
+        .map(|(factory, id)| (factory, usize::from(id)))
+        .collect();
+    assert!(offers.contains(&(yr_sim::Factory::Vehicle, sref)));
+    assert!(offers.contains(&(yr_sim::Factory::Building, radar)));
+    assert!(offers.contains(&(yr_sim::Factory::Building, lab)));
+    let enemy = yr_sim::OWNER_ENEMY;
+    while session.sim.tick() < 60 {
+        session.step(&[]);
+    }
+    assert!(
+        session
+            .sim
+            .production_of(enemy)
+            .iter()
+            .all(|order| order.factory != yr_sim::Factory::Vehicle
+                || usize::from(order.kind) != grizzly),
+        "the first war-factory queue is not the generic Grizzly"
+    );
+    let mut queued_at = None;
+    let mut built_at = None;
+    while session.sim.tick() < 12_000 && built_at.is_none() {
+        session.step(&[]);
+        if queued_at.is_none()
+            && session.sim.production_of(enemy).iter().any(|order| {
+                order.factory == yr_sim::Factory::Vehicle && usize::from(order.kind) == sref
+            })
+        {
+            queued_at = Some(session.sim.tick());
+        }
+        let ready = session
+            .sim
+            .units()
+            .iter()
+            .filter(|unit| unit.owner == enemy && usize::from(unit.kind) == sref && unit.hp > 0)
+            .count();
+        if ready >= 2 {
+            built_at = Some(session.sim.tick());
+        }
+    }
+    let queued_at = queued_at.expect("the war factory queued a prism tank");
+    let built_at = built_at.expect("two prism tanks rolled out");
+    let mut joined_at = None;
+    while session.sim.tick() < built_at.saturating_add(60) {
+        session.step(&[]);
+        let armed = session.sim.ai().unwrap().attack_team().unwrap();
+        if armed.member_ids().len() == 2 {
+            joined_at = Some(session.sim.tick());
+            break;
+        }
+    }
+    let joined_at = joined_at.expect("both prism tanks joined Allied Bombard");
+    let armed = session.sim.ai().unwrap().attack_team().unwrap();
+    assert!(armed.member_ids().iter().all(|id| {
+        session
+            .sim
+            .units()
+            .iter()
+            .find(|unit| unit.id == *id)
+            .is_some_and(|unit| usize::from(unit.kind) == sref && unit.target.is_some())
+    }));
+    let saved = session.sim.save_bytes().unwrap();
+    assert_eq!(
+        yr_sim::Sim::from_save_bytes(&saved)
+            .unwrap()
+            .save_bytes()
+            .unwrap(),
+        saved
+    );
+    println!(
+        "EB1 queued SREF at tick {queued_at}, fielded both prism tanks at tick {built_at}, and the team regrouped at tick {joined_at}."
+    );
+}
+
 /// Production sidebar data on EB1: every allied slot resolves with a
 /// retail cost and decoded cameo, the player base hosts a war factory
 /// and barracks, and queued builds roll out of them on schedule.

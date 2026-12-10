@@ -28,9 +28,11 @@ It does not receive free harvesters when rebuilding a refinery. Original AI
 harvesting, scouting under fog, tech progression and team scripts remain M6
 fidelity work.
 
-One vehicle and one infantry order can run concurrently. The controller stops
-queuing combat units when live units plus pending unit orders reach 12. It
-sends one infantry scout after tick 450. Starting at tick 1350, it sends up to
+One vehicle and one infantry order can run concurrently. While an armed
+attack team still needs a member, the factory that builds that kind queues
+it ahead of the generic choice, including after the combat cap is full.
+The controller stops queuing other combat units when live units plus pending
+unit orders reach 12. It sends one infantry scout after tick 450. Starting at tick 1350, it sends up to
 six waiting combat units when at least four are available, then waits 900
 ticks before the next group. Idle attackers choose the nearest opponent entity,
 with entity id breaking distance ties, and engage enemies along their route.

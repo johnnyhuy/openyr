@@ -2039,9 +2039,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       and weight after the setup fingerprint. Earlier saves still match.
       New matches store the team. `BaseNormal=no` buildings that are not
       walls are the action 7 quarries, capped at 32. Prism tanks join
-      the team when they exist and stay out of the generic wave. The
-      war factory still queues its first allowed vehicle
+      the team when they exist and stay out of the generic wave
       (`docs/formats/ai.md`).
+- [x] Queue Allied Bombard prism tanks from the live war factory
+      (#688). While the team is short, that factory queues `SREF`
+      instead of the first generic vehicle. The country's radar and
+      the battle lab are offered after the setup fingerprint so the
+      retail prerequisites can be met. Two fielded tanks release the
+      factory. Earlier saves still match (`docs/formats/ai.md`).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and

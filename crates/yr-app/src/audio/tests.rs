@@ -803,6 +803,7 @@ fn retail_factory_rollout_plays_the_configured_creation_sound() {
             "[AudioVisual]\nCreateInfantrySound=KirovCreated\nCreateUnitSound=DemoTruckCreated\n",
             "[E1]\nCost=20\n",
             "[MTNK]\nCost=20\nCreateSound=\n",
+            "[SREF]\nCost=20\nCreateSound=\nPrerequisite=GAWEAP\n",
         )
         .as_bytes(),
     );
@@ -827,7 +828,8 @@ fn retail_factory_rollout_plays_the_configured_creation_sound() {
         snapshot::save(&session, &dir.0.join("queued.oyrsave")).unwrap();
     }
 
-    // Stop after both enemy factories roll out their first unit.
+    // Stop after the player infantry and both enemy factories roll out.
+    // Allied Bombard spends the war factory on SREF, which is silent here.
     let mut rollouts = BTreeMap::new();
     while rollouts.len() < 3 {
         session.step(&[]);
@@ -853,7 +855,7 @@ fn retail_factory_rollout_plays_the_configured_creation_sound() {
     audio.finish().unwrap();
     let local = rollouts[&(OWNER_PLAYER, "GGI".into())];
     let enemy = rollouts[&(yr_sim::OWNER_ENEMY, "E1".into())];
-    assert!(rollouts.contains_key(&(yr_sim::OWNER_ENEMY, "MTNK".into())));
+    assert!(rollouts.contains_key(&(yr_sim::OWNER_ENEMY, "SREF".into())));
     let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
     let creation: Vec<_> = log
         .lines()
