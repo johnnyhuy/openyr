@@ -34,9 +34,14 @@ task force `0A6E441C-G` is two `SREF`. Its script `0607B8FC-G` is
 names that team. The fourth stored column is `GATECH`.
 
 `yr_sim::ai::AttackTeam` can run that script when a controller is armed
-with it. The default skirmish opponent is not armed, so its waves and
-save bytes do not change. Member counts above 20, more than five slots,
-or a script longer than 32 lines are rejected rather than allocated.
+with it. `SkirmishAi::new` leaves the team unset. A skirmish session arms
+this team after the setup fingerprint when the file, member kinds, script
+and gather distance all resolve. Earlier saves keep that fingerprint, so
+an unarmed payload still loads. A new match stores the armed team.
+Member counts above 20, more than five slots, or a script longer than 32
+lines are rejected rather than allocated. The session also rejects those
+shapes and leaves the opponent unarmed. Kinds used only by the team are
+appended after the fingerprint, same as deployment vehicles.
 
 ModEnc's script-action list names the four actions this team uses:
 
@@ -52,9 +57,11 @@ ModEnc's script-action list names the four actions this team uses:
   when every member is within the seated distance.
 - 0 attacks one quarry. Argument 7 is limited to the building kinds the
   caller marked as base defenses, 2 is any enemy building, 1 is any
-  enemy unit or building, and 0 cancels the attack. Other arguments hold
-  the team on that line. The nearest quarry wins, and the lowest id
-  breaks a tie. The line completes when none remain.
+  enemy unit or building, and 0 cancels the attack. The live session
+  marks buildings with `BaseNormal=no` that are not walls, in rules
+  order, and keeps the first 32. Walls stay out of that list. Other
+  arguments hold the team on that line. The nearest quarry wins, and
+  the lowest id breaks a tie. The line completes when none remain.
 - 49 with argument 0 records success and continues. Any other argument
   holds the team on that line. The mark is scored when that life
   dissolves, which is when the script finishes or every member is gone.
@@ -72,8 +79,12 @@ ModEnc's script-action list names the four actions this team uses:
   dissolutions` is truncated to six decimal places. On success the
   historical term is `max(0, successes * (ratio - 0.5))`. On failure it
   is `min(0, successes * ((ratio - 0.5) * coefficient))`. That term is
-  added to the current weight with the matching delta. The live opponent
-  does not arm the team, so its waves and save bytes stay unchanged.
+  added to the current weight with the matching delta. The live session
+  arms this weight with the script. Inverted bounds leave the script
+  armed and the weight unset. A missing delta or coefficient does the
+  same. Team members stay out of the generic scout and attack wave.
+  The war factory still queues its first allowed vehicle, so a stock
+  match does not build the prism tanks on its own.
 
 Any other action number holds the team on that line. A destroyed team
 does not reform once `max` teams have been formed. Team members stay out
@@ -85,6 +96,8 @@ cargo test -p yr-sim allied_bombard_regroups_then_attacks_the_defense_before_the
 cargo test -p yr-sim gather_ring_uses_retail_ai_safe_distance -- --nocapture
 cargo test -p yr-sim action_49_adjusts_the_weight_when_the_script_finishes -- --nocapture
 cargo test -p yr-sim a_destroyed_team_that_missed_action_49_loses_weight -- --nocapture
+cargo test -p yr-app --lib allied_bombard_session -- --nocapture
+cargo test -p yr-app --test retail eb1_arms_allied_bombard_and_regroups_prism_tanks -- --nocapture
 ```
 
 ```sh

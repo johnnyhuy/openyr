@@ -405,6 +405,114 @@ fn eb1_ai_builds_scouts_attacks_and_resolves() {
     );
 }
 
+/// The live EB1 opponent carries Allied Bombard. Two spawned prism tanks
+/// regroup beside the computer yard and round-trip through the save.
+#[test]
+fn eb1_arms_allied_bombard_and_regroups_prism_tanks() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let mut fs = AssetFs::open(&dir).expect("install opens");
+    let map =
+        MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).expect("EB1 parses");
+    let mut rules_ini = IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
+    rules_ini.merge_from(&map.ini);
+    let art_ini = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
+    let rules = Rules::load(&rules_ini, &art_ini);
+    let overlay_types = yr_render::type_list(&rules_ini, "OverlayTypes");
+    let mut session = setup(&mut fs, &map, &rules, &overlay_types, 11).expect("session sets up");
+    let armed = session
+        .sim
+        .ai()
+        .and_then(|ai| ai.attack_team())
+        .expect("retail AIMD arms Allied Bombard");
+    assert!(armed.member_ids().is_empty(), "no prism tanks at setup");
+    assert_eq!(
+        armed.trigger_weight(),
+        Some((yr_rules::Decimal::from_int(50), 0, 0))
+    );
+    assert_eq!(session.sim.ai().unwrap().groups_sent(), 0);
+    let sref = session
+        .kinds
+        .iter()
+        .position(|id| id == "SREF")
+        .expect("SREF is in the kind table") as u16;
+    let yard = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|building| {
+            building.owner == yr_sim::OWNER_ENEMY && building.role == yr_sim::Role::ConstructionYard
+        })
+        .expect("computer yard");
+    let first = session.sim.next_id_peek();
+    let second = first + 1;
+    session.step(&[
+        Command::Spawn {
+            kind: sref,
+            x: yr_sim::Fix::from_int(i32::from(yard.cell.0) + 6) + yr_sim::Fix::from_raw(128),
+            y: yr_sim::Fix::from_int(i32::from(yard.cell.1)) + yr_sim::Fix::from_raw(128),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: yr_sim::Fix::from_int(1),
+            hp: 150,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: first,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+        Command::Spawn {
+            kind: sref,
+            x: yr_sim::Fix::from_int(i32::from(yard.cell.0) + 7) + yr_sim::Fix::from_raw(128),
+            y: yr_sim::Fix::from_int(i32::from(yard.cell.1)) + yr_sim::Fix::from_raw(128),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: yr_sim::Fix::from_int(1),
+            hp: 150,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: second,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+    ]);
+    while session.sim.tick() <= 30 {
+        session.step(&[]);
+    }
+    let armed = session.sim.ai().unwrap().attack_team().unwrap();
+    assert_eq!(armed.member_ids(), &[first, second]);
+    assert_eq!(
+        armed.trigger_weight(),
+        Some((yr_rules::Decimal::from_int(50), 0, 0))
+    );
+    assert_eq!(session.sim.ai().unwrap().groups_sent(), 0);
+    for id in [first, second] {
+        let unit = session
+            .sim
+            .units()
+            .iter()
+            .find(|unit| unit.id == id)
+            .unwrap();
+        assert_eq!(session.kinds[usize::from(unit.kind)], "SREF");
+        assert!(unit.target.is_some(), "regroup posts the prism tank");
+    }
+    let saved = session.sim.save_bytes().unwrap();
+    let restored = yr_sim::Sim::from_save_bytes(&saved).unwrap();
+    assert_eq!(restored.save_bytes().unwrap(), saved);
+    assert_eq!(
+        restored.ai().unwrap().attack_team().unwrap().member_ids(),
+        &[first, second]
+    );
+    println!(
+        "EB1 armed Allied Bombard at weight 50. Prism tanks {} and {} regrouped by tick {} and the save round-tripped.",
+        first,
+        second,
+        session.sim.tick()
+    );
+}
+
 /// Production sidebar data on EB1: every allied slot resolves with a
 /// retail cost and decoded cameo, the player base hosts a war factory
 /// and barracks, and queued builds roll out of them on schedule.

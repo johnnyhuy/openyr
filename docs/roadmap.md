@@ -1999,21 +1999,28 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Issue the Allied Bombard script in the sim (#688). Two matching
       units form one team, regroup beside the friendly yard, gather short
       of the enemy base, attack base defenses before other structures, and
-      record success. The live skirmish opponent does not arm the team, so
-      its waves and save bytes stay unchanged (`docs/formats/ai.md`).
+      record success. That slice left the session unarmed
+      (`docs/formats/ai.md`).
 - [x] Read retail `AISafeDistance` for that gather ring (#688).
       `[General]` stores the integer when it parses. Action 53 seats on
       that ring when the value is from 1 to 64 cells. A missing key, a
       non-integer and a value outside that range do not become a search
-      size. Retail rules use 20, and a map `[General]` override wins.
-      The live opponent still does not arm the team
-      (`docs/formats/ai.md`).
+      size.       Retail rules use 20, and a map `[General]` override wins.
+      That slice left the session unarmed (`docs/formats/ai.md`).
 - [x] Adjust the Allied Bombard trigger weight when the team dissolves
       (#688). Retail success delta is 20, failure delta is -50, and the
       track-record coefficient is 1. The trigger starts at 50, between
       10 and 50. Action 49,0 marks that life a success. Dissolving adds
-      the historical term and the matching delta, then clamps. The live
-      opponent still does not arm the team (`docs/formats/ai.md`).
+      the historical term and the matching delta, then clamps
+      (`docs/formats/ai.md`).
+- [x] Arm Allied Bombard on the live skirmish opponent (#688). The
+      session installs the retail task force, script, gather distance
+      and weight after the setup fingerprint. Earlier saves still match.
+      New matches store the team. `BaseNormal=no` buildings that are not
+      walls are the action 7 quarries, capped at 32. Prism tanks join
+      the team when they exist and stay out of the generic wave. The
+      war factory still queues its first allowed vehicle
+      (`docs/formats/ai.md`).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and

@@ -1161,20 +1161,16 @@ fn setup_profile(
     {
         return Err("Free-for-all requires room for a construction yard at each start".into());
     }
-    let mut controllers = computers
+    let mut controllers: Vec<_> = computers
         .into_iter()
         .filter(|(_, _, start, _)| start.is_some())
         .map(|(owner, side, _, catalog)| {
             sim.set_credits_of(owner, rules.skirmish.money.unwrap_or(10_000));
             computer_controller(owner, side, &catalog, rules, &mut kinds)
-        });
-    let first = controllers.next();
-    let second = controllers.next();
-    let had_enemy = first.is_some();
-    match (first, second) {
-        (Some(first), Some(second)) => sim.set_free_for_all_ai([first, second])?,
-        (first, _) => sim.set_ai(first),
-    }
+        })
+        .collect();
+    install_computers(&mut sim, &controllers)?;
+    let had_enemy = !controllers.is_empty();
     let setup_hash = setup_fingerprint(
         &sim,
         &buildables,
@@ -1184,6 +1180,20 @@ fn setup_profile(
     // A match without a starting yard or refinery may need extra kinds. Append
     // them after hashing the initial setup so existing saves keep their keys.
     let deployments = Deployment::load_all(rules, &mut kinds, player_side);
+    // Arm after the fingerprint. Earlier saves still match this setup, and an
+    // unarmed payload keeps loading. New matches store the team in the sim.
+    if let Some(ini) = fs.read_ini_with_cancel("AIMD.INI", cancelled)? {
+        if cancelled() {
+            return Err("Loading cancelled".into());
+        }
+        let ai = yr_rules::AiData::load(&ini);
+        if let Some(team) = allied_bombard_team(&ai, rules, &mut kinds) {
+            for controller in &mut controllers {
+                controller.set_attack_team(team.clone());
+            }
+            install_computers(&mut sim, &controllers)?;
+        }
+    }
     let sight: Vec<_> = kinds
         .iter()
         .map(|id| rules.techno(id).and_then(|ty| ty.sight))
@@ -1329,6 +1339,147 @@ fn computer_controller(
         });
     }
     yr_sim::ai::SkirmishAi::new(owner, PLAYER, choices)
+}
+
+fn install_computers(sim: &mut Sim, controllers: &[yr_sim::ai::SkirmishAi]) -> Result<(), String> {
+    match controllers {
+        [] => {
+            sim.set_ai(None);
+            Ok(())
+        }
+        [only] => {
+            sim.set_ai(Some(only.clone()));
+            Ok(())
+        }
+        [first, second, ..] => sim
+            .set_free_for_all_ai([first.clone(), second.clone()])
+            .map_err(str::to_string),
+    }
+}
+
+const BOMBARD_TEAM_ID: &str = "0A6E452C-G";
+
+/// Allied Bombard from a parsed `AIMD.INI`. `None` leaves the opponent unarmed.
+/// Member counts and script lines are quotas, never allocation sizes.
+fn allied_bombard_team(
+    ai: &yr_rules::AiData,
+    rules: &Rules,
+    kinds: &mut Vec<String>,
+) -> Option<yr_sim::ai::AttackTeam> {
+    let team = ai.teams.get(BOMBARD_TEAM_ID)?;
+    if team.name.as_deref() != Some("Allied Bombard - E1") {
+        return None;
+    }
+    let force = ai.task_forces.get(team.task_force.as_deref()?)?;
+    let script = ai.scripts.get(team.script.as_deref()?)?;
+    let max = u64::try_from(team.max.filter(|value| (1..=8).contains(value))?).ok()?;
+    let gather = i32::try_from(
+        rules
+            .globals
+            .ai_safe_distance
+            .filter(|value| (1..=64).contains(value))?,
+    )
+    .ok()?;
+    if !(1..=5).contains(&force.members.len()) || !(1..=32).contains(&script.steps.len()) {
+        return None;
+    }
+    let mut slots: Vec<_> = force.members.iter().collect();
+    slots.sort_by_key(|member| member.index);
+    let mut members = Vec::with_capacity(slots.len());
+    let mut total = 0u32;
+    for member in slots {
+        let count = u16::try_from(member.count).ok()?;
+        if !(1..=20).contains(&count) || rules.techno(&member.kind).is_none() {
+            return None;
+        }
+        total = total.checked_add(u32::from(count))?;
+        if total > 20 {
+            return None;
+        }
+        members.push((member.kind.clone(), count));
+    }
+    let mut lines: Vec<_> = script.steps.iter().collect();
+    lines.sort_by_key(|step| step.index);
+    let steps: Vec<(i64, i64)> = lines
+        .iter()
+        .map(|step| (step.action, step.argument))
+        .collect();
+    let defenses = bombard_defense_ids(rules);
+    if kinds
+        .len()
+        .saturating_add(members.len())
+        .saturating_add(defenses.len())
+        > usize::from(u16::MAX)
+    {
+        return None;
+    }
+    let mut staged = kinds.clone();
+    let member_kinds: Vec<(u16, u16)> = members
+        .iter()
+        .map(|(id, count)| (intern(&mut staged, id), *count))
+        .collect();
+    let defense_kinds: Vec<u16> = defenses.iter().map(|id| intern(&mut staged, id)).collect();
+    if member_kinds.iter().any(|(kind, _)| *kind == u16::MAX) || defense_kinds.contains(&u16::MAX) {
+        return None;
+    }
+    let mut armed =
+        yr_sim::ai::AttackTeam::try_new(&member_kinds, max, &steps, &defense_kinds, gather).ok()?;
+    if let Some(weight) =
+        bombard_weight(ai, rules).filter(|weight| weight.minimum <= weight.maximum)
+    {
+        // Bounds were checked. A later failure would be a programming error.
+        armed
+            .set_trigger_weight(
+                weight.starting,
+                weight.minimum,
+                weight.maximum,
+                weight.success_delta,
+                weight.failure_delta,
+                weight.track_record,
+            )
+            .expect("attack team weight bounds are ordered");
+    }
+    *kinds = staged;
+    Some(armed)
+}
+
+/// Buildings with `BaseNormal=no` that are not walls, in rules order.
+/// Action 7 targets this list. The first 32 fit the sim bound.
+fn bombard_defense_ids(rules: &Rules) -> Vec<String> {
+    let mut ids = Vec::new();
+    for building in rules.buildings.iter() {
+        if building.base_normal == Some(false) && building.wall != Some(true) {
+            ids.push(building.id.clone());
+            if ids.len() == 32 {
+                break;
+            }
+        }
+    }
+    ids
+}
+
+struct BombardWeight {
+    starting: yr_rules::Decimal,
+    minimum: yr_rules::Decimal,
+    maximum: yr_rules::Decimal,
+    success_delta: i64,
+    failure_delta: i64,
+    track_record: yr_rules::Decimal,
+}
+
+fn bombard_weight(ai: &yr_rules::AiData, rules: &Rules) -> Option<BombardWeight> {
+    let trigger = ai
+        .triggers
+        .iter()
+        .find(|trigger| trigger.team.eq_ignore_ascii_case(BOMBARD_TEAM_ID))?;
+    Some(BombardWeight {
+        starting: trigger.starting_weight?,
+        minimum: trigger.minimum_weight?,
+        maximum: trigger.maximum_weight?,
+        success_delta: rules.globals.ai_trigger_success_weight_delta?,
+        failure_delta: rules.globals.ai_trigger_failure_weight_delta?,
+        track_record: rules.globals.ai_trigger_track_record_coefficient?,
+    })
 }
 
 fn participant_colors(config: &MatchConfig, palette: &[[u8; 3]; 8]) -> [[u8; 3]; 4] {
@@ -2359,5 +2510,324 @@ pub(crate) mod save_tests {
             BuildCategory::from_techno(rules.techno("UNKNOWN").unwrap()),
             BuildCategory::Structures
         );
+    }
+}
+
+#[cfg(test)]
+mod allied_bombard_session {
+    use super::*;
+
+    fn rules(body: &str) -> Rules {
+        Rules::load(
+            &yr_formats::IniFile::parse(body),
+            &yr_formats::IniFile::parse(""),
+        )
+    }
+
+    fn aimd(members: &str, script: &str, weights: &str) -> yr_rules::AiData {
+        yr_rules::AiData::load(&yr_formats::IniFile::parse(&format!(
+            "\
+[TaskForces]
+0=TF
+[ScriptTypes]
+0=SCR
+[TeamTypes]
+0={id}
+[AITriggerTypes]
+TRIG=Allied Bombard - E1,{id},<all>,8,1,GATECH,0100,{weights}
+[{id}]
+Name=Allied Bombard - E1
+Max=1
+Script=SCR
+TaskForce=TF
+[TF]
+Name=2 Prism Tanks
+{members}
+[SCR]
+Name=General Base Defense Attack
+{script}
+",
+            id = BOMBARD_TEAM_ID,
+        )))
+    }
+
+    fn general() -> &'static str {
+        "\
+[General]
+AISafeDistance=6
+AITriggerSuccessWeightDelta=20
+AITriggerFailureWeightDelta=-50
+AITriggerTrackRecordCoefficient=1
+[VehicleTypes]
+0=SREF
+[SREF]
+Strength=150
+"
+    }
+
+    #[test]
+    fn allied_bombard_session_arms_the_script_and_skips_walls() {
+        let parsed = rules(&format!(
+            "{}\
+[BuildingTypes]
+0=GAWALL
+1=GATECH
+[GAWALL]
+BaseNormal=no
+Wall=yes
+[GATECH]
+BaseNormal=no
+",
+            general()
+        ));
+        let ai = aimd(
+            "0=2,SREF",
+            "0=0,7",
+            "50.000000,10.000000,50.000000,1,0,1,0,<none>,0,0,0",
+        );
+        let mut kinds = vec!["KEEP".into()];
+        let team = allied_bombard_team(&ai, &parsed, &mut kinds).expect("armed");
+        assert_eq!(kinds[0], "KEEP");
+        assert!(kinds.iter().any(|id| id == "SREF"));
+        assert!(kinds.iter().any(|id| id == "GATECH"));
+        assert!(!kinds.iter().any(|id| id == "GAWALL"));
+        assert_eq!(
+            team.trigger_weight(),
+            Some((yr_rules::Decimal::from_int(50), 0, 0))
+        );
+
+        let gate = kinds.iter().position(|id| id == "GATECH").unwrap() as u16;
+        let tank = kinds.iter().position(|id| id == "SREF").unwrap() as u16;
+        let mut sim = Sim::new(3);
+        let mut ai_player = yr_sim::ai::SkirmishAi::new(ENEMY, PLAYER, Vec::new());
+        ai_player.set_attack_team(team);
+        sim.set_ai(Some(ai_player));
+        let wall_id = sim.next_id_peek();
+        let gate_id = wall_id + 1;
+        let first = gate_id + 1;
+        let second = first + 1;
+        sim.step(&[
+            Command::PlaceBuilding {
+                kind: 9,
+                x: 12,
+                y: 10,
+                w: 1,
+                h: 1,
+                hp: 200,
+                armor: 0,
+                power: 0,
+                owner: PLAYER,
+                role: Role::Combat,
+            },
+            Command::PlaceBuilding {
+                kind: gate,
+                x: 20,
+                y: 10,
+                w: 2,
+                h: 2,
+                hp: 400,
+                armor: 0,
+                power: 0,
+                owner: PLAYER,
+                role: Role::Combat,
+            },
+            Command::Spawn {
+                kind: tank,
+                x: Fix::from_int(8) + Fix::from_raw(128),
+                y: Fix::from_int(10) + Fix::from_raw(128),
+                loco: Loco::Track,
+                speed: Fix::from_int(1),
+                hp: 150,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: first,
+                owner: ENEMY,
+            },
+            Command::Spawn {
+                kind: tank,
+                x: Fix::from_int(9) + Fix::from_raw(128),
+                y: Fix::from_int(10) + Fix::from_raw(128),
+                loco: Loco::Track,
+                speed: Fix::from_int(1),
+                hp: 150,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: second,
+                owner: ENEMY,
+            },
+        ]);
+        let armed = sim.ai().unwrap().attack_team().unwrap();
+        assert_eq!(armed.member_ids(), &[first, second]);
+        assert_eq!(armed.step_index(), 0);
+        assert_eq!(sim.ai().unwrap().groups_sent(), 0);
+        for id in [first, second] {
+            assert_eq!(
+                sim.units()
+                    .iter()
+                    .find(|unit| unit.id == id)
+                    .unwrap()
+                    .attack,
+                Some(gate_id)
+            );
+        }
+        let saved = sim.save_bytes().unwrap();
+        assert_eq!(
+            Sim::from_save_bytes(&saved).unwrap().save_bytes().unwrap(),
+            saved
+        );
+        println!(
+            "Allied Bombard armed at weight 50, ignored the nearer wall {wall_id}, and attacked defense {gate_id}."
+        );
+    }
+
+    #[test]
+    fn allied_bombard_session_rejects_hostile_shapes_without_growing_kinds() {
+        let body = format!(
+            "{}\
+[BuildingTypes]
+0=GATECH
+[GATECH]
+BaseNormal=no
+",
+            general()
+        );
+        let parsed = rules(&body);
+        let mut kinds = vec!["KEEP".into()];
+        let wide = aimd(
+            "0=21,SREF",
+            "0=54,0",
+            "50.000000,10.000000,50.000000,1,0,1,0,<none>,0,0,0",
+        );
+        assert!(allied_bombard_team(&wide, &parsed, &mut kinds).is_none());
+        let huge = aimd(
+            "0=999999,SREF",
+            "0=54,0",
+            "50.000000,10.000000,50.000000,1,0,1,0,<none>,0,0,0",
+        );
+        assert!(allied_bombard_team(&huge, &parsed, &mut kinds).is_none());
+        let far = rules(&body.replace("AISafeDistance=6", "AISafeDistance=65"));
+        let near = rules(&body.replace("AISafeDistance=6", "AISafeDistance=0"));
+        let ok = aimd(
+            "0=2,SREF",
+            "0=54,0",
+            "50.000000,10.000000,50.000000,1,0,1,0,<none>,0,0,0",
+        );
+        assert!(allied_bombard_team(&ok, &far, &mut kinds).is_none());
+        assert!(allied_bombard_team(&ok, &near, &mut kinds).is_none());
+        // The loader keeps the retail id. A different display name must not arm.
+        let renamed_ai = yr_rules::AiData::load(&yr_formats::IniFile::parse(&format!(
+            "\
+[TaskForces]
+0=TF
+[ScriptTypes]
+0=SCR
+[TeamTypes]
+0={id}
+[{id}]
+Name=Not Bombard
+Max=1
+Script=SCR
+TaskForce=TF
+[TF]
+0=2,SREF
+[SCR]
+0=54,0
+",
+            id = BOMBARD_TEAM_ID,
+        )));
+        assert!(allied_bombard_team(&renamed_ai, &parsed, &mut kinds).is_none());
+        let inverted = aimd(
+            "0=2,SREF",
+            "0=54,0",
+            "50.000000,50.000000,10.000000,1,0,1,0,<none>,0,0,0",
+        );
+        let team = allied_bombard_team(&inverted, &parsed, &mut kinds).expect("script still arms");
+        assert!(team.trigger_weight().is_none());
+        assert_eq!(kinds, ["KEEP", "SREF", "GATECH"]);
+        println!("Hostile counts, distances and a renamed team left the kind table unchanged until a valid script armed.");
+    }
+
+    #[test]
+    fn allied_bombard_session_caps_defense_kinds_at_thirty_two() {
+        let mut body = format!("{}\n[BuildingTypes]\n", general());
+        for index in 0..33 {
+            body.push_str(&format!("{index}=D{index:02}\n"));
+        }
+        for index in 0..33 {
+            body.push_str(&format!("[D{index:02}]\nBaseNormal=no\n"));
+        }
+        let parsed = rules(&body);
+        let ai = aimd(
+            "0=2,SREF",
+            "0=0,7",
+            "nope,10.000000,50.000000,1,0,1,0,<none>,0,0,0",
+        );
+        let mut kinds = Vec::new();
+        let team = allied_bombard_team(&ai, &parsed, &mut kinds).expect("capped list still arms");
+        assert!(team.trigger_weight().is_none());
+        assert!(kinds.iter().any(|id| id == "D00"));
+        assert!(kinds.iter().any(|id| id == "D31"));
+        assert!(!kinds.iter().any(|id| id == "D32"));
+        let mut sim = Sim::new(1);
+        let mut ai_player = yr_sim::ai::SkirmishAi::new(ENEMY, PLAYER, Vec::new());
+        ai_player.set_attack_team(team);
+        sim.set_ai(Some(ai_player));
+        let building = sim.next_id_peek();
+        let first = building + 1;
+        let second = first + 1;
+        sim.step(&[
+            Command::PlaceBuilding {
+                kind: 400,
+                x: 4,
+                y: 4,
+                w: 1,
+                h: 1,
+                hp: 100,
+                armor: 0,
+                power: 0,
+                owner: PLAYER,
+                role: Role::Combat,
+            },
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(2) + Fix::from_raw(128),
+                y: Fix::from_int(4) + Fix::from_raw(128),
+                loco: Loco::Track,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: first,
+                owner: ENEMY,
+            },
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(3) + Fix::from_raw(128),
+                y: Fix::from_int(4) + Fix::from_raw(128),
+                loco: Loco::Track,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: second,
+                owner: ENEMY,
+            },
+        ]);
+        let armed = sim.ai().unwrap().attack_team().unwrap();
+        assert_eq!(armed.step_index(), 1, "the 33rd defense is not a quarry");
+        assert!(sim
+            .units()
+            .iter()
+            .filter(|unit| unit.owner == ENEMY)
+            .all(|unit| unit.attack.is_none()));
+        println!("Defense list stopped at 32. Building D32 was not interned and was not attacked.");
     }
 }
