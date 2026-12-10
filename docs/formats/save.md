@@ -69,6 +69,10 @@ control bytes and invalid encoding are rejected before loading. A present
 reference must resolve in the selected install. Version 2 requires a nonempty
 name; version 3 uses zero length for direct setup or external-path sessions.
 A map reference is loading metadata and does not alter the sim payload or hash.
+A menu load reuses the asset catalog that resolved the saved map when
+reconstructing the session (#825). The worker reports the map and options
+before reconstruction. An authored check renames the map after that report
+and verifies that the restored session still encodes to the same bytes.
 
 Native front and pause menus rebuild the referenced map with the saved profile,
 seed and overrides, then commit its name, terrain, sprites and session together
