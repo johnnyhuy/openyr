@@ -158,6 +158,9 @@ numbered start tiles (#774). The loader subtracts the rendered raster origin
 and applies the raster downscale. The compositor fits those pixel coordinates
 into the thumbnail and uses the same marker offsets and clipping as the
 authored path. Missing start tiles or centers outside the raster are omitted.
+The loader checks Cancel between batches of 256 tiles during start lookup
+and 4096 pixels during authored thumbnail conversion (#816). Retries keep
+sparse and aliased starts, and a repeated tile cell still uses its last record.
 The generated projection is native. Original authored chooser calibration
 remains in #164.
 
