@@ -1317,6 +1317,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       of terrain or thumbnail base64. A cancelled parse publishes nothing.
       Authored retries reproduce the same preview pixels and match bytes
       (`docs/formats/map.md`, `docs/formats/loading-screen.md`).
+- [x] Decode numbered map pack fragments without copying (#811, #96, #97).
+      Map and thumbnail paths check Cancel while collecting fragments.
+      Authored retries preserve numeric order, split base64 groups and
+      thumbnail pixels (`docs/formats/map.md`).
 - [x] Cancel placed map record parsing during menu loads (#805, #96, #97).
       Typed terrain and object sections check between batches. Authored
       retries preserve record order, facing, preview pixels and exact
