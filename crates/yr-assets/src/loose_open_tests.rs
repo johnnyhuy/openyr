@@ -160,6 +160,66 @@ fn addon_assets_resolve_by_pack_order_and_restore_the_base_on_removal() {
 }
 
 #[test]
+fn cancelled_addon_scans_keep_pack_and_patch_order_on_retry() {
+    for (stage, padded_directory, stop_at) in [
+        ("pack list", Some("addons"), 1),
+        ("pack files", Some("addons/01-first"), 2),
+        ("asset files", Some("addons/01-first/assets"), 2),
+        ("INI patch", None, 2),
+    ] {
+        let dir = Install::new();
+        dir.write("RULESMD.INI", b"[Fixture]\nValue=base\n");
+        for (pack, value) in [("02-last", "last"), ("01-first", "first")] {
+            let pack_path = format!("addons/{pack}");
+            fs::create_dir_all(dir.0.join(&pack_path).join("assets")).unwrap();
+            dir.write(&format!("{pack_path}/assets/PROBE.SHP"), value.as_bytes());
+            let mut patch = format!("[Fixture]\nValue={value}\n");
+            if pack == "01-first" && padded_directory.is_none() {
+                patch.push_str(&"; authored padding\n".repeat(128));
+            }
+            dir.write(&format!("{pack_path}/rulesmd.ini"), patch.as_bytes());
+        }
+        if let Some(directory) = padded_directory {
+            for entry in 0..64 {
+                dir.write(&format!("{directory}/unused{entry:02}.txt"), b"unused");
+            }
+        }
+
+        let calls = std::cell::Cell::new(0);
+        let stop = || {
+            calls.set(calls.get() + 1);
+            calls.get() >= stop_at
+        };
+        let Err(error) = AssetFs::open_with_cancel(&dir.0, &stop) else {
+            panic!("{stage} published a cancelled open");
+        };
+        assert_eq!(error.to_string(), super::ADDON_LOAD_CANCELLED, "{stage}");
+        assert_eq!(calls.get(), stop_at);
+
+        let assets = AssetFs::open(&dir.0).unwrap();
+        assert_eq!(assets.read("PROBE.SHP"), Some(b"last".as_slice()));
+        assert_eq!(
+            assets.locate("PROBE.SHP").unwrap().source,
+            "addons/02-last/assets"
+        );
+        let rules = assets.read_ini("RULESMD.INI").unwrap();
+        assert_eq!(rules.section("Fixture").unwrap().get("Value"), Some("last"));
+        println!("Cancelled the add-on {stage}. Retry kept asset and patch precedence.");
+    }
+}
+
+#[test]
+fn addon_scan_checks_cancellation_before_filtering_sorted_entries() {
+    let dir = Install::new();
+    fs::create_dir(dir.0.join("addons")).unwrap();
+    dir.write("addons/readme.txt", b"authored notes");
+    let Err(error) = AssetFs::open_with_cancel(&dir.0, &|| true) else {
+        panic!("the sorted scan skipped cancellation for a non-pack entry");
+    };
+    assert_eq!(error.to_string(), super::ADDON_LOAD_CANCELLED);
+}
+
+#[test]
 fn addon_assets_reject_case_collisions_within_a_pack() {
     let dir = Install::new();
     fs::create_dir_all(dir.0.join("addons/fixture/assets")).unwrap();

@@ -172,6 +172,7 @@ fn error_is_cancelled(error: &str) -> bool {
         || error == "INI parsing cancelled"
         || error == yr_rules::LOAD_CANCELLED
         || error == yr_assets::LOOSE_SCAN_CANCELLED
+        || error == yr_assets::ADDON_LOAD_CANCELLED
         || error == yr_assets::BASE_MOUNT_CANCELLED
         || error == yr_assets::THEATER_MOUNT_CANCELLED
         || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED)
