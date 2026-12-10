@@ -72,7 +72,18 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             "[Unpack]\nSounds=unpack\n[Place]\nSounds=place\n",
         )
         .unwrap();
-        for (sample, level) in [("unpack", 8000), ("place", -8000)] {
+        fs::write(
+            dir.0.join("EVAMD.INI"),
+            "[EVA_CannotDeployHere]\nAllied=alliedwarning\nRussian=sovietwarning\nYuri=yuriwarning\n",
+        )
+        .unwrap();
+        let warning = match country {
+            Country::America => "alliedwarning",
+            Country::Russia => "sovietwarning",
+            Country::Yuri => "yuriwarning",
+            _ => unreachable!(),
+        };
+        for (sample, level) in [("unpack", 8000), ("place", -8000), (warning, 6000)] {
             let wave = yr_formats::audio::encode_wav(&yr_formats::audio::Pcm {
                 sample_rate: 22050,
                 channels: 1,
@@ -131,13 +142,32 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             yr_app::audio::AudioScene::capture(root, MAP, app.session.as_ref().unwrap(), root)
                 .unwrap(),
         );
+        press_key(&mut app, KeyCode::KeyD);
+        assert!(app.pending.is_empty());
+        app.tick_session();
         app.selected.insert(id);
         point_cell(&mut app, (21.5, 21.5), SIZE);
 
         // The MCV begins on the authored map edge. Its wider foundation
         // would extend into missing tiles, so it must remain available.
+        app.menu.muted = true;
         press_key(&mut app, KeyCode::KeyD);
         assert!(app.pending.is_empty());
+        app.tick_session();
+        app.menu.muted = false;
+        assert!(app.unit_order_key(KeyCode::KeyD, ElementState::Pressed, true, Instant::now()));
+        assert!(app.pending.is_empty());
+        app.tick_session();
+        let session = app.session.as_ref().unwrap();
+        let warning_tick = session.sim.tick();
+        let blocked_bytes = snapshot::encode(session).unwrap();
+        press_key(&mut app, KeyCode::KeyD);
+        press_key(&mut app, KeyCode::KeyD);
+        assert!(app.pending.is_empty());
+        assert_eq!(
+            snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            blocked_bytes
+        );
         app.tick_session();
         assert_eq!(app.selected, [id].into());
         assert!(app.session.as_ref().unwrap().sim.buildings().is_empty());
@@ -243,12 +273,33 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             snapshot::encode(session).unwrap(),
             fs::read(dir.0.join("complete.oyrsave")).unwrap()
         );
+        let power_id = session
+            .sim
+            .buildings()
+            .iter()
+            .find(|building| session.kinds[usize::from(building.kind)] == power)
+            .unwrap()
+            .id;
         capture(&mut app, proof.as_deref(), country, "power");
+        app.selected.insert(power_id);
+        press_key(&mut app, KeyCode::KeyD);
+        assert!(app.pending.is_empty());
         app.audio.take().unwrap().finish().unwrap();
         let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        let warning_lines: Vec<_> = log
+            .lines()
+            .filter(|row| row.contains("\tEva\tEVA_CannotDeployHere\t"))
+            .collect();
+        assert_eq!(
+            warning_lines,
+            [format!(
+                "{warning_tick}\tEva\tEVA_CannotDeployHere\t{warning}"
+            )],
+            "{vehicle}: {log}"
+        );
         let effects: Vec<_> = log
             .lines()
-            .skip(1)
+            .filter(|row| row.contains("\tEffect\t"))
             .map(|row| row.split_once('\t').unwrap().1)
             .collect();
         let mut expected = Vec::new();

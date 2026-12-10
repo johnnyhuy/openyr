@@ -859,6 +859,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (`docs/formats/audio.md`).
 - [x] Play the MCV's configured deployment sound once when its yard is placed.
       Sidebar placements use the building placement sound (#707).
+- [x] Play the EVA warning for blocked vehicle deployment (#832).
+      Authored cue logs cover mute, cooldown and clear retries. The vehicle
+      remains selected and its save bytes are preserved
+      (`docs/formats/audio.md`).
 - [x] Play the unit's configured creation sound when a factory rolls it out
       for either side. Unit-ready EVA stays local to the player (#675).
 - [x] Use the class creation sound when the produced type omits its own.
