@@ -1321,6 +1321,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Map and thumbnail paths check Cancel while collecting fragments.
       Authored retries preserve numeric order, split base64 groups and
       thumbnail pixels (`docs/formats/map.md`).
+- [x] Cancel decoded terrain tile processing during menu loads (#813, #96, #97).
+      The map parser checks during tile conversion and extent validation.
+      An authored retry retains tile order, clear tiles and the checked extent
+      (`docs/formats/map.md`).
 - [x] Cancel placed map record parsing during menu loads (#805, #96, #97).
       Typed terrain and object sections check between batches. Authored
       retries preserve record order, facing, preview pixels and exact
