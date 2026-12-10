@@ -1301,6 +1301,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The battlefield renderer and live sprite bank stop between object art
       checks. The Artwork test retries with a complete sprite bank and
       identical match bytes (`docs/formats/loading-screen.md`).
+- [x] Reuse the battlefield map during live artwork setup (#823, #96, #97).
+      The raster and live sprite bank share the parsed map and asset catalog.
+      An authored external map can disappear after rasterization without
+      changing the sprites or save bytes (`docs/formats/loading-screen.md`).
 - [x] Cancel saved-match reads during menu loads (#762, #96, #97).
       The worker stops between bounded reads before publishing save metadata.
       The saved file and the retried match retain identical bytes

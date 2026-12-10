@@ -97,6 +97,11 @@ bank checks it between structures. The worker drops partial output and
 releases the slot for the next request. Saved-match reads check Cancel before
 opening the file and between 64 KiB chunks (#762). The saved simulation
 decoder checks cancellation again between 64 KiB of JSON input (#769).
+The match worker hands the parsed map and mounted asset catalog from the
+battlefield renderer to the live sprite bank (#823). Both stages use the
+same object records when deciding which sprites to draw. An authored test
+removes the external map at the start of Artwork and verifies that the
+bank and save bytes match an uninterrupted load.
 The preview, saved-map lookup, session, battlefield and sprite bank check
 Cancel while opening loose files from the data directory (#789) and while
 mounting and indexing the base archives (#791).

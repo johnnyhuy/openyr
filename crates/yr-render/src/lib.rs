@@ -189,16 +189,24 @@ pub fn render_map_with_cancel(
     if !matches!(scale, 1 | 2 | 4) {
         return Err("scale must be 1, 2 or 4".into());
     }
+    let (mut vfs, map) = load_map_with_cancel(gamedir, map_name, cancelled)?;
+    render_parsed_map_with_cancel(&mut vfs, &map, map_name, scale, layers, cancelled)
+}
+
+/// Load the asset catalog and parse the selected map for rendering.
+pub fn load_map_with_cancel(
+    gamedir: &str,
+    map_name: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(AssetFs, MapFile), String> {
     check_render_cancel(cancelled)?;
-    let mut vfs = AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
+    let vfs = AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
         .map_err(|e| e.to_string())?;
     check_render_cancel(cancelled)?;
-    let map = {
-        let raw = vfs.read_map_with_cancel(map_name, cancelled)?;
-        MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
-            .map_err(|e| e.to_string())?
-    };
-    render_parsed_map_with_cancel(&mut vfs, &map, map_name, scale, layers, cancelled)
+    let raw = vfs.read_map_with_cancel(map_name, cancelled)?;
+    let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
+        .map_err(|e| e.to_string())?;
+    Ok((vfs, map))
 }
 
 /// Render with the caller's asset catalog and parsed map, mounting the map's
