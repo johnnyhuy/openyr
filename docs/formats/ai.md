@@ -33,6 +33,36 @@ task force `0A6E441C-G` is two `SREF`. Its script `0607B8FC-G` is
 `54,0` then `53,0`, `0,7`, `49,0`, `0,2` and `0,1`. Trigger `0C0C7AEC-G`
 names that team. The fourth stored column is `GATECH`.
 
+`yr_sim::ai::AttackTeam` can run that script when a controller is armed
+with it. The default skirmish opponent is not armed, so its waves and
+save bytes do not change. Member counts above 20, more than five slots,
+or a script longer than 32 lines are rejected rather than allocated.
+
+ModEnc's script-action list names the four actions this team uses:
+
+- 54 regroups the members on neighbouring passable cells beside the
+  owner's construction yard, or the lowest id owned building if it has
+  no yard.
+- 53 gathers them on a ring `gather_cells` out from the lowest id enemy
+  building. The caller supplies that distance. Retail `AISafeDistance`
+  is not read yet.
+- 0 attacks one quarry. Argument 7 is limited to the building kinds the
+  caller marked as base defenses, 2 is any enemy building, 1 is any
+  enemy unit or building, and 0 cancels the attack. Other arguments hold
+  the team on that line. The nearest quarry wins, and the lowest id
+  breaks a tie. The line completes when none remain.
+- 49 records success and continues. Reaching it once is the retail
+  success mark for the trigger weight. Weights are not adjusted yet.
+
+Any other action number holds the team on that line. A destroyed team
+does not reform once `max` teams have been formed. Team members stay out
+of the generic scout and attack wave. Posts, membership and the script
+index round-trip through the simulation save.
+
+```sh
+cargo test -p yr-sim allied_bombard_regroups_then_attacks_the_defense_before_the_base -- --nocapture
+```
+
 ```sh
 mix-dump rules <gamedir> 0A6E452C-G
 cargo test -p yr-rules --test retail --locked allied_bombard_team_matches_retail_aimd -- --nocapture

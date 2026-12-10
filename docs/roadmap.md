@@ -1970,8 +1970,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#797, #688). Allied Bombard - E1 keeps its two prism tanks, six
       verbatim script steps and the trigger row that names the team.
       A member count is stored on one slot. An index or count that does
-      not fit in an integer is rejected. Action numbers stay unnamed and
-      no orders are issued (`docs/formats/ai.md`).
+      not fit in an integer is rejected. The reader stores action numbers
+      unnamed (`docs/formats/ai.md`).
+- [x] Issue the Allied Bombard script in the sim (#688). Two matching
+      units form one team, regroup beside the friendly yard, gather short
+      of the enemy base, attack base defenses before other structures, and
+      record success. The live skirmish opponent does not arm the team, so
+      its waves and save bytes stay unchanged (`docs/formats/ai.md`).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and

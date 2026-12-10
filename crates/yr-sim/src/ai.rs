@@ -1,5 +1,9 @@
 //! Small skirmish controller, deliberately separate from original AI fidelity.
 //! Decisions run after external commands, before production, at fixed sim ticks.
+//!
+//! An armed attack team can follow one retail script beside that controller.
+//! The default skirmish opponent leaves the team unset, so existing waves
+//! and save bytes stay as they are.
 
 use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAYER};
 use std::collections::BTreeMap;
@@ -29,6 +33,10 @@ pub struct SkirmishAi {
     groups_sent: u64,
     scout_sent: bool,
     attackers: Vec<u32>,
+    /// Retail script armed for this controller. Boxed so the unset
+    /// controller keeps its previous size. Absent on older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attack_team: Option<Box<AttackTeam>>,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -140,6 +148,9 @@ impl SkirmishAi {
             self.owner != self.opponent && self.groups_sent < u64::MAX / 2,
             "invalid AI owners or group count",
         )?;
+        if let Some(team) = &self.attack_team {
+            team.validate()?;
+        }
         for b in &self.builds {
             require(
                 b.unit_prerequisites
@@ -170,7 +181,17 @@ impl SkirmishAi {
             groups_sent: 0,
             scout_sent: false,
             attackers: Vec::new(),
+            attack_team: None,
         }
+    }
+
+    /// Replace any armed script. The team stays idle until its members exist.
+    pub fn set_attack_team(&mut self, team: AttackTeam) {
+        self.attack_team = Some(Box::new(team));
+    }
+
+    pub fn attack_team(&self) -> Option<&AttackTeam> {
+        self.attack_team.as_deref()
     }
 
     pub fn owner(&self) -> u8 {
@@ -201,10 +222,24 @@ impl SkirmishAi {
             })
     }
 
+    fn on_attack_team(&self, id: u32) -> bool {
+        self.attack_team
+            .as_deref()
+            .is_some_and(|team| team.ids.contains(&id))
+    }
+
+    fn advance_attack_team(&mut self, sim: &mut Sim, other_rival: Option<u8>) {
+        let Some(team) = self.attack_team.as_deref_mut() else {
+            return;
+        };
+        team.advance(sim, self.owner, self.opponent, other_rival);
+    }
+
     fn step(&mut self, sim: &mut Sim, other_rival: Option<u8>) {
         if !sim.tick.is_multiple_of(30) {
             return;
         }
+        self.advance_attack_team(sim, other_rival);
         let is_rival = |owner| owner == self.opponent || other_rival == Some(owner);
         let targets: Vec<_> = sim
             .buildings
@@ -249,6 +284,7 @@ impl SkirmishAi {
                     && u.role == Role::Combat
                     && u.weapon.is_some()
                     && u.loco == crate::terrain::Loco::Foot
+                    && !self.on_attack_team(u.id)
             }) {
                 self.attackers.push(u.id);
                 self.scout_sent = true;
@@ -262,6 +298,7 @@ impl SkirmishAi {
                     && u.role == Role::Combat
                     && u.weapon.is_some()
                     && !self.attackers.contains(&u.id)
+                    && !self.on_attack_team(u.id)
             })
             .map(|u| u.id)
             .collect();
@@ -428,7 +465,548 @@ impl SkirmishAi {
                 }
             }
         }
+        if let Some(team) = &self.attack_team {
+            // Extend the hash only when a script is armed.
+            h.write_u64(u64::MAX - 1);
+            team.hash(h);
+        }
     }
+}
+
+/// One task-force slot. `count` is how many living units of `kind` the
+/// team needs. It is a quota, never an allocation size.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct TeamMember {
+    kind: u16,
+    count: u16,
+}
+
+/// One `action,argument` line from a retail script. The numbers stay
+/// verbatim. Only the actions documented in `docs/formats/ai.md` issue orders.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct TeamScriptStep {
+    action: i64,
+    argument: i64,
+}
+
+/// A formed retail team and the script it is executing.
+///
+/// Allied Bombard uses actions 54 (regroup at the friendly yard), 53
+/// (gather short of the enemy base), 0 (attack a quarry), and 49
+/// (record success). Other action numbers hold the team on that line.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AttackTeam {
+    members: Vec<TeamMember>,
+    max: u64,
+    steps: Vec<TeamScriptStep>,
+    defense_kinds: Vec<u16>,
+    gather_cells: i32,
+    formed: u64,
+    ids: Vec<u32>,
+    posts: Vec<(u16, u16)>,
+    step: u32,
+    success: bool,
+}
+
+impl AttackTeam {
+    /// Build an idle team. Member counts above the retail slot maximum,
+    /// and scripts longer than a retail section, are rejected.
+    pub fn try_new(
+        members: &[(u16, u16)],
+        max: u64,
+        steps: &[(i64, i64)],
+        defense_kinds: &[u16],
+        gather_cells: i32,
+    ) -> Result<Self, &'static str> {
+        if !(1..=8).contains(&max) || members.is_empty() || members.len() > 5 {
+            return Err("attack team size is outside the retail bounds");
+        }
+        if steps.is_empty() || steps.len() > 32 || defense_kinds.len() > 32 {
+            return Err("attack team script is outside the retail bounds");
+        }
+        if !(1..=64).contains(&gather_cells) {
+            return Err("attack team gather distance is outside the supported range");
+        }
+        let mut total = 0u32;
+        for (_, count) in members {
+            if !(1..=20).contains(count) {
+                return Err("attack team member count is outside the retail slot");
+            }
+            total += u32::from(*count);
+        }
+        if total > 20 {
+            return Err("attack team member count is outside the retail slot");
+        }
+        Ok(Self {
+            members: members
+                .iter()
+                .map(|(kind, count)| TeamMember {
+                    kind: *kind,
+                    count: *count,
+                })
+                .collect(),
+            max,
+            steps: steps
+                .iter()
+                .map(|(action, argument)| TeamScriptStep {
+                    action: *action,
+                    argument: *argument,
+                })
+                .collect(),
+            defense_kinds: defense_kinds.to_vec(),
+            gather_cells,
+            formed: 0,
+            ids: Vec::new(),
+            posts: Vec::new(),
+            step: 0,
+            success: false,
+        })
+    }
+
+    pub fn step_index(&self) -> u32 {
+        self.step
+    }
+
+    pub fn succeeded(&self) -> bool {
+        self.success
+    }
+
+    pub fn member_ids(&self) -> &[u32] {
+        &self.ids
+    }
+
+    fn validate(&self) -> Result<(), crate::save::SaveError> {
+        use crate::save::require;
+        require(
+            (1..=8).contains(&self.max) && self.formed <= self.max,
+            "invalid attack team size",
+        )?;
+        require(
+            !self.members.is_empty() && self.members.len() <= 5,
+            "invalid attack team members",
+        )?;
+        require(
+            self.members
+                .iter()
+                .all(|member| (1..=20).contains(&member.count)),
+            "invalid attack team member count",
+        )?;
+        let total: u32 = self
+            .members
+            .iter()
+            .map(|member| u32::from(member.count))
+            .sum();
+        require(total <= 20, "invalid attack team member count")?;
+        require(
+            !self.steps.is_empty()
+                && self.steps.len() <= 32
+                && self.step <= self.steps.len() as u32,
+            "invalid attack team script",
+        )?;
+        require(
+            (1..=64).contains(&self.gather_cells),
+            "invalid attack team gather distance",
+        )?;
+        require(
+            self.defense_kinds.len() <= 32,
+            "invalid attack team defenses",
+        )?;
+        require(
+            self.ids.len() <= 20 && (self.posts.is_empty() || self.posts.len() == self.ids.len()),
+            "invalid attack team roster",
+        )?;
+        let mut seen = self.ids.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        require(seen.len() == self.ids.len(), "invalid attack team roster")?;
+        Ok(())
+    }
+
+    fn hash(&self, h: &mut Hasher) {
+        h.write_u64(self.members.len() as u64);
+        for member in &self.members {
+            h.write_u64(u64::from(member.kind));
+            h.write_u64(u64::from(member.count));
+        }
+        h.write_u64(self.max);
+        h.write_u64(self.steps.len() as u64);
+        for step in &self.steps {
+            h.write_i64(step.action);
+            h.write_i64(step.argument);
+        }
+        h.write_u64(self.defense_kinds.len() as u64);
+        for kind in &self.defense_kinds {
+            h.write_u64(u64::from(*kind));
+        }
+        h.write_i64(i64::from(self.gather_cells));
+        h.write_u64(self.formed);
+        h.write_u64(self.ids.len() as u64);
+        for id in &self.ids {
+            h.write_u64(u64::from(*id));
+        }
+        h.write_u64(self.posts.len() as u64);
+        for (x, y) in &self.posts {
+            h.write_u64(u64::from(*x));
+            h.write_u64(u64::from(*y));
+        }
+        h.write_u64(u64::from(self.step));
+        h.write_u64(u64::from(self.success));
+    }
+
+    fn advance(&mut self, sim: &mut Sim, owner: u8, opponent: u8, other_rival: Option<u8>) {
+        if self.step >= self.steps.len() as u32 {
+            return;
+        }
+        if self.ids.is_empty() {
+            if self.formed >= self.max {
+                return;
+            }
+            let Some(ids) = recruit(sim, owner, &self.members) else {
+                return;
+            };
+            self.ids = ids;
+            self.formed += 1;
+            self.posts.clear();
+        }
+        self.retain_living(sim);
+        if self.ids.is_empty() {
+            return;
+        }
+        let is_rival = |unit_owner: u8| unit_owner == opponent || other_rival == Some(unit_owner);
+        for _ in 0..self.steps.len() {
+            if self.step >= self.steps.len() as u32 {
+                break;
+            }
+            let action = self.steps[self.step as usize].action;
+            let argument = self.steps[self.step as usize].argument;
+            let done = match action {
+                49 => {
+                    self.success = true;
+                    true
+                }
+                54 => regroup(sim, &self.ids, &mut self.posts, owner),
+                53 => gather(sim, &self.ids, &mut self.posts, self.gather_cells, is_rival),
+                0 => attack_quarry(sim, &self.ids, argument, &self.defense_kinds, is_rival),
+                _ => false,
+            };
+            if !done {
+                break;
+            }
+            self.step += 1;
+            self.posts.clear();
+        }
+    }
+
+    fn retain_living(&mut self, sim: &Sim) {
+        let living: Vec<u32> = self
+            .ids
+            .iter()
+            .copied()
+            .filter(|id| sim.units.iter().any(|unit| unit.id == *id && unit.hp > 0))
+            .collect();
+        if living.len() != self.ids.len() {
+            self.ids = living;
+            self.posts.clear();
+        }
+    }
+}
+
+fn recruit(sim: &Sim, owner: u8, slots: &[TeamMember]) -> Option<Vec<u32>> {
+    let mut pool: Vec<(u32, u16)> = sim
+        .units
+        .iter()
+        .filter(|unit| unit.owner == owner && unit.hp > 0)
+        .map(|unit| (unit.id, unit.kind))
+        .collect();
+    pool.sort_by_key(|unit| unit.0);
+    let mut chosen = Vec::new();
+    for slot in slots {
+        let mut found = 0u16;
+        for (id, kind) in &pool {
+            if *kind != slot.kind || chosen.contains(id) {
+                continue;
+            }
+            chosen.push(*id);
+            found += 1;
+            if found == slot.count {
+                break;
+            }
+        }
+        if found != slot.count {
+            return None;
+        }
+    }
+    Some(chosen)
+}
+
+fn friendly_anchor(sim: &Sim, owner: u8) -> Option<(u16, u16)> {
+    let mut yard: Option<(u32, u16, u16)> = None;
+    let mut any: Option<(u32, u16, u16)> = None;
+    for building in sim
+        .buildings
+        .iter()
+        .filter(|building| building.owner == owner && building.hp > 0)
+    {
+        let cell = (building.id, building.cell.0, building.cell.1);
+        if building.role == Role::ConstructionYard && yard.is_none_or(|kept| building.id < kept.0) {
+            yard = Some(cell);
+        }
+        if any.is_none_or(|kept| building.id < kept.0) {
+            any = Some(cell);
+        }
+    }
+    yard.or(any).map(|(_, x, y)| (x, y))
+}
+
+fn enemy_anchor(sim: &Sim, is_rival: impl Fn(u8) -> bool) -> Option<(u16, u16)> {
+    sim.buildings
+        .iter()
+        .filter(|building| building.hp > 0 && is_rival(building.owner))
+        .min_by_key(|building| building.id)
+        .map(|building| building.cell)
+}
+
+fn members_can_stand(sim: &Sim, ids: &[u32], x: u16, y: u16) -> bool {
+    let Some(grid) = sim.terrain() else {
+        return false;
+    };
+    ids.iter().all(|id| {
+        sim.units
+            .iter()
+            .find(|unit| unit.id == *id)
+            .is_some_and(|unit| grid.passable(unit.loco, x, y))
+    })
+}
+
+fn held_by_other(sim: &Sim, x: u16, y: u16, ids: &[u32]) -> bool {
+    sim.units.iter().any(|unit| {
+        unit.hp > 0
+            && unit.loco != crate::terrain::Loco::Fly
+            && !ids.contains(&unit.id)
+            && unit.x.to_int_floor() == i32::from(x)
+            && unit.y.to_int_floor() == i32::from(y)
+    })
+}
+
+fn seat(
+    sim: &Sim,
+    anchor: (u16, u16),
+    ids: &[u32],
+    start: i32,
+    end: i32,
+) -> Option<Vec<(u16, u16)>> {
+    if ids.is_empty() || start > end {
+        return None;
+    }
+    let mut posts = Vec::new();
+    let (ax, ay) = (i32::from(anchor.0), i32::from(anchor.1));
+    for radius in start..=end {
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                if dx.abs().max(dy.abs()) != radius {
+                    continue;
+                }
+                let (Some(x), Some(y)) = (ax.checked_add(dx), ay.checked_add(dy)) else {
+                    continue;
+                };
+                let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
+                    continue;
+                };
+                if posts.contains(&(x, y))
+                    || held_by_other(sim, x, y, ids)
+                    || !members_can_stand(sim, ids, x, y)
+                {
+                    continue;
+                }
+                posts.push((x, y));
+                if posts.len() == ids.len() {
+                    return Some(posts);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn cell_centre(cell: (u16, u16)) -> (crate::Fix, crate::Fix) {
+    (
+        crate::Fix::from_int(i32::from(cell.0)) + crate::Fix::from_raw(128),
+        crate::Fix::from_int(i32::from(cell.1)) + crate::Fix::from_raw(128),
+    )
+}
+
+fn on_post(unit: &crate::Unit, post: (u16, u16)) -> bool {
+    let dist = (unit.x.to_int_floor() - i32::from(post.0))
+        .abs()
+        .max((unit.y.to_int_floor() - i32::from(post.1)).abs());
+    dist == 0 || (dist <= 1 && unit.target.is_none() && unit.path.is_empty())
+}
+
+fn issue_posts(sim: &mut Sim, ids: &[u32], posts: &[(u16, u16)]) {
+    for (id, post) in ids.iter().zip(posts.iter()) {
+        let Some(index) = sim.units.iter().position(|unit| unit.id == *id) else {
+            continue;
+        };
+        if on_post(&sim.units[index], *post) {
+            continue;
+        }
+        let centre = cell_centre(*post);
+        let unit = &mut sim.units[index];
+        if unit.target == Some(centre) && unit.attack.is_none() && unit.guard.is_none() {
+            continue;
+        }
+        unit.attack = None;
+        unit.guard = None;
+        unit.target = Some(centre);
+        unit.path.clear();
+    }
+}
+
+fn regroup(sim: &mut Sim, ids: &[u32], posts: &mut Vec<(u16, u16)>, owner: u8) -> bool {
+    if posts.len() != ids.len() {
+        let Some(anchor) = friendly_anchor(sim, owner) else {
+            return false;
+        };
+        let Some(found) = seat(sim, anchor, ids, 1, 8) else {
+            return false;
+        };
+        *posts = found;
+    }
+    issue_posts(sim, ids, posts);
+    ids.iter().zip(posts.iter()).all(|(id, post)| {
+        sim.units
+            .iter()
+            .any(|unit| unit.id == *id && on_post(unit, *post))
+    })
+}
+
+fn gather(
+    sim: &mut Sim,
+    ids: &[u32],
+    posts: &mut Vec<(u16, u16)>,
+    gather_cells: i32,
+    is_rival: impl Fn(u8) -> bool,
+) -> bool {
+    let Some(anchor) = enemy_anchor(sim, &is_rival) else {
+        return false;
+    };
+    if posts.len() != ids.len() {
+        let Some(found) = seat(
+            sim,
+            anchor,
+            ids,
+            gather_cells,
+            gather_cells.saturating_add(4),
+        ) else {
+            return false;
+        };
+        *posts = found;
+    }
+    issue_posts(sim, ids, posts);
+    ids.iter().all(|id| {
+        sim.units.iter().any(|unit| {
+            unit.id == *id
+                && (unit.x.to_int_floor() - i32::from(anchor.0))
+                    .abs()
+                    .max((unit.y.to_int_floor() - i32::from(anchor.1)).abs())
+                    <= gather_cells
+        })
+    })
+}
+
+fn attack_quarry(
+    sim: &mut Sim,
+    ids: &[u32],
+    argument: i64,
+    defense_kinds: &[u16],
+    is_rival: impl Fn(u8) -> bool,
+) -> bool {
+    if argument == 0 {
+        for id in ids {
+            if let Some(unit) = sim.units.iter_mut().find(|unit| unit.id == *id) {
+                unit.attack = None;
+            }
+        }
+        return true;
+    }
+    if !matches!(argument, 1 | 2 | 7) {
+        return false;
+    }
+    let Some(origin) = ids.first().and_then(|id| {
+        sim.units
+            .iter()
+            .find(|unit| unit.id == *id)
+            .map(|unit| (unit.x.to_int_floor(), unit.y.to_int_floor()))
+    }) else {
+        return false;
+    };
+    let Some(target) = nearest_quarry(sim, origin, argument, defense_kinds, is_rival) else {
+        return true;
+    };
+    for id in ids {
+        let Some(unit) = sim.units.iter_mut().find(|unit| unit.id == *id) else {
+            continue;
+        };
+        if unit.attack == Some(target) {
+            continue;
+        }
+        unit.attack = Some(target);
+        unit.guard = None;
+        unit.target = None;
+        unit.path.clear();
+    }
+    false
+}
+
+fn nearest_quarry(
+    sim: &Sim,
+    origin: (i32, i32),
+    argument: i64,
+    defense_kinds: &[u16],
+    is_rival: impl Fn(u8) -> bool,
+) -> Option<u32> {
+    let mut best: Option<(i32, u32)> = None;
+    let consider = |best: &mut Option<(i32, u32)>, id: u32, x: i32, y: i32| {
+        let dist = (origin.0 - x).abs().max((origin.1 - y).abs());
+        if best.is_none_or(|(kept_dist, kept_id)| (dist, id) < (kept_dist, kept_id)) {
+            *best = Some((dist, id));
+        }
+    };
+    for building in &sim.buildings {
+        if building.hp <= 0 || !is_rival(building.owner) {
+            continue;
+        }
+        let matches = match argument {
+            1 | 2 => true,
+            7 => defense_kinds.contains(&building.kind),
+            _ => false,
+        };
+        if matches {
+            consider(
+                &mut best,
+                building.id,
+                i32::from(building.cell.0),
+                i32::from(building.cell.1),
+            );
+        }
+    }
+    if argument == 1 {
+        for unit in &sim.units {
+            if unit.hp <= 0 || !is_rival(unit.owner) {
+                continue;
+            }
+            consider(
+                &mut best,
+                unit.id,
+                unit.x.to_int_floor(),
+                unit.y.to_int_floor(),
+            );
+        }
+    }
+    best.map(|(_, id)| id)
 }
 
 #[cfg(test)]
@@ -892,5 +1470,185 @@ mod tests {
         let err = Sim::from_save_bytes(&invalid).unwrap_err();
         assert!(err.to_string().contains("invalid free-for-all AI owners"));
         println!("Invalid controller pairs are rejected at setup and load.");
+    }
+
+    fn bombard() -> AttackTeam {
+        AttackTeam::try_new(
+            &[(7, 2)],
+            1,
+            &[(54, 0), (53, 0), (0, 7), (49, 0), (0, 2), (0, 1)],
+            &[2],
+            6,
+        )
+        .expect("retail bombard script")
+    }
+
+    fn tank(kind: u16, x: i32, y: i32) -> Command {
+        Command::Spawn {
+            kind,
+            x: Fix::from_int(x) + Fix::from_raw(128),
+            y: Fix::from_int(y) + Fix::from_raw(128),
+            loco: Loco::Track,
+            speed: Fix::from_int(1),
+            hp: 200,
+            armor: 0,
+            weapon: Some(WeaponSpec {
+                source: None,
+                damage: 40,
+                rof_ticks: 1,
+                range: Fix::from_int(6),
+                projectile_speed: Fix::ZERO,
+                verses: [yr_rules::Decimal::ONE; crate::combat::ARMOR_COUNT],
+            }),
+        }
+    }
+
+    #[test]
+    fn allied_bombard_regroups_then_attacks_the_defense_before_the_base() {
+        assert!(AttackTeam::try_new(&[(7, 21)], 1, &[(54, 0)], &[], 6).is_err());
+        assert!(AttackTeam::try_new(&[(7, 2)], 1, &[(54, 0)], &[], 0).is_err());
+
+        let mut sim = Sim::new(3);
+        sim.set_terrain(TerrainGrid::new(0, 0, 40, 16));
+        sim.step(&[
+            Command::PlaceBuilding {
+                kind: 14,
+                x: 2,
+                y: 4,
+                w: 2,
+                h: 2,
+                hp: 1000,
+                armor: 0,
+                power: 0,
+                owner: E,
+                role: Role::ConstructionYard,
+            },
+            Command::PlaceBuilding {
+                kind: 1,
+                x: 26,
+                y: 4,
+                w: 2,
+                h: 2,
+                hp: 400,
+                armor: 0,
+                power: 0,
+                owner: P,
+                role: Role::ConstructionYard,
+            },
+            Command::PlaceBuilding {
+                kind: 2,
+                x: 20,
+                y: 4,
+                w: 2,
+                h: 2,
+                hp: 80,
+                armor: 0,
+                power: 0,
+                owner: P,
+                role: Role::Combat,
+            },
+        ]);
+        let first = sim.next_id_peek();
+        let second = first + 1;
+        sim.step(&[
+            tank(7, 8, 10),
+            Command::AssignOwner {
+                id: first,
+                owner: E,
+            },
+            Command::AssignRole {
+                id: first,
+                role: Role::Combat,
+            },
+            tank(7, 9, 10),
+            Command::AssignOwner {
+                id: second,
+                owner: E,
+            },
+            Command::AssignRole {
+                id: second,
+                role: Role::Combat,
+            },
+        ]);
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        ai.set_attack_team(bombard());
+        sim.set_ai(Some(ai));
+        // Decisions run on multiples of 30. Setup already consumed tick 0.
+        sim.tick = 30;
+
+        sim.step(&[]);
+        let team = sim.ai_players()[0].attack_team().unwrap();
+        assert_eq!(team.member_ids(), &[first, second]);
+        assert_eq!(team.step_index(), 0);
+        assert!(!team.succeeded());
+        assert_eq!(sim.ai_players()[0].groups_sent(), 0);
+        let posts: Vec<_> = [first, second]
+            .into_iter()
+            .map(|id| {
+                sim.units
+                    .iter()
+                    .find(|unit| unit.id == id)
+                    .unwrap()
+                    .target
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(posts, [cell_centre((1, 3)), cell_centre((2, 3)),]);
+
+        let saved = sim.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&saved).unwrap();
+        assert_eq!(restored.save_bytes().unwrap(), saved);
+        while sim.tick() <= 60 {
+            sim.step(&[]);
+            restored.step(&[]);
+        }
+        assert_eq!(sim.state_hash(), restored.state_hash());
+        let team = sim.ai_players()[0].attack_team().unwrap();
+        assert!(team.step_index() >= 1, "regroup completed before gather");
+        assert!(!team.succeeded());
+
+        let mut saw_defense_attack = false;
+        let defense = sim
+            .buildings
+            .iter()
+            .find(|building| building.kind == 2)
+            .unwrap()
+            .id;
+        let yard = sim
+            .buildings
+            .iter()
+            .find(|building| building.owner == P && building.kind == 1)
+            .unwrap()
+            .id;
+        while sim.tick() < 240 && !sim.ai_players()[0].attack_team().unwrap().succeeded() {
+            sim.step(&[]);
+            if sim
+                .units
+                .iter()
+                .any(|unit| unit.owner == E && unit.attack == Some(defense))
+            {
+                saw_defense_attack = true;
+                assert!(
+                    sim.buildings
+                        .iter()
+                        .any(|building| building.id == yard && building.hp > 0),
+                    "the base stays up while the defense is the quarry"
+                );
+            }
+        }
+        let team = sim.ai_players()[0].attack_team().unwrap();
+        assert!(saw_defense_attack);
+        assert!(team.succeeded());
+        assert!(team.step_index() >= 4);
+        assert!(sim
+            .buildings
+            .iter()
+            .find(|building| building.id == defense)
+            .is_none_or(|building| building.hp <= 0));
+        println!(
+            "Allied Bombard formed two tanks, regrouped beside the yard, gathered, destroyed the defense, and recorded success at step {} on tick {}.",
+            team.step_index(),
+            sim.tick()
+        );
     }
 }
