@@ -3,6 +3,65 @@ use crate::menu::{Button, Effect, Layout, Page, State};
 use crate::retail_directory;
 
 #[test]
+fn preview_finishing_cancels_authored_color_conversion() {
+    let mut rgb = [10, 20, 30].repeat(4096);
+    rgb.extend([40, 50, 60]);
+    let calls = std::cell::Cell::new(0);
+    let stop = || {
+        calls.set(calls.get() + 1);
+        Err("Preview loading cancelled".to_owned())
+    };
+    assert_eq!(
+        preview_rgba(&rgb, &stop).unwrap_err(),
+        "Preview loading cancelled"
+    );
+    assert_eq!(calls.get(), 1);
+
+    let mut expected = [10, 20, 30, 255].repeat(4096);
+    expected.extend([40, 50, 60, 255]);
+    assert_eq!(preview_rgba(&rgb, &|| Ok(())).unwrap(), expected);
+    println!("Authored color conversion stopped at a batch boundary. Retry kept every RGBA byte.");
+}
+
+#[test]
+fn preview_finishing_cancels_generated_start_lookup() {
+    let first = IsoTile {
+        x: 5,
+        y: 7,
+        tile: Some(0),
+        subtile: 0,
+        level: 1,
+    };
+    let last = IsoTile { level: 3, ..first };
+    let other = IsoTile { x: 6, ..first };
+    let mut tiles = vec![first, last];
+    tiles.extend([other; 512]);
+    let mut starts = [None; 8];
+    starts[0] = Some((5, 7));
+    starts[4] = Some((9, 9));
+    starts[7] = starts[0];
+    let calls = std::cell::Cell::new(0);
+    let stop = || {
+        calls.set(calls.get() + 1);
+        Err("Preview loading cancelled".to_owned())
+    };
+    assert_eq!(
+        preview_start_tiles(&tiles, starts, &stop).unwrap_err(),
+        "Preview loading cancelled"
+    );
+    assert_eq!(calls.get(), 1);
+
+    let mut expected = [None; 8];
+    expected[0] = Some(last);
+    expected[7] = Some(last);
+    assert_eq!(
+        preview_start_tiles(&tiles, starts, &|| Ok(())).unwrap(),
+        expected
+    );
+    println!("Generated start lookup stopped between batches. Retry kept sparse starts, aliases and the last tile.");
+}
+
+#[test]
 fn retail_chooser_backdrop_matches_original_unobstructed_pixels() {
     let directory = retail_directory();
     if !directory.is_dir() {

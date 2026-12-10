@@ -1274,6 +1274,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Skirmish and Battle place the existing markers from tile height and raster
       geometry. Authored tests cover missing start tiles, scales 1, 2 and 4,
       and the invalid-thumbnail recovery route (`docs/formats/front-preview.md`).
+- [x] Cancel final map preview preparation (#816, #96, #97).
+      Generated start lookup and authored color conversion check between
+      batches. Authored tests retain sparse starts, repeated tiles and
+      exact output pixels (`docs/formats/front-preview.md`).
 - [x] Reuse the accepted Skirmish preview during fresh starts (#731, #96).
       The match worker builds the background without reloading the preview.
       Authored loader checks verify restart and saved-load previews and exact

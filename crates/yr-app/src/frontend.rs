@@ -7,6 +7,7 @@ mod setup;
 pub use art::Art;
 pub use draw::{draw, Scene};
 pub use message::{dialog_scroll_bounds, scroll_confirmation, scroll_message};
+use yr_formats::IsoTile;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -68,13 +69,7 @@ pub fn load_preview_with_cancel(
         let start_tiles = if matches!(image, Ok(Some(_))) {
             [None; 8]
         } else {
-            starts.map(|cell| {
-                let (x, y) = cell?;
-                map.tiles
-                    .iter()
-                    .rfind(|tile| (tile.x, tile.y) == (x, y))
-                    .copied()
-            })
+            preview_start_tiles(&map.tiles, starts, &check_cancel)?
         };
         (
             image,
@@ -92,13 +87,7 @@ pub fn load_preview_with_cancel(
             return Ok(Preview {
                 width: image.width,
                 height: image.height,
-                rgba: image
-                    .rgb
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .flat_map(|p| [p[0], p[1], p[2], 255])
-                    .collect(),
+                rgba: preview_rgba(&image.rgb, &check_cancel)?,
                 authored: true,
                 setup,
                 starts,
@@ -144,6 +133,43 @@ pub fn load_preview_with_cancel(
         local_rect,
         generated_start_pixels,
     })
+}
+
+fn preview_start_tiles(
+    tiles: &[IsoTile],
+    starts: [Option<(u16, u16)>; 8],
+    check_cancel: &dyn Fn() -> Result<(), String>,
+) -> Result<[Option<IsoTile>; 8], String> {
+    let mut result = [None; 8];
+    for (slot, start) in result.iter_mut().zip(starts) {
+        let Some((x, y)) = start else { continue };
+        for (index, batch) in tiles.rchunks(256).enumerate() {
+            if index != 0 {
+                check_cancel()?;
+            }
+            if let Some(tile) = batch.iter().rfind(|tile| (tile.x, tile.y) == (x, y)) {
+                *slot = Some(*tile);
+                break;
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn preview_rgba(
+    rgb: &[u8],
+    check_cancel: &dyn Fn() -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    let (pixels, _) = rgb.as_chunks::<3>();
+    let mut rgba = Vec::with_capacity(pixels.len() * 4);
+    for (index, batch) in pixels.chunks(4096).enumerate() {
+        if index != 0 {
+            check_cancel()?;
+        }
+        rgba.extend(batch.iter().flat_map(|p| [p[0], p[1], p[2], 255]));
+    }
+    check_cancel()?;
+    Ok(rgba)
 }
 
 pub(crate) fn start_points(ini: &yr_formats::IniFile) -> [Option<(u16, u16)>; 8] {
