@@ -7,6 +7,7 @@
 
 use crate::{hash::Hasher, Factory, Product, Role, Sim, OWNER_NEUTRAL, OWNER_PLAYER};
 use std::collections::BTreeMap;
+use yr_rules::Decimal;
 
 /// One rules-resolved choice. Every prerequisite group needs one owned kind.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -495,8 +496,8 @@ struct TeamScriptStep {
 ///
 /// Allied Bombard uses actions 54 (regroup at the friendly yard), 53
 /// (gather `AISafeDistance` cells from the enemy base), 0 (attack a
-/// quarry), and 49 (record success). Other action numbers hold the team
-/// on that line.
+/// quarry), and 49,0 (record success). Other action numbers hold the team
+/// on that line. A parsed trigger weight moves when the life dissolves.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AttackTeam {
@@ -510,6 +511,78 @@ pub struct AttackTeam {
     posts: Vec<(u16, u16)>,
     step: u32,
     success: bool,
+    /// Retail trigger weight. Omitted from saves that never armed one,
+    /// so an unarmed opponent keeps its previous bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weight: Option<TriggerWeight>,
+    /// This life already scored a dissolution.
+    #[serde(default, skip_serializing_if = "is_false")]
+    weight_settled: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Current weight of one AI trigger, plus the deltas from `[General]`.
+/// Counts include every dissolution already scored.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct TriggerWeight {
+    current: Decimal,
+    minimum: Decimal,
+    maximum: Decimal,
+    success_delta: i64,
+    failure_delta: i64,
+    track_record: Decimal,
+    successes: u64,
+    dissolutions: u64,
+}
+
+impl TriggerWeight {
+    /// Score one dissolution. Success means this life ran action 49,0.
+    /// The ratio is truncated to six decimal places, then clamped.
+    fn settle(&mut self, succeeded: bool) {
+        if self.minimum > self.maximum {
+            return;
+        }
+        self.dissolutions = self.dissolutions.saturating_add(1);
+        if succeeded {
+            self.successes = self.successes.saturating_add(1);
+        }
+        let Some(ratio) = Decimal::trunc_ratio(self.successes, self.dissolutions) else {
+            return;
+        };
+        let offset = ratio.saturating_sub(Decimal::HALF);
+        let scaled = if succeeded {
+            offset
+        } else {
+            offset.saturating_mul(self.track_record)
+        };
+        let param = count_as_decimal(self.successes).saturating_mul(scaled);
+        let historical = if succeeded {
+            param.max(Decimal::ZERO)
+        } else {
+            param.min(Decimal::ZERO)
+        };
+        let delta = Decimal::from_int(if succeeded {
+            self.success_delta
+        } else {
+            self.failure_delta
+        });
+        let possible = self
+            .current
+            .saturating_add(historical)
+            .saturating_add(delta);
+        self.current = possible.clamp(self.minimum, self.maximum);
+    }
+}
+
+fn count_as_decimal(count: u64) -> Decimal {
+    match i64::try_from(count) {
+        Ok(value) => Decimal::from_int(value),
+        Err(_) => Decimal::from_int(i64::MAX),
+    }
 }
 
 impl AttackTeam {
@@ -564,6 +637,8 @@ impl AttackTeam {
             posts: Vec::new(),
             step: 0,
             success: false,
+            weight: None,
+            weight_settled: false,
         })
     }
 
@@ -573,6 +648,41 @@ impl AttackTeam {
 
     pub fn succeeded(&self) -> bool {
         self.success
+    }
+
+    /// Arm the retail weight bounds. Inverted bounds are rejected.
+    /// The current weight starts inside the minimum and maximum.
+    pub fn set_trigger_weight(
+        &mut self,
+        starting: Decimal,
+        minimum: Decimal,
+        maximum: Decimal,
+        success_delta: i64,
+        failure_delta: i64,
+        track_record: Decimal,
+    ) -> Result<(), &'static str> {
+        if minimum > maximum {
+            return Err("attack team weight bounds are inverted");
+        }
+        self.weight = Some(TriggerWeight {
+            current: starting.clamp(minimum, maximum),
+            minimum,
+            maximum,
+            success_delta,
+            failure_delta,
+            track_record,
+            successes: 0,
+            dissolutions: 0,
+        });
+        self.weight_settled = false;
+        Ok(())
+    }
+
+    /// Current weight, successes, and dissolutions. `None` when no weight is armed.
+    pub fn trigger_weight(&self) -> Option<(Decimal, u64, u64)> {
+        self.weight
+            .as_ref()
+            .map(|weight| (weight.current, weight.successes, weight.dissolutions))
     }
 
     pub fn member_ids(&self) -> &[u32] {
@@ -623,6 +733,15 @@ impl AttackTeam {
         seen.sort_unstable();
         seen.dedup();
         require(seen.len() == self.ids.len(), "invalid attack team roster")?;
+        if let Some(weight) = &self.weight {
+            require(
+                weight.minimum <= weight.maximum
+                    && weight.current >= weight.minimum
+                    && weight.current <= weight.maximum
+                    && weight.successes <= weight.dissolutions,
+                "invalid attack team weight",
+            )?;
+        }
         Ok(())
     }
 
@@ -655,25 +774,50 @@ impl AttackTeam {
         }
         h.write_u64(u64::from(self.step));
         h.write_u64(u64::from(self.success));
+        if let Some(weight) = &self.weight {
+            h.write_u64(u64::MAX - 2);
+            h.write_i64(weight.current.units());
+            h.write_i64(weight.minimum.units());
+            h.write_i64(weight.maximum.units());
+            h.write_i64(weight.success_delta);
+            h.write_i64(weight.failure_delta);
+            h.write_i64(weight.track_record.units());
+            h.write_u64(weight.successes);
+            h.write_u64(weight.dissolutions);
+            h.write_u64(u64::from(self.weight_settled));
+        }
     }
 
     fn advance(&mut self, sim: &mut Sim, owner: u8, opponent: u8, other_rival: Option<u8>) {
-        if self.step >= self.steps.len() as u32 {
-            return;
-        }
         if self.ids.is_empty() {
+            if self.formed > 0 {
+                self.settle_weight(true);
+            }
             if self.formed >= self.max {
                 return;
             }
             let Some(ids) = recruit(sim, owner, &self.members) else {
                 return;
             };
+            if self.formed > 0 {
+                self.step = 0;
+                self.success = false;
+                self.weight_settled = false;
+                self.posts.clear();
+            }
             self.ids = ids;
             self.formed += 1;
             self.posts.clear();
+        } else if self.step >= self.steps.len() as u32 {
+            self.settle_weight(false);
+            return;
         }
+        let roster = self.ids.len();
         self.retain_living(sim);
         if self.ids.is_empty() {
+            if roster > 0 {
+                self.settle_weight(true);
+            }
             return;
         }
         let is_rival = |unit_owner: u8| unit_owner == opponent || other_rival == Some(unit_owner);
@@ -684,7 +828,7 @@ impl AttackTeam {
             let action = self.steps[self.step as usize].action;
             let argument = self.steps[self.step as usize].argument;
             let done = match action {
-                49 => {
+                49 if argument == 0 => {
                     self.success = true;
                     true
                 }
@@ -699,6 +843,25 @@ impl AttackTeam {
             self.step += 1;
             self.posts.clear();
         }
+        if self.step >= self.steps.len() as u32 {
+            self.settle_weight(false);
+        }
+    }
+
+    /// Score the trigger weight once per life. Death before the script
+    /// ends still counts as success when action 49,0 already ran.
+    fn settle_weight(&mut self, died: bool) {
+        if self.weight_settled {
+            return;
+        }
+        let script_done = self.step >= self.steps.len() as u32;
+        if !script_done && !died {
+            return;
+        }
+        if let Some(weight) = &mut self.weight {
+            weight.settle(self.success);
+        }
+        self.weight_settled = true;
     }
 
     fn retain_living(&mut self, sim: &Sim) {
@@ -1640,6 +1803,7 @@ mod tests {
         let team = sim.ai_players()[0].attack_team().unwrap();
         assert!(saw_defense_attack);
         assert!(team.succeeded());
+        assert!(team.trigger_weight().is_none());
         assert!(team.step_index() >= 4);
         assert!(sim
             .buildings
@@ -1735,5 +1899,184 @@ mod tests {
             assert_eq!(ring, distance);
         }
         println!("Action 53 seated both tanks on the AISafeDistance={distance} ring at {cells:?}.");
+    }
+
+    #[test]
+    fn trigger_weight_follows_the_retail_success_and_failure_rules() {
+        let mut weight = TriggerWeight {
+            current: Decimal::from_int(30),
+            minimum: Decimal::from_int(10),
+            maximum: Decimal::from_int(80),
+            success_delta: 20,
+            failure_delta: -50,
+            track_record: Decimal::ONE,
+            successes: 0,
+            dissolutions: 0,
+        };
+        weight.settle(true);
+        assert_eq!(weight.current, Decimal::parse("50.5").unwrap());
+        assert_eq!((weight.successes, weight.dissolutions), (1, 1));
+
+        weight.settle(false);
+        assert_eq!(weight.current, Decimal::from_int(10));
+        assert_eq!((weight.successes, weight.dissolutions), (1, 2));
+
+        let mut capped = TriggerWeight {
+            current: Decimal::from_int(70),
+            minimum: Decimal::ZERO,
+            maximum: Decimal::from_int(80),
+            success_delta: 20,
+            failure_delta: -50,
+            track_record: Decimal::from_int(2),
+            successes: 0,
+            dissolutions: 0,
+        };
+        capped.settle(true);
+        assert_eq!(capped.current, Decimal::from_int(80));
+
+        let mut history = TriggerWeight {
+            current: Decimal::from_int(40),
+            minimum: Decimal::ZERO,
+            maximum: Decimal::from_int(200),
+            success_delta: 0,
+            failure_delta: 0,
+            track_record: Decimal::from_int(2),
+            successes: 0,
+            dissolutions: 0,
+        };
+        history.settle(true);
+        history.settle(false);
+        history.settle(false);
+        assert_eq!(history.current.units(), 40_166_666);
+        assert_eq!((history.successes, history.dissolutions), (1, 3));
+        println!(
+            "Trigger weight scored success to 50.5, clamped a failure at 10, and kept the six-place failure history at {}.",
+            history.current
+        );
+    }
+
+    #[test]
+    fn action_49_adjusts_the_weight_when_the_script_finishes() {
+        let mut team = AttackTeam::try_new(&[(7, 2)], 1, &[(49, 0)], &[], 6).unwrap();
+        assert!(team
+            .set_trigger_weight(
+                Decimal::from_int(10),
+                Decimal::from_int(20),
+                Decimal::from_int(10),
+                20,
+                -50,
+                Decimal::ONE,
+            )
+            .is_err());
+        team.set_trigger_weight(
+            Decimal::from_int(30),
+            Decimal::from_int(10),
+            Decimal::from_int(80),
+            20,
+            -50,
+            Decimal::ONE,
+        )
+        .unwrap();
+
+        let mut sim = Sim::new(3);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        let first = sim.next_id_peek();
+        let second = first + 1;
+        sim.step(&[
+            tank(7, 4, 4),
+            Command::AssignOwner {
+                id: first,
+                owner: E,
+            },
+            tank(7, 5, 4),
+            Command::AssignOwner {
+                id: second,
+                owner: E,
+            },
+        ]);
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        ai.set_attack_team(team);
+        sim.set_ai(Some(ai));
+        sim.tick = 30;
+        sim.step(&[]);
+
+        let team = sim.ai_players()[0].attack_team().unwrap();
+        assert!(team.succeeded());
+        assert_eq!(team.step_index(), 1);
+        assert_eq!(
+            team.trigger_weight(),
+            Some((Decimal::parse("50.5").unwrap(), 1, 1))
+        );
+        let saved = sim.save_bytes().unwrap();
+        let restored = Sim::from_save_bytes(&saved).unwrap();
+        assert_eq!(restored.save_bytes().unwrap(), saved);
+        assert_eq!(
+            restored.ai_players()[0]
+                .attack_team()
+                .unwrap()
+                .trigger_weight(),
+            Some((Decimal::parse("50.5").unwrap(), 1, 1))
+        );
+
+        let (header, payload) = saved.split_at(12);
+        let mut json: serde_json::Value = serde_json::from_slice(payload).unwrap();
+        json["ai"]["attack_team"]["weight"]["current"] = serde_json::json!(0);
+        let mut invalid = header.to_vec();
+        invalid.extend(serde_json::to_vec(&json).unwrap());
+        let err = Sim::from_save_bytes(&invalid).unwrap_err();
+        assert!(err.to_string().contains("invalid attack team weight"));
+        println!("Action 49,0 moved the trigger weight to 50.5 and the save kept that score.");
+    }
+
+    #[test]
+    fn a_destroyed_team_that_missed_action_49_loses_weight() {
+        let mut team = AttackTeam::try_new(&[(7, 2)], 1, &[(99, 0)], &[], 6).unwrap();
+        team.set_trigger_weight(
+            Decimal::from_int(30),
+            Decimal::from_int(10),
+            Decimal::from_int(80),
+            20,
+            -50,
+            Decimal::ONE,
+        )
+        .unwrap();
+        let mut sim = Sim::new(3);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        let first = sim.next_id_peek();
+        let second = first + 1;
+        sim.step(&[
+            tank(7, 4, 4),
+            Command::AssignOwner {
+                id: first,
+                owner: E,
+            },
+            tank(7, 5, 4),
+            Command::AssignOwner {
+                id: second,
+                owner: E,
+            },
+        ]);
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        ai.set_attack_team(team);
+        sim.set_ai(Some(ai));
+        sim.tick = 30;
+        sim.step(&[]);
+        assert_eq!(
+            sim.ai_players()[0].attack_team().unwrap().trigger_weight(),
+            Some((Decimal::from_int(30), 0, 0))
+        );
+        assert!(!sim.ai_players()[0].attack_team().unwrap().succeeded());
+
+        sim.step(&[
+            Command::Destroy { id: first },
+            Command::Destroy { id: second },
+        ]);
+        while sim.tick() <= 60 {
+            sim.step(&[]);
+        }
+        let team = sim.ai_players()[0].attack_team().unwrap();
+        assert!(!team.succeeded());
+        assert_eq!(team.trigger_weight(), Some((Decimal::from_int(10), 0, 1)));
+        println!("A team destroyed before action 49,0 clamped its weight from 30 down to 10.");
     }
 }

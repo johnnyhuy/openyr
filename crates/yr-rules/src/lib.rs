@@ -449,6 +449,16 @@ pub struct Globals {
     /// integer is stored when it parses. It is never an allocation size.
     /// The sim seats only values from 1 to 64 (`docs/formats/ai.md`).
     pub ai_safe_distance: Option<i64>,
+    /// `[General] AITriggerSuccessWeightDelta`. Retail rules use 20. Added
+    /// when a team that ran script action 49,0 dissolves. Stored when the
+    /// text is an integer. It is never an allocation size.
+    pub ai_trigger_success_weight_delta: Option<i64>,
+    /// `[General] AITriggerFailureWeightDelta`. Retail rules use -50. Added
+    /// when a team dissolves without action 49,0.
+    pub ai_trigger_failure_weight_delta: Option<i64>,
+    /// `[General] AITriggerTrackRecordCoefficient`. Retail rules use 1.
+    /// Scales the failure history term. Kept when it parses as a decimal.
+    pub ai_trigger_track_record_coefficient: Option<Decimal>,
     pub ore_growth_rate: Option<Decimal>,
     pub tiberium_grows: Option<bool>,
     pub tiberium_spreads: Option<bool>,
@@ -1031,6 +1041,9 @@ fn load_globals(rules: &IniFile) -> Globals {
         repair_rate: dec(g, "RepairRate"),
         repair_step: int(g, "RepairStep"),
         ai_safe_distance: int(g, "AISafeDistance"),
+        ai_trigger_success_weight_delta: int(g, "AITriggerSuccessWeightDelta"),
+        ai_trigger_failure_weight_delta: int(g, "AITriggerFailureWeightDelta"),
+        ai_trigger_track_record_coefficient: dec(g, "AITriggerTrackRecordCoefficient"),
         ore_growth_rate: dec(g, "GrowthRate"),
         tiberium_grows: boolean(g, "TiberiumGrows"),
         tiberium_spreads: boolean(g, "TiberiumSpreads"),
@@ -1379,5 +1392,56 @@ VShift=10
         base.merge_from(&IniFile::parse("[General]\nAISafeDistance=12\n"));
         let map = Rules::load(&base, &IniFile::parse(""));
         assert_eq!(map.globals.ai_safe_distance, Some(12));
+    }
+
+    #[test]
+    fn ai_trigger_weight_deltas_keep_parsed_numbers_and_drop_hostile_text() {
+        let rules = Rules::load(
+            &IniFile::parse(
+                "[General]\nAITriggerSuccessWeightDelta=20 ;5\nAITriggerFailureWeightDelta=-50 ; -20\nAITriggerTrackRecordCoefficient=1\n",
+            ),
+            &IniFile::parse(""),
+        );
+        assert_eq!(rules.globals.ai_trigger_success_weight_delta, Some(20));
+        assert_eq!(rules.globals.ai_trigger_failure_weight_delta, Some(-50));
+        assert_eq!(
+            rules.globals.ai_trigger_track_record_coefficient,
+            Some(Decimal::ONE)
+        );
+
+        let missing = Rules::load(
+            &IniFile::parse("[General]\nBuildSpeed=.7\n"),
+            &IniFile::parse(""),
+        );
+        assert_eq!(missing.globals.ai_trigger_success_weight_delta, None);
+        assert_eq!(missing.globals.ai_trigger_failure_weight_delta, None);
+        assert_eq!(missing.globals.ai_trigger_track_record_coefficient, None);
+
+        let hostile = Rules::load(
+            &IniFile::parse(
+                "[General]\nAITriggerSuccessWeightDelta=20abc\nAITriggerFailureWeightDelta=nope\nAITriggerTrackRecordCoefficient=1.2.3\n",
+            ),
+            &IniFile::parse(""),
+        );
+        assert_eq!(hostile.globals.ai_trigger_success_weight_delta, None);
+        assert_eq!(hostile.globals.ai_trigger_failure_weight_delta, None);
+        assert_eq!(hostile.globals.ai_trigger_track_record_coefficient, None);
+
+        let wide = Rules::load(
+            &IniFile::parse(
+                "[General]\nAITriggerSuccessWeightDelta=9223372036854775807\nAITriggerFailureWeightDelta=-9223372036854775808\nAITriggerTrackRecordCoefficient=999999999999999999999\n",
+            ),
+            &IniFile::parse(""),
+        );
+        assert_eq!(wide.globals.ai_trigger_success_weight_delta, Some(i64::MAX));
+        assert_eq!(wide.globals.ai_trigger_failure_weight_delta, Some(i64::MIN));
+        assert_eq!(wide.globals.ai_trigger_track_record_coefficient, None);
+
+        let mut base = IniFile::parse("[General]\nAITriggerSuccessWeightDelta=20\n");
+        base.merge_from(&IniFile::parse(
+            "[General]\nAITriggerSuccessWeightDelta=5\n",
+        ));
+        let map = Rules::load(&base, &IniFile::parse(""));
+        assert_eq!(map.globals.ai_trigger_success_weight_delta, Some(5));
     }
 }

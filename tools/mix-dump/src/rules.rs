@@ -136,10 +136,13 @@ fn summary(
     }
     writeln!(
         stdout,
-        "globals   build_speed {}  refund {}  ai_safe_distance {}  houses {}  skirmish money {} (units {})",
+        "globals   build_speed {}  refund {}  ai_safe_distance {}  ai_weight {} / {} / {}  houses {}  skirmish money {} (units {})",
         opt(&rules.globals.build_speed),
         opt(&rules.globals.refund_percent),
         opt(&rules.globals.ai_safe_distance),
+        opt(&rules.globals.ai_trigger_success_weight_delta),
+        opt(&rules.globals.ai_trigger_failure_weight_delta),
+        opt(&rules.globals.ai_trigger_track_record_coefficient),
         rules.houses.len(),
         opt(&rules.skirmish.money),
         opt(&rules.skirmish.unit_count)
@@ -277,6 +280,13 @@ fn write_trigger(trigger: &AiTrigger, stdout: &mut dyn Write) -> crate::CommandR
     writeln!(stdout, "{}: {}", trigger.id, trigger.name)?;
     writeln!(stdout, "  team {}", trigger.team)?;
     writeln!(stdout, "  columns {}", trigger.fields.join(","))?;
+    if let (Some(start), Some(minimum), Some(maximum)) = (
+        trigger.starting_weight,
+        trigger.minimum_weight,
+        trigger.maximum_weight,
+    ) {
+        writeln!(stdout, "  weight {start} ({minimum}..={maximum})")?;
+    }
     writeln!(stdout)?;
     Ok(())
 }
