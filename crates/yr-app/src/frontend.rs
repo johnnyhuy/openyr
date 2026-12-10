@@ -45,43 +45,35 @@ pub fn load_preview_with_cancel(
         }
     };
     check_cancel()?;
-    let (image, starts, free_for_all_starts, start_tiles, map_rect, local_rect, setup) = {
-        let mut fs =
-            yr_assets::AssetFs::open_with_cancel(std::path::Path::new(directory), cancelled)
-                .map_err(|e| e.to_string())?;
-        check_cancel()?;
+    let mut fs = yr_assets::AssetFs::open_with_cancel(std::path::Path::new(directory), cancelled)
+        .map_err(|e| e.to_string())?;
+    check_cancel()?;
+    let map = {
         let bytes = fs.read_map_with_cancel(map_name, cancelled)?;
-        let map =
-            yr_formats::MapFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
-                .map_err(|e| e.to_string())?;
-        let rules = fs
-            .read_ini_with_cancel("RULESMD.INI", cancelled)?
-            .unwrap_or_default()
-            .merge_with_cancel(&map.ini, cancelled)
-            .map_err(|error| error.to_string())?;
-        let starts = start_points(&map.ini);
-        let free_for_all_starts =
-            preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled)?;
-        check_cancel()?;
-        let image = match map.preview_with_cancel(cancelled) {
-            Err(error) if error.is_cancelled() => return Err(error.to_string()),
-            image => image,
-        };
-        let start_tiles = if matches!(image, Ok(Some(_))) {
-            [None; 8]
-        } else {
-            preview_start_tiles(&map.tiles, starts, &check_cancel)?
-        };
-        (
-            image,
-            starts,
-            free_for_all_starts,
-            start_tiles,
-            map.size,
-            map.local_size,
-            crate::menu::setup::Profile::from_ini(&rules),
-        )
+        yr_formats::MapFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
+            .map_err(|e| e.to_string())?
     };
+    let rules = fs
+        .read_ini_with_cancel("RULESMD.INI", cancelled)?
+        .unwrap_or_default()
+        .merge_with_cancel(&map.ini, cancelled)
+        .map_err(|error| error.to_string())?;
+    let starts = start_points(&map.ini);
+    let free_for_all_starts =
+        preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled)?;
+    check_cancel()?;
+    let image = match map.preview_with_cancel(cancelled) {
+        Err(error) if error.is_cancelled() => return Err(error.to_string()),
+        image => image,
+    };
+    let start_tiles = if matches!(image, Ok(Some(_))) {
+        [None; 8]
+    } else {
+        preview_start_tiles(&map.tiles, starts, &check_cancel)?
+    };
+    let setup = crate::menu::setup::Profile::from_ini(&rules);
+    drop(rules);
+    let (map_rect, local_rect) = (map.size, map.local_size);
     check_cancel()?;
     let thumbnail_error = match image {
         Ok(Some(image)) => {
@@ -101,8 +93,9 @@ pub fn load_preview_with_cancel(
         Ok(None) => None,
         Err(error) => Some(error),
     };
-    let map = yr_render::render_map_with_cancel(
-        directory,
+    let raster = yr_render::render_parsed_map_with_cancel(
+        &mut fs,
+        &map,
         map_name,
         scale,
         yr_render::MapLayers::Full,
@@ -110,9 +103,6 @@ pub fn load_preview_with_cancel(
     )
     .map_err(|error| {
         let cancelled = error == yr_rules::LOAD_CANCELLED
-            || error == yr_assets::LOOSE_SCAN_CANCELLED
-            || error == yr_assets::ADDON_LOAD_CANCELLED
-            || error == yr_assets::BASE_MOUNT_CANCELLED
             || error == yr_assets::THEATER_MOUNT_CANCELLED
             || error == yr_formats::ini::MERGE_CANCELLED
             || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED);
@@ -122,11 +112,11 @@ pub fn load_preview_with_cancel(
             error
         }
     })?;
-    let generated_start_pixels = start_tiles.map(|tile| map.terrain_center_pixel(tile?));
+    let generated_start_pixels = start_tiles.map(|tile| raster.terrain_center_pixel(tile?));
     Ok(Preview {
-        width: map.width,
-        height: map.height,
-        rgba: map.rgba,
+        width: raster.width,
+        height: raster.height,
+        rgba: raster.rgba,
         authored: false,
         setup,
         starts,

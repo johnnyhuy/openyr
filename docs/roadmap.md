@@ -1282,6 +1282,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The match worker builds the background without reloading the preview.
       Authored loader checks verify restart and saved-load previews and exact
       restored session bytes (`docs/formats/loading-screen.md`).
+- [x] Reuse loaded maps for generated Skirmish previews (#821, #96, #97).
+      The fallback raster and setup use the same parsed map and asset catalog.
+      Authored fixtures verify identical pixels and cancellation
+      (`docs/formats/front-preview.md`).
 - [x] Keep stale Skirmish thumbnails out of saved-match loads (#765, #96).
       The loading pane stays black until the active worker supplies its
       preview, even when the map names match. Fresh starts still reuse the

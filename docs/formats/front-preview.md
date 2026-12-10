@@ -153,6 +153,12 @@ both kinds of marker. Synthetic checks cover partial top/left and bottom/right
 markers, sparse starts 1 and 8, outlying cells, extreme rectangle values and
 missing or malformed art.
 
+If the embedded thumbnail is missing or invalid, the terrain renderer reuses
+the parsed map and asset catalog from Skirmish setup (#821). It keeps the
+theater already mounted for start validation when available. An authored
+fixture verifies that an already loaded external map still renders identical
+pixels after its source file is removed.
+
 Generated terrain previews place markers at the elevated centers of the
 numbered start tiles (#774). The loader subtracts the rendered raster origin
 and applies the raster downscale. The compositor fits those pixel coordinates
