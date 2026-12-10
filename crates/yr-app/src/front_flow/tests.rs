@@ -818,6 +818,29 @@ fn skirmish_uses_terrain_when_an_authored_preview_is_invalid() {
             .count(),
         900
     );
+    let external = Scratch::new();
+    let path = external.0.join("EXTERNAL.MAP");
+    std::fs::write(&path, terrain).unwrap();
+    let mut assets = yr_assets::AssetFs::open(&scratch.0).unwrap();
+    let map = {
+        let raw = assets.read_map(path.to_str().unwrap()).unwrap();
+        yr_formats::MapFile::parse(std::str::from_utf8(&raw).unwrap()).unwrap()
+    };
+    assets.set_theater(yr_assets::Theater::Temperate);
+    std::fs::remove_file(&path).unwrap();
+    let reused = yr_render::render_parsed_map_with_cancel(
+        &mut assets,
+        &map,
+        path.to_str().unwrap(),
+        1,
+        yr_render::MapLayers::Full,
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!((reused.width, reused.height), (plain.width, plain.height));
+    assert_eq!(reused.rgba, plain.rgba);
+    println!("The parsed external map and mounted theater rendered identical pixels after the source file was removed.");
+
     let protected = scratch.0.join("protected.oyrsave");
     std::fs::write(&protected, b"protected save").unwrap();
     let mut app = new_app(directory.into(), "CORRUPT.MAP".into(), 1);

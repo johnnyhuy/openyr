@@ -190,20 +190,40 @@ pub fn render_map_with_cancel(
         return Err("scale must be 1, 2 or 4".into());
     }
     check_render_cancel(cancelled)?;
-    let include_map_objects = matches!(layers, MapLayers::Full);
     let mut vfs = AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
         .map_err(|e| e.to_string())?;
     check_render_cancel(cancelled)?;
-    let raw = vfs.read_map_with_cancel(map_name, cancelled)?;
-    let map = MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
-        .map_err(|e| e.to_string())?;
+    let map = {
+        let raw = vfs.read_map_with_cancel(map_name, cancelled)?;
+        MapFile::parse_with_cancel(&String::from_utf8_lossy(&raw), cancelled)
+            .map_err(|e| e.to_string())?
+    };
+    render_parsed_map_with_cancel(&mut vfs, &map, map_name, scale, layers, cancelled)
+}
+
+/// Render with the caller's asset catalog and parsed map, mounting the map's
+/// theater if needed. Cancellation never returns a partial raster.
+pub fn render_parsed_map_with_cancel(
+    vfs: &mut AssetFs,
+    map: &MapFile,
+    map_name: &str,
+    scale: u32,
+    layers: MapLayers,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RenderedMap, String> {
+    if !matches!(scale, 1 | 2 | 4) {
+        return Err("scale must be 1, 2 or 4".into());
+    }
     check_render_cancel(cancelled)?;
+    let include_map_objects = matches!(layers, MapLayers::Full);
     let theater = Theater::from_map_name(&map.theater)
         .ok_or_else(|| format!("unknown theater {}", map.theater))?;
-    vfs.set_theater_with_cancel(theater, cancelled)
-        .map_err(|error| error.to_string())?;
+    if vfs.theater() != Some(theater) {
+        vfs.set_theater_with_cancel(theater, cancelled)
+            .map_err(|error| error.to_string())?;
+    }
     map.terrain_dimensions().map_err(|e| e.to_string())?;
-    let index = load_tileset_index(&vfs, theater, cancelled)?;
+    let index = load_tileset_index(vfs, theater, cancelled)?;
     let pal = Palette::parse(
         vfs.read(theater.palette())
             .ok_or("theater palette not found")?,
@@ -228,12 +248,12 @@ pub fn render_map_with_cancel(
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
     let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
-    let infantry = sprites::load_infantry_sequences(&vfs, &rules, &art_ini, cancelled)?;
+    let infantry = sprites::load_infantry_sequences(vfs, &rules, &art_ini, cancelled)?;
     check_render_cancel(cancelled)?;
     let live_units = if include_map_objects {
         Default::default()
     } else {
-        sprites::map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, &map, cancelled)?
+        sprites::map_unit_kinds(vfs, &rules, &infantry, &unit_pal, map, cancelled)?
     };
     let overlay_types = type_list(&rules_ini, "OverlayTypes");
 
@@ -458,7 +478,7 @@ pub fn render_map_with_cancel(
         };
         let (image, theater_art, _) = art_image(&art_ini, kind);
         let file = art_file(&image, theater_art, theater);
-        if load_shp(&vfs, &file, &mut shps) {
+        if load_shp(vfs, &file, &mut shps) {
             let frame = usize::from(map.overlay_data[i]);
             cell_job(
                 &mut jobs,
@@ -481,7 +501,7 @@ pub fn render_map_with_cancel(
         check_render_cancel(cancelled)?;
         let (image, theater_art, _) = art_image(&art_ini, kind);
         let file = art_file(&image, theater_art, theater);
-        if load_shp(&vfs, &file, &mut shps) {
+        if load_shp(vfs, &file, &mut shps) {
             let key = u32::from(*x) + u32::from(*y);
             let ore_drill = rules_ini
                 .section(kind)
@@ -601,17 +621,17 @@ pub fn render_map_with_cancel(
         .iter()
         .filter(|obj| {
             include_map_objects
-                || live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater).is_none()
+                || live_building_art(vfs, &rules, &art_ini, &obj.kind, theater).is_none()
         })
         .chain(map.units.iter().filter(include_unit))
         .chain(map.infantry.iter().filter(include_unit))
         .chain(map.aircraft.iter().filter(include_unit))
     {
         check_render_cancel(cancelled)?;
-        object(&mut jobs, obj, &mut shps, &vfs);
+        object(&mut jobs, obj, &mut shps, vfs);
     }
     let drawn_jobs = jobs.iter().filter(|j| j.file.is_some()).count();
-    let voxel_light = voxels::light_table(&vfs);
+    let voxel_light = voxels::light_table(vfs);
     jobs.sort_by_key(|j| j.key);
     for job in &jobs {
         check_render_cancel(cancelled)?;
