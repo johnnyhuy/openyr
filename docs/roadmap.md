@@ -2005,7 +2005,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       `[General]` stores the integer when it parses. Action 53 seats on
       that ring when the value is from 1 to 64 cells. A missing key, a
       non-integer and a value outside that range do not become a search
-      size.       Retail rules use 20, and a map `[General]` override wins.
+      size. Retail rules use 20, and a map `[General]` override wins.
       That slice left the session unarmed (`docs/formats/ai.md`).
 - [x] Adjust the Allied Bombard trigger weight when the team dissolves
       (#688). Retail success delta is 20, failure delta is -50, and the
