@@ -123,6 +123,8 @@ fn globals_houses_and_skirmish_defaults() {
         "RefundPercent=50%"
     );
     assert_eq!(rules.globals.atom_damage, Some(1000));
+    // [General] AISafeDistance=20, the gather ring for script action 53.
+    assert_eq!(rules.globals.ai_safe_distance, Some(20));
     assert_eq!(rules.globals.bridge_strength, Some(1500));
     assert_eq!(rules.globals.tiberium_grows, Some(true));
     assert_eq!(rules.skirmish.money, Some(10_000));

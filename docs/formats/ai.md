@@ -43,9 +43,13 @@ ModEnc's script-action list names the four actions this team uses:
 - 54 regroups the members on neighbouring passable cells beside the
   owner's construction yard, or the lowest id owned building if it has
   no yard.
-- 53 gathers them on a ring `gather_cells` out from the lowest id enemy
-  building. The caller supplies that distance. Retail `AISafeDistance`
-  is not read yet.
+- 53 gathers them on a ring `AISafeDistance` cells out from the lowest
+  id enemy building, then up to four cells further if that ring cannot
+  seat everyone. Retail `[General]` sets the distance to 20. A map
+  `[General]` override replaces it. The integer is kept when it parses.
+  Only values from 1 to 64 are seated. A missing key, a non-integer, or
+  any other integer is not used as a search size. The line completes
+  when every member is within the seated distance.
 - 0 attacks one quarry. Argument 7 is limited to the building kinds the
   caller marked as base defenses, 2 is any enemy building, 1 is any
   enemy unit or building, and 0 cancels the attack. Other arguments hold
@@ -61,6 +65,7 @@ index round-trip through the simulation save.
 
 ```sh
 cargo test -p yr-sim allied_bombard_regroups_then_attacks_the_defense_before_the_base -- --nocapture
+cargo test -p yr-sim gather_ring_uses_retail_ai_safe_distance -- --nocapture
 ```
 
 ```sh

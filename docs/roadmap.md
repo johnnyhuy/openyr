@@ -1985,6 +1985,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       of the enemy base, attack base defenses before other structures, and
       record success. The live skirmish opponent does not arm the team, so
       its waves and save bytes stay unchanged (`docs/formats/ai.md`).
+- [x] Read retail `AISafeDistance` for that gather ring (#688).
+      `[General]` stores the integer when it parses. Action 53 seats on
+      that ring when the value is from 1 to 64 cells. A missing key, a
+      non-integer and a value outside that range do not become a search
+      size. Retail rules use 20, and a map `[General]` override wins.
+      The live opponent still does not arm the team
+      (`docs/formats/ai.md`).
 - [x] Compare an authored command stream across independent simulation runs
       and detect the first changed tick when two orders are reversed (#689).
 - [ ] Capture a controlled retail match recording, verify its format and

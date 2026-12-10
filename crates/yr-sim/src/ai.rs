@@ -494,8 +494,9 @@ struct TeamScriptStep {
 /// A formed retail team and the script it is executing.
 ///
 /// Allied Bombard uses actions 54 (regroup at the friendly yard), 53
-/// (gather short of the enemy base), 0 (attack a quarry), and 49
-/// (record success). Other action numbers hold the team on that line.
+/// (gather `AISafeDistance` cells from the enemy base), 0 (attack a
+/// quarry), and 49 (record success). Other action numbers hold the team
+/// on that line.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AttackTeam {
@@ -1650,5 +1651,89 @@ mod tests {
             team.step_index(),
             sim.tick()
         );
+    }
+
+    #[test]
+    fn gather_ring_uses_retail_ai_safe_distance() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse("[General]\nAISafeDistance=10 ;gs gathering\n"),
+            &yr_formats::IniFile::parse(""),
+        );
+        let distance = i32::try_from(rules.globals.ai_safe_distance.expect("parsed distance"))
+            .expect("distance fits");
+        let team =
+            AttackTeam::try_new(&[(7, 2)], 1, &[(53, 0)], &[], distance).expect("gather script");
+
+        // A value outside 1..=64 must fail before the ring search runs.
+        assert!(AttackTeam::try_new(&[(7, 2)], 1, &[(53, 0)], &[], 0).is_err());
+        assert!(AttackTeam::try_new(&[(7, 2)], 1, &[(53, 0)], &[], 65).is_err());
+        assert!(AttackTeam::try_new(&[(7, 2)], 1, &[(53, 0)], &[], i32::MAX).is_err());
+        let wide = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse("[General]\nAISafeDistance=9223372036854775807\n"),
+            &yr_formats::IniFile::parse(""),
+        );
+        assert!(i32::try_from(wide.globals.ai_safe_distance.expect("stored extreme")).is_err());
+
+        let mut sim = Sim::new(3);
+        sim.set_terrain(TerrainGrid::new(0, 0, 48, 48));
+        sim.step(&[Command::PlaceBuilding {
+            kind: 1,
+            x: 24,
+            y: 24,
+            w: 2,
+            h: 2,
+            hp: 400,
+            armor: 0,
+            power: 0,
+            owner: P,
+            role: Role::ConstructionYard,
+        }]);
+        let first = sim.next_id_peek();
+        let second = first + 1;
+        sim.step(&[
+            tank(7, 2, 2),
+            Command::AssignOwner {
+                id: first,
+                owner: E,
+            },
+            Command::AssignRole {
+                id: first,
+                role: Role::Combat,
+            },
+            tank(7, 3, 2),
+            Command::AssignOwner {
+                id: second,
+                owner: E,
+            },
+            Command::AssignRole {
+                id: second,
+                role: Role::Combat,
+            },
+        ]);
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        ai.set_attack_team(team);
+        sim.set_ai(Some(ai));
+        sim.tick = 30;
+        sim.step(&[]);
+
+        let posts: Vec<_> = [first, second]
+            .into_iter()
+            .map(|id| {
+                sim.units
+                    .iter()
+                    .find(|unit| unit.id == id)
+                    .unwrap()
+                    .target
+                    .unwrap()
+            })
+            .collect();
+        let anchor = (24i32, 24i32);
+        let cells = [(14i32, 14i32), (15, 14)];
+        assert_eq!(posts, [cell_centre((14, 14)), cell_centre((15, 14))]);
+        for (x, y) in cells {
+            let ring = (x - anchor.0).abs().max((y - anchor.1).abs());
+            assert_eq!(ring, distance);
+        }
+        println!("Action 53 seated both tanks on the AISafeDistance={distance} ring at {cells:?}.");
     }
 }

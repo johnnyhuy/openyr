@@ -444,6 +444,11 @@ pub struct Globals {
     pub repair_percent: Option<Decimal>,
     pub repair_rate: Option<Decimal>,
     pub repair_step: Option<i64>,
+    /// `[General] AISafeDistance`: Chebyshev cells from the lowest id enemy
+    /// building where script action 53 gathers. Retail rules use 20. The
+    /// integer is stored when it parses. It is never an allocation size.
+    /// The sim seats only values from 1 to 64 (`docs/formats/ai.md`).
+    pub ai_safe_distance: Option<i64>,
     pub ore_growth_rate: Option<Decimal>,
     pub tiberium_grows: Option<bool>,
     pub tiberium_spreads: Option<bool>,
@@ -1025,6 +1030,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
         repair_step: int(g, "RepairStep"),
+        ai_safe_distance: int(g, "AISafeDistance"),
         ore_growth_rate: dec(g, "GrowthRate"),
         tiberium_grows: boolean(g, "TiberiumGrows"),
         tiberium_spreads: boolean(g, "TiberiumSpreads"),
@@ -1334,5 +1340,44 @@ VShift=10
         assert_eq!(s.volume("AbsentSound"), Some(80));
         let without = SoundData::load(&IniFile::parse("[Select]\nSounds=a\n"));
         assert_eq!(without.volume("Select"), None);
+    }
+
+    #[test]
+    fn ai_safe_distance_keeps_a_parsed_integer_and_drops_hostile_text() {
+        let rules = Rules::load(
+            &IniFile::parse("[General]\nAISafeDistance=20 ;gs gathering\n"),
+            &IniFile::parse(""),
+        );
+        assert_eq!(rules.globals.ai_safe_distance, Some(20));
+
+        let missing = Rules::load(
+            &IniFile::parse("[General]\nBuildSpeed=.7\n"),
+            &IniFile::parse(""),
+        );
+        assert_eq!(missing.globals.ai_safe_distance, None);
+
+        // A value that does not fit in an integer is absent. It is not a size.
+        let hostile = Rules::load(
+            &IniFile::parse("[General]\nAISafeDistance=999999999999999999999\n"),
+            &IniFile::parse(""),
+        );
+        assert_eq!(hostile.globals.ai_safe_distance, None);
+        let garbage = Rules::load(
+            &IniFile::parse("[General]\nAISafeDistance=20abc\n"),
+            &IniFile::parse(""),
+        );
+        assert_eq!(garbage.globals.ai_safe_distance, None);
+
+        // An extreme integer is stored and left for the sim to reject.
+        let wide = Rules::load(
+            &IniFile::parse("[General]\nAISafeDistance=9223372036854775807\n"),
+            &IniFile::parse(""),
+        );
+        assert_eq!(wide.globals.ai_safe_distance, Some(i64::MAX));
+
+        let mut base = IniFile::parse("[General]\nAISafeDistance=20\n");
+        base.merge_from(&IniFile::parse("[General]\nAISafeDistance=12\n"));
+        let map = Rules::load(&base, &IniFile::parse(""));
+        assert_eq!(map.globals.ai_safe_distance, Some(12));
     }
 }
