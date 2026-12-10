@@ -1062,6 +1062,93 @@ fn menu_loads_cancel_theater_archive_mounts_and_retry() {
 }
 
 #[test]
+fn menu_worker_cancels_placed_map_record_parsing_and_retries() {
+    use std::fmt::Write as _;
+
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let path = fixture.0.join(map);
+    let options = yr_app::session::StartOptions {
+        units: Some(0),
+        ..Default::default()
+    };
+    let expected_preview = yr_app::frontend::load_preview(directory, map, 1).unwrap();
+    let session = yr_app::session::load_with_options(directory, map, 42, options).unwrap();
+    let save = yr_app::snapshot::encode(&session).unwrap();
+    let save_path = fixture.0.join("placed-records.oyrsave");
+    std::fs::write(&save_path, &save).unwrap();
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str("\n[Structures]\n");
+    for record in 0..128 {
+        writeln!(&mut text, "{record}=invalid").unwrap();
+    }
+    let text_checks = text.lines().count() / 64;
+    std::fs::write(&path, text).unwrap();
+
+    for (stage, saved, extra_checks) in [
+        (LoadStage::Preview, false, 4),
+        (LoadStage::Session, false, 2),
+        (LoadStage::Session, true, 2),
+    ] {
+        let battle = stage == LoadStage::Session;
+        let request = || LoadRequest {
+            kind: if battle {
+                LoadKind::Match(saved.then(|| save_path.clone()))
+            } else {
+                LoadKind::Preview
+            },
+            directory: directory.into(),
+            map: map.into(),
+            scale: 1,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle,
+                reuse_front_preview: battle && !saved,
+                ..Default::default()
+            },
+        };
+        let (tx, rx) = mpsc::channel();
+        let reports = Cell::new(0);
+        let checks = Cell::new(0);
+        let stop = || {
+            for progress in rx.try_iter() {
+                assert!(matches!(progress, LoadProgress::Status(status) if status.stage == stage));
+                reports.set(reports.get() + 1);
+            }
+            if reports.get() == 1 + usize::from(saved) {
+                checks.set(checks.get() + 1);
+            }
+            // Preview has two initial checks. The map checks its INI text
+            // first, then once for its single terrain chunk.
+            checks.get() >= text_checks + extra_checks
+        };
+        assert_eq!(
+            request().prepare(&tx, &stop).err().as_deref(),
+            Some("map parsing cancelled"),
+            "{stage:?}, saved={saved}"
+        );
+        assert_eq!(std::fs::read(&save_path).unwrap(), save);
+        let (tx, _rx) = mpsc::channel();
+        match request().prepare(&tx, &|| false).unwrap() {
+            Prepared::Preview(preview) if !battle => {
+                assert_eq!(preview.rgba, expected_preview.rgba)
+            }
+            Prepared::Match { session, .. } if battle => {
+                assert_eq!(yr_app::snapshot::encode(&session).unwrap(), save);
+            }
+            _ => panic!("retry prepared the wrong result"),
+        }
+        println!(
+            "{stage:?}, saved={saved}: cancelled placed records and retried with identical output."
+        );
+    }
+}
+
+#[test]
 fn menu_worker_cancels_an_addon_patch_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

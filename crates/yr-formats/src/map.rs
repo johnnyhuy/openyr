@@ -5,7 +5,7 @@ use crate::compress::{
     base64_decode_with_cancel, lcw_decompress, lzo1x_decompress, unpack_chunks_with_cancel,
     DecompressError,
 };
-use crate::ini::{IniFile, IniSection};
+use crate::ini::{IniFile, IniSection, PARSE_CANCEL_LINES};
 
 /// Overlay and overlay-data packs cover a fixed 512x512 cell grid.
 pub const OVERLAY_GRID: usize = 512;
@@ -74,7 +74,7 @@ impl std::fmt::Display for MapError {
 impl std::error::Error for MapError {}
 
 impl MapError {
-    /// Cancellation while reading map text or a packed section.
+    /// Cancellation while reading map text, placed records or a packed section.
     pub fn is_cancelled(&self) -> bool {
         matches!(
             self,
@@ -146,7 +146,7 @@ impl MapFile {
         Self::parse_with_cancel(text, &|| false)
     }
 
-    /// Decode the terrain packs with a cancellation check before each chunk.
+    /// Parse map text, packed terrain and placed records with cancellation checks.
     /// A cancelled parse returns no map.
     pub fn parse_with_cancel(
         text: &str,
@@ -213,22 +213,19 @@ impl MapFile {
         let overlay = overlay_pack(&ini, "OverlayPack", grid, NO_OVERLAY, cancelled)?;
         let overlay_data = overlay_pack(&ini, "OverlayDataPack", grid, 0, cancelled)?;
 
-        let terrain = ini
-            .section("Terrain")
-            .map(|s| {
-                s.entries
-                    .iter()
-                    .filter_map(|(k, v)| {
-                        let cell: u32 = k.trim().parse().ok()?;
-                        Some((
-                            (cell % 1000) as u16,
-                            (cell / 1000) as u16,
-                            v.trim().to_string(),
-                        ))
-                    })
-                    .collect()
+        let terrain = parse_records(ini.section("Terrain"), cancelled, |key, value| {
+            let cell: u32 = key.trim().parse().ok()?;
+            Some((
+                (cell % 1000) as u16,
+                (cell / 1000) as u16,
+                value.trim().to_string(),
+            ))
+        })?;
+        let objects = |section, fields_before_facing| {
+            parse_records(ini.section(section), cancelled, |_, value| {
+                parse_object(value, fields_before_facing)
             })
-            .unwrap_or_default();
+        };
 
         Ok(MapFile {
             theater,
@@ -238,10 +235,10 @@ impl MapFile {
             overlay,
             overlay_data,
             terrain,
-            structures: objects(ini.section("Structures"), 3, Some(5)),
-            units: objects(ini.section("Units"), 3, Some(5)),
-            infantry: objects(ini.section("Infantry"), 3, Some(7)),
-            aircraft: objects(ini.section("Aircraft"), 3, Some(5)),
+            structures: objects("Structures", 0)?,
+            units: objects("Units", 0)?,
+            infantry: objects("Infantry", 2)?,
+            aircraft: objects("Aircraft", 0)?,
             ini,
         })
     }
@@ -296,24 +293,44 @@ fn overlay_pack(
     }
 }
 
-/// Parse `owner,type,health,x,y,...` object lines. `xy_at` is the index of
-/// the x field (y follows); `facing_at` the facing field if present.
-fn objects(sec: Option<&IniSection>, xy_at: usize, facing_at: Option<usize>) -> Vec<MapObject> {
-    let Some(sec) = sec else { return Vec::new() };
-    sec.entries
-        .iter()
-        .filter_map(|(_, v)| {
-            let f: Vec<&str> = v.split(',').map(str::trim).collect();
-            Some(MapObject {
-                owner: f.first()?.to_string(),
-                kind: f.get(1)?.to_string(),
-                health: f.get(2)?.parse().ok()?,
-                x: f.get(xy_at)?.parse().ok()?,
-                y: f.get(xy_at + 1)?.parse().ok()?,
-                facing: facing_at.and_then(|i| f.get(i)?.parse().ok()),
-            })
-        })
-        .collect()
+fn parse_records<T>(
+    section: Option<&IniSection>,
+    cancelled: &dyn Fn() -> bool,
+    mut parse: impl FnMut(&str, &str) -> Option<T>,
+) -> Result<Vec<T>, MapError> {
+    let mut records = Vec::new();
+    if let Some(section) = section {
+        for (index, (key, value)) in section.entries.iter().enumerate() {
+            if (index + 1).is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
+                return Err(MapError::Cancelled);
+            }
+            if let Some(record) = parse(key, value) {
+                records.push(record);
+            }
+        }
+    }
+    Ok(records)
+}
+
+/// Parse `owner,type,health,x,y,...`. Infantry has two fields before facing.
+fn parse_object(value: &str, fields_before_facing: usize) -> Option<MapObject> {
+    let mut fields = value.split(',').map(str::trim);
+    let owner = fields.next()?;
+    let kind = fields.next()?;
+    let health = fields.next()?.parse().ok()?;
+    let x = fields.next()?.parse().ok()?;
+    let y = fields.next()?.parse().ok()?;
+    let facing = fields
+        .nth(fields_before_facing)
+        .and_then(|f| f.parse().ok());
+    Some(MapObject {
+        owner: owner.to_string(),
+        kind: kind.to_string(),
+        health,
+        x,
+        y,
+        facing,
+    })
 }
 
 #[cfg(test)]
@@ -386,6 +403,74 @@ mod tests {
             (80, 96, Some(64))
         );
         assert!(map.overlay_at(10, 20).is_none());
+    }
+
+    #[test]
+    fn placed_map_records_can_stop_after_ini_and_keep_order_on_retry() {
+        use std::fmt::Write as _;
+
+        let iso = b64(&[8, 0, 4, 0, 21, 0, 0, 0, 0, 0x11, 0, 0]);
+        for section in ["Terrain", "Structures", "Units", "Infantry", "Aircraft"] {
+            let mut text = format!(
+                "[Map]\nTheater=TEMPERATE\nSize=0,0,50,50\n[IsoMapPack5]\n1={iso}\n[{section}]\n"
+            );
+            for index in 0..2 * PARSE_CANCEL_LINES {
+                writeln!(&mut text, "bad{index}=invalid").unwrap();
+            }
+            if section == "Terrain" {
+                text.push_str("20011=TREE02\n20010=TREE01\n");
+            } else {
+                let extra = if section == "Infantry" {
+                    "0,Guard,"
+                } else {
+                    ""
+                };
+                writeln!(
+                    &mut text,
+                    "2=Neutral,Second,128,11,20,{extra}71{}\n1=Neutral,First,256,10,20",
+                    ",unused".repeat(1024)
+                )
+                .unwrap();
+            }
+            let calls = std::cell::Cell::new(0);
+            // The short terrain pack takes one check after the INI pass.
+            let stop_at = text.lines().count() / PARSE_CANCEL_LINES + 2;
+            assert!(matches!(
+                MapFile::parse_with_cancel(&text, &|| {
+                    calls.set(calls.get() + 1);
+                    calls.get() >= stop_at
+                }),
+                Err(MapError::Cancelled)
+            ));
+            assert_eq!(calls.get(), stop_at);
+
+            let map = MapFile::parse(&text).unwrap();
+            let objects = match section {
+                "Terrain" => {
+                    assert_eq!(
+                        map.terrain,
+                        [(11, 20, "TREE02".into()), (10, 20, "TREE01".into())]
+                    );
+                    &[][..]
+                }
+                "Structures" => &map.structures[..],
+                "Units" => &map.units[..],
+                "Infantry" => &map.infantry[..],
+                _ => &map.aircraft[..],
+            };
+            if section != "Terrain" {
+                assert_eq!(objects.len(), 2);
+                assert_eq!(
+                    (objects[0].kind.as_str(), objects[0].facing),
+                    ("Second", Some(71))
+                );
+                assert_eq!(
+                    (objects[1].kind.as_str(), objects[1].facing),
+                    ("First", None)
+                );
+            }
+            println!("{section} stopped during placed-record conversion. Retry kept the valid records in order.");
+        }
     }
 
     #[test]

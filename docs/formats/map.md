@@ -277,7 +277,10 @@ chunk, after every 64 INI lines, and after every 4096 bytes of pack base64.
 A cancelled parse returns no map. The current compressed chunk finishes
 before the next check. Authored thumbnails use the same base64 interval and
 check again before each of their chunks. The ordinary parser uses the same
-format checks.
+format checks. Placed terrain, structure, unit, infantry and aircraft
+sections also check Cancel every 64 entries during typed conversion (#805).
+Object conversion reads through optional facing and leaves the remaining
+fields unused. Valid records retain their INI order.
 
 ## Authored preview
 

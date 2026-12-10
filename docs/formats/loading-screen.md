@@ -113,6 +113,8 @@ Those same paths now check Cancel between compressed terrain chunks
 authored thumbnails (#779). Rules, art and theater tileset parses on
 those paths stop after every 64 lines (#783). No partial map, rules
 file or thumbnail is published.
+Placed terrain and object records check Cancel during typed conversion
+after the INI is read (#805). A cancelled parse returns no partial map.
 Session construction, battlefield rendering and sprite preparation also
 check during typed rules conversion (#785). A cancelled conversion discards
 the registries built so far.
