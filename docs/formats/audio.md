@@ -310,6 +310,10 @@ Retail `EVAMD.INI` assigns `EVA_CannotDeployHere` to `ceva063` for the
 Allied voice and `csof063` for the Soviet voice. OpenYR submits the line
 when a map click shows "Cannot place here". Hovering over a blocked site,
 cancelling placement and placing successfully leave the warning silent.
+The Deploy key also submits the line when a selected deployable vehicle has
+a blocked footprint and no deployment or packing order can be issued (#832).
+The same cooldown covers both actions. A plain keypress with no deployable
+selection, a held repeat or a muted match leaves the warning silent.
 Repeated rejections share a 15-tick speech cooldown in OpenYR. Original
 repeat timing remains unmeasured.
 

@@ -1808,12 +1808,19 @@ fn decode_cameo(
 }
 
 impl Session {
+    fn deployment_for_kind(&self, kind: u16) -> Option<&Deployment> {
+        self.deployments
+            .iter()
+            .find(|deployment| deployment.vehicle_kind == kind)
+    }
+
+    pub fn supports_deployment(&self, kind: u16) -> bool {
+        self.deployment_for_kind(kind).is_some()
+    }
+
     pub fn deploy(&self, id: u32) -> Option<Command> {
         let unit = self.sim.units().iter().find(|u| u.id == id)?;
-        let deployment = self
-            .deployments
-            .iter()
-            .find(|d| d.vehicle_kind == unit.kind)?;
+        let deployment = self.deployment_for_kind(unit.kind)?;
         self.sim
             .can_deploy(id, deployment.vehicle_kind, &deployment.building)
             .then_some(Command::Deploy {

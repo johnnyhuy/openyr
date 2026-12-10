@@ -353,6 +353,7 @@ impl App {
             return true;
         }
         let harvest = code == KeyCode::KeyH;
+        let mut blocked_deployment = false;
         let mut commands: Vec<_> = session
             .sim
             .units()
@@ -365,7 +366,13 @@ impl App {
             })
             .filter_map(|u| match code {
                 KeyCode::KeyH => Some(Command::Harvest { id: u.id }),
-                KeyCode::KeyD => session.deploy(u.id),
+                KeyCode::KeyD => {
+                    let command = session.deploy(u.id);
+                    blocked_deployment |= command.is_none()
+                        && u.loco == yr_sim::terrain::Loco::Track
+                        && session.supports_deployment(u.kind);
+                    command
+                }
                 _ => Some(Command::Stop { id: u.id }),
             })
             .collect();
@@ -384,6 +391,11 @@ impl App {
             commands.extend(packed);
         }
         let text = if commands.is_empty() {
+            if blocked_deployment && !self.menu.muted {
+                if let Some(audio) = &mut self.audio {
+                    audio.placement_rejected(session.sim.tick());
+                }
+            }
             match code {
                 KeyCode::KeyH => "Select a harvester to harvest",
                 KeyCode::KeyD => "No selected vehicle can deploy here",
