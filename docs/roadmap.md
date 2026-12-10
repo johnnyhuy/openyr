@@ -1290,6 +1290,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The loading pane stays black until the active worker supplies its
       preview, even when the map names match. Fresh starts still reuse the
       accepted preview (`docs/formats/loading-screen.md`).
+- [x] Share the loaded map between battle preview and terrain (#827, #96, #97).
+      Restarts and saved loads reuse the parsed map and asset catalog after the
+      loading preview. Authored checks preserve preview and battlefield pixels
+      and exact save bytes (`docs/formats/loading-screen.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

@@ -670,6 +670,90 @@ fn match_artwork_reuses_the_background_map_after_its_external_file_disappears() 
 }
 
 #[test]
+fn battle_terrain_reuses_the_map_after_publishing_its_loading_preview() {
+    for saved in [false, true] {
+        let fixture = install();
+        let directory = fixture.0.to_str().unwrap();
+        let map_name = "FIXTURE.MAP";
+        let map_path = fixture.0.join(map_name);
+        if saved {
+            let map = std::fs::read_to_string(&map_path).unwrap();
+            std::fs::write(
+                &map_path,
+                format!("{map}\n[Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n"),
+            )
+            .unwrap();
+        }
+        let options = yr_app::session::StartOptions {
+            units: Some(0),
+            ..Default::default()
+        };
+        let expected =
+            yr_app::session::load_with_options(directory, map_name, 42, options).unwrap();
+        let bytes = yr_app::snapshot::encode(&expected).unwrap();
+        let checkpoint = fixture.0.join("battle.oyrsave");
+        std::fs::write(&checkpoint, &bytes).unwrap();
+        let expected_preview = yr_app::frontend::load_preview(directory, map_name, 2).unwrap();
+        let expected_map = yr_render::render_map_background(directory, map_name, 2).unwrap();
+
+        let (progress, events) = mpsc::channel();
+        let sent_preview = Cell::new(None);
+        let move_after_preview = || {
+            for event in events.try_iter() {
+                if let LoadProgress::Preview(preview) = event {
+                    assert!(sent_preview.replace(Some(preview)).is_none());
+                    std::fs::rename(&map_path, map_path.with_extension("moved")).unwrap();
+                }
+            }
+            false
+        };
+        let request = LoadRequest {
+            kind: LoadKind::Match(saved.then_some(checkpoint)),
+            directory: directory.into(),
+            map: map_name.into(),
+            scale: 2,
+            seed: 42,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle: true,
+                ..Default::default()
+            },
+        };
+        let Prepared::Match {
+            map,
+            session,
+            sprites,
+            ..
+        } = request.prepare(&progress, &move_after_preview).unwrap()
+        else {
+            panic!("expected the loaded battle");
+        };
+        assert!(!map_path.exists());
+        assert!(sprites.is_some());
+        let preview = sent_preview.take().expect("worker published the preview");
+        assert_eq!(preview.authored, saved);
+        assert_eq!(
+            (preview.width, preview.height),
+            (expected_preview.width, expected_preview.height)
+        );
+        assert_eq!(preview.rgba, expected_preview.rgba);
+        assert_eq!(
+            (map.width, map.height),
+            (expected_map.width, expected_map.height)
+        );
+        assert_eq!(map.rgba, expected_map.rgba);
+        assert_eq!(yr_app::snapshot::encode(&session).unwrap(), bytes);
+        println!(
+            "{} retained its {} preview, battlefield pixels and save bytes after the map was renamed.",
+            if saved { "Saved match" } else { "Restart" },
+            if saved { "authored" } else { "generated" },
+        );
+    }
+}
+
+#[test]
 fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
     let fixture = install();
     let checkpoint = fixture.0.join("match.oyrsave");

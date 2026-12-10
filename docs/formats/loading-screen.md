@@ -83,6 +83,11 @@ the match background (#731). This avoids reopening the map for a second
 thumbnail or rendering a second static preview from terrain. Restart and
 saved-match loads keep the pane black until the active worker sends a preview,
 even when the loaded map has the same name as the last Skirmish map (#765).
+Restart and saved-match workers use the same parsed map and asset catalog
+for the loading preview and battlefield raster (#827). An authored check
+renames the source map after the worker sends the preview and verifies that
+the preview pixels, battlefield pixels and saved state match the uninterrupted
+load.
 The worker can report the resolved map before its preview is ready. The app
 discards cancelled progress and images. A queued retry captures its own setup. The old active map changes only when loading succeeds.
 A queued battle retry displays "Finishing the cancelled load..." until the
