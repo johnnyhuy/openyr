@@ -234,9 +234,12 @@ impl LoadRequest {
                     ),
                 };
                 report(LoadStage::Terrain, &map_name, &session.match_config)?;
+                let (mut assets, source_map) =
+                    yr_render::load_map_with_cancel(&self.directory, &map_name, cancelled)?;
                 if !self.status.reuse_front_preview {
-                    match yr_app::frontend::load_preview_with_cancel(
-                        &self.directory,
+                    match yr_app::frontend::preview_from_parsed_map_with_cancel(
+                        &mut assets,
+                        &source_map,
                         &map_name,
                         self.scale,
                         cancelled,
@@ -249,8 +252,6 @@ impl LoadRequest {
                     }
                     report(LoadStage::Terrain, &map_name, &session.match_config)?;
                 }
-                let (mut assets, source_map) =
-                    yr_render::load_map_with_cancel(&self.directory, &map_name, cancelled)?;
                 let map = yr_render::render_parsed_map_with_cancel(
                     &mut assets,
                     &source_map,

@@ -7,7 +7,8 @@ mod setup;
 pub use art::Art;
 pub use draw::{draw, Scene};
 pub use message::{dialog_scroll_bounds, scroll_confirmation, scroll_message};
-use yr_formats::IsoTile;
+use yr_assets::AssetFs;
+use yr_formats::{IsoTile, MapFile};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -37,30 +38,42 @@ pub fn load_preview_with_cancel(
     scale: u32,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Preview, String> {
-    let check_cancel = || {
-        if cancelled() {
-            Err("Preview loading cancelled".to_string())
-        } else {
-            Ok(())
-        }
-    };
-    check_cancel()?;
-    let mut fs = yr_assets::AssetFs::open_with_cancel(std::path::Path::new(directory), cancelled)
+    check_preview_cancel(cancelled)?;
+    let mut fs = AssetFs::open_with_cancel(std::path::Path::new(directory), cancelled)
         .map_err(|e| e.to_string())?;
-    check_cancel()?;
+    check_preview_cancel(cancelled)?;
     let map = {
         let bytes = fs.read_map_with_cancel(map_name, cancelled)?;
-        yr_formats::MapFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
+        MapFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
             .map_err(|e| e.to_string())?
     };
+    preview_from_parsed_map_with_cancel(&mut fs, &map, map_name, scale, cancelled)
+}
+
+fn check_preview_cancel(cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    if cancelled() {
+        Err("Preview loading cancelled".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Build the preview from the same inputs the match renderer will use.
+pub fn preview_from_parsed_map_with_cancel(
+    fs: &mut AssetFs,
+    map: &MapFile,
+    map_name: &str,
+    scale: u32,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Preview, String> {
+    let check_cancel = || check_preview_cancel(cancelled);
     let rules = fs
         .read_ini_with_cancel("RULESMD.INI", cancelled)?
         .unwrap_or_default()
         .merge_with_cancel(&map.ini, cancelled)
         .map_err(|error| error.to_string())?;
     let starts = start_points(&map.ini);
-    let free_for_all_starts =
-        preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled)?;
+    let free_for_all_starts = preview_free_for_all_starts(fs, map, &rules, starts, cancelled)?;
     check_cancel()?;
     let image = match map.preview_with_cancel(cancelled) {
         Err(error) if error.is_cancelled() => return Err(error.to_string()),
@@ -94,8 +107,8 @@ pub fn load_preview_with_cancel(
         Err(error) => Some(error),
     };
     let raster = yr_render::render_parsed_map_with_cancel(
-        &mut fs,
-        &map,
+        fs,
+        map,
         map_name,
         scale,
         yr_render::MapLayers::Full,
