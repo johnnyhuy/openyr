@@ -1338,6 +1338,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       preparation stop after every 64 lines. A cancelled parse publishes
       nothing. Authored retries reproduce the same preview pixels and match
       bytes (`docs/formats/loading-screen.md`, `docs/formats/rules.md`).
+- [x] Cancel INI override merges during menu loads (#818, #96, #97).
+      Map overrides and pack patches check between batches. The session
+      and radar share the merged rules for colors. Authored retries retain
+      precedence, preview pixels and exact save bytes (`docs/formats/rules.md`).
 - [x] Cancel typed rules conversion during menu loads (#785, #96).
       Session, battlefield and sprite preparation check between registry
       entries. The authored fixture cancels both match load paths, then

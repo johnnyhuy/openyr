@@ -219,10 +219,11 @@ pub fn render_map_with_cancel(
         .unwrap_or_else(|| pal.clone());
 
     // Game data for objects: map INI overrides merge into rules, as in game.
-    let mut rules_ini = vfs
+    let rules_ini = vfs
         .read_ini_with_cancel("RULESMD.INI", cancelled)?
-        .ok_or("rulesmd.ini not found")?;
-    rules_ini.merge_from(&map.ini);
+        .ok_or("rulesmd.ini not found")?
+        .merge_with_cancel(&map.ini, cancelled)
+        .map_err(|error| error.to_string())?;
     let art_ini = vfs
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;

@@ -170,6 +170,7 @@ fn error_is_cancelled(error: &str) -> bool {
     error == "map parsing cancelled"
         || error == "Preview loading cancelled"
         || error == "INI parsing cancelled"
+        || error == yr_formats::ini::MERGE_CANCELLED
         || error == yr_rules::LOAD_CANCELLED
         || error == yr_assets::LOOSE_SCAN_CANCELLED
         || error == yr_assets::ADDON_LOAD_CANCELLED

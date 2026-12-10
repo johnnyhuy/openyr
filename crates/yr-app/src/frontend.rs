@@ -54,10 +54,11 @@ pub fn load_preview_with_cancel(
         let map =
             yr_formats::MapFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
                 .map_err(|e| e.to_string())?;
-        let mut rules = fs
+        let rules = fs
             .read_ini_with_cancel("RULESMD.INI", cancelled)?
-            .unwrap_or_default();
-        rules.merge_from(&map.ini);
+            .unwrap_or_default()
+            .merge_with_cancel(&map.ini, cancelled)
+            .map_err(|error| error.to_string())?;
         let starts = start_points(&map.ini);
         let free_for_all_starts =
             preview_free_for_all_starts(&mut fs, &map, &rules, starts, cancelled)?;
@@ -113,6 +114,7 @@ pub fn load_preview_with_cancel(
             || error == yr_assets::ADDON_LOAD_CANCELLED
             || error == yr_assets::BASE_MOUNT_CANCELLED
             || error == yr_assets::THEATER_MOUNT_CANCELLED
+            || error == yr_formats::ini::MERGE_CANCELLED
             || error.ends_with(yr_formats::tileset::EXPANSION_CANCELLED);
         if let Some(thumbnail_error) = thumbnail_error.filter(|_| !cancelled) {
             format!("Could not render terrain: {error}. Invalid map thumbnail ({thumbnail_error})")

@@ -89,10 +89,10 @@ impl AssetFs {
             }
             let patch = IniFile::parse_with_cancel(&String::from_utf8_lossy(&bytes), cancelled)
                 .map_err(|_| io::Error::other(ADDON_LOAD_CANCELLED))?;
-            self.addon_ini
-                .entry(name.to_owned())
-                .or_default()
-                .merge_from(&patch);
+            let combined = self.addon_ini.entry(name.to_owned()).or_default();
+            *combined = std::mem::take(combined)
+                .merge_with_cancel(&patch, cancelled)
+                .map_err(|_| io::Error::other(ADDON_LOAD_CANCELLED))?;
         }
         Ok(())
     }

@@ -417,8 +417,8 @@ impl AssetFs {
         self.addon_ini.get(&name.to_ascii_uppercase())
     }
 
-    /// Parse `name` and stop after each 64-line block. Cancellation returns no file.
-    /// An absent name is `Ok(None)`. Add-on patches stay unmerged when parsing stops.
+    /// Parse `name` and merge its patches with cancellation checks.
+    /// Cancellation returns no file. An absent name is `Ok(None)`.
     pub fn read_ini_with_cancel(
         &self,
         name: &str,
@@ -433,7 +433,9 @@ impl AssetFs {
             if cancelled() {
                 return Err("INI parsing cancelled".into());
             }
-            ini.merge_from(patch);
+            ini = ini
+                .merge_with_cancel(patch, cancelled)
+                .map_err(|error| error.to_string())?;
         }
         Ok(Some(ini))
     }

@@ -9,6 +9,9 @@ the raw INI lines. Menu loads stop a rules, art or tileset parse after every
 before every 64th entry in each registry list (#785). A cancelled conversion
 returns no rules. The order of entries and format checks stay the same
 (`docs/formats/loading-screen.md`).
+Layering installed patches and map overrides checks Cancel after each
+batch of 64 sections or entries (#818). A cancelled merge returns no
+combined INI. Session and radar colors reuse the loaded rules.
 
 ## INI parsing rules
 

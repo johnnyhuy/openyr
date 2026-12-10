@@ -181,13 +181,11 @@ pub struct Radar {
 }
 
 impl Radar {
-    pub(crate) fn load(fs: &AssetFs, map: &MapFile, rules: &Rules) -> Self {
+    pub(crate) fn load(fs: &AssetFs, map: &MapFile, rules: &Rules, colors: [[u8; 3]; 4]) -> Self {
         let terrain = Terrain::load(fs, map).unwrap_or_else(|e| {
             eprintln!("OpenYR: radar unavailable ({e})");
             Terrain::default()
         });
-        let mut ini = fs.read_ini("RULESMD.INI").unwrap_or_default();
-        ini.merge_from(&map.ini);
         Self {
             terrain,
             providers: rules
@@ -201,12 +199,7 @@ impl Radar {
                 .filter(|t| t.radar_invisible == Some(true))
                 .map(|t| t.id.to_ascii_uppercase())
                 .collect(),
-            colors: [
-                yr_render::house_color(&ini, "Americans"),
-                yr_render::house_color(&ini, "Russians"),
-                yr_render::house_color(&ini, ""),
-                yr_render::house_color(&ini, ""),
-            ],
+            colors,
             clock: Clock::default(),
         }
     }
