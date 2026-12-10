@@ -2,8 +2,9 @@
 use crate::{
     bytes::Cursor,
     compress::{
-        base64_decode_with_cancel, lzo1x_decompress, unpack_chunks_with_cancel, DecompressError,
+        base64_decode_fragments, lzo1x_decompress, unpack_chunks_with_cancel, DecompressError,
     },
+    ini::PARSE_CANCEL_LINES,
     IniFile, MapError,
 };
 #[derive(Debug, Clone)]
@@ -53,32 +54,33 @@ impl MapPreview {
         let section = ini
             .section("PreviewPack")
             .ok_or(MapError::MissingSection("PreviewPack"))?;
-        let length = section
-            .entries
-            .iter()
-            .try_fold(0usize, |n, (_, v)| {
-                n.checked_add(v.len()).filter(|n| *n <= 8 * 1024 * 1024)
-            })
-            .ok_or(MapError::BadValue("PreviewPack"))?;
-        let mut lines = section
-            .entries
-            .iter()
-            .map(|(k, v)| k.parse::<u32>().map(|n| (n, v.as_str())))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| MapError::BadValue("PreviewPack"))?;
-        lines.sort_by_key(|(n, _)| *n);
-        if lines.windows(2).any(|p| p[0].0 == p[1].0) {
-            return Err(MapError::BadValue("PreviewPack"));
-        }
-        let mut encoded = String::with_capacity(length);
-        for (index, (_, line)) in lines.iter().enumerate() {
-            encoded.push_str(line);
-            if (index + 1).is_multiple_of(crate::ini::PARSE_CANCEL_LINES) && cancelled() {
+        let mut lines = Vec::new();
+        let mut length = 0usize;
+        for (index, (key, value)) in section.entries.iter().enumerate() {
+            if (index + 1).is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
                 return Err(MapError::Pack("PreviewPack", DecompressError::Cancelled));
             }
+            length = length
+                .checked_add(value.len())
+                .filter(|length| *length <= 8 * 1024 * 1024)
+                .ok_or(MapError::BadValue("PreviewPack"))?;
+            let number = key
+                .parse::<u32>()
+                .map_err(|_| MapError::BadValue("PreviewPack"))?;
+            lines.push((number, value.as_str()));
         }
-        let packed = base64_decode_with_cancel(&encoded, cancelled)
-            .map_err(|e| MapError::Pack("PreviewPack", e))?;
+        lines.sort_by_key(|(number, _)| *number);
+        for (index, pair) in lines.windows(2).enumerate() {
+            if (index + 1).is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
+                return Err(MapError::Pack("PreviewPack", DecompressError::Cancelled));
+            }
+            if pair[0].0 == pair[1].0 {
+                return Err(MapError::BadValue("PreviewPack"));
+            }
+        }
+        let packed =
+            base64_decode_fragments(lines.into_iter().map(|(_, line)| line), length, cancelled)
+                .map_err(|e| MapError::Pack("PreviewPack", e))?;
         // Check every chunk range and the complete output size before decoding.
         let mut c = Cursor::new(&packed);
         let mut total = 0usize;
@@ -176,5 +178,37 @@ mod tests {
         println!(
             "Thumbnail base64 cancellation stopped before chunk decoding. Retry kept the pixels."
         );
+    }
+
+    #[test]
+    fn thumbnail_fragments_cancel_during_collection_and_duplicate_checks() {
+        use std::fmt::Write as _;
+
+        let (first, second) = "EAAMAB0KFB4KFB4KFB4KFB4RAAA=".split_at(5);
+        let mut text = format!("[Preview]\nSize=0,0,2,2\n[PreviewPack]\n2={second}\n1={first}\n");
+        for number in 3..=128 {
+            writeln!(&mut text, "{number}=").unwrap();
+        }
+        let ini = IniFile::parse(&text);
+        for (stop_at, stage) in [(1, "fragment collection"), (3, "duplicate checks")] {
+            let calls = std::cell::Cell::new(0);
+            assert!(matches!(
+                MapPreview::parse_with_cancel(&ini, &|| {
+                    calls.set(calls.get() + 1);
+                    calls.get() >= stop_at
+                }),
+                Err(MapError::Pack("PreviewPack", DecompressError::Cancelled))
+            ));
+            assert_eq!(calls.get(), stop_at);
+            println!("The thumbnail stopped during {stage}.");
+        }
+        let image = MapPreview::parse(&ini).unwrap().unwrap();
+        assert_eq!(image.rgb, [10, 20, 30].repeat(4));
+        text.push_str("01=\n");
+        assert!(matches!(
+            MapPreview::parse(&IniFile::parse(&text)),
+            Err(MapError::BadValue("PreviewPack"))
+        ));
+        println!("Thumbnail retry kept its pixels and still rejected equivalent line numbers.");
     }
 }

@@ -49,9 +49,18 @@ pub(crate) fn base64_decode_with_cancel(
     text: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    base64_decode_fragments([text], text.len(), cancelled)
+}
+
+/// Decode fragments as one stream, including incomplete groups across lines.
+pub(crate) fn base64_decode_fragments<'a>(
+    fragments: impl IntoIterator<Item = &'a str>,
+    encoded_len: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(encoded_len.saturating_mul(3) / 4);
     let (mut acc, mut bits) = (0u32, 0u32);
-    for (index, c) in text.bytes().enumerate() {
+    for (index, c) in fragments.into_iter().flat_map(str::bytes).enumerate() {
         let v = match c {
             b'A'..=b'Z' => c - b'A',
             b'a'..=b'z' => c - b'a' + 26,
@@ -363,6 +372,35 @@ pub fn lcw_decompress(src: &[u8], out_size: usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base64_fragments_keep_groups_padding_and_cancellation_between_lines() {
+        let fragments = ["aG ", "\nV", "s", "bG8", "=", "!"];
+        assert_eq!(
+            base64_decode_fragments(
+                fragments,
+                fragments.iter().map(|line| line.len()).sum(),
+                &|| false
+            )
+            .unwrap(),
+            b"hello"
+        );
+
+        let padding = " ".repeat(BASE64_CANCEL_BYTES - 2);
+        let fragments = ["aG", padding.as_str(), "VsbG8="];
+        let length = fragments.iter().map(|line| line.len()).sum();
+        assert_eq!(
+            base64_decode_fragments(fragments, length, &|| true),
+            Err(DecompressError::Cancelled)
+        );
+        assert_eq!(
+            base64_decode_fragments(fragments, length, &|| false).unwrap(),
+            b"hello"
+        );
+        println!(
+            "Split base64 preserved groups, padding and the byte checkpoint across fragments."
+        );
+    }
 
     #[test]
     fn base64_known_answers() {

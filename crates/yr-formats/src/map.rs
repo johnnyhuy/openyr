@@ -2,7 +2,7 @@
 //! sections. Spec with evidence: `docs/formats/map.md`.
 
 use crate::compress::{
-    base64_decode_with_cancel, lcw_decompress, lzo1x_decompress, unpack_chunks_with_cancel,
+    base64_decode_fragments, lcw_decompress, lzo1x_decompress, unpack_chunks_with_cancel,
     DecompressError,
 };
 use crate::ini::{IniFile, IniSection, PARSE_CANCEL_LINES};
@@ -250,7 +250,7 @@ impl MapFile {
     }
 }
 
-/// Concatenate a pack section's numbered lines in key order and base64-decode.
+/// Decode a pack section's numbered lines in key order.
 fn pack(
     ini: &IniFile,
     section: &'static str,
@@ -259,14 +259,21 @@ fn pack(
     let Some(sec) = ini.section(section) else {
         return Ok(None);
     };
-    let mut lines: Vec<(u32, &str)> = sec
-        .entries
-        .iter()
-        .filter_map(|(k, v)| Some((k.trim().parse().ok()?, v.as_str())))
-        .collect();
-    lines.sort_by_key(|l| l.0);
-    let text: String = lines.into_iter().map(|l| l.1).collect();
-    base64_decode_with_cancel(&text, cancelled)
+    let mut lines = Vec::new();
+    let mut length = 0usize;
+    for (index, (key, value)) in sec.entries.iter().enumerate() {
+        if (index + 1).is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
+            return Err(MapError::Pack(section, DecompressError::Cancelled));
+        }
+        if let Ok(number) = key.trim().parse::<u32>() {
+            length = length
+                .checked_add(value.len())
+                .ok_or(MapError::BadValue(section))?;
+            lines.push((number, value.as_str()));
+        }
+    }
+    lines.sort_by_key(|(number, _)| *number);
+    base64_decode_fragments(lines.into_iter().map(|(_, line)| line), length, cancelled)
         .map(Some)
         .map_err(|e| MapError::Pack(section, e))
 }
@@ -593,6 +600,31 @@ mod tests {
         println!(
             "INI and base64 cancellation stopped before any terrain chunk. Retry kept the tile."
         );
+    }
+
+    #[test]
+    fn map_pack_fragment_collection_cancels_and_keeps_numeric_order() {
+        use std::fmt::Write as _;
+
+        let mut text = "[IsoMapPack5]\n2=k=\n01=a\n1=G\ncomment=!\n".to_owned();
+        for number in 3..=128 {
+            writeln!(&mut text, "{number}=").unwrap();
+        }
+        let ini = IniFile::parse(&text);
+        let checks = std::cell::Cell::new(0);
+        assert!(matches!(
+            pack(&ini, "IsoMapPack5", &|| {
+                checks.set(checks.get() + 1);
+                true
+            }),
+            Err(MapError::Pack("IsoMapPack5", DecompressError::Cancelled))
+        ));
+        assert_eq!(checks.get(), 1);
+        assert_eq!(
+            pack(&ini, "IsoMapPack5", &|| false).unwrap().unwrap(),
+            b"hi"
+        );
+        println!("Map pack fragment collection stopped early. Retry retained numeric order and equal-key order.");
     }
 
     #[test]
