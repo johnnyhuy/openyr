@@ -1,0 +1,37 @@
+Script started on 2026-12-10 22:29:08+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+20217fb9ca2ce95bf9b58e08efccffb441c40df2
+c9576d4c814e1a99c5abdf1e4544eb2e86ca975f
+++ git status --porcelain
++ test -z ''
++ cargo test -p yr-app --bin openyr --locked deploy_key_creates_a_working_yard_and_survives_save_restore -- --nocapture
++ rg 'cue log:|EVA_CannotDeployHere|stayed mobile|^test .*deploy_key_creates' .tmp/targeted-app.log
+57:AMCV cue log:
+59:5	Eva	EVA_CannotDeployHere	alliedwarning
+66:AMCV stayed mobile at the blocked edge, deployed one owned GACNST at (20,20), and built GAPOWR. Pre-deploy and post-deploy restores matched exact save bytes.
+118:SMCV cue log:
+120:5	Eva	EVA_CannotDeployHere	sovietwarning
+125:SMCV stayed mobile at the blocked edge, deployed one owned NACNST at (20,20), and built NAPOWR. Pre-deploy and post-deploy restores matched exact save bytes.
+177:PCV cue log:
+179:5	Eva	EVA_CannotDeployHere	yuriwarning
+184:PCV stayed mobile at the blocked edge, deployed one owned YACNST at (20,20), and built YAPOWR. Pre-deploy and post-deploy restores matched exact save bytes.
+185:test hover_feedback::tests::ownership::deploy::deploy_key_creates_a_working_yard_and_survives_save_restore ... ok
++ cargo test -p yr-app --bin openyr --locked rejected_placement_plays_one_warning_and_keeps_the_structure_ready -- --nocapture
++ rg 'rejected placement|^test .*rejected_placement_plays' .tmp/targeted-placement.log
+22:America rejected placement: 5	Eva	EVA_CannotDeployHere	warning
+23:test hover_feedback::tests::ownership::placement::rejected_placement_plays_one_warning_and_keeps_the_structure_ready ... ok
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 4 .tmp/clippy.log
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261210-222512/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261210-222512/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261210-222512/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.51s
++ cargo fmt --all --check
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 993 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-10 22:31:20+00:00 [COMMAND_EXIT_CODE="0"]
