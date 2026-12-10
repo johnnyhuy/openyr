@@ -282,8 +282,10 @@ before the next check. Map packs and authored thumbnails also check
 Cancel every 64 entries while collecting numbered fragments (#811).
 The base64 decoder reads the sorted fragments as one stream. An individual
 sort finishes before the next check. Authored thumbnails use the same
-base64 interval and check again before each of their chunks. The ordinary
-parser uses the same format checks. Placed terrain, structure, unit,
+base64 interval and check again before each of their chunks. After terrain
+decompression, the map parser checks Cancel every 64 records during tile
+conversion and again while checking the coordinate extent (#813). The
+ordinary parser uses the same format checks. Placed terrain, structure, unit,
 infantry and aircraft sections also check Cancel every 64 entries during
 typed conversion (#805).
 Object conversion reads through optional facing and leaves the remaining

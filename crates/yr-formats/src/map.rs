@@ -77,7 +77,7 @@ impl std::fmt::Display for MapError {
 impl std::error::Error for MapError {}
 
 impl MapError {
-    /// Cancellation while reading map text, placed records or a packed section.
+    /// Cancellation while reading map text, converting records or decoding a pack.
     pub fn is_cancelled(&self) -> bool {
         matches!(
             self,
@@ -109,16 +109,21 @@ pub struct MapFile {
     pub ini: IniFile,
 }
 
-fn terrain_dimensions(tiles: &[IsoTile]) -> Result<(usize, usize), MapError> {
+fn terrain_dimensions(
+    tiles: &[IsoTile],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(usize, usize), MapError> {
     if tiles.len() > MAX_TERRAIN_CELLS {
         return Err(MapError::TerrainExtent);
     }
-    let (width, height) = tiles.iter().fold((0usize, 0usize), |(w, h), tile| {
-        (
-            w.max(usize::from(tile.x) + 1),
-            h.max(usize::from(tile.y) + 1),
-        )
-    });
+    let (mut width, mut height) = (0usize, 0usize);
+    for (index, tile) in tiles.iter().enumerate() {
+        if (index + 1).is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
+            return Err(MapError::Cancelled);
+        }
+        width = width.max(usize::from(tile.x) + 1);
+        height = height.max(usize::from(tile.y) + 1);
+    }
     width
         .checked_mul(height)
         .filter(|&cells| cells <= MAX_TERRAIN_CELLS)
@@ -130,7 +135,7 @@ impl MapFile {
     /// Bound the declared tile rectangle before any coordinate-derived allocation.
     /// Programmatic callers must validate too; sparse/empty extents remain valid.
     pub fn terrain_dimensions(&self) -> Result<(usize, usize), MapError> {
-        terrain_dimensions(&self.tiles)
+        terrain_dimensions(&self.tiles, &|| false)
     }
 
     pub fn preview(&self) -> Result<Option<crate::MapPreview>, MapError> {
@@ -191,23 +196,28 @@ impl MapFile {
         if !remainder.is_empty() {
             return Err(MapError::BadValue("IsoMapPack5"));
         }
-        let tiles = entries
-            .iter()
-            .map(|c| {
-                let tile = i32::from_le_bytes([c[4], c[5], c[6], c[7]]);
-                IsoTile {
-                    x: u16::from_le_bytes([c[0], c[1]]),
-                    y: u16::from_le_bytes([c[2], c[3]]),
-                    // 0xFFFF / -1 are the clear tile in retail packs.
-                    tile: (tile >= 0 && tile != 0xFFFF).then_some(tile as u32),
-                    subtile: c[8],
-                    level: c[9],
-                }
-            })
+        let mut tiles = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            if (index + 1).is_multiple_of(PARSE_CANCEL_LINES) && cancelled() {
+                return Err(MapError::Cancelled);
+            }
+            let x = u16::from_le_bytes([entry[0], entry[1]]);
+            let y = u16::from_le_bytes([entry[2], entry[3]]);
             // Zero-coordinate padding entries fill the end of the pack.
-            .filter(|t| t.x != 0 || t.y != 0)
-            .collect::<Vec<_>>();
-        terrain_dimensions(&tiles)?;
+            if x == 0 && y == 0 {
+                continue;
+            }
+            let tile = i32::from_le_bytes([entry[4], entry[5], entry[6], entry[7]]);
+            tiles.push(IsoTile {
+                x,
+                y,
+                // 0xFFFF / -1 are the clear tile in retail packs.
+                tile: (tile >= 0 && tile != 0xFFFF).then_some(tile as u32),
+                subtile: entry[8],
+                level: entry[9],
+            });
+        }
+        terrain_dimensions(&tiles, cancelled)?;
 
         let grid = OVERLAY_GRID * OVERLAY_GRID;
         let overlay = overlay_pack(&ini, "OverlayPack", grid, NO_OVERLAY, cancelled)?;
@@ -361,6 +371,20 @@ mod tests {
             }
         }
         s
+    }
+
+    fn iso_literal_chunk(bytes: &[u8]) -> Vec<u8> {
+        // An extended LZO literal run, followed by the end marker.
+        let length = bytes.len() - 19;
+        let mut lzo = vec![0; 1 + length / 255];
+        lzo.push((1 + length % 255) as u8);
+        lzo.extend_from_slice(bytes);
+        lzo.extend([0x11, 0, 0]);
+
+        let mut chunk = u16::try_from(lzo.len()).unwrap().to_le_bytes().to_vec();
+        chunk.extend(u16::try_from(bytes.len()).unwrap().to_le_bytes());
+        chunk.extend(lzo);
+        chunk
     }
 
     #[test]
@@ -536,6 +560,52 @@ mod tests {
     }
 
     #[test]
+    fn decoded_terrain_tiles_can_stop_during_conversion_and_extent_validation() {
+        let tile_count = u16::try_from(2 * PARSE_CANCEL_LINES).unwrap();
+        let mut raw = vec![0; ISO_ENTRY_BYTES];
+        for x in (1..=tile_count).rev() {
+            let tile = if x == 1 { -1 } else { i32::from(x) + 9 };
+            raw.extend(x.to_le_bytes());
+            raw.extend(2u16.to_le_bytes());
+            raw.extend(tile.to_le_bytes());
+            raw.extend([1, 3, 0]);
+        }
+        raw.extend([0; ISO_TRAILER_BYTES]);
+        let text = format!(
+            "[Map]\nTheater=TEMPERATE\nSize=0,0,50,50\n[IsoMapPack5]\n1={}\n",
+            b64(&iso_literal_chunk(&raw))
+        );
+
+        // The text and base64 fit within one batch. The first call is for the
+        // compressed chunk, followed by two tile conversion checks.
+        for (stop_at, phase) in [(2, "tile conversion"), (4, "extent validation")] {
+            let checks = std::cell::Cell::new(0);
+            let result = MapFile::parse_with_cancel(&text, &|| {
+                checks.set(checks.get() + 1);
+                checks.get() >= stop_at
+            });
+            assert!(matches!(result, Err(MapError::Cancelled)), "{phase}");
+            assert_eq!(checks.get(), stop_at);
+            println!("Map parsing stopped during {phase}.");
+        }
+
+        let map = MapFile::parse(&text).unwrap();
+        let expected = (1..=tile_count).rev().map(|x| IsoTile {
+            x,
+            y: 2,
+            tile: (x != 1).then_some(u32::from(x) + 9),
+            subtile: 1,
+            level: 3,
+        });
+        assert!(map.tiles.iter().copied().eq(expected));
+        assert_eq!(
+            map.terrain_dimensions().unwrap(),
+            (usize::from(tile_count) + 1, 3)
+        );
+        println!("Retry kept all {tile_count} tiles in order, skipped padding and preserved the clear tile and extent.");
+    }
+
+    #[test]
     fn map_text_decoding_can_stop_before_the_terrain_chunks() {
         let mut entry = Vec::new();
         entry.extend(10u16.to_le_bytes());
@@ -686,15 +756,7 @@ mod tests {
         raw[..4].copy_from_slice(&[1, 0, 1, 0]);
         let mut iso = Vec::new();
         for bytes in raw.chunks(60 * 1024) {
-            // An extended LZO literal run, followed by the end marker.
-            let length = bytes.len() - 19;
-            let mut lzo = vec![0; 1 + length / 255];
-            lzo.push((1 + length % 255) as u8);
-            lzo.extend_from_slice(bytes);
-            lzo.extend([0x11, 0, 0]);
-            iso.extend(u16::try_from(lzo.len()).unwrap().to_le_bytes());
-            iso.extend(u16::try_from(bytes.len()).unwrap().to_le_bytes());
-            iso.extend(lzo);
+            iso.extend(iso_literal_chunk(bytes));
         }
 
         let exact_iso = format!("{header}[IsoMapPack5]\n1={}\n", b64(&iso));
