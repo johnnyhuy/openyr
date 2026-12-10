@@ -103,6 +103,21 @@ that replaces a pack's type-list entry can remove it from the catalogue.
 Keep the pack installed to load a save made with its vehicle in the
 catalogue.
 
+### Try the Tideline vehicle pack
+
+```sh
+cargo run --locked -p yr-app --example tideline -- "/path/to/RA2"
+cargo run --locked -p yr-app --bin openyr -- "/path/to/RA2" EB1.MMX
+```
+
+In the American sandbox, queue the Silt Skimmer, a Grizzly and the
+Levee Carrier from the War Factory. The Skimmer costs 550 credits and trades
+armour and range for speed. The Carrier costs 1,050 credits and trades speed
+and firing cadence for range and heavier shots. Both have original sprites,
+sidebar art and a shared projectile sprite generated from the example source.
+The installer creates `addons/tideline` and refuses to replace it. Move that
+directory out of `addons` and start a fresh match to remove both vehicles.
+
 ## Retail verification
 
 `crates/yr-assets/tests/retail.rs` against the local install:

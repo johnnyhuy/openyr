@@ -2012,9 +2012,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 
 ## M8: RA3-style units
 
+- [x] Generate the original Tideline add-on (#23). The American War Factory
+      builds a fast Silt Skimmer and a long-range Levee Carrier beside the
+      stock Grizzly. All three fight in the same retail-backed sandbox
+      engagement, and removing the pack restores the stock setup
+      (`docs/formats/vfs.md`).
 - [ ] Reference-image-based new sprites/voxels and sounds (original creations,
       inspired-by only, see `docs/legal.md`)
-- [ ] Balance pass, skirmish validation
+- [ ] Broader balance and skirmish validation beyond the first mixed battle.
 
 ## R: Roguelite mode (after the baseline)
 

@@ -9,9 +9,13 @@ use yr_app::{
 };
 use yr_sim::{Command, Event, OWNER_ENEMY, OWNER_PLAYER};
 
+#[path = "../examples/addon_support/mod.rs"]
+mod addon_support;
 #[path = "../examples/patchcrawler/pack.rs"]
 mod pack;
 mod retail_support;
+#[path = "../examples/tideline/pack.rs"]
+mod tideline;
 
 const MAP: &str = "EB1.MMX";
 const SEED: u64 = 42;
@@ -31,10 +35,10 @@ impl Drop for ScratchInstall {
 }
 
 impl ScratchInstall {
-    fn stage(retail: &Path) -> Self {
-        let output = std::env::var_os("OPENYR_ADDON_PROOF").map(PathBuf::from);
+    fn stage(retail: &Path, proof_env: &str) -> Self {
+        let output = std::env::var_os(proof_env).map(PathBuf::from);
         let root = output.clone().unwrap_or_else(|| {
-            std::env::temp_dir().join(format!("openyr-addon-{}", std::process::id()))
+            std::env::temp_dir().join(format!("openyr-addon-{proof_env}-{}", std::process::id()))
         });
         fs::create_dir(&root).expect("scratch install needs a fresh directory");
         let fixture = Self {
@@ -171,7 +175,7 @@ fn patchcrawler_uses_the_sandbox_production_and_combat_paths() {
         eprintln!("skip: retail install not present");
         return;
     };
-    let fixture = ScratchInstall::stage(&retail);
+    let fixture = ScratchInstall::stage(&retail, "OPENYR_ADDON_PROOF");
     let game = fixture.game();
     let gamedir = game.to_str().unwrap();
     let options = StartOptions {
@@ -223,6 +227,181 @@ fn patchcrawler_uses_the_sandbox_production_and_combat_paths() {
     );
     assert!(snapshot::load(gamedir, MAP, &save_path).is_err());
     println!("Legacy save restored, combat save replayed for 60 ticks, and pack removal restored the vanilla save bytes");
+    if fixture.keep {
+        fs::rename(disabled, path).unwrap();
+    }
+}
+
+#[test]
+fn tideline_generates_distinct_vehicle_facings_and_shadows() {
+    let root = std::env::temp_dir().join(format!("openyr-tideline-art-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let fixture = ScratchInstall { root, keep: false };
+    let path = tideline::install(&fixture.root).unwrap();
+    let read = |id| fs::read(path.join("assets").join(format!("{id}.SHP"))).unwrap();
+    let skimmer = read(tideline::SKIMMER);
+    let levee = read(tideline::LEVEE);
+    let skimmer = yr_formats::shp::ShpFile::parse(&skimmer).unwrap();
+    let levee = yr_formats::shp::ShpFile::parse(&levee).unwrap();
+    for sprite in [&skimmer, &levee] {
+        assert_eq!(sprite.frames.len(), 16);
+        for facing in 0..8 {
+            let body = sprite.decode_frame(facing).unwrap();
+            let shadow = sprite.decode_frame(facing + 8).unwrap();
+            assert!(body.iter().any(|pixel| *pixel > 1));
+            assert!(body
+                .iter()
+                .zip(shadow)
+                .all(|(&pixel, shadow)| shadow == u8::from(pixel != 0)));
+        }
+    }
+    for facing in 0..8 {
+        assert_ne!(
+            skimmer.decode_frame(facing).unwrap(),
+            levee.decode_frame(facing).unwrap()
+        );
+    }
+    assert!(tideline::install(&fixture.root).is_err());
+}
+
+fn build_vehicle(session: &mut Session, id: &str) -> yr_sim::Unit {
+    let slot = session
+        .buildables
+        .iter()
+        .position(|item| item.id == id)
+        .unwrap_or_else(|| panic!("{id} is missing from the Vehicles tab"));
+    let buildable = &session.buildables[slot];
+    let (width, height, _) = buildable.cameo.as_ref().expect("vehicle has a cameo");
+    assert_eq!((*width, *height), (60, 48));
+    let deadline = buildable.ticks * 2;
+    let queue = session.produce(slot).expect("War Factory accepts vehicle");
+    session.step(&[queue]);
+    for _ in 0..deadline {
+        if let Some(unit) = session
+            .sim
+            .units()
+            .iter()
+            .find(|unit| usize::from(unit.kind) == slot && unit.owner == OWNER_PLAYER)
+        {
+            println!(
+                "Produced {id} as unit {} at tick {}",
+                unit.id,
+                session.sim.tick()
+            );
+            return unit.clone();
+        }
+        session.step(&[]);
+    }
+    panic!("{id} did not finish production");
+}
+
+#[test]
+fn tideline_fights_alongside_a_stock_tank_in_the_sandbox() {
+    let Some(retail) = retail_support::retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fixture = ScratchInstall::stage(&retail, "OPENYR_TIDELINE_PROOF");
+    let game = fixture.game();
+    let gamedir = game.to_str().unwrap();
+    let options = StartOptions {
+        units: Some(0),
+        ..StartOptions::default()
+    };
+    let load = || session::load_with_options(gamedir, MAP, SEED, options).unwrap();
+    let baseline = snapshot::encode(&load()).unwrap();
+    let path = tideline::install(&game).unwrap();
+    let mut session = load();
+    let skimmer = build_vehicle(&mut session, tideline::SKIMMER);
+    let tank = build_vehicle(&mut session, "MTNK");
+    let levee = build_vehicle(&mut session, tideline::LEVEE);
+
+    let [skim_cost, tank_cost, levee_cost] =
+        [&skimmer, &tank, &levee].map(|unit| session.buildables[usize::from(unit.kind)].cost);
+    assert!(skim_cost < tank_cost && tank_cost < levee_cost);
+    assert!(skimmer.speed > tank.speed && tank.speed > levee.speed);
+    assert!(skimmer.max_hp < tank.max_hp && tank.max_hp < levee.max_hp);
+    let [skim_weapon, tank_weapon, levee_weapon] =
+        [&skimmer, &tank, &levee].map(|unit| unit.weapon.unwrap());
+    assert_eq!((skim_weapon.damage, levee_weapon.damage), (32, 95));
+    assert!(skim_weapon.range < tank_weapon.range && tank_weapon.range < levee_weapon.range);
+    let mut sprites = yr_render::sprites::SpriteBank::open(gamedir, MAP).unwrap();
+    for (id, weapon) in [
+        (tideline::SKIMMER, skim_weapon),
+        (tideline::LEVEE, levee_weapon),
+    ] {
+        assert!(sprites.get(id, 0, [120, 200, 80]).is_some());
+        assert!(sprites.get_projectile(weapon.source.unwrap()).is_some());
+    }
+
+    let (x, y) = session
+        .sim
+        .buildings()
+        .iter()
+        .find(|building| {
+            building.owner == OWNER_ENEMY && building.role == yr_sim::Role::ConstructionYard
+        })
+        .unwrap()
+        .centre();
+    let ids = [skimmer.id, tank.id, levee.id];
+    let orders = ids.map(|id| Command::AttackMove { id, x, y });
+    session.step(&orders);
+    let mut fired = [false; 3];
+    let mut landed = [false; 3];
+    let mut saved = false;
+    for _ in 0..1_800 {
+        let tick = session.sim.tick();
+        for event in session.sim.drain_events() {
+            match event {
+                Event::Fired { shooter, .. } => {
+                    if let Some(index) = ids
+                        .iter()
+                        .position(|&id| id == shooter)
+                        .filter(|&index| !fired[index])
+                    {
+                        fired[index] = true;
+                        println!("Unit {shooter} first fired at tick {tick}");
+                    }
+                }
+                Event::Impact {
+                    origin: Some(origin),
+                    target,
+                    ..
+                } => {
+                    if let Some(index) = ids
+                        .iter()
+                        .position(|&id| id == origin.shooter)
+                        .filter(|&index| !landed[index])
+                    {
+                        landed[index] = true;
+                        println!(
+                            "Unit {} first hit target {target} at tick {tick}",
+                            origin.shooter
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !saved && fired.iter().any(|&seen| seen) {
+            let save = fixture.root.join("engagement.oyrsave");
+            snapshot::save(&session, &save).unwrap();
+            let restored = snapshot::load(gamedir, MAP, &save).unwrap();
+            assert_eq!(session.sim.state_hash(), restored.sim.state_hash());
+            saved = true;
+            println!("Saved the live engagement at tick {tick}");
+        }
+        if fired == [true; 3] && landed == [true; 3] {
+            break;
+        }
+        session.step(&[]);
+    }
+    assert_eq!(fired, [true; 3], "all vehicles fired during the battle");
+    assert_eq!(landed, [true; 3], "all vehicles landed a shot");
+
+    let disabled = fixture.root.join("disabled-tideline");
+    fs::rename(&path, &disabled).unwrap();
+    assert_eq!(snapshot::encode(&load()).unwrap(), baseline);
     if fixture.keep {
         fs::rename(disabled, path).unwrap();
     }
