@@ -12,6 +12,7 @@ pub enum DecompressError {
     BadBase64,
     Truncated,
     BadReference,
+    OutputLimit { limit: usize },
     SizeMismatch { expected: usize, actual: usize },
 }
 
@@ -22,6 +23,9 @@ impl std::fmt::Display for DecompressError {
             DecompressError::BadBase64 => write!(f, "invalid base64"),
             DecompressError::Truncated => write!(f, "compressed data truncated"),
             DecompressError::BadReference => write!(f, "back-reference before start of output"),
+            DecompressError::OutputLimit { limit } => {
+                write!(f, "declared pack output exceeds {limit} bytes")
+            }
             DecompressError::SizeMismatch { expected, actual } => {
                 write!(f, "decompressed {actual} bytes, expected {expected}")
             }
@@ -84,12 +88,14 @@ pub(crate) fn base64_decode_with_cancel(
 /// Map pack container: repeated `u16 in_size, u16 out_size, in_size bytes`,
 /// each chunk decoded independently and concatenated.
 pub fn unpack_chunks(data: &[u8], decode: fn(&[u8], usize) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
-    unpack_chunks_with_cancel(data, decode, &|| false)
+    unpack_chunks_with_cancel(data, decode, usize::MAX, &|| false)
 }
 
+/// Check the aggregate output limit before invoking the chunk decoder.
 pub(crate) fn unpack_chunks_with_cancel(
     data: &[u8],
     decode: fn(&[u8], usize) -> Result<Vec<u8>>,
+    max_output: usize,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>> {
     let mut out = Vec::new();
@@ -104,6 +110,13 @@ pub(crate) fn unpack_chunks_with_cancel(
         let body = data
             .get(pos + 4..pos + 4 + in_size)
             .ok_or(DecompressError::Truncated)?;
+        if out
+            .len()
+            .checked_add(out_size)
+            .is_none_or(|size| size > max_output)
+        {
+            return Err(DecompressError::OutputLimit { limit: max_output });
+        }
         out.extend(decode(body, out_size)?);
         pos += 4 + in_size;
     }
@@ -429,5 +442,29 @@ mod tests {
             data.extend(chunk);
         }
         assert_eq!(unpack_chunks(&data, lcw_decompress).unwrap(), b"hi!");
+    }
+
+    #[test]
+    fn chunk_output_budget_stops_before_decoding_the_first_excess_chunk() {
+        let data = [
+            4, 0, 2, 0, 0x82, b'h', b'i', 0x80, 3, 0, 1, 0, 0x81, b'!', 0x80,
+        ];
+        assert_eq!(
+            unpack_chunks_with_cancel(&data, lcw_decompress, 3, &|| false).unwrap(),
+            b"hi!"
+        );
+
+        let mut with_extra = data.to_vec();
+        // The decoder would reject this incomplete literal command.
+        with_extra.extend([1, 0, 1, 0, 0x81]);
+        assert_eq!(
+            unpack_chunks_with_cancel(&with_extra, lcw_decompress, 3, &|| false),
+            Err(DecompressError::OutputLimit { limit: 3 })
+        );
+        assert_eq!(
+            unpack_chunks_with_cancel(&with_extra, lcw_decompress, 4, &|| false),
+            Err(DecompressError::Truncated)
+        );
+        println!("Exact aggregate output decoded. The excess chunk was rejected before its payload was read.");
     }
 }
