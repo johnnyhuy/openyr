@@ -157,7 +157,9 @@ retail UI art the panel retains basic fallback drawing and input.
 Sidebar tooltips wrap names, prices, queue controls and power totals to the
 drawable width using the same advances as their glyphs (#835). The tooltip
 keeps its border on-screen at compact sizes. Width and line counts bound
-the amount of text drawn, including with fallback fonts.
+the amount of text drawn, including with fallback fonts. Tooltip rows reserve
+at least eight pixels so fallback glyphs from missing characters in a short
+bitmap font do not overlap the next line (#838).
 
 ## Remaining comparison work
 

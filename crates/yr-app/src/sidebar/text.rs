@@ -5,6 +5,7 @@ use yr_formats::{FontGlyph, UnicodeFont};
 const MAX_WIDTH: i32 = 224;
 pub(crate) const MAX_CHARS: usize = 224;
 const MAX_LINES: usize = 3;
+const FALLBACK_GLYPH_SIZE: i32 = 8;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Typeface<'a>(pub Option<&'a UnicodeFont>);
@@ -16,7 +17,8 @@ impl<'a> Typeface<'a> {
     }
 
     pub fn advance(self, ch: char) -> i32 {
-        self.glyph(ch).map_or(8, |g| i32::from(g.width) + 1)
+        self.glyph(ch)
+            .map_or(FALLBACK_GLYPH_SIZE, |g| i32::from(g.width) + 1)
     }
 
     pub fn width(self, text: &str) -> i32 {
@@ -30,7 +32,8 @@ impl<'a> Typeface<'a> {
     }
 
     pub fn line_height(self) -> i32 {
-        self.0.map_or(12, |f| f.line_height as i32)
+        self.0
+            .map_or(12, |f| (f.line_height as i32).max(FALLBACK_GLYPH_SIZE))
     }
 
     /// Fit a bounded editor string, keeping its last characters visible.

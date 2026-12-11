@@ -51,6 +51,7 @@ fn sidebar_tooltips_keep_their_border_inside_compact_frames() {
         ("compact-cameo", (272, 608), 2.0),
         ("standard-cameo", (640, 480), 1.0),
         ("narrow-power", (48, 278), 1.0),
+        ("short-font-cameo", (272, 608), 2.0),
     ] {
         let (mut app, _, slot) = ready(physical, 1.0);
         let map = app.map.as_mut().unwrap();
@@ -58,7 +59,19 @@ fn sidebar_tooltips_keep_their_border_inside_compact_frames() {
         app.resize_window(physical, scale).unwrap();
         let (width, height) = app.frame_size;
         let session = app.session.as_mut().unwrap();
-        session.buildables[slot].name = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(4);
+        if label == "short-font-cameo" {
+            let mut font = b"fonT".to_vec();
+            for value in [8u32, 1, 3, 3, 1, 4] {
+                font.extend(value.to_le_bytes());
+            }
+            // Leave all characters unmapped so the tooltip draws fallback glyphs.
+            font.resize(28 + 65536 * 2 + 4, 0);
+            let assets = yr_assets::AssetFs::from_files(vec![("GAME.FNT".into(), font)]);
+            session.sidebar_art = sidebar::SidebarArt::load(&assets);
+            session.buildables[slot].name = "Supply Depot".into();
+        } else {
+            session.buildables[slot].name = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(4);
+        }
         let saved = yr_app::snapshot::encode(session).unwrap();
         let index = sidebar::slots(session, app.sidebar_view.category)
             .position(|s| s == slot)
@@ -112,7 +125,6 @@ fn sidebar_tooltips_keep_their_border_inside_compact_frames() {
             yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
             saved
         );
-        println!("{label} kept a complete tooltip border in the {width}x{height} frame and preserved save bytes.");
         if let Some(dir) = std::env::var_os("OPENYR_TOOLTIP_PROOF") {
             let dir = PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
@@ -122,6 +134,14 @@ fn sidebar_tooltips_keep_their_border_inside_compact_frames() {
             )
             .unwrap();
         }
+        if label == "short-font-cameo" {
+            assert!(
+                bottom - top + 1 >= 2 * 8 + 8,
+                "the name and price need two separate eight-pixel rows plus padding, got {} pixels",
+                bottom - top + 1
+            );
+        }
+        println!("{label} kept a complete tooltip border in the {width}x{height} frame and preserved save bytes.");
     }
 }
 

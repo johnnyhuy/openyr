@@ -629,6 +629,9 @@ Johnny on 2026-10-31.
       Measured text wraps to the logical frame. Authored compositor checks
       verify the tooltip border and exact save bytes
       (`docs/formats/sidebar.md`).
+- [x] Keep fallback glyph rows separate in sidebar tooltips (#838, #97).
+      A short bitmap font leaves room for eight-pixel fallback glyphs. An
+      authored compact frame checks the two text rows and unchanged save bytes.
 - [ ] Complete original sidebar behavior and command bar (#86), including
       radar calibration/shroud, power-meter calibration, repair/sell fidelity, text calibration,
       button transitions,
