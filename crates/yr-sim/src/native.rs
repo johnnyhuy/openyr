@@ -161,66 +161,85 @@ impl Random2 {
     }
 }
 
-/// The two gameplay streams. Both start from the same 32-bit seed, matching
-/// the retail copies, and then diverge as each is drawn.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct Streams {
+/// The two gameplay streams start from the same seed and diverge as drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Random2Pair {
     scenario: Random2,
     global: Random2,
+}
+
+/// The serialized RNG shape also selects the match's movement rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Streams {
+    Current(Box<Random2Pair>),
+    Legacy(crate::Rng),
 }
 
 impl Streams {
     pub(crate) fn from_seed(seed: u64) -> Streams {
         let seed = seed as u32;
-        Streams {
+        Self::Current(Box::new(Random2Pair {
             scenario: Random2::from_seed(seed),
             global: Random2::from_seed(seed),
-        }
+        }))
     }
 
-    pub(crate) fn draw_scenario(&mut self) -> i32 {
-        self.scenario.draw()
+    pub(crate) fn is_legacy(&self) -> bool {
+        matches!(self, Self::Legacy(_))
+    }
+
+    pub(crate) fn draw_scenario(&mut self) -> u64 {
+        match self {
+            Self::Current(pair) => pair.scenario.draw() as u32 as u64,
+            Self::Legacy(rng) => rng.next_u64(),
+        }
     }
 
     pub(crate) fn write_hash(&self, hasher: &mut Hasher) {
-        self.scenario.write_hash(hasher);
-        self.global.write_hash(hasher);
+        match self {
+            Self::Current(pair) => {
+                pair.scenario.write_hash(hasher);
+                pair.global.write_hash(hasher);
+            }
+            Self::Legacy(rng) => hasher.write_u64(rng.state()),
+        }
     }
 
     pub(crate) fn indices_in_range(&self) -> bool {
-        index_in_range(self.scenario.index1)
-            && index_in_range(self.scenario.index2)
-            && index_in_range(self.global.index1)
-            && index_in_range(self.global.index2)
+        match self {
+            Self::Current(pair) => {
+                index_in_range(pair.scenario.index1)
+                    && index_in_range(pair.scenario.index2)
+                    && index_in_range(pair.global.index1)
+                    && index_in_range(pair.global.index2)
+            }
+            Self::Legacy(_) => true,
+        }
     }
 }
 
-impl<'de> Deserialize<'de> for Streams {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Current {
-            scenario: Random2,
-            global: Random2,
-        }
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Legacy {
-            state: u64,
-        }
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Saved {
-            Current(Box<Current>),
-            Legacy(Legacy),
-        }
-        match Saved::deserialize(deserializer)? {
-            Saved::Current(current) => Ok(Streams {
-                scenario: current.scenario,
-                global: current.global,
-            }),
-            Saved::Legacy(legacy) => Ok(Streams::from_seed(legacy.state)),
-        }
+/// Old OpenYR saves use a full speed budget on each axis.
+pub(crate) fn legacy_approach(x: Fix, y: Fix, tx: Fix, ty: Fix, speed: Fix) -> (Fix, Fix) {
+    (
+        x + (tx - x).clamp(-speed, speed),
+        y + (ty - y).clamp(-speed, speed),
+    )
+}
+
+/// Direction quantization used by the earlier OpenYR movement rules.
+pub(crate) fn legacy_facing(dx: Fix, dy: Fix) -> u8 {
+    match (dx.raw().signum(), dy.raw().signum()) {
+        (0, -1) => 0,
+        (1, -1) => 32,
+        (1, 0) => 64,
+        (1, 1) => 96,
+        (0, 1) => 128,
+        (-1, 1) => 160,
+        (-1, 0) => 192,
+        (-1, -1) => 224,
+        _ => 128,
     }
 }
 
@@ -377,9 +396,15 @@ mod tests {
     #[test]
     fn the_two_streams_start_equal_and_diverge_on_one_draw() {
         let mut streams = Streams::from_seed(42);
-        assert_eq!(streams.scenario, streams.global);
+        let Streams::Current(pair) = &streams else {
+            unreachable!()
+        };
+        assert_eq!(pair.scenario, pair.global);
         streams.draw_scenario();
-        assert_ne!(streams.scenario, streams.global);
+        let Streams::Current(pair) = streams else {
+            unreachable!()
+        };
+        assert_ne!(pair.scenario, pair.global);
     }
 
     #[test]

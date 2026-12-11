@@ -733,6 +733,10 @@ Johnny on 2026-10-31.
       A diagonal step no longer advances a full step on both axes. Old
       snapshots that stored one integer still load. The retail lepton
       distance routine and the x87 scatter heading are still open (#834).
+- [x] Restore matches saved before the Random2 change (#842).
+      Match loading checks the previous setup and state hashes and keeps
+      the old RNG and movement for those saves. New matches retain Random2
+      and straight-line steps (`docs/formats/save.md`).
 - [x] Unit movement on the grid (A*, occupancy)
 - [x] Reject absent map tiles inside the terrain bounding rectangle (#105).
       Missing coordinates block movement, placement, setup searches and world

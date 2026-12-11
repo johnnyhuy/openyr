@@ -770,21 +770,41 @@ pub(crate) fn load_with_setup_hash(
     let addon_vehicles = fs
         .addon_ini_patch("RULESMD.INI")
         .map_or_else(HashSet::new, |patch| addon_vehicle_ids(patch, &map.ini));
-    let mut profile = MatchSetup {
+    let profile = MatchSetup {
         seed,
+        legacy_kernels: false,
         shared_forces: options.shared_forces,
         config: &config,
         addon_vehicles: &addon_vehicles,
         rules_ini: Some(&rules_ini),
     };
     let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
-    if !addon_vehicles.is_empty() && saved_setup.is_some_and(|hash| hash != session.setup_hash) {
-        // Existing saves keep their original slots so saved kind tags still resolve.
+    if let Some(hash) = saved_setup.filter(|&hash| hash != session.setup_hash) {
+        // Older snapshots can use the pre-Random2 setup or the original
+        // sidebar slots from before an installed add-on added new units.
         let empty = HashSet::new();
-        profile.addon_vehicles = &empty;
-        let legacy = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
-        if saved_setup == Some(legacy.setup_hash) {
-            session = legacy;
+        let candidates = [
+            (!addon_vehicles.is_empty()).then_some((false, &empty)),
+            Some((true, &addon_vehicles)),
+            (!addon_vehicles.is_empty()).then_some((true, &empty)),
+        ];
+        for (legacy_kernels, addon_vehicles) in candidates.into_iter().flatten() {
+            let candidate = setup_profile(
+                &mut fs,
+                &map,
+                &rules,
+                &overlay_types,
+                MatchSetup {
+                    legacy_kernels,
+                    addon_vehicles,
+                    ..profile
+                },
+                cancelled,
+            )?;
+            if hash == candidate.setup_hash {
+                session = candidate;
+                break;
+            }
         }
     }
     session.start_options = options;
@@ -838,6 +858,7 @@ pub fn setup(
         overlay_types,
         MatchSetup {
             seed,
+            legacy_kernels: false,
             shared_forces: true,
             config: &MatchConfig::default(),
             addon_vehicles: &HashSet::new(),
@@ -927,6 +948,7 @@ fn match_starts(
 #[derive(Clone, Copy)]
 struct MatchSetup<'a> {
     seed: u64,
+    legacy_kernels: bool,
     shared_forces: bool,
     config: &'a MatchConfig,
     addon_vehicles: &'a HashSet<String>,
@@ -940,6 +962,7 @@ fn setup_profile(
     overlay_types: &[String],
     MatchSetup {
         seed,
+        legacy_kernels,
         shared_forces,
         config,
         addon_vehicles,
@@ -959,7 +982,11 @@ fn setup_profile(
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();
     let target_count = starting_count(rules, &grid)?;
-    let mut sim = Sim::new(seed);
+    let mut sim = if legacy_kernels {
+        Sim::new_with_legacy_kernels(seed)
+    } else {
+        Sim::new(seed)
+    };
     if let (Some(min), Some(max)) = (
         rules.globals.min_low_power_production_speed,
         rules.globals.max_low_power_production_speed,

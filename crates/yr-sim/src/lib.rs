@@ -433,7 +433,13 @@ pub struct Projectile {
 }
 
 impl Projectile {
-    fn motion_to(&self, tx: Fix, ty: Fix) -> (Fix, Fix) {
+    fn motion_to(&self, tx: Fix, ty: Fix, legacy: bool) -> (Fix, Fix) {
+        if legacy {
+            return (
+                (tx - self.x).clamp(-self.speed, self.speed),
+                (ty - self.y).clamp(-self.speed, self.speed),
+            );
+        }
         let (nx, ny) = native::approach(self.x, self.y, tx, ty, self.speed);
         (nx - self.x, ny - self.y)
     }
@@ -484,9 +490,23 @@ fn beside_footprint(origin: (u16, u16), size: (u16, u16), cell: (u16, u16)) -> b
 
 impl Sim {
     pub fn new(seed: u64) -> Sim {
+        Self::new_with_rng(native::Streams::from_seed(seed))
+    }
+
+    /// Rebuild the initial setup of a match saved with the older engine.
+    pub fn new_with_legacy_kernels(seed: u64) -> Sim {
+        Self::new_with_rng(native::Streams::Legacy(Rng::new(seed)))
+    }
+
+    /// Whether this match retains OpenYR's pre-Random2 simulation rules.
+    pub fn uses_legacy_kernels(&self) -> bool {
+        self.rng.is_legacy()
+    }
+
+    fn new_with_rng(rng: native::Streams) -> Sim {
         Sim {
             tick: 0,
-            rng: native::Streams::from_seed(seed),
+            rng,
             next_id: 1,
             units: Vec::new(),
             terrain: None,
@@ -532,6 +552,7 @@ impl Sim {
     /// Advance one tick: apply commands (in order), then move units (in
     /// id order). Phase order is part of the determinism contract.
     pub fn step(&mut self, commands: &[Command]) {
+        let legacy = self.rng.is_legacy();
         for cmd in commands {
             match *cmd {
                 Command::Spawn {
@@ -780,7 +801,11 @@ impl Sim {
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
-                u.facing = native::facing(dx.raw(), dy.raw());
+                u.facing = if legacy {
+                    native::legacy_facing(dx, dy)
+                } else {
+                    native::facing(dx.raw(), dy.raw())
+                };
             } else {
                 self.units[i].target = Some((ex, ey));
             }
@@ -797,10 +822,15 @@ impl Sim {
                 None => {
                     let u = &mut self.units[i];
                     let (dx, dy) = (tx - u.x, ty - u.y);
-                    if dx != Fix::ZERO || dy != Fix::ZERO {
+                    if !legacy && (dx != Fix::ZERO || dy != Fix::ZERO) {
                         u.facing = native::facing(dx.raw(), dy.raw());
                     }
-                    let (nx, ny) = native::approach(u.x, u.y, tx, ty, u.speed);
+                    let approach = if legacy {
+                        native::legacy_approach
+                    } else {
+                        native::approach
+                    };
+                    let (nx, ny) = approach(u.x, u.y, tx, ty, u.speed);
                     u.x = nx;
                     u.y = ny;
                     if u.x == tx && u.y == ty {
@@ -1261,12 +1291,13 @@ impl Sim {
     /// Missing targets have no direction and will be removed by the flight phase.
     pub fn projectile_motion(&self, p: &Projectile) -> Option<(Fix, Fix)> {
         let (tx, ty) = self.target_pos(p.target)?;
-        Some(p.motion_to(tx, ty))
+        Some(p.motion_to(tx, ty, self.rng.is_legacy()))
     }
 
     fn projectile_phase(&mut self) {
         let mut hits: Vec<(u32, i64, Option<ShotOrigin>)> = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
+        let legacy = self.rng.is_legacy();
         for mut p in std::mem::take(&mut self.projectiles) {
             let Some((tx, ty)) = self.target_pos(p.target) else {
                 continue;
@@ -1281,8 +1312,11 @@ impl Sim {
                 });
                 hits.push((p.target, p.damage, p.origin));
             } else {
-                p.x = nx;
-                p.y = ny;
+                if legacy {
+                    (p.x, p.y) = native::legacy_approach(p.x, p.y, tx, ty, p.speed);
+                } else {
+                    (p.x, p.y) = (nx, ny);
+                }
                 self.events.push(Event::ProjectileMoved {
                     from,
                     to: (p.x, p.y),
@@ -2064,14 +2098,24 @@ impl Sim {
         let factor = grid
             .speed_factor(loco, start.0, start.1)
             .unwrap_or(Fix::ONE);
+        let legacy = self.rng.is_legacy();
+        let approach = if legacy {
+            native::legacy_approach
+        } else {
+            native::approach
+        };
         let u = &mut self.units[i];
         u.blocked = 0;
         let step = u.speed * factor;
         let (dx, dy) = (px - u.x, py - u.y);
         if dx != Fix::ZERO || dy != Fix::ZERO {
-            u.facing = native::facing(dx.raw(), dy.raw());
+            u.facing = if legacy {
+                native::legacy_facing(dx, dy)
+            } else {
+                native::facing(dx.raw(), dy.raw())
+            };
         }
-        let (nx, ny) = native::approach(u.x, u.y, px, py, step);
+        let (nx, ny) = approach(u.x, u.y, px, py, step);
         u.x = nx;
         u.y = ny;
         if u.x == px && u.y == py {
@@ -2079,10 +2123,10 @@ impl Sim {
             if u.path.is_empty() {
                 // Final approach to the exact target leptons.
                 let (dx, dy) = (tx - u.x, ty - u.y);
-                if dx != Fix::ZERO || dy != Fix::ZERO {
+                if !legacy && (dx != Fix::ZERO || dy != Fix::ZERO) {
                     u.facing = native::facing(dx.raw(), dy.raw());
                 }
-                let (nx, ny) = native::approach(u.x, u.y, tx, ty, step);
+                let (nx, ny) = approach(u.x, u.y, tx, ty, step);
                 u.x = nx;
                 u.y = ny;
                 if u.x == tx && u.y == ty {
@@ -2092,9 +2136,9 @@ impl Sim {
         }
     }
 
-    /// Draw the scenario Random2 stream. The global stream is separate.
+    /// Draw from the active match's scenario random stream.
     pub fn next_random(&mut self) -> u64 {
-        self.rng.draw_scenario() as u32 as u64
+        self.rng.draw_scenario()
     }
 
     /// Hash of everything that defines the game state.

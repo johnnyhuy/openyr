@@ -95,9 +95,7 @@ loaded at EB1 tick 1, seed 42, hash `57dac47c915b074a`. That historical EB1 setu
 is intentionally incompatible after the initial map health/heading corrections
 below. The optional `OPENYR_LEGACY_SETUP_PROOF` fixture now verifies both old
 files reject with a setup mismatch and that the source files are left
-untouched (#370). Loading one of those snapshots and saving it again expands
-the single integer `rng` into the two retail tables. The other snapshot
-fields stay. Fresh legacy-profile EB1 saves round-trip
+untouched (#370). Fresh legacy-profile EB1 saves round-trip
 complete bytes at hash `33c1b175b491f88e` with exploration enabled (#705).
 The historical-state comparison is described in [skirmish-setup.md](skirmish-setup.md).
 Save files remain outside Git and are not distributed proof assets.
@@ -107,7 +105,14 @@ little-endian u32 version (4 without exploration, 5 for two viewpoints or 6
 for three), then UTF-8 JSON of `Sim`.
 Fixed-point values are raw i32 integers with 256 units per cell; rule
 decimals are raw i64 millionths. No floating point enters the payload.
-JSON integer text preserves every bit of the tick. The `rng` object stores both retail Random2 tables. An older object that only has `state` still loads: that integer's low 32 bits become the shared seed, and both tables are rebuilt. The old integer was not a retail seed, so a match saved before this change does not continue the previous SplitMix sequence.
+JSON integer text preserves every bit of the tick. New matches store both
+retail Random2 tables. Pre-Random2 snapshots store the full 64-bit SplitMix
+state in `rng.state`. The app can reconstruct the earlier setup key and
+verifies the saved state hash using that RNG format (#842). A resumed match
+keeps the previous movement and projectile steps, SplitMix state and save
+encoding. Current Random2 matches keep their existing encoding. Mismatched
+setup keys, incompatible RNG formats and corrupted state hashes still fail.
+
 
 Applied projectile damage has a different bound from raw weapon damage (#424).
 The accepted raw damage limit is +/-2,147,483,647 and the accepted verse limit

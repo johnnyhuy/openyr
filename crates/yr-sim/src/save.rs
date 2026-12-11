@@ -471,18 +471,50 @@ mod tests {
     }
 
     #[test]
-    fn old_single_integer_rng_loads_as_the_retail_seed() {
-        let fresh = Sim::new(42);
-        let bytes = fresh.save_bytes().unwrap();
+    fn old_single_integer_rng_keeps_full_state_and_snapshot_bytes() {
+        let seed = 0x1234_5678_9abc_def0;
+        let bytes = Sim::new(seed).save_bytes().unwrap();
         let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
-        json["rng"] = serde_json::json!({ "state": 42 });
+        json["rng"] = serde_json::json!({ "state": seed });
         let mut legacy = bytes[..12].to_vec();
         legacy.extend(serde_json::to_vec(&json).unwrap());
-        let loaded = Sim::from_save_bytes(&legacy).unwrap();
-        assert_eq!(loaded.state_hash(), fresh.state_hash());
-        let mut drawn = loaded;
-        let mut expected = fresh;
-        assert_eq!(drawn.next_random(), expected.next_random());
+        let mut loaded = Sim::from_save_bytes(&legacy).unwrap();
+        let mut expected = Sim::new_with_legacy_kernels(seed);
+        assert!(loaded.uses_legacy_kernels());
+        assert_eq!(loaded.state_hash(), expected.state_hash());
+        assert_eq!(loaded.save_bytes().unwrap(), expected.save_bytes().unwrap());
+        assert_eq!(loaded.next_random(), crate::Rng::new(seed).next_u64());
+        expected.next_random();
+        assert_eq!(loaded.save_bytes().unwrap(), expected.save_bytes().unwrap());
+
+        let spawn = crate::Command::Spawn {
+            kind: 0,
+            x: crate::Fix::ONE,
+            y: crate::Fix::ONE,
+            loco: crate::terrain::Loco::Track,
+            speed: crate::Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        };
+        let motion = crate::Command::Move {
+            id: 1,
+            x: crate::Fix::from_int(5),
+            y: crate::Fix::from_int(5),
+        };
+        loaded.step(&[spawn, motion]);
+        assert_eq!(
+            (loaded.units()[0].x, loaded.units()[0].y),
+            (crate::Fix::from_int(2), crate::Fix::from_int(2))
+        );
+        let saved = loaded.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&saved).unwrap();
+        restored.step(&[]);
+        loaded.step(&[]);
+        assert_eq!(loaded.save_bytes().unwrap(), restored.save_bytes().unwrap());
+        println!(
+            "A legacy seed kept its SplitMix draw, diagonal step and exact resumed save bytes."
+        );
     }
 
     #[test]
