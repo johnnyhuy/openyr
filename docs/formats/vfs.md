@@ -39,6 +39,12 @@ MIX lookup. The index excludes ranges outside the declared body (#795),
 including when the archive is nested. An invalid first record leaves the
 ID absent in that mount, so lookup can continue through the cascade.
 
+The loose and add-on scanners map nonempty regular files. The shared opener
+checks the opened handle as well as the directory entry (#860). On Unix it
+uses a nonblocking open and skips a final-component symlink. Entries that
+disappear during enumeration or open as nonregular files are skipped, so
+lookup can continue through the archive cascade.
+
 ## Cancellation during menu loads
 
 The menu preview, saved-map lookup, session and raster/sprite paths check
