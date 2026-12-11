@@ -1,0 +1,59 @@
+Script started on 2026-12-11 14:31:53+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+e96e129d9ac00a46a2047a4dd89c73b06d7e57a9
+2f0a819b4c65d051079f5f959dd1a45e820b7e71
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261211-142653/crates/yr-render)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261211-142653/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261211-142653/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261211-142653/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.13s
++ cargo test -p yr-formats --lib --locked frame_budget -- --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-formats/03cc69ef90f861a1/out/yr_formats-03cc69ef90f861a1)
+
+running 1 test
+The frame budget rejects an over-limit count before reading its index. At the limit, packet lookup still works.
+test bink::tests::frame_budget_applies_before_reading_index_entries ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 111 filtered out; finished in 0.00s
+
++ cargo test -p yr-app --lib --locked menu_movie_checks_frame_count -- --nocapture
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261211-142653/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.20s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-app/003b614c9596b7ce/out/yr_app-003b614c9596b7ce)
+
+running 1 test
+The front movie rejected a declared 30001 frames before index parsing.
+test movie::tests::menu_movie_checks_frame_count_before_the_index ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 188 filtered out; finished in 0.00s
+
++ OPENYR_MOVIE_RECOVERY_PROOF=/workspace/openyr-core-20261211-142653/.tmp/movie-proof
++ cargo test -p yr-app --bin openyr --locked oversized_menu_movie -- --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: native main menu ready; match not started
+The front menu rejected 16 MiB plus one byte, kept playback stopped, and returned to Main on Enter.
+test front_flow::tests::movie_failure::oversized_menu_movie_recovers_before_playback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 351 filtered out; finished in 0.07s
+
++ python3 -
+Authored recovery frame verified, 640x480, 2938 bytes.
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1010 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-11 14:34:03+00:00 [COMMAND_EXIT_CODE="0"]
