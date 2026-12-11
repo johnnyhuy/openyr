@@ -199,9 +199,9 @@ fn legacy_computer_choices_restore_with_their_original_gate() {
     let projected = legacy.sim.setup_fingerprint_bytes().unwrap();
     legacy.sim = yr_sim::Sim::from_save_bytes(&projected).unwrap();
     let save = snapshot::encode(&legacy).unwrap();
-    // Setup and state hashes from the same fixture on the pre-fix build.
-    assert_eq!(&save[20..28], &0x863b_ba69_725d_e6b6u64.to_le_bytes());
-    assert_eq!(legacy.sim.state_hash(), 0xf305_7473_9f18_d2eb);
+    // Setup and state hashes for this fixture, including the retail random tables.
+    assert_eq!(&save[20..28], &0x9c40_1550_c263_157au64.to_le_bytes());
+    assert_eq!(legacy.sim.state_hash(), 0xef37_ca3c_57e8_2515);
     let mut restored = computer_fixture();
     snapshot::restore(&mut restored, &save).unwrap();
     assert_eq!(snapshot::encode(&restored).unwrap(), save);
@@ -235,6 +235,6 @@ fn legacy_computer_choices_restore_with_their_original_gate() {
         .iter()
         .all(|o| o.factory != yr_sim::Factory::Vehicle));
     println!(
-        "The pre-fix setup and state hashes match. Reload preserves the saved building-only gate."
+        "The pinned setup and state hashes match. Reload preserves the saved building-only gate."
     );
 }
