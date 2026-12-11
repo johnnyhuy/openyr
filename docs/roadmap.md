@@ -1422,6 +1422,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Preview, saved-map lookup, session, battlefield and sprite paths stop
       during loose directory enumeration. Authored retries reproduce preview
       pixels and saved-match bytes (`docs/formats/vfs.md`).
+- [x] Recheck loose game assets before mapping (#860, #96).
+      The install and add-on scanners check the opened handle and use
+      nonblocking, no-follow opens on Unix. Authored fixtures cover skipped
+      entries and exact archive fallback bytes (`docs/formats/vfs.md`).
 - [x] Cancel installed add-on scans during menu loads (#802, #96, #97).
       Directory scans and patch parsing stop at bounded checkpoints.
       Authored retries keep pack precedence, preview pixels and save bytes
