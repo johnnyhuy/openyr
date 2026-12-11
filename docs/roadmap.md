@@ -1134,8 +1134,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Start a retail skirmish as Yuri (#686). The tenth country uses the
       retail yard, power, refinery, war factory and barracks, with PCV, SMIN,
       LTNK and INIT. EVA reads the `Yuri` speech key. Authored checks cover
-      production of an Initiate, a move order and save reload. Slave gathering
-      and mind control stay open (`docs/formats/front-menu.md`).
+      production of an Initiate, a move order and save reload. Mind control
+      stays open (`docs/formats/front-menu.md`).
 - [x] Allow a mobile Slave Miner to satisfy player production's PROC
       prerequisite (#738, #686). Authored checks cover owner changes, loss,
       a real queue order and exact saved-session restoration
@@ -1175,6 +1175,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Fixture checks cover all three plate canvases and all 33 radar frames
       with their independent palettes (`docs/formats/menus.md`,
       `docs/formats/sidebar.md`).
+- [x] Continue a saved Yuri skirmish through a match result (#686). A retail
+      EB1 Short Game resumes the Initiate's move and the active infantry
+      queue. Both runs finish production, receive the same slave ore delivery,
+      and reach Lost on the same tick after selling or packing the base.
+      The decisive snapshots match byte for byte.
 - [x] Reject invalid configured data in participant integration tests (#608,
       #96). Country, starting-force, AI, Short Game and version-4 save checks
       share the strict lookup. Incomplete installs fail during setup and
