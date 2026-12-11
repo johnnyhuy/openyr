@@ -9,7 +9,10 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use yr_formats::BinkFile;
+use yr_formats::{BinkError, BinkFile};
+
+const MAX_MOVIE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_MOVIE_FRAMES: usize = 30_000;
 
 pub struct Frame {
     pub width: u32,
@@ -51,14 +54,19 @@ impl Timing {
     }
 }
 fn validate(bytes: &[u8]) -> Result<Timing, String> {
-    if bytes.len() > 16 * 1024 * 1024 {
+    if bytes.len() > MAX_MOVIE_BYTES {
         return Err("Menu movie exceeds 16 MiB".into());
     }
-    let meta = BinkFile::parse(bytes).map_err(|e| e.to_string())?;
+    let meta = BinkFile::parse_with_frame_limit(bytes, MAX_MOVIE_FRAMES).map_err(|error| {
+        if error == BinkError::FrameLimit {
+            format!("Menu movie exceeds {MAX_MOVIE_FRAMES} frames")
+        } else {
+            error.to_string()
+        }
+    })?;
     if meta.revision != b'i'
         || meta.width > 1024
         || meta.height > 1024
-        || meta.frames.len() > 30_000
         || !meta.tracks.is_empty()
         || meta.flags != 0
         || u64::from(meta.fps_num) > 60 * u64::from(meta.fps_den)
@@ -75,8 +83,9 @@ fn validate(bytes: &[u8]) -> Result<Timing, String> {
 /// Sequential decoding is necessary for dependent Bink frames. Only the latest
 /// visible result is retained, so a stalled UI cannot accumulate frame buffers.
 impl Movie {
-    pub fn new(bytes: Vec<u8>) -> Result<Self, String> {
-        let timing = validate(&bytes)?;
+    pub fn new(bytes: impl AsRef<[u8]>) -> Result<Self, String> {
+        let bytes = bytes.as_ref();
+        let timing = validate(bytes)?;
         let shared = Arc::new(Shared {
             latest: Mutex::new(None),
             cancelled: AtomicBool::new(false),
@@ -276,6 +285,19 @@ mod tests {
         frame.u.data.clear();
         assert!(limited_rgba(&frame).is_err());
     }
+    #[test]
+    fn menu_movie_checks_frame_count_before_the_index() {
+        let mut bytes = b"BIKi".to_vec();
+        for value in [36u32, 30_001, 4, 30_001, 8, 8, 15, 1, 0, 0] {
+            bytes.extend(value.to_le_bytes());
+        }
+        assert_eq!(
+            Movie::new(&bytes).err().as_deref(),
+            Some("Menu movie exceeds 30000 frames")
+        );
+        println!("The front movie rejected a declared 30001 frames before index parsing.");
+    }
+
     #[test]
     fn rational_clock_has_no_per_frame_rounding_drift() {
         let clock = Timing {

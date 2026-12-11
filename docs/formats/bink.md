@@ -67,10 +67,15 @@ codec from frame zero. Cancellation wakes the deadline wait and joins the
 worker; spurious wakeups do not advance the clock. Decoder errors become a
 recoverable menu message.
 
-Before codec construction, the native menu limits input to 16 MiB, each
-canvas dimension to 1024, frame count to 30,000 and rate to 1-60 fps. It accepts
-BIKi without audio/scaling/alpha flags. Other movie classes require a separate
-playback policy. Hostile header/index cases run without retail assets.
+The native menu checks the 16 MiB compressed input limit on the mounted
+slice before taking ownership of the clip (#854). It applies its 30,000-frame
+budget before the parser allocates the index. The inspection parser still
+supports the full frame range allowed by the input file. Before codec
+construction, the menu also limits each canvas dimension to 1024 and the
+rate to 1-60 fps. It accepts BIKi without audio/scaling/alpha flags. Other
+movie classes require a separate playback policy. Authored checks cover
+the frame budget, valid packet lookup at the limit and the front-menu
+recovery dialog for an oversized clip.
 
 `OPENYR_FRONT_PROOF` exports sampled source and native composite frames.
 Adding `OPENYR_FRONT_VIDEO=1` exports all 431 native compositions for a proof

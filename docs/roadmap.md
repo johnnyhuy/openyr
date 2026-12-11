@@ -1506,6 +1506,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       late success/error/progress cannot replace recovery. Actual synthetic
       decoder failures, load channels and fallback frames verify three sizes
       (`docs/formats/bink.md`); retail/physical Mac checks remain open.
+- [x] Check menu movie limits before allocation (#854, #96).
+      Borrowed compressed input is capped before copying. The native
+      frame budget applies before reserving the index. Authored checks
+      cover packet lookup and Main Menu recovery (`docs/formats/bink.md`).
 - [x] Reach the Battle map chooser after a failed Skirmish preview (#606,
       #96). With a catalog available, Return opens map selection and Use Map
       commits only a ready preview. Cancel without an accepted preview returns
