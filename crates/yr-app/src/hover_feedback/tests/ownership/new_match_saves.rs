@@ -18,6 +18,7 @@ fn prepared(fresh: Session, path: Option<PathBuf>) -> Prepared {
         map_name: "NEW.MAP".into(),
         save_path: path,
         sprites: None,
+        audio: Ok(None),
     }
 }
 

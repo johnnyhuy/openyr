@@ -16,6 +16,7 @@ pub(super) enum Prepared {
         map_name: String,
         save_path: Option<PathBuf>,
         sprites: Option<Box<std::cell::RefCell<yr_render::sprites::SpriteBank>>>,
+        audio: Result<Option<Box<yr_app::audio::PreparedMatchAudio>>, String>,
     },
     Preview(yr_app::frontend::Preview),
 }
@@ -777,6 +778,7 @@ impl App {
                 map_name,
                 save_path,
                 sprites,
+                audio,
             }) => {
                 let restored = save_path.is_some();
                 let fresh_front_match = self.menu.front && !restored;
@@ -811,20 +813,19 @@ impl App {
                 self.announced = false;
                 if let Some(session) = &self.session {
                     self.animations.update(&session.sim);
-                    let mut audio_scene = None;
-                    if self.window.is_some() {
-                        match yr_app::audio::AudioScene::live(
-                            &self.gamedir,
-                            &self.map_name,
-                            session,
-                        ) {
-                            Ok(audio) => audio_scene = Some(audio),
-                            Err(e) => {
-                                eprintln!("OpenYR: audio unavailable ({e}); continuing silently")
-                            }
+                    match audio.and_then(|audio| {
+                        audio
+                            .map(|audio| {
+                                audio.start(session, self.menu.settings.volume, self.menu.muted)
+                            })
+                            .transpose()
+                    }) {
+                        Ok(audio) => self.set_match_audio(audio),
+                        Err(error) => {
+                            eprintln!("OpenYR: audio unavailable ({error}); continuing silently");
+                            self.set_match_audio(None);
                         }
                     }
-                    self.set_match_audio(audio_scene);
                 }
                 self.center_match_view();
                 self.menu.set(Page::Closed);

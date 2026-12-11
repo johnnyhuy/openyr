@@ -17,6 +17,7 @@ pub(super) struct LoadRequest {
     scale: u32,
     seed: u64,
     legacy_kernels: bool,
+    prepare_audio: bool,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
     back: Page,
@@ -116,6 +117,7 @@ impl App {
             scale: self.scale,
             seed: self.session.as_ref().map_or(42, Session::seed),
             legacy_kernels,
+            prepare_audio: self.window.is_some(),
             options,
             config: if self.menu.front {
                 self.menu.setup.config.clone()
@@ -281,6 +283,21 @@ impl LoadRequest {
                 if cancelled() {
                     return Err("Loading cancelled".into());
                 }
+                let audio = if self.prepare_audio {
+                    report(LoadStage::Audio, &map_name, &session.match_config)?;
+                    yr_app::audio::PreparedMatchAudio::prepare(
+                        &self.directory,
+                        &source_map.ini,
+                        session.match_config.players[0].country.side(),
+                        cancelled,
+                    )
+                    .map(|audio| Some(Box::new(audio)))
+                } else {
+                    Ok(None)
+                };
+                if cancelled() {
+                    return Err("Loading cancelled".into());
+                }
                 let sprites = sprites_or_markers(bank).map(Box::new);
                 Ok(Prepared::Match {
                     session: Box::new(session),
@@ -288,6 +305,7 @@ impl LoadRequest {
                     map_name,
                     save_path: path,
                     sprites,
+                    audio,
                 })
             }
         }

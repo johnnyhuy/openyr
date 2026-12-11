@@ -89,6 +89,67 @@ pub struct AudioScene {
     error: Option<String>,
 }
 
+/// The menu loader prepares the bank and opening tracks before the window
+/// accepts the match and starts playback.
+pub struct PreparedMatchAudio {
+    bank: SoundBank,
+    first: Option<(MatchTheme, Cue)>,
+    upcoming: Option<(MatchTheme, Cue)>,
+}
+
+impl PreparedMatchAudio {
+    pub fn prepare(
+        dir: &str,
+        map: &yr_formats::IniFile,
+        side: Side,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, String> {
+        if cancelled() {
+            return Err("Loading cancelled".into());
+        }
+        // Audio resolves its samples against the base namespace, independent
+        // of the theater archive mounted for the battlefield.
+        let fs = AssetFs::open_with_cancel(Path::new(dir), cancelled).map_err(|e| e.to_string())?;
+        let rules = fs
+            .read_ini_with_cancel("RULESMD.INI", cancelled)?
+            .unwrap_or_default()
+            .merge_with_cancel(map, cancelled)
+            .map_err(|e| e.to_string())?;
+        if cancelled() {
+            return Err("Loading cancelled".into());
+        }
+        let bank = SoundBank::with_rules(fs, rules, side);
+        let first = bank.theme_after_with_cancel(None, cancelled);
+        let upcoming = first
+            .as_ref()
+            .and_then(|(track, _)| bank.theme_after_with_cancel(Some(track), cancelled));
+        if cancelled() {
+            return Err("Loading cancelled".into());
+        }
+        Ok(Self {
+            bank,
+            first,
+            upcoming,
+        })
+    }
+
+    pub fn start(
+        self,
+        session: &Session,
+        levels: [u8; 3],
+        muted: bool,
+    ) -> Result<AudioScene, String> {
+        let output = LiveOutput::open()?;
+        output.set_volumes(levels);
+        output.set_muted(muted);
+        let mut scene = AudioScene::for_match(self.bank, session, Output::Live(output));
+        if let Some((track, cue)) = self.first {
+            scene.play_theme(session.sim.tick(), track, cue, self.upcoming);
+        }
+        Ok(scene)
+    }
+}
+
 impl AudioScene {
     pub fn live(dir: &str, map: &str, session: &Session) -> Result<Self, String> {
         Self::new(dir, map, session, Output::Live(LiveOutput::open()?))
@@ -104,18 +165,20 @@ impl AudioScene {
     }
 
     fn new(dir: &str, map: &str, session: &Session, output: Output) -> Result<Self, String> {
-        let mut scene = Self::empty(
-            dir,
-            map,
-            session.match_config.players[0].country.side(),
-            output,
-        )?;
+        let fs = AssetFs::open(Path::new(dir)).map_err(|e| e.to_string())?;
+        let bank = SoundBank::new(fs, map, session.match_config.players[0].country.side());
+        let mut scene = Self::for_match(bank, session, output);
+        scene.next_theme(session.sim.tick());
+        Ok(scene)
+    }
+
+    fn for_match(bank: SoundBank, session: &Session, output: Output) -> Self {
+        let mut scene = Self::empty(bank, output);
         scene.credits = session.sim.credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
         scene.remember(session);
-        scene.next_theme(session.sim.tick());
-        Ok(scene)
+        scene
     }
 
     pub fn theme_name(&self) -> Option<&str> {
@@ -128,10 +191,20 @@ impl AudioScene {
         } else {
             self.bank.theme_after(None)
         };
-        let Some((track, mut cue)) = candidate else {
+        let Some((track, cue)) = candidate else {
             return false;
         };
         let upcoming = self.bank.theme_after(Some(&track));
+        self.play_theme(tick, track, cue, upcoming)
+    }
+
+    fn play_theme(
+        &mut self,
+        tick: u64,
+        track: MatchTheme,
+        mut cue: Cue,
+        upcoming: Option<(MatchTheme, Cue)>,
+    ) -> bool {
         let selection = self.theme_selection.wrapping_add(1).max(1);
         cue.playback.music_end = upcoming.as_ref().map(|_| selection);
         if !self.emit(tick, cue) {
@@ -207,7 +280,9 @@ impl AudioScene {
     }
 
     pub fn front_live(dir: &str) -> Result<Self, String> {
-        let mut scene = Self::empty(dir, "", Side::Allied, Output::Live(LiveOutput::open()?))?;
+        let output = Output::Live(LiveOutput::open()?);
+        let fs = AssetFs::open(Path::new(dir)).map_err(|e| e.to_string())?;
+        let mut scene = Self::empty(SoundBank::new(fs, "", Side::Allied), output);
         if let Some(theme) = scene.bank.menu_theme() {
             println!("OpenYR: menu theme {}", theme.sample);
             scene.emit(0, theme);
@@ -215,10 +290,9 @@ impl AudioScene {
         Ok(scene)
     }
 
-    fn empty(dir: &str, map: &str, side: Side, output: Output) -> Result<Self, String> {
-        let fs = AssetFs::open(Path::new(dir)).map_err(|e| e.to_string())?;
-        let scene = Self {
-            bank: SoundBank::new(fs, map, side),
+    fn empty(bank: SoundBank, output: Output) -> Self {
+        Self {
+            bank,
             match_theme: None,
             upcoming_theme: None,
             theme_selection: 0,
@@ -233,8 +307,7 @@ impl AudioScene {
             production_shortfall: false,
             outcome: Outcome::Ongoing,
             error: None,
-        };
-        Ok(scene)
+        }
     }
 
     fn remember(&mut self, session: &Session) {

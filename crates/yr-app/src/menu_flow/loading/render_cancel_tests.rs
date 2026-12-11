@@ -57,6 +57,123 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn menu_worker_prepares_match_audio_with_cancel_and_retry() {
+    for saved in [false, true] {
+        let fixture = install();
+        let directory = fixture.0.to_str().unwrap();
+        let map_name = "FIXTURE.MAP";
+        let map_path = fixture.0.join(map_name);
+        let original = std::fs::read_to_string(&map_path).unwrap();
+        let options = yr_app::session::StartOptions {
+            units: Some(0),
+            ..Default::default()
+        };
+        let expected =
+            yr_app::session::load_with_options(directory, map_name, 42, options).unwrap();
+        let expected_bytes = yr_app::snapshot::encode(&expected).unwrap();
+        let checkpoint = fixture.0.join("audio.oyrsave");
+        std::fs::write(&checkpoint, &expected_bytes).unwrap();
+        let request = || LoadRequest {
+            kind: LoadKind::Match(saved.then(|| checkpoint.clone())),
+            directory: directory.into(),
+            map: map_name.into(),
+            scale: 1,
+            seed: 42,
+            legacy_kernels: false,
+            prepare_audio: true,
+            options,
+            config: Default::default(),
+            back: Page::Skirmish,
+            status: LoadStatus {
+                battle: true,
+                ..Default::default()
+            },
+        };
+
+        let (progress, events) = mpsc::channel();
+        let cancelled = Cell::new(false);
+        let stop_at_audio = || {
+            for event in events.try_iter() {
+                if matches!(event, LoadProgress::Status(status) if status.stage == LoadStage::Audio)
+                {
+                    cancelled.set(true);
+                }
+            }
+            cancelled.get()
+        };
+        assert_eq!(
+            request()
+                .prepare(&progress, &stop_at_audio)
+                .err()
+                .as_deref(),
+            Some("Loading cancelled")
+        );
+        assert!(cancelled.get());
+
+        let (progress, events) = mpsc::channel();
+        let removed = Cell::new(false);
+        let move_map = || {
+            for event in events.try_iter() {
+                if matches!(event, LoadProgress::Status(status) if status.stage == LoadStage::Terrain)
+                    && !removed.replace(true)
+                {
+                    std::fs::rename(&map_path, map_path.with_extension("moved")).unwrap();
+                }
+            }
+            false
+        };
+        let Prepared::Match {
+            audio: Ok(Some(_)),
+            session,
+            ..
+        } = request().prepare(&progress, &move_map).unwrap()
+        else {
+            panic!("retry must return a complete match with prepared audio");
+        };
+        assert!(removed.get() && !map_path.exists());
+        assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected_bytes);
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), expected_bytes);
+        assert_eq!(
+            std::fs::read_to_string(map_path.with_extension("moved")).unwrap(),
+            original
+        );
+        let mode = if saved { "Saved load" } else { "Fresh start" };
+        println!("{mode} cancelled during audio preparation, then prepared audio and identical save bytes after the source map moved.");
+
+        std::fs::rename(map_path.with_extension("moved"), &map_path).unwrap();
+        let (progress, events) = mpsc::channel();
+        let detached = fixture.0.with_extension("audio-unavailable");
+        let moved_directory = Cell::new(false);
+        let lose_audio_directory = || {
+            for event in events.try_iter() {
+                if matches!(event, LoadProgress::Status(status) if status.stage == LoadStage::Audio)
+                {
+                    std::fs::rename(&fixture.0, &detached).unwrap();
+                    moved_directory.set(true);
+                }
+            }
+            false
+        };
+        let result = request().prepare(&progress, &lose_audio_directory);
+        if moved_directory.get() {
+            std::fs::rename(detached, &fixture.0).unwrap();
+        }
+        let Prepared::Match {
+            audio: Err(error),
+            session,
+            ..
+        } = result.unwrap()
+        else {
+            panic!("optional audio must fail without discarding the prepared match");
+        };
+        assert!(moved_directory.get());
+        assert!(!error.is_empty());
+        assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected_bytes);
+        println!("{mode} completed with identical save bytes when the audio directory became unavailable.");
+    }
+}
+
+#[test]
 fn restart_keeps_the_saved_match_simulation_rules() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();
@@ -189,6 +306,7 @@ fn menu_worker_cancels_between_map_pack_chunks_and_retries() {
             scale: 2,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -268,6 +386,7 @@ fn menu_worker_cancels_external_map_reads_before_finishing_the_file() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options: yr_app::session::StartOptions {
                 units: Some(0),
                 ..Default::default()
@@ -357,6 +476,7 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
         scale: 1,
         seed: 42,
         legacy_kernels: false,
+        prepare_audio: false,
         options,
         config: Default::default(),
         back: Page::Load,
@@ -547,6 +667,7 @@ fn menu_worker_cancels_simulation_terrain_before_rendering() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -616,6 +737,7 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
         scale: 1,
         seed: 42,
         legacy_kernels: false,
+        prepare_audio: false,
         options: yr_app::session::StartOptions {
             units: Some(0),
             ..Default::default()
@@ -707,6 +829,7 @@ fn fresh_match_reuses_the_session_map_after_its_external_file_disappears() {
         scale: 2,
         seed: 42,
         legacy_kernels: false,
+        prepare_audio: false,
         options: yr_app::session::StartOptions {
             units: Some(0),
             ..Default::default()
@@ -814,6 +937,7 @@ fn battle_preview_and_terrain_reuse_the_session_map() {
             scale: 2,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -885,6 +1009,7 @@ fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
             scale: 2,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options: yr_app::session::StartOptions {
                 units: Some(0),
                 ..Default::default()
@@ -1092,6 +1217,7 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1339,6 +1465,7 @@ fn menu_loads_cancel_theater_archive_mounts_and_retry() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1456,6 +1583,7 @@ fn menu_worker_cancels_placed_map_record_parsing_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1540,6 +1668,7 @@ fn menu_worker_cancels_an_addon_patch_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1624,6 +1753,7 @@ fn menu_worker_cancels_a_loose_asset_scan_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1731,6 +1861,7 @@ fn menu_worker_cancels_tileset_index_expansion_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1844,6 +1975,7 @@ fn menu_worker_cancels_ini_override_merges_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: config.clone(),
             back: Page::Skirmish,
@@ -1922,6 +2054,7 @@ fn menu_worker_cancels_typed_rules_conversion_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -2033,6 +2166,7 @@ fn menu_worker_cancels_rules_art_and_tileset_parsing_and_retries() {
             scale: 1,
             seed: 42,
             legacy_kernels: false,
+            prepare_audio: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,

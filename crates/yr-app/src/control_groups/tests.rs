@@ -334,6 +334,7 @@ fn retail_team_keys_preserve_match_state_and_drive_selection_orders_and_camera()
         map: app.map.take().unwrap(),
         save_path: None,
         sprites: app.sprites.take().map(Box::new),
+        audio: Ok(None),
     }))
     .unwrap();
     app.load_job = Some(job);

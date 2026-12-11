@@ -137,8 +137,10 @@ Observed in the retail INIs and archives:
   In retail data the construction yard inherits `BuildingGenericDie`
   (six samples, `bgendiea` through `bgendief`), while the Allied power
   plant supplies its own `PowerPlantDie`. An explicit empty key is silent.
-  Map INI entries override these rules. The sound bank checks the install
-  for the map name first, then reads the supplied file path (#508).
+  Map INI entries override these rules. Direct launch and recording check the
+  install for the map name first, then read the supplied file path (#508).
+  Menu loading prepares the bank and opening tracks on its worker using the
+  map INI already parsed for the match (#849).
 - For harvest orders, `CMIN` sets `VoiceHarvest=ChronoMinerHarvest` and
   `HARV` sets `VoiceHarvest=WarMinerHarvest`. OpenYR uses `VoiceMove`
   for ordinary movement and as a fallback when a miner omits `VoiceHarvest`.
