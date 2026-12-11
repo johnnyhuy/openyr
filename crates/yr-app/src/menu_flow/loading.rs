@@ -16,6 +16,7 @@ pub(super) struct LoadRequest {
     map: String,
     scale: u32,
     seed: u64,
+    legacy_kernels: bool,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
     back: Page,
@@ -102,12 +103,19 @@ impl App {
             && self.menu.front
             && self.menu.page == Page::Skirmish
             && self.front_preview.is_some();
+        let legacy_kernels = matches!(kind, LoadKind::Match(None))
+            && !self.menu.front
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|session| session.sim.uses_legacy_kernels());
         let request = LoadRequest {
             kind,
             directory: self.gamedir.clone(),
             map: self.map_name.clone(),
             scale: self.scale,
             seed: self.session.as_ref().map_or(42, Session::seed),
+            legacy_kernels,
             options,
             config: if self.menu.front {
                 self.menu.setup.config.clone()
@@ -222,12 +230,13 @@ impl LoadRequest {
                         cancelled,
                     )?,
                     None => (
-                        yr_app::session::load_with_map_and_cancel(
+                        yr_app::session::load_with_map_and_kernels(
                             &self.directory,
                             &self.map,
                             self.seed,
                             self.options,
                             self.config.clone(),
+                            self.legacy_kernels,
                             cancelled,
                         )?,
                         self.map,

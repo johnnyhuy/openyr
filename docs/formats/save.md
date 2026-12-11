@@ -78,8 +78,10 @@ Native front and pause menus rebuild the referenced map with the saved profile,
 seed and overrides, then commit its name, terrain, sprites and session together
 after the complete load succeeds. Failed or cancelled jobs retain the old match.
 Explicit CLI loads continue to check their supplied map against the saved setup.
-Restart retains the loaded profile and overrides. A new match from the front
-menu uses the shared-force profile and the displayed controls.
+Restart retains the loaded profile, seed, overrides and simulation rules
+(#844). Restarting a pre-Random2 save uses SplitMix and its original
+movement. A new match from the front menu uses Random2, the shared-force
+profile and the displayed controls.
 
 Versions 1 and 2 remain readable. They reconstruct the prior Allied sandbox
 with three computer guards, retaining its starting fingerprint. Version 1 uses

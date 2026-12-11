@@ -719,7 +719,20 @@ pub fn load_with_map_and_cancel(
     config: MatchConfig,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<LoadedSession, String> {
-    load_with_setup_hash(
+    load_with_map_and_kernels(gamedir, map_name, seed, options, config, false, cancelled)
+}
+
+/// Rebuild the selected setup, retaining the previous simulation rules for a restart.
+pub fn load_with_map_and_kernels(
+    gamedir: &str,
+    map_name: &str,
+    seed: u64,
+    options: StartOptions,
+    config: MatchConfig,
+    legacy_kernels: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<LoadedSession, String> {
+    load_with_setup(
         || {
             AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
                 .map_err(|e| e.to_string())
@@ -728,18 +741,28 @@ pub fn load_with_map_and_cancel(
         seed,
         options,
         config,
-        None,
+        if legacy_kernels {
+            SetupMode::Legacy
+        } else {
+            SetupMode::Current
+        },
         cancelled,
     )
 }
 
-pub(crate) fn load_with_setup_hash(
+pub(crate) enum SetupMode {
+    Current,
+    Legacy,
+    Saved(u64),
+}
+
+pub(crate) fn load_with_setup(
     open_assets: impl FnOnce() -> Result<AssetFs, String>,
     map_name: &str,
     seed: u64,
     options: StartOptions,
     config: MatchConfig,
-    saved_setup: Option<u64>,
+    mode: SetupMode,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<LoadedSession, String> {
     options.validate()?;
@@ -772,13 +795,17 @@ pub(crate) fn load_with_setup_hash(
         .map_or_else(HashSet::new, |patch| addon_vehicle_ids(patch, &map.ini));
     let profile = MatchSetup {
         seed,
-        legacy_kernels: false,
+        legacy_kernels: matches!(mode, SetupMode::Legacy),
         shared_forces: options.shared_forces,
         config: &config,
         addon_vehicles: &addon_vehicles,
         rules_ini: Some(&rules_ini),
     };
     let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
+    let saved_setup = match mode {
+        SetupMode::Saved(hash) => Some(hash),
+        _ => None,
+    };
     if let Some(hash) = saved_setup.filter(|&hash| hash != session.setup_hash) {
         // Older snapshots can use the pre-Random2 setup or the original
         // sidebar slots from before an installed add-on added new units.
