@@ -44,11 +44,10 @@ impl App {
         self.front_epoch = Instant::now();
         self.front_phase = 0;
         self.open_menu(Page::Main);
-        match self.load_front_art() {
+        match self.reload_front_presentation() {
             Ok(()) => {}
             Err(e) => self.menu.message(e, Page::Main),
         }
-        self.start_front_audio();
         if let Some(w) = &self.window {
             w.set_title("OpenYR");
             w.request_redraw();
@@ -57,20 +56,8 @@ impl App {
         self.reset_menu_clock();
         println!("OpenYR: native main menu ready; match not started");
     }
-    fn start_front_audio(&mut self) {
+    fn reload_front_presentation(&mut self) -> Result<(), String> {
         self.audio = None;
-        if self.window.is_some() {
-            match yr_app::audio::AudioScene::front_live(&self.gamedir) {
-                Ok(mut audio) => {
-                    audio.set_volumes(self.menu.settings.volume);
-                    audio.set_muted(self.menu.muted);
-                    self.audio = Some(audio);
-                }
-                Err(e) => eprintln!("OpenYR: menu audio unavailable ({e}); continuing silently"),
-            }
-        }
-    }
-    fn load_front_art(&mut self) -> Result<(), String> {
         self.movie = None;
         self.front_preview = None;
         self.loading_preview = None;
@@ -80,13 +67,30 @@ impl App {
         self.menu_art = Default::default();
         self.menu.maps = Default::default();
 
-        let fs = yr_assets::AssetFs::open(std::path::Path::new(&self.gamedir))
-            .map_err(|e| e.to_string())?;
-        self.front_art = yr_app::frontend::Art::load(&fs);
-        self.loading_art = yr_app::loading::Art::load(&fs);
-        self.menu_art = yr_app::menu::Art::load(&fs);
-        self.menu.maps.entries = yr_app::menu::maps::catalog(&fs);
-        let bytes = fs
+        let assets = yr_assets::AssetFs::open(std::path::Path::new(&self.gamedir))
+            .map_err(|error| error.to_string())?;
+        let movie = self.load_front_art(&assets);
+        if self.window.is_some() {
+            match yr_app::audio::AudioScene::front_live_with_assets(
+                assets,
+                self.menu.settings.volume,
+                self.menu.muted,
+            ) {
+                Ok(audio) => self.audio = Some(audio),
+                Err(error) => {
+                    eprintln!("OpenYR: menu audio unavailable ({error}); continuing silently");
+                }
+            }
+        }
+        movie
+    }
+
+    fn load_front_art(&mut self, assets: &yr_assets::AssetFs) -> Result<(), String> {
+        self.front_art = yr_app::frontend::Art::load(assets);
+        self.loading_art = yr_app::loading::Art::load(assets);
+        self.menu_art = yr_app::menu::Art::load(assets);
+        self.menu.maps.entries = yr_app::menu::maps::catalog(assets);
+        let bytes = assets
             .read("RA2TS_L.BIK")
             .ok_or("Menu movie RA2TS_L.BIK is missing")?;
         self.movie = Some(yr_app::movie::Movie::new(bytes.to_vec())?);
@@ -113,13 +117,12 @@ impl App {
         match launcher::choose_and_remember_install() {
             Ok(Some(directory)) => {
                 self.gamedir = directory;
-                if let Err(e) = self.load_front_art() {
+                if let Err(e) = self.reload_front_presentation() {
                     self.menu.message(e, Page::Controls);
                 } else {
                     self.menu
                         .message("Game data folder updated".into(), Page::Controls);
                 }
-                self.start_front_audio();
             }
             Ok(None) => {}
             Err(e) => self.menu.message(e, Page::Controls),

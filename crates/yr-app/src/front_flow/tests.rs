@@ -1269,6 +1269,58 @@ fn skirmish_rejects_a_nonregular_external_map_and_accepts_its_replacement() {
 }
 
 #[test]
+fn front_art_and_intro_use_the_same_mounted_catalog() {
+    use yr_app::match_config::Side;
+    use yr_formats::audio::{encode_wav, Pcm};
+
+    let scratch = crate::menu_flow::Scratch::new();
+    let install = scratch.0.join("install");
+    let moved = scratch.0.join("moved");
+    let mut app = new_app(install.to_str().unwrap().into(), "FIRST.MAP".into(), 1);
+    for (map, track, sample) in [("FIRST", "one", 120), ("SECOND", "two", 240)] {
+        std::fs::create_dir(&install).unwrap();
+        let packet =
+            format!("[MultiMaps]\n0={map}\n[{map}]\nGameMode=standard\nDescription={map} Battle\n");
+        let theme = format!("[Intro]\nNormal=no\nSound={track}\n");
+        let pcm = encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![sample; 16],
+        })
+        .unwrap();
+        for (name, data) in [
+            ("MISSIONSMD.PKT", packet.as_bytes()),
+            ("THEMEMD.INI", theme.as_bytes()),
+        ] {
+            std::fs::write(install.join(name), data).unwrap();
+        }
+        std::fs::write(install.join(format!("{map}.MAP")), b"[Map]\n").unwrap();
+        std::fs::write(install.join(format!("{track}.WAV")), pcm).unwrap();
+        let assets = yr_assets::AssetFs::open(&install).unwrap();
+        std::fs::rename(&install, &moved).unwrap();
+        assert_eq!(
+            yr_assets::AssetFs::open(&install).err().unwrap().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            app.load_front_art(&assets),
+            Err("Menu movie RA2TS_L.BIK is missing".into())
+        );
+        assert_eq!(app.menu.maps.entries.len(), 1);
+        assert_eq!(app.menu.maps.entries[0].asset, format!("{map}.MAP"));
+
+        let mut bank = yr_app::audio::SoundBank::new(assets, "", Side::Allied);
+        let intro = bank.menu_theme().unwrap();
+        assert_eq!(intro.sample, track);
+        assert_eq!(intro.playback.pcm.samples, [sample; 16]);
+        assert!(bank.theme().is_none());
+        println!("{map}.MAP and the {track} intro matched after the install moved. The missing movie still reported its diagnostic.");
+        drop(bank);
+        std::fs::remove_dir_all(&moved).unwrap();
+    }
+}
+
+#[test]
 fn unavailable_game_directory_discards_the_old_battle_catalog() {
     use crate::menu_flow::Scratch;
 
@@ -1914,7 +1966,7 @@ fn retail_front_art_reload_replaces_cached_pause_menu_art() {
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
     let expected = render(&yr_app::menu::Art::load(&fs));
     assert_ne!(render(&app.menu_art), expected);
-    app.load_front_art().unwrap();
+    app.reload_front_presentation().unwrap();
     let mut actual = vec![0; (WIN_W * WIN_H * 4) as usize];
     yr_app::menu::draw(
         &mut actual,

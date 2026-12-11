@@ -308,6 +308,10 @@ The chooser's script and acceptance helper are tested separately; physical
 desktop/Retina/resizing exercise remains open in #97 because the live binding
 was unavailable.
 
+Front artwork, the Battle catalog, and menu music use the same mounted asset
+catalog (#852). A readable catalog can still supply the intro when the movie
+is missing. Playback starts with the current mute and volume settings.
+
 The music router selects THEMEMD.INI's INTRO sound, even though Normal=no
 excludes it from the match playlist. The existing CoreAudio worker owns its
 playback and mute state. This is separate from the silent Bink movie.

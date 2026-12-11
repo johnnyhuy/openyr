@@ -1515,6 +1515,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       cannot be opened (#640, #96). Skirmish preview errors return to Single
       Player. A readable directory restores its current maps and art even
       when the front movie is missing (`docs/formats/front-menu.md`).
+- [x] Reuse the front menu asset catalog for audio (#852, #96).
+      Startup and Game Data Folder share the mounted assets with menu music.
+      Authored checks retain the current Battle catalog and exact intro PCM
+      after the source directory moves, including missing-movie recovery
+      (`docs/formats/front-menu.md`).
 - [x] Render a terrain preview when an optional map thumbnail is invalid
       (#628, #96). Skirmish setup and the Battle chooser keep valid maps
       selectable. Failed terrain previews still show a diagnostic
