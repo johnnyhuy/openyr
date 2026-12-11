@@ -5,7 +5,7 @@ use yr_app::{
     snapshot,
 };
 use yr_sim::terrain::{Loco, Overlay};
-use yr_sim::{Command, Fix, OWNER_ENEMY, OWNER_PLAYER};
+use yr_sim::{Command, Event, Fix, OWNER_ENEMY, OWNER_PLAYER};
 
 mod retail_support;
 use retail_support::retail_directory;
@@ -154,14 +154,17 @@ fn configured_match_reload_retains_identity_rules_colors_and_determinism() {
 }
 
 #[test]
-fn yuri_skirmish_produces_an_initiate_orders_it_and_reloads() {
+fn yuri_skirmish_resumes_ore_production_and_orders_through_match_result() {
     let Some(dir) = install() else { return };
     let mut config = MatchConfig::default();
     config.players[0].name = "Yuri".into();
     config.players[0].country = Country::Yuri;
     config.players[0].color = 1;
+    config.players[0].start = Some(1);
     config.players[1].country = Country::America;
     config.players[1].color = 2;
+    config.players[1].start = Some(0);
+    config.short_game = true;
     let mut session =
         session::load_with_config(&dir, "EB1.MMX", 7, StartOptions::default(), config.clone())
             .unwrap();
@@ -191,58 +194,135 @@ fn yuri_skirmish_produces_an_initiate_orders_it_and_reloads() {
         .position(|b| b.id == "INIT")
         .expect("INIT is buildable");
     assert!(session.prerequisites_met(slot));
-    let before = session
-        .sim
-        .units()
-        .iter()
-        .filter(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
-        .count();
-    let command = session.produce(slot).unwrap();
-    session.step(std::slice::from_ref(&command));
-    for _ in 0..400 {
-        session.step(&[]);
-        if session
+    let player_unit = |session: &session::Session, id| {
+        session
             .sim
             .units()
             .iter()
-            .filter(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
-            .count()
-            > before
+            .find(|u| u.id == id && u.owner == OWNER_PLAYER)
+            .map(|u| (u.x, u.y))
+    };
+    let command = session.produce(slot).unwrap();
+    let produced_initiate = |session: &session::Session, event| match event {
+        Event::Produced { id, kind }
+            if usize::from(kind) == slot && player_unit(session, id).is_some() =>
         {
+            Some(id)
+        }
+        _ => None,
+    };
+    session.step(&[command]);
+    let initiate = (0..400)
+        .find_map(|_| {
+            session.step(&[]);
+            session
+                .sim
+                .drain_events()
+                .into_iter()
+                .find_map(|event| produced_initiate(&session, event))
+        })
+        .expect("first Initiate produced");
+    let (x, y) = player_unit(&session, initiate).unwrap();
+    let destination = (x + Fix::from_int(3), y);
+    session.step(&[
+        command,
+        Command::Move {
+            id: initiate,
+            x: destination.0,
+            y: destination.1,
+        },
+    ]);
+    session.sim.drain_events();
+    let checkpoint = session.sim.tick();
+    assert_eq!(session.slot_status(slot).0, 1);
+    let path = std::env::temp_dir().join(format!("openyr-yuri-{}.oyr", std::process::id()));
+    snapshot::save(&session, &path).unwrap();
+    let mut loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(snapshot::encode(&loaded).unwrap() == saved);
+    assert_eq!(loaded.match_config, config);
+    assert!(loaded
+        .sim
+        .units()
+        .iter()
+        .any(|u| { u.id == initiate && u.owner == OWNER_PLAYER && u.target == Some(destination) }));
+    assert_eq!(loaded.slot_status(slot), session.slot_status(slot));
+
+    let saved_position = player_unit(&loaded, initiate).unwrap();
+    let mut moved = false;
+    let mut produced = None;
+    let mut delivery = None;
+    for _ in 0..2000 {
+        session.step(&[]);
+        loaded.step(&[]);
+        let events = session.sim.drain_events();
+        assert_eq!(
+            loaded.sim.drain_events(),
+            events,
+            "tick {}",
+            session.sim.tick()
+        );
+        moved |= player_unit(&loaded, initiate).is_some_and(|position| position != saved_position);
+        for event in events {
+            if produced_initiate(&session, event).is_some() {
+                produced.get_or_insert(session.sim.tick());
+            }
+            if let Event::Unloaded { id, value, .. } = event {
+                if value > 0
+                    && session
+                        .sim
+                        .units()
+                        .iter()
+                        .any(|u| u.id == id && u.owner == OWNER_PLAYER && u.master().is_some())
+                {
+                    delivery.get_or_insert((session.sim.tick(), value));
+                }
+            }
+        }
+        if moved && delivery.is_some() && produced.is_some() {
             break;
         }
     }
-    let initiate = session
-        .sim
-        .units()
-        .iter()
-        .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "INIT")
-        .expect("produced initiate")
-        .id;
-    let start = session
-        .sim
-        .units()
-        .iter()
-        .find(|u| u.id == initiate)
-        .unwrap();
-    session.step(&[yr_sim::Command::Move {
-        id: initiate,
-        x: start.x + yr_sim::Fix::from_int(3),
-        y: start.y,
-    }]);
-    let path = std::env::temp_dir().join(format!("openyr-yuri-{}.oyr", std::process::id()));
-    snapshot::save(&session, &path).unwrap();
-    let loaded = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
-    std::fs::remove_file(&path).unwrap();
-    assert_eq!(loaded.match_config, config);
-    assert!(loaded.sim.units().iter().any(|u| {
-        u.id == initiate && u.owner == OWNER_PLAYER && loaded.kinds[usize::from(u.kind)] == "INIT"
-    }));
-    assert!(loaded
+    let (ore_tick, ore_value) = delivery.expect("a Yuri slave delivered ore after reload");
+    let production_tick = produced.expect("the queued Initiate finished after reload");
+    assert_eq!(session.slot_status(slot).0, 0);
+    assert!(moved, "the restored Initiate resumed its move");
+    assert_eq!(session.outcome, Outcome::Ongoing);
+    assert!(snapshot::encode(&loaded).unwrap() == snapshot::encode(&session).unwrap());
+
+    // Pack or sell the base to give Short Game a controlled ending.
+    let buildings: Vec<_> = session
         .sim
         .buildings()
         .iter()
-        .any(|b| { b.owner == OWNER_PLAYER && loaded.kinds[usize::from(b.kind)] == "YACNST" }));
+        .filter(|building| building.owner == OWNER_PLAYER)
+        .map(|building| (building.id, building.kind))
+        .collect();
+    for (id, kind) in buildings {
+        let order = session.sell(id).or_else(|| session.undeploy(id));
+        let order =
+            order.unwrap_or_else(|| panic!("cannot clear {}", session.kinds[usize::from(kind)]));
+        session.step(&[order]);
+        loaded.step(&[order]);
+    }
+    assert!(session.sim.units().iter().any(|u| u.owner == OWNER_PLAYER));
+    assert_eq!(session.outcome, Outcome::Lost);
+    assert_eq!(loaded.outcome, Outcome::Lost);
+    let result = snapshot::encode(&session).unwrap();
+    assert!(snapshot::encode(&loaded).unwrap() == result);
+    println!(
+        "Yuri checkpoint tick {checkpoint} with a move and queued Initiate. Production finished at tick {production_tick}. Ore delivered at tick {ore_tick} for {ore_value} credits. Both runs ended {:?} at tick {} with hash {:016x} and identical save bytes.",
+        session.outcome,
+        session.sim.tick(),
+        session.sim.state_hash()
+    );
+    if let Some(directory) = std::env::var_os("OPENYR_YURI_PROOF") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("yuri-checkpoint.oyrsave"), saved).unwrap();
+        std::fs::write(directory.join("yuri-result.oyrsave"), result).unwrap();
+    }
 }
 
 #[test]
