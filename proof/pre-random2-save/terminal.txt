@@ -1,0 +1,79 @@
+Script started on 2026-12-11 02:34:03+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+39296698f27aab5adc4b9c18a1715f0591b5196f
+d6637d38343e32349ae8b610ba548e209d0b5718
+++ git status --porcelain
++ test -z ''
++ git rev-parse afca5e4 dce8ce6
+afca5e4e4e920d4a8f7d34ad76b855ee944ccab1
+dce8ce62a5c4d98b2aa365637f1841087af7f1b8
++ rg 'headless tick 17|Finished' .tmp/reference.log
+7:    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.33s
+13:OpenYR: headless tick 17, hash 693fccbb07603505, Lost
++ rg '^openyr: save does not match' .tmp/reproduction.log
+168:openyr: save does not match this map, rules or engine setup; use matching game data and a compatible OpenYR version
++ printf '%s\n' 'cargo test -p yr-sim --lib --locked old_single_integer_rng_keeps_full_state_and_snapshot_bytes -- --nocapture'
+cargo test -p yr-sim --lib --locked old_single_integer_rng_keeps_full_state_and_snapshot_bytes -- --nocapture
++ rg 'A legacy seed kept|^test .*old_single_integer' .tmp/targeted-sim.log
+12:A legacy seed kept its SplitMix draw, diagonal step and exact resumed save bytes.
+13:test save::tests::old_single_integer_rng_keeps_full_state_and_snapshot_bytes ... ok
++ cargo test -p yr-app --lib --locked legacy_match_envelope_validates_the_old_state_hash -- --nocapture
++ rg 'The old state checksum passes|^test .*legacy_match_envelope' .tmp/targeted-app.log
+6:The old state checksum passes. Changed setup keys, damaged checksums and mixed RNG formats are rejected.
+7:test snapshot::tests::legacy_match_envelope_validates_the_old_state_hash ... ok
++ cargo run -p yr-app --bin openyr --locked -- /workspace/openyr-core-20261211-022447/.tmp/legacy-install FIXTURE.MAP --load /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave --save /workspace/openyr-core-20261211-022447/.tmp/verified-tick17.oyrsave --ticks 17
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261211-022447/crates/yr-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.56s
+     Running `.tmp/baseline-target/debug/openyr /workspace/openyr-core-20261211-022447/.tmp/legacy-install FIXTURE.MAP --load /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave --save /workspace/openyr-core-20261211-022447/.tmp/verified-tick17.oyrsave --ticks 17`
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave at tick 17, hash 693fccbb07603505, Lost
+OpenYR: headless tick 17, hash 693fccbb07603505, Lost
+OpenYR: saved /workspace/openyr-core-20261211-022447/.tmp/verified-tick17.oyrsave at tick 17, hash 693fccbb07603505, Lost
++ cmp .tmp/legacy.oyrsave .tmp/verified-tick17.oyrsave
++ .tmp/openyr-pre-random2 /workspace/openyr-core-20261211-022447/.tmp/legacy-install FIXTURE.MAP --load /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave --save /workspace/openyr-core-20261211-022447/.tmp/reference-tick40.oyrsave --ticks 40
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave at tick 17, hash 693fccbb07603505, Lost
+OpenYR: match OpenYR: FIXTURE.MAP | $10000 | tick 18 | AI groups 0 | 0 selected | Lost
+OpenYR: headless tick 40, hash 32775b9e50381d4c, Lost
+OpenYR: saved /workspace/openyr-core-20261211-022447/.tmp/reference-tick40.oyrsave at tick 40, hash 32775b9e50381d4c, Lost
++ cargo run -p yr-app --bin openyr --locked -- /workspace/openyr-core-20261211-022447/.tmp/legacy-install FIXTURE.MAP --load /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave --save /workspace/openyr-core-20261211-022447/.tmp/verified-tick40.oyrsave --ticks 40
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running `.tmp/baseline-target/debug/openyr /workspace/openyr-core-20261211-022447/.tmp/legacy-install FIXTURE.MAP --load /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave --save /workspace/openyr-core-20261211-022447/.tmp/verified-tick40.oyrsave --ticks 40`
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /workspace/openyr-core-20261211-022447/.tmp/legacy.oyrsave at tick 17, hash 693fccbb07603505, Lost
+OpenYR: match OpenYR: FIXTURE.MAP | $10000 | tick 18 | AI groups 0 | 0 selected | Lost
+OpenYR: headless tick 40, hash 32775b9e50381d4c, Lost
+OpenYR: saved /workspace/openyr-core-20261211-022447/.tmp/verified-tick40.oyrsave at tick 40, hash 32775b9e50381d4c, Lost
++ cmp .tmp/reference-tick40.oyrsave .tmp/verified-tick40.oyrsave
++ sha256sum .tmp/legacy.oyrsave .tmp/verified-tick17.oyrsave .tmp/reference-tick40.oyrsave .tmp/verified-tick40.oyrsave
+ed89f93dc146f505ddc5c138c994de7af963b6a9370e23af4e332cd06a3f97f9  .tmp/legacy.oyrsave
+ed89f93dc146f505ddc5c138c994de7af963b6a9370e23af4e332cd06a3f97f9  .tmp/verified-tick17.oyrsave
+97485ab4cfa4afa0b389b4d3a2b3d845ad67a26f018c3a42f226ae70b2bc0f6c  .tmp/reference-tick40.oyrsave
+97485ab4cfa4afa0b389b4d3a2b3d845ad67a26f018c3a42f226ae70b2bc0f6c  .tmp/verified-tick40.oyrsave
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 4 .tmp/clippy.log
+    Checking wgpu v0.19.4
+    Checking pixels v0.15.0
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261211-022447/crates/yr-app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.78s
++ cargo fmt --all --check
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1002 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-11 02:36:46+00:00 [COMMAND_EXIT_CODE="0"]
