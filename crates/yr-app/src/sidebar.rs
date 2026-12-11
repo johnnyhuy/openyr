@@ -324,26 +324,38 @@ pub fn draw_tooltip(
     cursor: (f64, f64),
 ) {
     let face = Typeface(session.sidebar_art.font.as_ref());
-    let lines = if power::contains(width, height, cursor) {
-        power::tooltip(session.sim.power())
+    let text_width = width.saturating_sub(12) as i32;
+    let line_height = face.line_height();
+    let line_limit = (height.saturating_sub(8) as i32 / line_height) as usize;
+    let mut lines = Vec::new();
+    let mut add_lines = |text: &str| lines.extend(face.tooltip_lines(text, text_width));
+    if power::contains(width, height, cursor) {
+        for line in power::tooltip(session.sim.power()) {
+            add_lines(&line);
+        }
     } else if let Some(slot) = slot_at(width, height, session, view, cursor) {
         let buildable = &session.buildables[slot];
-        let mut lines = face.name_lines(&buildable.name);
-        lines.push(format!("${} {}", buildable.cost, duration(buildable.ticks)));
+        add_lines(&buildable.name);
+        add_lines(&format!(
+            "${} {}",
+            buildable.cost,
+            duration(buildable.ticks)
+        ));
         if let Some(head) = session.slot_head(slot).filter(|o| !o.done()) {
             if head.held {
-                lines.push("Left-click to resume".into());
-                lines.push("Right-click to cancel".into());
+                add_lines("Left-click to resume");
+                add_lines("Right-click to cancel");
             } else {
-                lines.push("Right-click to hold".into());
+                add_lines("Right-click to hold");
             }
         }
-        lines
-    } else {
+    }
+    lines.truncate(line_limit);
+    let Some(w) = lines.iter().map(|line| face.width(line)).max() else {
         return;
     };
-    let w = lines.iter().map(|line| face.width(line)).max().unwrap_or(0) + 12;
-    let h = lines.len() as i32 * face.line_height() + 8;
+    let w = w + 12;
+    let h = lines.len() as i32 * line_height + 8;
     let x = (width.saturating_sub(WIDTH) as i32 - w - 4).max(0);
     let y = (cursor.1 as i32).clamp(0, (height as i32 - h).max(0));
     let mut canvas = Canvas {
@@ -357,7 +369,7 @@ pub fn draw_tooltip(
     for (i, line) in lines.iter().enumerate() {
         let top = if face.0.is_some() { 1 } else { 5 };
         canvas.text(
-            (x + 6, y + top + i as i32 * face.line_height()),
+            (x + 6, y + top + i as i32 * line_height),
             line,
             GOLD,
             NAME_COLS,
