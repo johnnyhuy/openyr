@@ -727,11 +727,12 @@ intervals must fit a positive u16. Missing or malformed optional art does not
 hide the projectile, units or terrain. The existing 256-effect scene limit,
 128-clip metadata limit and 64 decoded-frame cache also bound trailers.
 
-Clips share the ARTMD `Rate` frame delay and expire without drawing. Past clips reset on load; saved flights emit again on the
-same absolute tick phase. Two fresh-cache restores reproduce all 40 subsequent
-frames and complete save bytes for each controlled weapon. Actual target
-movement turns the longer flights. Particle-hidden comparisons isolate the
-new pixels at identical simulation hashes.
+Clips expire at ages 20 for SMOKEY2, 40 for DURASMOKE and 30 for BBBLELRG.
+Past clips reset on load. Saved flights emit again on the same absolute tick
+phase. Two fresh-cache restores reproduce each composed frame and the complete
+save bytes through the last particle's expiry. Actual target movement turns
+the longer flights. Particle-hidden comparisons isolate the new pixels at
+identical simulation hashes.
 
 DredCollision and ChemLauncher are legacy sections without installed techno
 references, so the normal typed registry omits them. The smoke proof adds

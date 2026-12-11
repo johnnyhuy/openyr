@@ -71,16 +71,18 @@ fn retail_infantry_death_composition_proof() {
     if let Some(out) = &output {
         std::fs::create_dir_all(out).unwrap();
     }
-    for (weapon, shooter_type, sequence, last_age) in [
+    // Die1 and Die2 use the 15-frame GI sequences. The special deaths use
+    // the ARTMD clip windows checked against source canvases in yr-render.
+    for (weapon, shooter_type, sequence, expires_at) in [
         ("M60", "E1", 1, 45),
-        ("HoverMissile", "FV", 2, 36),
-        ("105mm", "MTNK", 3, 18),
-        ("PsychicJab", "INIT", 4, 32),
-        ("ElectricBolt", "SHK", 5, 36),
-        ("RadBeamWeapon", "DESO", 7, 72),
-        ("PsiWave", "YURI", 6, 36),
-        ("Virusgun", "VIRUS", 8, 44),
-        ("Punch", "BRUTE", 10, 72),
+        ("HoverMissile", "FV", 2, 15),
+        ("105mm", "MTNK", 3, 13),
+        ("PsychicJab", "INIT", 4, 60),
+        ("ElectricBolt", "SHK", 5, 27),
+        ("RadBeamWeapon", "DESO", 7, 60),
+        ("PsiWave", "YURI", 6, 30),
+        ("Virusgun", "VIRUS", 8, 35),
+        ("Punch", "BRUTE", 10, 60),
     ] {
         let shooter_kind = app
             .session
@@ -149,11 +151,16 @@ fn retail_infantry_death_composition_proof() {
             .units()
             .iter()
             .any(|u| u.id == target));
-        for age in 0..=last_age {
+        for age in 0..=expires_at {
             if age > 0 {
                 app.tick_session();
             }
-            if sequence <= 2 && age != last_age && age % 2 != 0 {
+            assert_eq!(
+                app.effects.deaths.len(),
+                usize::from(age < expires_at),
+                "death {sequence} lifetime at age {age}"
+            );
+            if sequence <= 2 && age < expires_at - 1 && age % 2 != 0 {
                 continue;
             }
             let tick = app.session.as_ref().unwrap().sim.tick();
@@ -161,7 +168,7 @@ fn retail_infantry_death_composition_proof() {
             let save = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
             let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
             app.compose(&mut frame, WIN_W, WIN_H);
-            let comparison = if age == 8 || age == last_age {
+            let comparison = if age == 8 || age == expires_at {
                 let deaths = std::mem::take(&mut app.effects.deaths);
                 let mut before = vec![0; frame.len()];
                 app.compose(&mut before, WIN_W, WIN_H);
@@ -176,7 +183,7 @@ fn retail_infantry_death_composition_proof() {
                 if age == 8 {
                     assert!(changed > 0, "death {sequence} art is visible");
                 } else {
-                    assert_eq!(changed, 0, "one-shot expires");
+                    assert_eq!(changed, 0, "death {sequence} draws no pixels at expiry");
                 }
                 Some((before, changed))
             } else {

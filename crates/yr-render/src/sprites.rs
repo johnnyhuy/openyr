@@ -1035,8 +1035,8 @@ mod tests {
             first == other.rgba,
             "generic death ignores facing and house remap"
         );
-        assert!(bank.infantry_death_alive("E1", 5, 30));
-        assert!(!bank.infantry_death_alive("E1", 5, 31));
+        assert!(bank.infantry_death_alive("E1", 5, 26));
+        assert!(!bank.infantry_death_alive("E1", 5, 27));
         assert!(!bank.infantry_death_alive("E1", 5, u64::MAX));
         assert_eq!(bank.infantry_death_sequence("E1", 0), None);
         for selector in [0, 11, u8::MAX] {
@@ -1082,8 +1082,8 @@ mod tests {
                     .rgba,
             "generic Virus death ignores facing and house remap"
         );
-        assert!(bank.infantry_death_alive("E1", 8, 39));
-        assert!(!bank.infantry_death_alive("E1", 8, 40));
+        assert!(bank.infantry_death_alive("E1", 8, 34));
+        assert!(!bank.infantry_death_alive("E1", 8, 35));
         assert!(!bank.infantry_death_alive("E1", 8, u64::MAX));
         assert_eq!(bank.infantry_death_sequence("E1", 0), None);
         let source = bank.rules.weapons.get("Virusgun").unwrap().source_id();
@@ -1138,8 +1138,8 @@ mod tests {
                     .rgba,
             "generic head pop ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 6, 33));
-        assert!(!bank.infantry_death_alive("E1", 6, 34));
+        assert!(bank.infantry_death_alive("E1", 6, 29));
+        assert!(!bank.infantry_death_alive("E1", 6, 30));
         assert!(!bank.infantry_death_alive("E1", 6, u64::MAX));
         let source = bank.rules.weapons.get("PsiWave").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1194,8 +1194,8 @@ mod tests {
                     .rgba,
             "generic explosion ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 3, 14));
-        assert!(!bank.infantry_death_alive("E1", 3, 15));
+        assert!(bank.infantry_death_alive("E1", 3, 12));
+        assert!(!bank.infantry_death_alive("E1", 3, 13));
         assert!(!bank.infantry_death_alive("E1", 3, u64::MAX));
         let source = bank.rules.weapons.get("105mm").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1260,8 +1260,8 @@ mod tests {
                     .rgba,
             "generic burn collapse ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 4, 26));
-        assert!(!bank.infantry_death_alive("E1", 4, 27));
+        assert!(bank.infantry_death_alive("E1", 4, 59));
+        assert!(!bank.infantry_death_alive("E1", 4, 60));
         assert!(!bank.infantry_death_alive("E1", 4, u64::MAX));
         let source = bank.rules.weapons.get("PsychicJab").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1326,8 +1326,8 @@ mod tests {
                     .rgba,
             "generic Brute smash ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 10, 67));
-        assert!(!bank.infantry_death_alive("E1", 10, 68));
+        assert!(bank.infantry_death_alive("E1", 10, 59));
+        assert!(!bank.infantry_death_alive("E1", 10, 60));
         assert!(!bank.infantry_death_alive("E1", 10, u64::MAX));
         let source = bank.rules.weapons.get("Punch").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1405,8 +1405,8 @@ mod tests {
                     .rgba,
             "generic Mutate death ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 9, 67));
-        assert!(!bank.infantry_death_alive("E1", 9, 68));
+        assert!(bank.infantry_death_alive("E1", 9, 59));
+        assert!(!bank.infantry_death_alive("E1", 9, 60));
         assert!(!bank.infantry_death_alive("E1", 9, u64::MAX));
         let original = bank.rules_ini.clone();
         // The general setting is authoritative, including optional overrides.
@@ -1467,8 +1467,8 @@ mod tests {
             .get_infantry_death("GGI", 7, 128, [0, 0, 255], 0)
             .unwrap();
         assert!(first == other.rgba, "generic melt ignores facing and remap");
-        assert!(bank.infantry_death_alive("E1", 7, 67));
-        assert!(!bank.infantry_death_alive("E1", 7, 68));
+        assert!(bank.infantry_death_alive("E1", 7, 59));
+        assert!(!bank.infantry_death_alive("E1", 7, 60));
         assert!(!bank.infantry_death_alive("E1", 7, u64::MAX));
         let source = bank.rules.weapons.get("RadBeamWeapon").unwrap().source_id();
         for malformed in ["[NUKEDIE]\nImage=../../unsafe", "[NUKEDIE]\nRate=0"] {

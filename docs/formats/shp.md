@@ -186,10 +186,10 @@ sequence loading rejects zero/oversized canvases (over 256x256), odd frame
 counts and sheets above 4096 frames; parser table allocations remain
 bounded by source bytes. Missing, malformed and expired death data draw
 nothing, including no fallback standing unit or marker. Retail tests compare
-all 60 GI/Guardian GI death body/shadow frames, all facings and two house
-colors against independent canvases. App tests exercise actual fatal shots,
-saved flights, source loss, expiry, repeated redraws and unchanged sim/save
-bytes. `OPENYR_INFANTRY_DEATH_PROOF=<external-dir>` exports a controlled
+all 60 GI/Guardian GI death body/shadow frames at every held tick, all facings
+and two house colours against independent canvases. App tests exercise actual
+fatal shots, saved flights, source loss, expiry, repeated redraws and unchanged
+sim/save bytes. `OPENYR_INFANTRY_DEATH_PROOF=<external-dir>` exports a controlled
 EB1 GI/IFV sequence from the shared compositor.
 
 This establishes retail frame layout and native routing, not original
@@ -230,7 +230,9 @@ resolves from `RA2.MIX/GENERIC.MIX`; its header is a 210x196 canvas
 with 40 frames (20 body, 20 shadow). The retail art section specifies
 `LoopStart=0`, `LoopEnd=19`, `LoopCount=1`, `Rate=200`, and no shadow.
 The same independent canvas test checks all 19 selected unloading frames,
-including normal-art fallback when the refinery is damaged.
+including normal-art fallback when the refinery is damaged. The retail EB1
+harvester test checks that the overlay stays active throughout unloading.
+The delivery event clears the unloading state.
 
 `BibShape=GAREFNBB` and `GAWEAPBB` resolve to generic sheets with four
 frames: normal/damaged bodies followed by their shadows. All the above

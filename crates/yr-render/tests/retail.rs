@@ -322,8 +322,9 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
     for (id, image) in [("E1", "GI.SHP"), ("GGI", "GGI.SHP")] {
         let shp = yr_formats::ShpFile::parse(fs.read(image).unwrap()).unwrap();
-        for (sequence, start) in [(1, 134), (2, 149)] {
-            for phase in 0..15 {
+        for (sequence, start, delay) in [(1, 134, 3), (2, 149, 1)] {
+            for age in 0..15 * delay {
+                let phase = (age / delay) as usize;
                 let body = shp.decode_frame_canvas(start + phase).unwrap();
                 let shadow = shp
                     .decode_frame_canvas(start + phase + shp.frames.len() / 2)
@@ -331,7 +332,7 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
                 for remap in [[220, 30, 30], [30, 30, 220]] {
                     for facing in (0..=224u8).step_by(32) {
                         let s = bank
-                            .get_infantry_death(id, sequence, facing, remap, phase as u64 * 2)
+                            .get_infantry_death(id, sequence, facing, remap, age)
                             .unwrap();
                         assert_eq!(
                             (s.ax, s.ay),
@@ -352,13 +353,13 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
                             assert_eq!(
                                 s.rgba[p * 4..p * 4 + 4],
                                 expected,
-                                "{id} Die{sequence} phase {phase} pixel {p}"
+                                "{id} Die{sequence} age {age} phase {phase} pixel {p}"
                             );
                         }
                     }
                 }
             }
-            for age in [30, 31, u64::MAX] {
+            for age in [15 * delay, u64::MAX] {
                 assert!(bank
                     .get_infantry_death(id, sequence, 0, [0; 3], age)
                     .is_none());

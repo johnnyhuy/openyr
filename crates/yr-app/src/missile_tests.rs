@@ -390,10 +390,10 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
         &yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap())),
     );
     let grid = app.session.as_ref().unwrap().sim.terrain().unwrap().clone();
-    for (weapon_name, name, interval, distance) in [
-        ("ChemLauncher", "SMOKEY2", 3, 2),
-        ("DredCollision", "DURASMOKE", 2, 0),
-        ("SubTorpedo", "BBBLELRG", 3, 2),
+    for (weapon_name, name, interval, distance, lifetime) in [
+        ("ChemLauncher", "SMOKEY2", 3, 2, 20),
+        ("DredCollision", "DURASMOKE", 2, 0, 40),
+        ("SubTorpedo", "BBBLELRG", 3, 2, 30),
     ] {
         let weapon = yr_sim::WeaponSpec::from_rules(&rules, weapon_name).unwrap();
         app.session.as_mut().unwrap().sim = yr_sim::Sim::new(42);
@@ -449,7 +449,9 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
             let mut visible_ticks = 0;
             let mut arrived = false;
             let mut steps = Vec::new();
-            for age in 1..=40 {
+            let mut active_births = Vec::new();
+            // Allow up to 40 ticks of flight, then check the full trailer tail.
+            for (index, age) in (1..=40 + lifetime).enumerate() {
                 if age == 1 {
                     app.pending.push(Command::Destroy { id: 1 });
                 }
@@ -474,17 +476,26 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                 let hash = session.sim.state_hash();
                 let save = yr_app::snapshot::encode(session).unwrap();
                 arrived |= session.sim.projectiles().is_empty();
-                let newborn: Vec<_> = app
+                active_births.retain(|born| tick - born < lifetime);
+                let spawns = previous.is_some() && tick % interval == 0;
+                if spawns {
+                    active_births.push(tick);
+                }
+                assert!(
+                    app.effects
+                        .active
+                        .iter()
+                        .filter(|e| e.name == name)
+                        .map(|e| e.born)
+                        .eq(active_births.iter().copied()),
+                    "{name} lifetime at tick {tick}, expected births {active_births:?}"
+                );
+                for e in app
                     .effects
                     .active
                     .iter()
                     .filter(|e| e.name == name && e.born == tick)
-                    .collect();
-                assert_eq!(
-                    newborn.len(),
-                    usize::from(previous.is_some() && tick % interval == 0)
-                );
-                for e in newborn {
+                {
                     let p = previous.unwrap();
                     assert_eq!(
                         (e.x, e.y),
@@ -533,7 +544,7 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                     }
                 } else {
                     assert_eq!(
-                        expected[age - 1],
+                        expected[index],
                         (hash, save, visible),
                         "fresh-cache continuation tick {tick}"
                     );
@@ -541,6 +552,9 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                 println!(
                     "{name} pass {pass}, tick {tick}, {changed} particle pixels, hash {hash:016x}"
                 );
+                if arrived && active_births.is_empty() {
+                    break;
+                }
             }
             assert!(arrived);
             if distance > 0 {
@@ -560,7 +574,7 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                 );
             }
             assert!(visible_ticks > 0);
-            assert!(app.effects.active.iter().all(|e| e.name != name));
+            assert!(active_births.is_empty(), "{name} expired after arrival");
         }
     }
     if output.is_none() {
