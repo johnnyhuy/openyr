@@ -178,22 +178,23 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
             .rgba[..4]
             .to_vec();
         let mut captured = Vec::new();
-        for phase in 0..2 {
-            let session = app.session.as_ref().unwrap();
+        for (tick, pixel) in [
+            (4, [0, 0, 255, 255]),
+            (7, [0, 0, 255, 255]),
+            (8, [0, 255, 0, 255]),
+        ] {
+            let session = app.session.as_mut().unwrap();
+            while session.sim.tick() < tick {
+                session.sim.step(&[]);
+            }
+            assert_eq!(session.sim.tick(), tick);
             assert!(session.sim.production_of(yr_sim::OWNER_NEUTRAL).is_empty());
             let before = yr_app::snapshot::encode(session).unwrap();
             let hash = session.sim.state_hash();
             let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
             app.compose(&mut frame, size.0, size.1);
             let center = ((size.1 / 2 * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
-            assert_eq!(
-                &frame[center..center + 4],
-                if phase == 0 {
-                    &[0, 255, 0, 255]
-                } else {
-                    &[0, 0, 255, 255]
-                }
-            );
+            assert_eq!(&frame[center..center + 4], &pixel);
             assert!(frame
                 .as_chunks::<4>()
                 .0
@@ -227,11 +228,11 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
             );
             assert_eq!(app.pending, [Command::Stop { id: own }]);
             assert_eq!(app.selected, [own].into());
-            capture(&app, size, phase, &frame, id, map_color);
+            capture(&app, size, tick, &frame, id, map_color);
             captured.push(frame);
-            app.session.as_mut().unwrap().sim.step(&[]);
         }
-        assert_ne!(captured[0], captured[1]);
+        assert_eq!(captured[0], captured[1]);
+        assert_ne!(captured[1], captured[2]);
         app.session
             .as_mut()
             .unwrap()
@@ -250,15 +251,15 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
             "destroyed building leaves no baked body"
         );
     }
-    println!("Three authored live neutral-building layouts advance idle layers with no production, retain source map-house body colors and skip missing/malformed optional overlays. Draws preserve full Session bytes/hash, selection and pending orders; destruction leaves no baked body.");
+    println!("Three authored neutral-building layouts hold blue from tick 4 through tick 7 and wrap to green at tick 8 with no production, retain source map-house body colors and skip missing/malformed optional overlays. Draws preserve full Session bytes/hash, selection and pending orders; destruction leaves no baked body.");
 }
-fn capture(app: &App, size: (u32, u32), phase: usize, frame: &[u8], id: u32, color: [u8; 3]) {
+fn capture(app: &App, size: (u32, u32), tick: u64, frame: &[u8], id: u32, color: [u8; 3]) {
     let Some(dir) = std::env::var_os("OPENYR_BUILDING_IDLE_PROOF") else {
         return;
     };
     let dir = PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let name = format!("{}-{phase}", size.0);
+    let name = format!("{}-{tick}", size.0);
     std::fs::write(
         dir.join(format!("{name}.png")),
         yr_render::png::encode_rgba(size.0, size.1, frame),

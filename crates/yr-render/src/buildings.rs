@@ -1,6 +1,7 @@
 //! Building layers resolved from retail art data. Playback is presentation
 //! state only; no animation clock changes the simulation.
 
+use std::num::NonZeroU64;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, IniSection, ShpFile};
 
@@ -31,7 +32,7 @@ pub(crate) struct Layer {
 pub(crate) struct Clip {
     start: usize,
     end: usize,
-    rate: u64,
+    delay: NonZeroU64,
 }
 
 impl Clip {
@@ -42,26 +43,18 @@ impl Clip {
         };
         let start = number("LoopStart", number("Start", 0)?)?;
         let end = number("LoopEnd", frames)?;
-        let rate = number("Rate", 200)?;
-        (start < end && end <= frames && rate > 0).then_some(Self {
-            start,
-            end,
-            rate: rate as u64,
-        })
+        let delay = crate::anim_clock::frame_delay(section.get("Rate"))?;
+        (start < end && end <= frames).then_some(Self { start, end, delay })
     }
 
     pub fn frame(self, ticks: u64) -> usize {
-        // Prototype interpretation of Rate: rate/900 frames per 60 Hz
-        // logic tick, or rate/225 at our 15 Hz. This remains provisional
-        // until the Wine comparison. Widen before multiplying clocks.
-        let phase =
-            (u128::from(ticks) * u128::from(self.rate) / 225) % (self.end - self.start) as u128;
+        let phase = (ticks / self.delay) % (self.end - self.start) as u64;
         self.start + phase as usize
     }
 
     pub fn frame_once(self, ticks: u64) -> Option<usize> {
-        let phase = u128::from(ticks) * u128::from(self.rate) / 225;
-        (phase < (self.end - self.start) as u128).then(|| self.start + phase as usize)
+        let phase = ticks / self.delay;
+        (phase < (self.end - self.start) as u64).then(|| self.start + phase as usize)
     }
 }
 
@@ -190,7 +183,7 @@ fn load_layer(
         None => Clip {
             start: 0,
             end: frames,
-            rate: 200,
+            delay: NonZeroU64::MIN,
         },
     };
     Some(Layer {
@@ -212,13 +205,18 @@ mod tests {
         let ini = IniFile::parse("[A]\nStart=3\nLoopStart=3\nLoopEnd=6\nRate=200\n");
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
         assert_eq!(
-            (0..5).map(|t| clip.frame(t)).collect::<Vec<_>>(),
-            [3, 3, 4, 5, 3]
+            [0, 3, 4, 7, 8, 11, 12].map(|t| clip.frame(t)),
+            [3, 3, 4, 4, 5, 5, 3]
         );
         assert!((3..6).contains(&clip.frame(u64::MAX)));
         let ini = IniFile::parse(&format!("[A]\nRate={}\n", u64::MAX));
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
+        assert_eq!(clip.frame(3), 3);
         assert!(clip.frame(u64::MAX) < 6);
+        let ini = IniFile::parse("[A]\nLoopEnd=6");
+        let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
+        assert_eq!(clip.frame(1), 1);
+        println!("Rate=200 holds four ticks. Missing Rate uses the one-tick delay.");
     }
 
     #[test]
@@ -247,8 +245,8 @@ mod tests {
         let ini = IniFile::parse("[A]\nLoopStart=3\nLoopEnd=6\nRate=225\n");
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
         assert_eq!(
-            (0..5).map(|t| clip.frame_once(t)).collect::<Vec<_>>(),
-            [Some(3), Some(4), Some(5), None, None]
+            [0, 3, 4, 8, 11, 12].map(|t| clip.frame_once(t)),
+            [Some(3), Some(3), Some(4), Some(5), Some(5), None]
         );
         assert_eq!(clip.frame_once(u64::MAX), None);
     }

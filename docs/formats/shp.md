@@ -253,9 +253,9 @@ The window and `--frames` now use the same building presentation policy:
 - `LoopStart` (or `Start` when absent) through exclusive `LoopEnd`.
   Missing ends use the actual body count. Invalid, empty, overflowing or
   out-of-body ranges are skipped, preserving the rest of the building.
-- Prototype cadence is `floor(ticks*Rate/225)`, modulo the range length.
-  `Rate` defaults to 200. This interpretation is provisional; the Wine
-  timing comparison has not been done.
+- A positive ARTMD `Rate` holds each frame for
+  `max(1, floor(900 / Rate))` simulation ticks. Missing `Rate` holds
+  for one tick. Looping layers wrap within their frame ranges.
 - Production uses whole ticks of queue progress at the sim's first
   player factory of that role. Credit stalls freeze the frame, and a
   finished structure awaiting placement stops the production overlay.

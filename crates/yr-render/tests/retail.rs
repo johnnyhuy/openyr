@@ -378,12 +378,24 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
 /// including damaged ranges, shadow flags, anchors and production gating.
 #[test]
 fn building_layers_match_retail_canvases() {
-    use yr_formats::{Palette, ShpFile};
+    use yr_formats::{IniFile, Palette, ShpFile};
     use yr_render::sprites::{BuildingAnimation, Sprite, SpriteBank, SHADOW_ALPHA};
 
     let Some(dir) = install_dir() else { return };
     let mut fs = AssetFs::open(&dir).unwrap();
     fs.set_theater(Theater::Temperate);
+    let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
+    let delay = |id: &str, key: &str, damaged: bool| {
+        let damaged_key = format!("{key}Damaged");
+        let clip = if damaged {
+            art.value(id, &damaged_key)
+        } else {
+            None
+        };
+        let clip = clip.or_else(|| art.value(id, key)).unwrap();
+        art.value(clip, "Rate")
+            .map_or(1, |rate| (900 / rate.parse::<u64>().unwrap()).max(1))
+    };
     let palette = Palette::parse(fs.read("UNITTEM.PAL").unwrap()).unwrap();
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
     let remap = bank.house_color("Americans");
@@ -430,14 +442,18 @@ fn building_layers_match_retail_canvases() {
     };
     for damaged in [false, true] {
         let d = usize::from(damaged);
-        for tick in 0..24 {
-            let phase = tick * 200 / 225;
+        for tick in 0..80 {
+            let phase = |id, key| (tick / delay(id, key, damaged)) as usize;
             for (id, image, foundation, overlays, bib) in [
                 (
                     "GACNST",
                     "GGCNST",
                     (4, 4),
-                    vec![("GGCNST_A.SHP", d * 3 + phase as usize % 3, false)],
+                    vec![(
+                        "GGCNST_A.SHP",
+                        d * 3 + phase("GACNST", "ActiveAnim") % 3,
+                        false,
+                    )],
                     None,
                 ),
                 (
@@ -446,7 +462,7 @@ fn building_layers_match_retail_canvases() {
                     (2, 2),
                     vec![(
                         "GGPOWR_A.SHP",
-                        d * 8 + (tick * 220 / 225) as usize % 8,
+                        d * 8 + phase("GAPOWR", "ActiveAnim") % 8,
                         false,
                     )],
                     None,
@@ -457,7 +473,7 @@ fn building_layers_match_retail_canvases() {
                     (3, 2),
                     vec![(
                         "GGPILE_A.SHP",
-                        d * 16 + (tick * 300 / 225) as usize % 15,
+                        d * 16 + phase("GAPILE", "ActiveAnim") % 15,
                         true,
                     )],
                     None,
@@ -469,10 +485,10 @@ fn building_layers_match_retail_canvases() {
                     vec![
                         (
                             "GGWEAP_A.SHP",
-                            d * 16 + phase as usize % if damaged { 13 } else { 15 },
+                            d * 16 + phase("GAWEAP", "ActiveAnim") % if damaged { 13 } else { 15 },
                             false,
                         ),
-                        ("GGWEAP_B.SHP", (tick * 400 / 225) as usize % 5, false),
+                        ("GGWEAP_B.SHP", phase("GAWEAP", "ActiveAnimTwo") % 5, false),
                     ],
                     Some("GGWEAPBB.SHP"),
                 ),
@@ -480,9 +496,13 @@ fn building_layers_match_retail_canvases() {
                     "GAREFN",
                     "GGREFN",
                     (4, 3),
-                    ["GGREFNL1.SHP", "GGREFNL2.SHP", "GGREFNL3.SHP"]
-                        .map(|file| (file, phase as usize % 3, false))
-                        .to_vec(),
+                    [
+                        ("GGREFNL1.SHP", "ActiveAnim"),
+                        ("GGREFNL2.SHP", "ActiveAnimTwo"),
+                        ("GGREFNL3.SHP", "ActiveAnimThree"),
+                    ]
+                    .map(|(file, key)| (file, phase("GAREFN", key) % 3, false))
+                    .to_vec(),
                     Some("GGREFNBB.SHP"),
                 ),
             ] {
@@ -512,7 +532,7 @@ fn building_layers_match_retail_canvases() {
                     if id == "GACNST" && production.is_some() {
                         expected.push((
                             "GGCNST_B.SHP".into(),
-                            d * 20 + phase as usize % 20,
+                            d * 20 + phase("GACNST", "ProductionAnim") % 20,
                             !damaged,
                         ));
                     }
@@ -613,8 +633,9 @@ fn building_layers_match_retail_canvases() {
     // SpecialAnim is a one-shot tied to unloading, with normal art as
     // the damaged fallback. Inspect every selected body pixel directly.
     for damaged in [false, true] {
-        for elapsed in 0..=30 {
-            let phase = (elapsed * 200 / 225) as usize;
+        let delay = delay("GAREFN", "SpecialAnim", damaged);
+        for elapsed in 0..=19 * delay {
+            let phase = (elapsed / delay) as usize;
             let sprites = bank
                 .get_building(
                     "GAREFN",

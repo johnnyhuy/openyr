@@ -181,9 +181,9 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
     );
     assert!(working[2..].iter().all(|layer| *layer == working[2]));
 
-    let normal_fallback = draw(&mut bank, 1, false);
+    let normal_fallback = draw(&mut bank, 4, false);
     for _ in 0..2 {
-        let fallback = draw(&mut bank, 1, true);
+        let fallback = draw(&mut bank, 4, true);
         assert_eq!(fallback.len(), 5, "all three attachments remain visible");
         assert_eq!(
             fallback[..2],
@@ -193,7 +193,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
         assert_eq!(fallback[2..], normal_fallback[2..]);
     }
 
-    let finished = draw(&mut bank, 2, true);
+    let finished = draw(&mut bank, 8, true);
     assert_eq!(finished.len(), 4, "ended special clip stays hidden");
     assert_eq!(
         finished[2..],
