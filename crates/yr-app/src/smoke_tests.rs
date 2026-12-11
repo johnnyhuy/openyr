@@ -214,7 +214,7 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
         id: target,
         health: 256,
     });
-    for _ in 0..24 {
+    for _ in 0..80 {
         app.tick_session();
     }
     assert!(
@@ -242,7 +242,7 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
         !app.effects.smoke.is_empty(),
         "death does not erase already emitted puffs"
     );
-    for _ in 0..24 {
+    for _ in 0..80 {
         app.tick_session();
     }
     assert!(app.effects.smoke.is_empty());

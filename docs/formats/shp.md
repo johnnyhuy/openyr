@@ -128,14 +128,17 @@ well as terrain and standing sprites. Run them with
 
 The live window and `--frames` share the following prototype policy:
 
-- Two simulation ticks per animation frame at 15 ticks/s. This cadence
-  is a presentation choice, not an oracle-verified timing rule.
+- Each sequence holds a frame for the delay `gamemd.exe` stores at
+  `0x51da41`: Walk 6 logic ticks, FireUp 3, Idle1 1, Idle2 3, Die1 3,
+  Die2 1. Ready is one held frame. A zero delay does not advance.
 - Actual position changes select looping Walk. A blocked or stopped
   unit returns to Ready even if it still has a movement target.
 - A newly observed shot starts FireUp. It plays once, returns to Ready,
   and restarts on the next shot. Movement takes priority.
-- A stationary unit occasionally plays Idle1 or Idle2, alternating in
-  90-tick intervals, then returns to its current Ready facing.
+- A stationary unit plays Idle1 or Idle2 after each 90-tick stand,
+  alternating the two gestures, then returns to its current Ready
+  facing. That stand is not in the sequence delay table. The gesture
+  frames use the delays above.
 - Clocks live in `yr-app::animation`, outside the simulation hash.
   Repeated redraws without another simulation tick do not advance them.
 - Checked arithmetic validates the complete sequence, across all eight
@@ -171,8 +174,8 @@ with the matching half-alpha shadow in the shared ground coverage mask.
 Bodies join live objects in foundation painter order, so dying infantry
 do not paint over buildings in front of them. There is no selectable
 entity, health bar, occupancy or simulation timer for a death clip.
-The existing provisional two-tick cadence plays each frame once, then
-removes the sprite at age 30 for the retail 15-frame clips. Drawing never
+Die1 holds each frame for 3 logic ticks, so the 15-frame clip ends at
+age 45. Die2 holds each frame for 1 tick and ends at age 15. Drawing never
 advances the clock. Each scene caps dying actors at 256; their decoded
 frames share the existing 512-entry unit cache. Loading clears deaths
 along with other past transients, while later saved-projectile arrivals

@@ -20,6 +20,14 @@ fn smoke_fixture(count: u16) -> Vec<u8> {
     bytes
 }
 
+fn smoke_age(frame: u64, advance: u64) -> u64 {
+    if frame == 0 {
+        0
+    } else {
+        advance * (frame - 1) + 1
+    }
+}
+
 fn smoke_rules(extra: &str) -> IniFile {
     IniFile::parse(&format!(
         "[AudioVisual]\nConditionYellow=50%\n[UNIT]\nDamageParticleSystems=SPARK,SYS\n\
@@ -54,10 +62,11 @@ fn clip_cache_churn_does_not_permanently_disable_later_effects_or_smoke() {
         assert!(bank.smoke_alive(&fs, &rules, "PUFF", 0));
         for frame in 0..20 {
             for smoke in [false, true] {
+                let age = if smoke { smoke_age(frame, 4) } else { frame };
                 let sprite = if smoke {
-                    bank.smoke(&fs, &rules, "PUFF", frame)
+                    bank.smoke(&fs, &rules, "PUFF", age)
                 } else {
-                    bank.get(&fs, &art, "PUFF", frame)
+                    bank.get(&fs, &art, "PUFF", age)
                 }
                 .expect("new or evicted valid definitions must remain available");
                 assert_eq!((sprite.w, sprite.h, sprite.ax, sprite.ay), (2, 2, 1, 1));
@@ -76,7 +85,8 @@ fn clip_cache_churn_does_not_permanently_disable_later_effects_or_smoke() {
             }
         }
         assert!(!bank.alive(&fs, &art, "PUFF", 20));
-        assert!(!bank.smoke_alive(&fs, &rules, "PUFF", 20));
+        assert!(bank.smoke_alive(&fs, &rules, "PUFF", 20));
+        assert!(!bank.smoke_alive(&fs, &rules, "PUFF", smoke_age(20, 4)));
         assert!(bank.clips.len() <= 128);
         assert!(bank.frames.len() <= MAX_CACHED_FRAMES);
         assert_eq!(bank.clip_order.len(), bank.clips.len());
@@ -202,7 +212,9 @@ fn smoke_particle_pixels_clocks_and_animation_cache_names_stay_independent() {
     let pal = Palette::parse(&palette).unwrap();
     let mut bank = Effects::default();
     for frame in 0..20 {
-        let sprite = bank.smoke(&fs, &rules, "PUFF", frame).unwrap();
+        let age = smoke_age(frame, 4);
+        let sprite = bank.smoke(&fs, &rules, "PUFF", age).unwrap();
+        assert_eq!(smoke_phase(age, 4), frame);
         assert_eq!((sprite.w, sprite.h, sprite.ax, sprite.ay), (2, 2, 1, 1));
         let expected: Vec<_> = [0, 1, 2, 3 + frame as u8]
             .into_iter()
@@ -217,7 +229,8 @@ fn smoke_particle_pixels_clocks_and_animation_cache_names_stay_independent() {
             .collect();
         assert_eq!(sprite.rgba, expected);
     }
-    assert!(bank.smoke(&fs, &rules, "PUFF", 20).is_none());
+    assert!(bank.smoke(&fs, &rules, "PUFF", 20).is_some());
+    assert!(bank.smoke(&fs, &rules, "PUFF", smoke_age(20, 4)).is_none());
     assert!(bank.smoke(&fs, &rules, "PUFF", u64::MAX).is_none());
     let art = IniFile::parse("[PUFF]\nImage=SMOKE\nRate=225\nTranslucency=0");
     assert_eq!(bank.get(&fs, &art, "PUFF", 0).unwrap().rgba[7], 255);
@@ -226,12 +239,26 @@ fn smoke_particle_pixels_clocks_and_animation_cache_names_stay_independent() {
     let clip = Clip::load_smoke(&fs, &slow, "PUFF").unwrap();
     for (age, expected) in [
         (0, Some(2)),
-        (1, Some(2)),
-        (2, Some(3)),
-        (4, Some(4)),
-        (6, None),
+        (1, Some(3)),
+        (8, Some(3)),
+        (9, Some(4)),
+        (16, Some(4)),
+        (17, None),
     ] {
-        assert_eq!(clip.frame(age), expected);
+        assert_eq!(clip.frame(age), expected, "age {age}");
+    }
+    // Even stamp, MaxEC 0, life starting at 0: residue 0, then life
+    // counts down so the residue climbs by one each behaviour tick.
+    let mut state = 0u64;
+    let mut life = 0i64;
+    assert_eq!(smoke_phase(0, 8), 0);
+    for age in 1..=40 {
+        let adjusted = -life;
+        if adjusted.rem_euclid(8) == 0 {
+            state += 1;
+        }
+        life -= 1;
+        assert_eq!(smoke_phase(age, 8), state, "age {age}");
     }
     for extra in [
         "[PUFF]\nImage=../unsafe",
@@ -289,7 +316,9 @@ fn retail_damage_smoke_matches_all_twenty_particle_source_canvases() {
         assert!(bank.get_effect(&format!("MISSING{n}"), 0).is_none());
     }
     for frame in 0..20 {
-        let sprite = bank.get_damage_smoke(&spec.particle, frame).unwrap();
+        let sprite = bank
+            .get_damage_smoke(&spec.particle, smoke_age(frame, 4))
+            .unwrap();
         let expected: Vec<_> = shp
             .decode_frame_canvas(frame as usize)
             .unwrap()
@@ -305,7 +334,8 @@ fn retail_damage_smoke_matches_all_twenty_particle_source_canvases() {
             .collect();
         assert_eq!(sprite.rgba, expected, "particle frame {frame}");
     }
-    assert!(!bank.damage_smoke_alive(&spec.particle, 20));
+    assert!(bank.damage_smoke_alive(&spec.particle, 20));
+    assert!(!bank.damage_smoke_alive(&spec.particle, smoke_age(20, 4)));
 }
 
 #[test]
@@ -389,6 +419,7 @@ fn hostile_optional_effects_are_rejected_before_canvas_decoding() {
         loop_count: 1,
         rate: 225,
         divisor: 225,
+        particle: false,
         alpha: 255,
     };
     assert_eq!(clip.frame(0), Some(3));
@@ -408,6 +439,7 @@ fn finite_effect_loops_preserve_prefix_tail_and_total_traversals() {
         loop_count: 3,
         rate: 225,
         divisor: 225,
+        particle: false,
         alpha: 255,
     };
     let expected = [2, 3, 4, 5, 6, 4, 5, 6, 4, 5, 6, 7, 8, 9];

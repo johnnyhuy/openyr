@@ -54,7 +54,9 @@ fn retail_damage_smoke_has_global_and_per_emitter_caps_without_duplicate_tick_em
     assert_eq!(scene.smoke.len(), 7);
     assert!(scene.smoke.iter().all(|p| p.emitter == 1));
     session.sim.step(&[Command::Destroy { id: 1 }]);
-    for _ in 0..24 {
+    // SmallGreySmoke's even-stamp clip ends at age 77. The newest puff
+    // can be born on the last damaged tick, so this clears that one too.
+    for _ in 0..80 {
         session.sim.step(&[]);
     }
     scene.update(&session, &[], &mut bank);

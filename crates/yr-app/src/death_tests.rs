@@ -72,7 +72,7 @@ fn retail_infantry_death_composition_proof() {
         std::fs::create_dir_all(out).unwrap();
     }
     for (weapon, shooter_type, sequence, last_age) in [
-        ("M60", "E1", 1, 36),
+        ("M60", "E1", 1, 45),
         ("HoverMissile", "FV", 2, 36),
         ("105mm", "MTNK", 3, 18),
         ("PsychicJab", "INIT", 4, 32),
@@ -153,7 +153,7 @@ fn retail_infantry_death_composition_proof() {
             if age > 0 {
                 app.tick_session();
             }
-            if sequence <= 2 && age % 2 != 0 {
+            if sequence <= 2 && age != last_age && age % 2 != 0 {
                 continue;
             }
             let tick = app.session.as_ref().unwrap().sim.tick();
