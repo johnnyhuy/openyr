@@ -32,10 +32,26 @@ pub struct InfantryAnimation {
     pub since_shot: Option<u64>,
 }
 
-/// Prototype playback cadence at 15 simulation ticks per second. Retail
-/// sequence triples describe frame layout, not a verified playback rate.
-const INFANTRY_FRAME_TICKS: u64 = 2;
+/// Ticks a stationary unit stands before the next idle gesture.
+/// `gamemd.exe` does not store 90 in the sequence delay table. The
+/// gesture itself uses that table. This gap is only the wait between them.
 const IDLE_WAIT_TICKS: u64 = 90;
+
+/// Logic ticks between frames for one infantry sequence.
+///
+/// `gamemd.exe` reads the low byte at `0x7eaf7f + index * 4` when a
+/// sequence starts (`0x51da27`) and stores it as the timer duration at
+/// object `+0x108`. The names are the table at `0x8255c8`. A zero
+/// duration is a single held frame. Walk is 6, FireUp is 3, Idle1 is 1,
+/// Idle2 and Die1 are 3, Die2 is 1.
+fn sequence_delay(name: &str) -> u64 {
+    match name {
+        "Walk" => 6,
+        "FireUp" | "Idle2" | "Die1" => 3,
+        "Down" | "Crawl" | "Up" | "FireProne" | "Idle1" | "Die2" => 1,
+        _ => 0,
+    }
+}
 const MAX_BUILDING_DEFINITIONS: usize = 128;
 
 #[derive(Debug, Clone, Copy)]
@@ -43,10 +59,11 @@ struct Sequence {
     start: usize,
     count: usize,
     stride: usize,
+    delay: u64,
 }
 
 impl Sequence {
-    fn parse(value: &str) -> Option<Self> {
+    fn parse(value: &str, delay: u64) -> Option<Self> {
         let mut fields = value.split(',').map(str::trim);
         let start = fields.next()?.parse().ok()?;
         let count = fields.next()?.parse().ok()?;
@@ -55,6 +72,7 @@ impl Sequence {
             start,
             count,
             stride,
+            delay,
         })
     }
 
@@ -68,14 +86,14 @@ impl Sequence {
         if end > body_frames {
             return None;
         }
-        let phase = (elapsed / INFANTRY_FRAME_TICKS) % self.count as u64;
+        let phase = elapsed.checked_div(self.delay).unwrap_or(0) % self.count as u64;
         self.start
             .checked_add(self.stride.checked_mul(facing)?)?
             .checked_add(phase as usize)
     }
 
     fn duration(self) -> u64 {
-        (self.count as u64).saturating_mul(INFANTRY_FRAME_TICKS)
+        (self.count as u64).saturating_mul(self.delay)
     }
 
     fn once(self, facing: usize, elapsed: u64, body_frames: usize) -> Option<usize> {
@@ -155,7 +173,11 @@ pub(crate) fn load_infantry_sequences(
         {
             continue;
         }
-        let read = |key| sequence.get(key).and_then(Sequence::parse);
+        let read = |key| {
+            sequence
+                .get(key)
+                .and_then(|value| Sequence::parse(value, sequence_delay(key)))
+        };
         infantry.insert(
             t.id.to_ascii_uppercase(),
             InfantrySequences {
@@ -1534,11 +1556,17 @@ mod tests {
     fn sequences() -> InfantrySequences {
         InfantrySequences {
             body_frames: 400,
-            ready: Sequence::parse("0,1,1"),
-            walk: Sequence::parse("8,6,6"),
-            fire: Sequence::parse("164,6,6"),
-            idle: [Sequence::parse("56,15,0,S"), Sequence::parse("71,15,0,E")],
-            death: [Sequence::parse("134,15,0"), Sequence::parse("149,15,0")],
+            ready: Sequence::parse("0,1,1", sequence_delay("Ready")),
+            walk: Sequence::parse("8,6,6", sequence_delay("Walk")),
+            fire: Sequence::parse("164,6,6", sequence_delay("FireUp")),
+            idle: [
+                Sequence::parse("56,15,0,S", sequence_delay("Idle1")),
+                Sequence::parse("71,15,0,E", sequence_delay("Idle2")),
+            ],
+            death: [
+                Sequence::parse("134,15,0", sequence_delay("Die1")),
+                Sequence::parse("149,15,0", sequence_delay("Die2")),
+            ],
         }
     }
 
@@ -1551,14 +1579,14 @@ mod tests {
             for phase in 0..6 {
                 let animation = InfantryAnimation {
                     moving: true,
-                    elapsed: phase * 2,
+                    elapsed: phase * sequence_delay("Walk"),
                     since_shot: Some(0),
                 };
                 assert_eq!(s.frame(octant, animation), 8 + facing * 6 + phase as usize);
                 let animation = InfantryAnimation {
                     moving: false,
                     elapsed: 0,
-                    since_shot: Some(phase * 2),
+                    since_shot: Some(phase * sequence_delay("FireUp")),
                 };
                 assert_eq!(
                     s.frame(octant, animation),
@@ -1571,7 +1599,7 @@ mod tests {
                 s.frame(
                     octant,
                     InfantryAnimation {
-                        since_shot: Some(12),
+                        since_shot: Some(6 * sequence_delay("FireUp")),
                         ..Default::default()
                     }
                 ),
@@ -1613,7 +1641,7 @@ mod tests {
     #[test]
     fn hostile_sequences_fall_back_without_addressing_shadows() {
         for value in ["0,0,0", "-1,6,6", "8,no,6", "8,6", "8,6,-1"] {
-            assert!(Sequence::parse(value).is_none(), "{value}");
+            assert!(Sequence::parse(value, 6).is_none(), "{value}");
         }
         for value in [
             format!("{},6,6", usize::MAX),
@@ -1623,7 +1651,7 @@ mod tests {
             "360,6,6".to_string(),
         ] {
             let mut s = sequences();
-            s.walk = Sequence::parse(&value);
+            s.walk = Sequence::parse(&value, sequence_delay("Walk"));
             s.fire = s.walk;
             for octant in 0..8 {
                 let ready = infantry_stand_frame(octant);
@@ -1670,7 +1698,7 @@ mod tests {
     #[test]
     fn death_sequences_play_once_and_reject_entire_invalid_ranges() {
         for value in ["134,15,0", "164,6,6"] {
-            let sequence = Sequence::parse(value).unwrap();
+            let sequence = Sequence::parse(value, sequence_delay("Die1")).unwrap();
             for facing in 0..8 {
                 assert!(sequence
                     .once(facing, sequence.duration() - 1, 400)
@@ -1686,7 +1714,7 @@ mod tests {
             "399,2,0".into(),
             "360,6,6".into(),
         ] {
-            let sequence = Sequence::parse(&value).unwrap();
+            let sequence = Sequence::parse(&value, sequence_delay("Walk")).unwrap();
             assert!(sequence.once(0, 0, 400).is_none(), "{value}");
         }
     }

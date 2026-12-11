@@ -109,7 +109,24 @@ struct Clip {
     loop_count: u64,
     rate: u64,
     divisor: u64,
+    /// Smoke uses `StateAIAdvance` as the step, not `rate / divisor`.
+    particle: bool,
     alpha: u8,
+}
+
+/// Source-frame offset for an even particle stamp whose residue is 0.
+///
+/// Smoke behaviour at `0x62c344` steps when
+/// `(stamp + MaxEC - lifetime) % (StateAIAdvance + (stamp & 1))` is 0,
+/// then decrements the remaining life. An even stamp uses
+/// `StateAIAdvance` itself. Residue 0 steps on the first behaviour tick
+/// and again every `StateAIAdvance` ticks after that. Age 0 is the
+/// emission sample, before that tick.
+pub(crate) fn smoke_phase(age: u64, advance: u64) -> u64 {
+    age.checked_sub(1)
+        .and_then(|elapsed| elapsed.checked_div(advance))
+        .map(|steps| steps + 1)
+        .unwrap_or(0)
 }
 
 fn safe_name(name: &str) -> bool {
@@ -191,12 +208,17 @@ impl Clip {
             loop_count,
             rate,
             divisor: 225,
+            particle: false,
             alpha: (255 * (100 - transparency) / 100) as u8,
         })
     }
 
     fn frame(&self, ticks: u64) -> Option<usize> {
-        let phase = u128::from(ticks) * u128::from(self.rate) / u128::from(self.divisor);
+        let phase = if self.particle {
+            u128::from(smoke_phase(ticks, self.divisor))
+        } else {
+            u128::from(ticks) * u128::from(self.rate) / u128::from(self.divisor)
+        };
         let prefix = (self.loop_start - self.start) as u128;
         if phase < prefix {
             return Some(self.start + phase as usize);
@@ -254,9 +276,9 @@ impl Clip {
             loop_start: start,
             loop_end: end,
             loop_count: 1,
-            // Provisional 60 Hz particle clocks sampled at 15 sim ticks/s.
-            rate: 4,
+            rate: 1,
             divisor: advance,
+            particle: true,
             alpha: (255 * (100 - transparency) / 100) as u8,
         })
     }

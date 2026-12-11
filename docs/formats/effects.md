@@ -887,15 +887,19 @@ or malformed particle art disable this optional presentation. A type's first
 supported smoke reference is used. Infantry, aircraft, structures and Spark
 systems are excluded. No unspecified particle-system default is inferred.
 
-The native clock provisionally samples a 60 Hz particle clock at 15 sim ticks/s.
-A system emits on absolute ticks divisible by `ceil(SpawnFrames / 4)`; a puff
-selects `StartFrame + floor(age * 4 / StateAIAdvance)` up to the exclusive
-EndStateAI. The installed definition therefore emits every three ticks and
-plays 20 source frames once, one per native tick. This conversion, inclusive
-health boundary and exclusive frame limit are native policies pending original
-observation. The system's 10-frame spawn interval is rounded up, so this does
-not claim exact original scheduling. StartFrame defaults to zero only in this
-bounded initial subset.
+Smoke behaviour at `0x62c344` steps the state when
+`(stamp + MaxEC - lifetime) % (StateAIAdvance + (stamp & 1))` is 0, then
+counts the remaining life down. An even stamp uses `StateAIAdvance` as
+the divisor. The renderer uses that even divisor with residue 0: age 0
+is the emission frame, and the first behaviour tick advances it. Odd
+stamps, which add one to the divisor, are not drawn. A system still
+emits on absolute ticks divisible by `ceil(SpawnFrames / 4)`. The
+installed definition therefore emits every three ticks. SmallGreySmoke
+(`StateAIAdvance=4`, `EndStateAI=20`) shows source frame 0 at age 0,
+frame 1 at age 1, and frame 19 from age 73 until the clip ends at age
+77. Spawn interval rounding, the inclusive health boundary and the
+exclusive frame limit remain presentation policy. StartFrame defaults
+to zero only in this bounded initial subset.
 
 Each puff retains the unit's authoritative subcell world position at emission,
 with terrain height and ordinary world painter order. Movement leaves emitted

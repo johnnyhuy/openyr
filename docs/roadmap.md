@@ -675,6 +675,13 @@ Johnny on 2026-10-31.
       the system pointer on leave/focus loss/native dialogs. Include cursor
       states in shared headless proof and compare original-game behavior.
 
+- [x] Pin infantry sequence delays and the particle smoke step (#839).
+      Walk holds a frame for 6 logic ticks, FireUp for 3, Idle1 for 1,
+      Idle2 and Die1 for 3, Die2 for 1. Even-stamp smoke advances on
+      `StateAIAdvance`, with age 0 still the emission frame. The 90-tick
+      stand before an idle gesture is unchanged (`docs/formats/shp.md`,
+      `docs/formats/effects.md`).
+
 ## M4: Simulation v1
 
 - [x] Preserve native scaled projectile damage in saves (#424). Derive the
