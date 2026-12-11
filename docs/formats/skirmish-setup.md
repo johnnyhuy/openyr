@@ -165,6 +165,12 @@ makes retained choices share a cell, the first participant keeps the choice
 and later participants return to Auto. The map preview keeps the authored
 numbers.
 
+Two-player Auto starts skip malformed packed cells just as the preview
+does (#862). Earlier matches whose setup depended on a wrapped cell may
+report a setup mismatch when opened. Start a fresh match from the corrected
+map for those cases. Authored checks retain byte-for-byte reload with valid
+starts and verify the existing mismatch diagnostic for the old layout.
+
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test

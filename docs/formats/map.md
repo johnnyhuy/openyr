@@ -68,6 +68,11 @@ no overlay; the matching `[OverlayDataPack]` byte is the overlay frame.
   `owner,type,health,x,y,...`; the facing field (0–255) sits at index 5
   for structures/units/aircraft and 7 for infantry.
 
+The preview, automatic starts, and terrain decorations use checked decoding
+of packed cell IDs (#862). The decoder requires an unsigned value and a
+row that fits in a `u16`. A malformed coordinate is skipped before it can
+become a decoration or a starting cell.
+
 ### Initial unit facing
 
 Map-authored vehicles, infantry and aircraft now initialize their simulation

@@ -1299,6 +1299,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Source palette and font-backed checks cover pause, save names,
       confirmations and scrolling diagnostics. Invalid configured installs fail
       and the optional home fallback remains available (`docs/formats/menus.md`).
+- [x] Reject wrapped map cells in automatic Skirmish starts (#862, #96).
+      Preview, match setup and terrain decorations use checked packed-cell
+      decoding. Authored checks reproduce the cleaned map's match and exact
+      save bytes while rejecting an incompatible older setup
+      (`docs/formats/map.md`, `docs/formats/skirmish-setup.md`).
 - [x] Keep passable waypoint aliases in Free For All (#781, #96).
       The setup counts distinct passable cells and retains all their authored
       numbers. Native menu checks retain a selected alias through enabling the
