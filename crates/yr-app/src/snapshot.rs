@@ -375,13 +375,13 @@ fn load_bytes(
     cancelled: Option<&dyn Fn() -> bool>,
 ) -> Result<LoadedSession, String> {
     let h = header(bytes)?;
-    let mut loaded = crate::session::load_with_setup_hash(
+    let mut loaded = crate::session::load_with_setup(
         open_assets,
         map_name,
         h.seed,
         h.options,
         h.config,
-        Some(h.setup_hash),
+        crate::session::SetupMode::Saved(h.setup_hash),
         cancelled.unwrap_or(&|| false),
     )?;
     let session = &mut loaded.session;

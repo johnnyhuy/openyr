@@ -57,6 +57,95 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn restart_keeps_the_saved_match_simulation_rules() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let seed = 0x1234_5678_9abc_def0;
+    let options = yr_app::session::StartOptions {
+        credits: Some(5400),
+        units: Some(0),
+        ..Default::default()
+    };
+    let finish = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.load_job.is_some() {
+            app.poll_menu_load();
+            assert!(Instant::now() < deadline, "match worker did not finish");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    for legacy in [true, false] {
+        let mut initial = yr_app::session::load_with_map_and_kernels(
+            directory,
+            map,
+            seed,
+            options,
+            Default::default(),
+            legacy,
+            &|| false,
+        )
+        .unwrap()
+        .session;
+        let start_bytes = yr_app::snapshot::encode(&initial).unwrap();
+        initial.sim.next_random();
+        initial.sim.step(&[]);
+        let checkpoint = fixture.0.join(format!("restart-{legacy}.oyrsave"));
+        let saved_bytes = yr_app::snapshot::encode(&initial).unwrap();
+        assert_ne!(saved_bytes, start_bytes);
+        std::fs::write(&checkpoint, &saved_bytes).unwrap();
+
+        let mut app = new_app(directory.into(), map.into(), 1);
+        app.open_menu(Page::Pause);
+        app.start_menu_load(Some(checkpoint.clone()));
+        finish(&mut app);
+        let loaded = app.session.as_ref().unwrap();
+        assert_eq!(loaded.sim.uses_legacy_kernels(), legacy);
+        assert_eq!(yr_app::snapshot::encode(loaded).unwrap(), saved_bytes);
+        app.open_menu(Page::Abort);
+        let activate = |app: &mut App| {
+            assert!(app
+                .menu
+                .buttons()
+                .contains(&(yr_app::menu::Button::Restart, true)));
+            let effect = app.menu.activate(yr_app::menu::Button::Restart);
+            app.apply_menu_effect(effect);
+            assert_eq!(app.menu.page, Page::Loading);
+        };
+        activate(&mut app);
+        app.apply_menu_effect(Effect::CancelLoad);
+        finish(&mut app);
+        assert_eq!(app.menu.page, Page::Abort);
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved_bytes
+        );
+        activate(&mut app);
+        finish(&mut app);
+        assert_eq!(app.menu.page, Page::Closed);
+        let restarted = app.session.as_ref().unwrap();
+        assert_eq!(restarted.seed(), seed);
+        assert_eq!(restarted.start_options, options);
+        assert_eq!(restarted.sim.uses_legacy_kernels(), legacy);
+        assert_eq!(yr_app::snapshot::encode(restarted).unwrap(), start_bytes);
+        assert_eq!(std::fs::read(&checkpoint).unwrap(), saved_bytes);
+        println!("{} restart rebuilt the exact starting save. Cancellation kept the active match and saved file.",
+            if legacy { "SplitMix" } else { "Random2" });
+    }
+
+    let mut app = new_app(directory.into(), map.into(), 1);
+    app.menu.front = true;
+    app.open_menu(Page::Skirmish);
+    app.menu.setup.options = options;
+    app.apply_menu_effect(Effect::StartMatch);
+    finish(&mut app);
+    assert_eq!(app.menu.page, Page::Closed);
+    assert!(!app.session.as_ref().unwrap().sim.uses_legacy_kernels());
+    println!("A fresh Skirmish used Random2.");
+}
+
+#[test]
 fn menu_worker_cancels_between_map_pack_chunks_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();
@@ -99,6 +188,7 @@ fn menu_worker_cancels_between_map_pack_chunks_and_retries() {
             map: map.into(),
             scale: 2,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -177,6 +267,7 @@ fn menu_worker_cancels_external_map_reads_before_finishing_the_file() {
             map: path.to_str().unwrap().into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options: yr_app::session::StartOptions {
                 units: Some(0),
                 ..Default::default()
@@ -265,6 +356,7 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
         map: map.into(),
         scale: 1,
         seed: 42,
+        legacy_kernels: false,
         options,
         config: Default::default(),
         back: Page::Load,
@@ -454,6 +546,7 @@ fn menu_worker_cancels_simulation_terrain_before_rendering() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -522,6 +615,7 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
         map: "FIXTURE.MAP".into(),
         scale: 1,
         seed: 42,
+        legacy_kernels: false,
         options: yr_app::session::StartOptions {
             units: Some(0),
             ..Default::default()
@@ -612,6 +706,7 @@ fn fresh_match_reuses_the_session_map_after_its_external_file_disappears() {
         map: path.to_str().unwrap().into(),
         scale: 2,
         seed: 42,
+        legacy_kernels: false,
         options: yr_app::session::StartOptions {
             units: Some(0),
             ..Default::default()
@@ -718,6 +813,7 @@ fn battle_preview_and_terrain_reuse_the_session_map() {
             map: if saved { "unused.map" } else { map_name }.into(),
             scale: 2,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -788,6 +884,7 @@ fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
             map: "FIXTURE.MAP".into(),
             scale: 2,
             seed: 42,
+            legacy_kernels: false,
             options: yr_app::session::StartOptions {
                 units: Some(0),
                 ..Default::default()
@@ -994,6 +1091,7 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1240,6 +1338,7 @@ fn menu_loads_cancel_theater_archive_mounts_and_retry() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1356,6 +1455,7 @@ fn menu_worker_cancels_placed_map_record_parsing_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1439,6 +1539,7 @@ fn menu_worker_cancels_an_addon_patch_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1522,6 +1623,7 @@ fn menu_worker_cancels_a_loose_asset_scan_and_retries() {
             map: (if saved { "missing-fallback.map" } else { map }).into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1628,6 +1730,7 @@ fn menu_worker_cancels_tileset_index_expansion_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1740,6 +1843,7 @@ fn menu_worker_cancels_ini_override_merges_and_retries() {
             map: name.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: config.clone(),
             back: Page::Skirmish,
@@ -1817,6 +1921,7 @@ fn menu_worker_cancels_typed_rules_conversion_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
@@ -1927,6 +2032,7 @@ fn menu_worker_cancels_rules_art_and_tileset_parsing_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
+            legacy_kernels: false,
             options,
             config: Default::default(),
             back: Page::Skirmish,
