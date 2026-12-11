@@ -22,6 +22,7 @@ pub const LOOSE_SCAN_CANCELLED: &str = "Loose asset scan cancelled";
 pub const ADDON_LOAD_CANCELLED: &str = "Add-on loading cancelled";
 pub const BASE_MOUNT_CANCELLED: &str = "Base archive mounting cancelled";
 pub const THEATER_MOUNT_CANCELLED: &str = "Theater archive mounting cancelled";
+const MAX_MAP_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// YR 1.001 base lookup order after loose files, first match wins.
 /// `EXPANDMD##`, `ECACHE*` and `ELOCAL*` are expanded at their positions.
@@ -445,18 +446,19 @@ impl AssetFs {
         self.read_map_with_cancel(name, &|| false)
     }
 
-    /// Check cancellation during external map reads. Installed assets stay borrowed.
+    /// Check the source budget and cancel between external map reads.
+    /// Installed assets stay borrowed.
     pub fn read_map_with_cancel(
         &self,
         name: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Cow<'_, [u8]>, String> {
-        match self.read(name) {
+        let result = match self.read(name) {
+            Some(data) if data.len() as u64 > MAX_MAP_SOURCE_BYTES => Err(map_source_too_large()),
             Some(data) => Ok(Cow::Borrowed(data)),
-            None => read_external_map(Path::new(name), cancelled)
-                .map(Cow::Owned)
-                .map_err(|error| format!("{name}: {error}")),
-        }
+            None => read_external_map(Path::new(name), cancelled).map(Cow::Owned),
+        };
+        result.map_err(|error| format!("{name}: {error}"))
     }
 
     /// Read a loose file from the game directory or an add-on asset directory.
@@ -558,7 +560,6 @@ impl AssetFs {
 }
 
 fn read_external_map(path: &Path, cancelled: &dyn Fn() -> bool) -> io::Result<Vec<u8>> {
-    const CHUNK_BYTES: usize = 64 * 1024;
     let check_cancel = || {
         if cancelled() {
             Err(io::Error::other("Map reading cancelled"))
@@ -580,21 +581,45 @@ fn read_external_map(path: &Path, cancelled: &dyn Fn() -> bool) -> io::Result<Ve
         // A special file can replace the path after the metadata check.
         options.custom_flags(libc::O_NONBLOCK);
     }
-    let mut file = options.open(path)?;
-    if !file.metadata()?.is_file() {
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
         return Err(not_regular());
     }
+    if metadata.len() > MAX_MAP_SOURCE_BYTES {
+        return Err(map_source_too_large());
+    }
+    read_map_chunks(file, MAX_MAP_SOURCE_BYTES, check_cancel)
+}
+
+fn map_source_too_large() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "map source exceeds 64 MiB")
+}
+
+fn read_map_chunks(
+    reader: impl Read,
+    limit: u64,
+    check_cancel: impl Fn() -> io::Result<()>,
+) -> io::Result<Vec<u8>> {
+    const CHUNK_BYTES: u64 = 64 * 1024;
     let mut bytes = Vec::new();
-    loop {
-        let read = file
-            .by_ref()
-            .take(CHUNK_BYTES as u64)
-            .read_to_end(&mut bytes)?;
+    let mut input = reader.take(limit);
+    while input.limit() > 0 {
+        let read = input.by_ref().take(CHUNK_BYTES).read_to_end(&mut bytes)?;
         check_cancel()?;
-        if read < CHUNK_BYTES {
-            return Ok(bytes);
+        if (read as u64) < CHUNK_BYTES {
+            break;
         }
     }
+    if input.limit() == 0 {
+        // Probe past the budget without extending the buffer if the file grew.
+        match input.into_inner().read_exact(&mut [0]) {
+            Ok(()) => return Err(map_source_too_large()),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(bytes)
 }
 
 fn map_nonempty_file(path: &Path) -> io::Result<Option<Mmap>> {
@@ -610,6 +635,28 @@ fn map_nonempty_file(path: &Path) -> io::Result<Option<Mmap>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_read_budget_checks_for_data_beyond_the_limit() {
+        let source = b"fixture map";
+        let limit = source.len() as u64;
+        assert_eq!(
+            read_map_chunks(&source[..], limit, || Ok(())).unwrap(),
+            source
+        );
+        assert_eq!(
+            read_map_chunks(&source[..], limit - 1, || Ok(()))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        let error = read_map_chunks(&source[..], limit, || {
+            Err(io::Error::other("Map reading cancelled"))
+        })
+        .unwrap_err();
+        assert_eq!(error.to_string(), "Map reading cancelled");
+        println!("The bounded reader accepts exact-length input, rejects one extra byte, and propagates cancellation.");
+    }
 
     /// Build a classic MIX holding `files` (names hashed with the CRC scheme).
     pub(super) fn mix(files: &[(&str, &[u8])]) -> Vec<u8> {
