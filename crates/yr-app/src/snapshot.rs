@@ -224,6 +224,9 @@ fn restore_with_cancel(
     if cancelled.is_some_and(|cancelled| cancelled()) {
         return Err("Loading cancelled".into());
     }
+    if sim.uses_legacy_kernels() != session.sim.uses_legacy_kernels() {
+        return Err("save simulation rules do not match this engine setup".into());
+    }
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
     }
@@ -432,6 +435,42 @@ mod tests {
         bytes.extend(declared.to_le_bytes());
         bytes.extend(name);
         bytes
+    }
+
+    #[test]
+    fn legacy_match_envelope_validates_the_old_state_hash() {
+        let fresh = || crate::session::save_tests::fresh("GI", 200, None);
+        let mut legacy = fresh();
+        legacy.sim = yr_sim::Sim::new_with_legacy_kernels(42);
+        legacy.sim.next_random();
+        let bytes = encode(&legacy).unwrap();
+
+        let mut restored = fresh();
+        restored.sim = yr_sim::Sim::new_with_legacy_kernels(42);
+        restore(&mut restored, &bytes).unwrap();
+        assert_eq!(encode(&restored).unwrap(), bytes);
+
+        let mut wrong_setup = bytes.clone();
+        wrong_setup[20] ^= 1;
+        assert!(restore(&mut restored, &wrong_setup)
+            .unwrap_err()
+            .contains("save does not match this map, rules or engine setup"));
+
+        let mut changed = bytes.clone();
+        changed[28] ^= 1;
+        assert_eq!(
+            restore(&mut restored, &changed).unwrap_err(),
+            "save state hash mismatch; file is damaged"
+        );
+        assert_eq!(encode(&restored).unwrap(), bytes);
+
+        assert_eq!(
+            restore(&mut fresh(), &bytes).unwrap_err(),
+            "save simulation rules do not match this engine setup"
+        );
+        println!(
+            "The old state checksum passes. Changed setup keys, damaged checksums and mixed RNG formats are rejected."
+        );
     }
 
     #[test]

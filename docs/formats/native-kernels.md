@@ -10,12 +10,16 @@ Construction of a Random2 object is at `0x65c6d0`. A raw draw is `0x65c780` and 
 
 `0x52fe17` builds two objects from the same 32-bit seed and copies one to the scenario at `+0x218` and the other to the global at `0x886b88`. Gameplay draws (scatter at `0x49f432`, and hundreds of other call sites) use one or the other. A draw on one does not advance the other. The older 15-bit generator at `0x65c640` has no direct calls in this build. A buffer filler calls the mixer for bytes and is not a third gameplay stream.
 
-`Sim::new` takes the low 32 bits of its seed and builds both streams. `next_random` draws the scenario stream. Both streams are in the state hash and in the snapshot. An old snapshot whose `rng` value is only `{ "state": N }` still loads, using the low 32 bits of `N` as that seed. See `docs/formats/save.md`.
+`Sim::new` takes the low 32 bits of its seed and builds both streams.
+Both streams are in the state hash and in the snapshot. Pre-Random2
+snapshots with `rng.state` keep their full SplitMix state, matching setup
+and state hashes, and prior movement and projectile steps (#842).
+See `docs/formats/save.md`.
 
 Presentation pitch and sample choice still use the separate SplitMix generator. Retail voice selection can share a stream with the simulation. That split is not reproduced yet.
 
 ## Steps
 
-A moving unit or projectile used to add `clamp(delta, -speed, speed)` on each axis. On a diagonal that travels `speed` on both axes in one tick. Retail scatter at `0x49f420` scales a heading with x87 sine and cosine instead. The simulation now moves at most `speed` leptons along the straight line, using the ceiling of the integer square root so the step does not run long, and snaps to the target once the remaining distance is inside that budget. Cardinal steps still land on exact leptons.
+A moving unit or projectile used to add `clamp(delta, -speed, speed)` on each axis. On a diagonal that travels `speed` on both axes in one tick. Retail scatter at `0x49f420` scales a heading with x87 sine and cosine instead. A new match moves at most `speed` leptons along the straight line, using the ceiling of the integer square root so the step does not run long, and snaps to the target once the remaining distance is inside that budget. Cardinal steps still land on exact leptons.
 
 The retail lepton-distance routine, the one weapons use for range, is not the function pinned here. Range checks still use squared Euclidean distance. The x87 scatter heading is not emulated. Those two are the next kernels to pin the same way, by executing the retail body and checking the Rust against its results, before any wider combat or movement port treats them as settled (#834).
