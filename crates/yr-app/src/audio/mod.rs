@@ -280,9 +280,20 @@ impl AudioScene {
     }
 
     pub fn front_live(dir: &str) -> Result<Self, String> {
-        let output = Output::Live(LiveOutput::open()?);
-        let fs = AssetFs::open(Path::new(dir)).map_err(|e| e.to_string())?;
-        let mut scene = Self::empty(SoundBank::new(fs, "", Side::Allied), output);
+        let assets = AssetFs::open(Path::new(dir)).map_err(|error| error.to_string())?;
+        Self::front_live_with_assets(assets, [10; 3], false)
+    }
+
+    pub fn front_live_with_assets(
+        assets: AssetFs,
+        levels: [u8; 3],
+        muted: bool,
+    ) -> Result<Self, String> {
+        let output = LiveOutput::open()?;
+        output.set_volumes(levels);
+        output.set_muted(muted);
+        let bank = SoundBank::new(assets, "", Side::Allied);
+        let mut scene = Self::empty(bank, Output::Live(output));
         if let Some(theme) = scene.bank.menu_theme() {
             println!("OpenYR: menu theme {}", theme.sample);
             scene.emit(0, theme);
