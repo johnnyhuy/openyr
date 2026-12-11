@@ -9,6 +9,7 @@
 //! drawn in the same painter order. GPU sprite batching comes later;
 //! this rasteriser is the correctness reference.
 
+mod anim_clock;
 mod buildings;
 pub mod depth;
 mod effects;

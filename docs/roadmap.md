@@ -682,6 +682,11 @@ Johnny on 2026-10-31.
       stand before an idle gesture is unchanged (`docs/formats/shp.md`,
       `docs/formats/effects.md`).
 
+- [x] Apply the ARTMD frame delay to building overlays, combat clips and
+      projectile trailers (#846). Authored tests cover held frames, the
+      first transition and one-shot expiry, including missing `Rate`
+      (`docs/formats/shp.md`, `docs/formats/effects.md`).
+
 ## M4: Simulation v1
 
 - [x] Preserve native scaled projectile damage in saves (#424). Derive the

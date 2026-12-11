@@ -2,6 +2,7 @@
 
 use crate::sprites::Sprite;
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroU64;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, IniSection, Palette, ShpFile};
 
@@ -107,9 +108,8 @@ struct Clip {
     loop_start: usize,
     loop_end: usize,
     loop_count: u64,
-    rate: u64,
-    divisor: u64,
-    /// Smoke uses `StateAIAdvance` as the step, not `rate / divisor`.
+    delay: NonZeroU64,
+    /// Smoke steps on the first behaviour tick and uses StateAIAdvance.
     particle: bool,
     alpha: u8,
 }
@@ -182,7 +182,7 @@ impl Clip {
         let loop_start = usize::try_from(number("LoopStart", start as u64)?).ok()?;
         let loop_end = usize::try_from(number("LoopEnd", end as u64)?).ok()?;
         let loop_count = number("LoopCount", 1)?;
-        let rate = number("Rate", 200)?;
+        let delay = crate::anim_clock::frame_delay(section.and_then(|s| s.get("Rate")))?;
         let translucent = section
             .and_then(|s| s.get_bool("Translucent"))
             .unwrap_or(false);
@@ -194,7 +194,6 @@ impl Clip {
             || loop_start >= loop_end
             || loop_end > end
             || !(1..=1024).contains(&loop_count)
-            || rate == 0
             || transparency > 100
         {
             return None;
@@ -206,8 +205,7 @@ impl Clip {
             loop_start,
             loop_end,
             loop_count,
-            rate,
-            divisor: 225,
+            delay,
             particle: false,
             alpha: (255 * (100 - transparency) / 100) as u8,
         })
@@ -215,9 +213,9 @@ impl Clip {
 
     fn frame(&self, ticks: u64) -> Option<usize> {
         let phase = if self.particle {
-            u128::from(smoke_phase(ticks, self.divisor))
+            u128::from(smoke_phase(ticks, self.delay.get()))
         } else {
-            u128::from(ticks) * u128::from(self.rate) / u128::from(self.divisor)
+            u128::from(ticks / self.delay)
         };
         let prefix = (self.loop_start - self.start) as u128;
         if phase < prefix {
@@ -276,8 +274,7 @@ impl Clip {
             loop_start: start,
             loop_end: end,
             loop_count: 1,
-            rate: 1,
-            divisor: advance,
+            delay: NonZeroU64::new(advance)?,
             particle: true,
             alpha: (255 * (100 - transparency) / 100) as u8,
         })

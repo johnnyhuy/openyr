@@ -85,9 +85,9 @@ traversals of `[LoopStart, LoopEnd)`, defaulting to the full clip. Any prefix
 plays once before the loop and any tail once afterwards. Every endpoint
 must lie within the actual sheet and clip. Zero, negative/infinite, malformed
 and oversized counts are unsupported optional art. No frame copies or timers
-are allocated from loop counts. Positive `Rate` uses the existing provisional
-presentation interpretation `floor(ticks * Rate / 225)`, default 200 at 15 simulation
-ticks/second. Drawing never advances a clock. `Translucent=yes` defaults to
+are allocated from loop counts. A positive ARTMD `Rate` holds each frame for
+`max(1, floor(900 / Rate))` simulation ticks. Missing `Rate` holds for one tick.
+Drawing never advances a clock. `Translucent=yes` defaults to
 50 percent transparency, and a valid `Translucency` percentage overrides it.
 Straight-alpha blending uses widened integer channels. These timings,
 transparency rules, palette lighting and anchors need comparison with the
@@ -178,10 +178,9 @@ Electrocution uses the same retained fatal pose and world painter order as
 ordinary infantry deaths, rather than the transient overlay pass above all
 objects. It has no selectable entity, health bar, occupancy or sim timer.
 The native loop policy repeats frames 0..3 five times, then plays 3..15.
-At default rate 200, its 27 phases occupy ages 0 through 30 and expire at
-age 31. Exclusive LoopEnd, total rather than additional loop count, default
-rate, anchor and palette lighting are provisional native policies pending
-an original-game observation. Source comparisons do not calibrate playback.
+With no `Rate` override, its 27 phases occupy ages 0 through 26 and expire
+at age 27. The original engine's loop endpoints, loop count semantics,
+anchor and palette lighting still need comparison.
 The declared scorch and animation report are not applied by this slice;
 existing unit death audio remains unchanged.
 
@@ -220,8 +219,8 @@ unknown sources and missing or malformed optional art get no guessed melt.
 The saved lethal weapon still resolves after its shooter disappears; the
 victim remains absent from occupancy, selection and simulation state.
 
-The existing default rate 200 plays each source frame once, occupying ages
-0 through 67 and expiring at age 68. Repeated redraws do not advance it.
+Each source frame occupies one tick, from age 0 through 59. The clip expires
+at age 60. Repeated redraws do not advance it.
 Original timing, palette lighting, scorch, animation reports, per-type
 overrides and non-human exceptions remain unverified in #102. Loading
 resets past death clips; later saved-flight arrivals can create new ones.
@@ -262,8 +261,8 @@ remap. Missing, invalid or malformed optional art suppresses the clip without
 restoring the dead victim or hiding other objects. Other techno classes,
 animals and unknown sources receive no guessed generic death.
 
-The existing bounded effect cache and actor limit apply. At provisional
-default rate 200, frames occupy ages 0 through 33 and expire at age 34.
+The existing bounded effect cache and actor limit apply. Frames occupy
+ages 0 through 29 and expire at age 30.
 Original timing, anchor, palette lighting, scorch, animation reports and
 non-human/per-type exceptions remain unverified in #102. Loading clears
 past transient deaths; saved-flight arrivals can create new ones even after
@@ -296,8 +295,8 @@ Missing, unsafe or malformed optional art suppresses the clip without
 restoring the dead victim. Other techno classes, animals and unknown
 sources receive no guessed Virus death.
 
-The existing provisional rate 200 plays all 35 frames over ages 0 through
-39 and expires at age 40. Drawing never advances the clock. Tests compare
+The clip plays all 35 frames over ages 0 through 34 and expires at age 35.
+Drawing never advances the clock. Tests compare
 all source canvases, check general-setting overrides and optional-art failure,
 and retain the lethal weapon through saved flights after shooter loss.
 The controlled EB1 fixture registers the retail Virus and fires its actual
@@ -333,8 +332,8 @@ invalid names, malformed optional art, unknown sources and non-human victims
 receive no guessed replacement. The existing actor and cache limits apply.
 Rendering never restores occupancy or selection for a dead victim.
 
-At the provisional default rate 200, the clip occupies ages 0 through 67
-and expires at age 68. Redraws do not advance it. Original timing, anchor,
+The clip occupies ages 0 through 59 and expires at age 60. Redraws do not
+advance it. Original timing, anchor,
 palette lighting, scorch, animation reports and non-human/per-type exceptions
 remain unverified in #102. Past transients reset on load; saved-flight arrivals
 can still create deaths after the shooter disappears.
@@ -373,8 +372,8 @@ optional art suppress the clip without restoring the dead victim.
 Other techno classes, animals and unknown sources receive no guessed
 Mutate death.
 
-The existing provisional rate 200 plays all 60 frames over ages 0
-through 67 and expires at age 68. Drawing never advances the clock.
+The clip plays all 60 frames over ages 0 through 59 and expires at age 60.
+Drawing never advances the clock.
 Tests compare all source canvases, check general-setting overrides
 and optional-art failure, and exercise selector 9 directly, because
 no simulated weapon fires the Mutate warheads yet. The Genetic
@@ -412,8 +411,7 @@ route does not infer eligibility from the shooter's type. Invalid or missing
 settings, unknown sources, non-human victims and malformed optional art
 receive no guessed clip. Existing bounded actor and frame caches apply.
 
-At the provisional default rate 200, ages 0 through 14 cover all 13 frames;
-the clip expires at age 15. This is the configured explosion only. Original
+Ages 0 through 12 cover all 13 frames. The clip expires at age 13. Original
 flying fragments, movement, cadence, anchors, palette lighting, normalization,
 crater/scorch and animation reports remain unverified in #102. Presentation
 never changes simulation state or restores a dead actor. Past transients reset
@@ -458,11 +456,9 @@ missing or malformed optional art receive no guessed burn clip. The art
 uses the existing `ANIM.PAL` and effect blending policy without house remap,
 in world painter order. It creates no simulation entity or occupancy.
 
-At the existing provisional rate conversion, the native 15 Hz clock uses
-source frame `48 + floor(age * 500 / 225)`, expiring at age 27. It skips
-some source frames at that cadence. Tests slow only their comparison clock
-to visit all 60 independently decoded collapse canvases and anchors, then
-check the actual retail-rate frame choices and expiry. Redraws preserve
+`Rate=500` holds each frame for one simulation tick. The clip uses source
+frame `48 + age` and expires at age 60. Tests compare all 60 independently
+decoded collapse canvases and anchors at that cadence. Redraws preserve
 the simulation hash and complete save bytes. Past transients reset on load;
 saved flights can still create burns after shooter loss. The controlled EB1
 proof registers a retail Initiate and fires its actual PsychicJab at a GI,
@@ -712,12 +708,13 @@ default of three. This is file evidence, not an original-game timing observation
 | Projectile image | Trailer | SpawnDelay | Clip size/frames | Rate | Alpha |
 | --- | --- | --- | --- | --- | --- |
 | DREDMISS | DURASMOKE | 2 | 22x20 / 20 | 450 | 127 |
-| MISLCHEM | SMOKEY2 | absent (3) | 22x22 / 20 | absent (200) | 127 |
+| MISLCHEM | SMOKEY2 | absent (3) | 22x22 / 20 | absent | 127 |
 | SUBT | BBBLELRG | absent (3) | 32x34 / 15 | 450 | 255 |
 
 Smoke declares `Translucent=yes`; bubbles do not. The existing effect decoder
 uses ANIM.PAL and centered canvases. All 55 source canvases and their alpha
-values are checked, including odd frames skipped at Rate=450. DRAGON and
+values are covered by the source comparison. `Rate=450` holds each frame
+for two ticks, and `SMOKEY2` advances once per tick. DRAGON and
 MEDUSA comment out their older Trailer entries; their line trails remain
 independent, without guessed smoke. An empty NKMSLDN Trailer also stays off.
 
@@ -730,8 +727,7 @@ intervals must fit a positive u16. Missing or malformed optional art does not
 hide the projectile, units or terrain. The existing 256-effect scene limit,
 128-clip metadata limit and 64 decoded-frame cache also bound trailers.
 
-Clips use the existing provisional Rate/225 presentation clock and expire
-without drawing. Past clips reset on load; saved flights emit again on the
+Clips share the ARTMD `Rate` frame delay and expire without drawing. Past clips reset on load; saved flights emit again on the
 same absolute tick phase. Two fresh-cache restores reproduce all 40 subsequent
 frames and complete save bytes for each controlled weapon. Actual target
 movement turns the longer flights. Particle-hidden comparisons isolate the

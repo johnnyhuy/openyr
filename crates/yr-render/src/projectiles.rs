@@ -935,10 +935,10 @@ mod trailer_tests {
             crate::sprites::SpriteBank::open(dir.to_str().unwrap(), map_path.to_str().unwrap())
                 .unwrap();
         std::fs::remove_file(&map_path).unwrap();
-        for (weapon, name, interval, rate) in [
-            ("DredCollision", "DURASMOKE", 2, 450),
-            ("ChemLauncher", "SMOKEY2", 3, 200),
-            ("SubTorpedo", "BBBLELRG", 3, 450),
+        for (weapon, name, interval, delay) in [
+            ("DredCollision", "DURASMOKE", 2, 2),
+            ("ChemLauncher", "SMOKEY2", 3, 1),
+            ("SubTorpedo", "BBBLELRG", 3, 2),
         ] {
             assert_eq!(
                 bank.projectile_trailer(rules.weapons.get(weapon).unwrap().source_id()),
@@ -949,8 +949,8 @@ mod trailer_tests {
             );
             let shp = ShpFile::parse(fs.read(&format!("{name}.SHP")).unwrap()).unwrap();
             let mut seen = std::collections::BTreeSet::new();
-            for age in 0..300u64 {
-                let frame = age * rate / 225;
+            for age in 0..=shp.frames.len() as u64 * delay {
+                let frame = age / delay;
                 let sprite = bank.get_effect(name, age);
                 if frame >= shp.frames.len() as u64 {
                     assert!(sprite.is_none());
@@ -977,14 +977,10 @@ mod trailer_tests {
                     (i32::from(shp.width) / 2, i32::from(shp.height) / 2)
                 );
             }
-            // DURASMOKE advances two source frames per native tick. Check the
-            // skipped canvases too using an isolated rate override in Effects.
-            if rate == 200 {
-                assert_eq!(seen.len(), shp.frames.len());
-            }
+            assert_eq!(seen.len(), shp.frames.len());
             assert!(!bank.effect_alive(name, u64::MAX));
             println!(
-                "{weapon}: {name}, {}x{}, {} source frames, interval {interval}, rate {rate}",
+                "{weapon}: {name}, {}x{}, {} source frames, interval {interval}, {delay} ticks per frame",
                 shp.width,
                 shp.height,
                 shp.frames.len()
