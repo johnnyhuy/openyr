@@ -62,7 +62,22 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
         assert!(session.sim.units().iter().all(|u| u.id != 1));
         let p = session.sim.projectiles()[0];
         let motion = session.sim.projectile_motion(&p).unwrap();
-        assert_eq!((motion.0.raw(), motion.1.raw()), (dx * 160, dy * 160));
+        let (mx, my) = (motion.0.raw(), motion.1.raw());
+        assert_eq!(mx.signum(), dx);
+        assert_eq!(my.signum(), dy);
+        let travelled = {
+            let (a, b) = (i64::from(mx), i64::from(my));
+            (a * a + b * b).isqrt()
+        };
+        if dx == 0 || dy == 0 {
+            assert_eq!((mx, my), (dx * 160, dy * 160));
+        } else {
+            assert_eq!(mx.abs(), my.abs());
+            assert!(
+                (140..=160).contains(&travelled),
+                "diagonal step {mx},{my} travelled {travelled}, speed is 160"
+            );
+        }
         let tick = session.sim.tick();
         let hash = session.sim.state_hash();
         let save = yr_app::snapshot::encode(session).unwrap();
@@ -433,7 +448,7 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
             assert!(app.effects.active.is_empty());
             let mut visible_ticks = 0;
             let mut arrived = false;
-            let mut directions = std::collections::BTreeSet::new();
+            let mut steps = Vec::new();
             for age in 1..=40 {
                 if age == 1 {
                     app.pending.push(Command::Destroy { id: 1 });
@@ -479,7 +494,7 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
                     assert!(e.foundation.is_none());
                 }
                 if let (Some(p), Some(q)) = (previous, session.sim.projectiles().first()) {
-                    directions.insert(((q.x - p.x).raw().signum(), (q.y - p.y).raw().signum()));
+                    steps.push(((q.x - p.x).raw(), (q.y - p.y).raw()));
                 }
                 let visible = compose(&app);
                 if age == 4 {
@@ -529,7 +544,20 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
             }
             assert!(arrived);
             if distance > 0 {
-                assert!(directions.len() > 1, "target movement turns the flight");
+                // Straight-line homing stays in one quadrant while the aim
+                // steepens. The old per-axis clamp reversed a sign by
+                // overshooting. The cross product is the turn.
+                let first = steps[0];
+                let last = steps[steps.len() - 1];
+                let cross =
+                    i64::from(first.0) * i64::from(last.1) - i64::from(first.1) * i64::from(last.0);
+                assert!(
+                    steps.len() > 1
+                        && cross != 0
+                        && last.0.abs() < first.0.abs()
+                        && last.1.abs() > first.1.abs(),
+                    "{name} target movement turns the flight from {first:?} toward {last:?}"
+                );
             }
             assert!(visible_ticks > 0);
             assert!(app.effects.active.iter().all(|e| e.name != name));

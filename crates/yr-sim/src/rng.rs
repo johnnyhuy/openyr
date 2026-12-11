@@ -1,5 +1,5 @@
-//! Deterministic RNG (SplitMix64). The state is part of the sim state
-//! and of the state hash; there is no other source of randomness.
+//! Presentation RNG (SplitMix64). Pitch and sample choice use it.
+//! Simulation draws go through the retail Random2 streams in `native`.
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

@@ -1677,19 +1677,18 @@ mod tests {
     fn free_for_all_rejects_invalid_owner_pairs_and_retains_single_opponent_bytes() {
         let mut sim = scenario();
         let bytes = sim.save_bytes().unwrap();
-        // Known values recorded from this authored scenario before dual AI.
-        assert_eq!(sim.state_hash(), 0x1bf8_7155_778d_6b6b);
+        // Known values for this authored scenario. The hash moved when the
+        // single integer generator was replaced by the two retail tables.
+        assert_eq!(sim.state_hash(), 0x5672_d07e_9c87_c8ec);
         let fingerprint = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
             (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
         });
-        assert_eq!(fingerprint, 0x2e9d_0dbe_ebbb_c750);
+        assert_eq!(fingerprint, 0x42e0_bad9_1241_82c9);
         assert_eq!(
             Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap(),
             bytes
         );
-        println!(
-            "The single-opponent state hash and serialised bytes match the pre-change fixture."
-        );
+        println!("The single-opponent state hash and serialised bytes match the pinned fixture.");
 
         let computer = |owner, opponent| SkirmishAi::new(owner, opponent, vec![]);
         for invalid_player in [

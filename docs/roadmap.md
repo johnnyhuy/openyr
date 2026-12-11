@@ -725,6 +725,11 @@ Johnny on 2026-10-31.
       The factor of four and original trajectories still need #19 observation.
 - [x] Deterministic core: yr-sim skeleton (fixed-point, RNG, hash);
       terrain grid with passability/speed per locomotor (retail-verified)
+- [x] Use the two retail Random2 streams and spend movement and projectile
+      speed along the straight line (`docs/formats/native-kernels.md`).
+      A diagonal step no longer advances a full step on both axes. Old
+      snapshots that stored one integer still load. The retail lepton
+      distance routine and the x87 scatter heading are still open (#834).
 - [x] Unit movement on the grid (A*, occupancy)
 - [x] Reject absent map tiles inside the terrain bounding rectangle (#105).
       Missing coordinates block movement, placement, setup searches and world

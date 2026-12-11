@@ -94,8 +94,10 @@ A prior-release version-2 save and equivalent version-1 payload previously
 loaded at EB1 tick 1, seed 42, hash `57dac47c915b074a`. That historical EB1 setup
 is intentionally incompatible after the initial map health/heading corrections
 below. The optional `OPENYR_LEGACY_SETUP_PROOF` fixture now verifies both old
-files reject with a setup mismatch, preserving their source bytes and exact
-raw simulation snapshots (#370). Fresh legacy-profile EB1 saves round-trip
+files reject with a setup mismatch and that the source files are left
+untouched (#370). Loading one of those snapshots and saving it again expands
+the single integer `rng` into the two retail tables. The other snapshot
+fields stay. Fresh legacy-profile EB1 saves round-trip
 complete bytes at hash `33c1b175b491f88e` with exploration enabled (#705).
 The historical-state comparison is described in [skirmish-setup.md](skirmish-setup.md).
 Save files remain outside Git and are not distributed proof assets.
@@ -105,7 +107,7 @@ little-endian u32 version (4 without exploration, 5 for two viewpoints or 6
 for three), then UTF-8 JSON of `Sim`.
 Fixed-point values are raw i32 integers with 256 units per cell; rule
 decimals are raw i64 millionths. No floating point enters the payload.
-JSON's integer text preserves all bits of the u64 RNG and tick fields.
+JSON integer text preserves every bit of the tick. The `rng` object stores both retail Random2 tables. An older object that only has `state` still loads: that integer's low 32 bits become the shared seed, and both tables are rebuilt. The old integer was not a retail seed, so a match saved before this change does not continue the previous SplitMix sequence.
 
 Applied projectile damage has a different bound from raw weapon damage (#424).
 The accepted raw damage limit is +/-2,147,483,647 and the accepted verse limit
@@ -115,8 +117,10 @@ that bound from the same constants, without clipping damage or changing flight
 timing. Raw weapon and shot-origin damage keep their previous bounds; values
 outside the derived applied-damage domain are still rejected.
 
-The JSON fields and version are unchanged. Existing valid snapshots retain
-their bytes and acceptance, including legacy versions with absent provenance.
+Version numbers stay 4, 5 and 6. Existing snapshots still load, including
+legacy versions with absent provenance. A snapshot written after the retail
+random tables replaced the single integer has a larger `rng` object, so its
+bytes differ from a snapshot of the same match written before that.
 
 MCV deployment (#693) persists the resulting yard as an ordinary owned
 building with its footprint, health and factory role. The session resolves the

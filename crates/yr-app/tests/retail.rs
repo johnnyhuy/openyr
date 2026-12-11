@@ -747,9 +747,10 @@ fn eb1_sidebar_slots_produce_units() {
         assert_eq!(u.map(|u| u.owner), Some(yr_sim::OWNER_PLAYER));
     }
 
-    // The full sandbox loop: build more, then send the army at the enemy
-    // base every 30 s; produced reinforcements turn it into a win.
-    let more: Vec<Command> = [0, 0, 4, 4, 1, 5]
+    // Extra GIs leave the barracks before the same vehicles. The army
+    // attack-moves at the enemy base every 30 seconds, and those
+    // reinforcements are what turn the match into a win.
+    let more: Vec<Command> = [4, 4, 4, 4, 4, 4, 0, 0, 1, 5]
         .iter()
         .filter_map(|&i| session.produce(i))
         .collect();

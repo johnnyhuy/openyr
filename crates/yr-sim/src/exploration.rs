@@ -535,17 +535,18 @@ mod tests {
         sim.enable_exploration(vec![2, 1, 0, MAX_SIGHT]);
         let save = sim.save_bytes().unwrap();
         assert_eq!(u32::from_le_bytes(save[8..12].try_into().unwrap()), 5);
-        assert_eq!(sim.state_hash(), 0x22e8_93b0_8301_c542);
-        // The byte fingerprint was recorded from this scenario before the third layer.
+        assert_eq!(sim.state_hash(), 0x2760_c251_0b2a_81f8);
+        // The byte fingerprint covers this version 5 scenario, including the
+        // two retail random tables.
         let fingerprint = save.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
             (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
         });
-        assert_eq!(fingerprint, 0x75bb_f258_2d2e_cd21);
+        assert_eq!(fingerprint, 0x918e_252f_05e4_1a93);
         assert_eq!(
             Sim::from_save_bytes(&save).unwrap().save_bytes().unwrap(),
             save
         );
-        println!("The two-player version 5 save keeps its historical JSON bytes and state hash.");
+        println!("The two-player version 5 save keeps its pinned JSON bytes and state hash.");
     }
 
     #[test]

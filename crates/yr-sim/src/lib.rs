@@ -17,6 +17,7 @@ mod fix;
 mod hash;
 #[cfg(test)]
 mod impact_tests;
+mod native;
 pub mod path;
 pub mod production;
 mod rng;
@@ -366,7 +367,7 @@ pub struct Unit {
     /// Leptons per tick at 100% terrain speed.
     pub speed: Fix,
     pub loco: terrain::Loco,
-    /// 0 = north, clockwise in 32nds (renderer-facing direction).
+    /// 0 is cell -y, clockwise in 256ths. The renderer quantises this.
     pub facing: u8,
     /// Remaining waypoints (map cells) from the last A* plan.
     pub path: std::collections::VecDeque<(u16, u16)>,
@@ -433,10 +434,8 @@ pub struct Projectile {
 
 impl Projectile {
     fn motion_to(&self, tx: Fix, ty: Fix) -> (Fix, Fix) {
-        (
-            (tx - self.x).clamp(-self.speed, self.speed),
-            (ty - self.y).clamp(-self.speed, self.speed),
-        )
+        let (nx, ny) = native::approach(self.x, self.y, tx, ty, self.speed);
+        (nx - self.x, ny - self.y)
     }
 }
 
@@ -444,7 +443,7 @@ impl Projectile {
 #[serde(deny_unknown_fields)]
 pub struct Sim {
     tick: u64,
-    rng: Rng,
+    rng: native::Streams,
     next_id: u32,
     /// Kept in id order; all iteration is over this Vec.
     units: Vec<Unit>,
@@ -487,7 +486,7 @@ impl Sim {
     pub fn new(seed: u64) -> Sim {
         Sim {
             tick: 0,
-            rng: Rng::new(seed),
+            rng: native::Streams::from_seed(seed),
             next_id: 1,
             units: Vec::new(),
             terrain: None,
@@ -781,7 +780,7 @@ impl Sim {
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
-                u.facing = octant(dx, dy);
+                u.facing = native::facing(dx.raw(), dy.raw());
             } else {
                 self.units[i].target = Some((ex, ey));
             }
@@ -798,9 +797,12 @@ impl Sim {
                 None => {
                     let u = &mut self.units[i];
                     let (dx, dy) = (tx - u.x, ty - u.y);
-                    let step = u.speed;
-                    u.x += dx.clamp(-step, step);
-                    u.y += dy.clamp(-step, step);
+                    if dx != Fix::ZERO || dy != Fix::ZERO {
+                        u.facing = native::facing(dx.raw(), dy.raw());
+                    }
+                    let (nx, ny) = native::approach(u.x, u.y, tx, ty, u.speed);
+                    u.x = nx;
+                    u.y = ny;
                     if u.x == tx && u.y == ty {
                         u.target = None;
                     }
@@ -1269,9 +1271,9 @@ impl Sim {
             let Some((tx, ty)) = self.target_pos(p.target) else {
                 continue;
             };
-            let (dx, dy) = (tx - p.x, ty - p.y);
             let from = (p.x, p.y);
-            if dist2(dx, dy) <= i64::from(p.speed.raw()) * i64::from(p.speed.raw()) {
+            let (nx, ny) = native::approach(p.x, p.y, tx, ty, p.speed);
+            if nx == tx && ny == ty {
                 self.events.push(Event::ProjectileMoved {
                     from,
                     to: (tx, ty),
@@ -1279,10 +1281,8 @@ impl Sim {
                 });
                 hits.push((p.target, p.damage, p.origin));
             } else {
-                // Axis-clamped homing step (deterministic, no floats).
-                let (mx, my) = p.motion_to(tx, ty);
-                p.x += mx;
-                p.y += my;
+                p.x = nx;
+                p.y = ny;
                 self.events.push(Event::ProjectileMoved {
                     from,
                     to: (p.x, p.y),
@@ -2069,17 +2069,22 @@ impl Sim {
         let step = u.speed * factor;
         let (dx, dy) = (px - u.x, py - u.y);
         if dx != Fix::ZERO || dy != Fix::ZERO {
-            u.facing = octant(dx, dy);
+            u.facing = native::facing(dx.raw(), dy.raw());
         }
-        u.x += dx.clamp(-step, step);
-        u.y += dy.clamp(-step, step);
+        let (nx, ny) = native::approach(u.x, u.y, px, py, step);
+        u.x = nx;
+        u.y = ny;
         if u.x == px && u.y == py {
             u.path.pop_front();
             if u.path.is_empty() {
                 // Final approach to the exact target leptons.
                 let (dx, dy) = (tx - u.x, ty - u.y);
-                u.x += dx.clamp(-step, step);
-                u.y += dy.clamp(-step, step);
+                if dx != Fix::ZERO || dy != Fix::ZERO {
+                    u.facing = native::facing(dx.raw(), dy.raw());
+                }
+                let (nx, ny) = native::approach(u.x, u.y, tx, ty, step);
+                u.x = nx;
+                u.y = ny;
                 if u.x == tx && u.y == ty {
                     u.target = None;
                 }
@@ -2087,10 +2092,9 @@ impl Sim {
         }
     }
 
-    /// Roll the sim RNG (for combat scatter etc.). Deterministic: the
-    /// state lives here, never in a global.
+    /// Draw the scenario Random2 stream. The global stream is separate.
     pub fn next_random(&mut self) -> u64 {
-        self.rng.next_u64()
+        self.rng.draw_scenario() as u32 as u64
     }
 
     /// Hash of everything that defines the game state.
@@ -2103,22 +2107,6 @@ impl Sim {
 fn dist2(dx: Fix, dy: Fix) -> i64 {
     let (a, b) = (i64::from(dx.raw()), i64::from(dy.raw()));
     a * a + b * b
-}
-
-/// Facing (0=north, clockwise, 256 = full circle) from a step delta.
-fn octant(dx: Fix, dy: Fix) -> u8 {
-    let (sx, sy) = (dx.raw().signum(), dy.raw().signum());
-    match (sx, sy) {
-        (0, -1) => 0,
-        (1, -1) => 32,
-        (1, 0) => 64,
-        (1, 1) => 96,
-        (0, 1) => 128,
-        (-1, 1) => 160,
-        (-1, 0) => 192,
-        (-1, -1) => 224,
-        _ => 128,
-    }
 }
 
 #[cfg(test)]

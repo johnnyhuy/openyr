@@ -106,7 +106,7 @@ fn point(h: &mut Hasher, p: Option<(crate::Fix, crate::Fix)>) {
 pub(crate) fn state(sim: &crate::Sim) -> u64 {
     let mut h = Hasher::new();
     h.write_u64(sim.tick);
-    h.write_u64(sim.rng.state());
+    sim.rng.write_hash(&mut h);
     h.write_u64(u64::from(sim.next_id));
     h.write_u64(u64::from(sim.terrain.is_some()));
     h.write_u64(sim.terrain.as_ref().map_or(0, crate::TerrainGrid::hash));

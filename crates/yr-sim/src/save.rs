@@ -182,6 +182,7 @@ impl Sim {
     fn validate_save(&self) -> Result<(), SaveError> {
         // Leave ample headroom for ordinary tick/id increments after loading.
         require(self.tick < u64::MAX / 2, "tick out of range")?;
+        require(self.rng.indices_in_range(), "random index out of range")?;
         require(
             self.next_id > 0 && self.next_id < u32::MAX / 2,
             "next id out of range",
@@ -467,6 +468,21 @@ mod tests {
             bytes,
             Sim::from_save_bytes(&bytes).unwrap().save_bytes().unwrap()
         );
+    }
+
+    #[test]
+    fn old_single_integer_rng_loads_as_the_retail_seed() {
+        let fresh = Sim::new(42);
+        let bytes = fresh.save_bytes().unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+        json["rng"] = serde_json::json!({ "state": 42 });
+        let mut legacy = bytes[..12].to_vec();
+        legacy.extend(serde_json::to_vec(&json).unwrap());
+        let loaded = Sim::from_save_bytes(&legacy).unwrap();
+        assert_eq!(loaded.state_hash(), fresh.state_hash());
+        let mut drawn = loaded;
+        let mut expected = fresh;
+        assert_eq!(drawn.next_random(), expected.next_random());
     }
 
     #[test]
