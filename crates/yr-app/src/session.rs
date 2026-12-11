@@ -246,16 +246,17 @@ pub fn start_waypoints(map: &MapFile) -> Vec<(u16, u16)> {
     let Some(sec) = map.ini.section("Waypoints") else {
         return Vec::new();
     };
-    let mut keys: Vec<(u32, i64)> = sec
+    let mut waypoints: Vec<_> = sec
         .entries
         .iter()
-        .filter_map(|(k, v)| Some((k.trim().parse::<u32>().ok()?, v.trim().parse::<i64>().ok()?)))
-        .filter(|(k, _)| *k <= 7)
+        .filter_map(|(key, value)| {
+            let number = key.trim().parse::<u8>().ok()?;
+            let cell = yr_formats::map::parse_packed_cell(value)?;
+            (number < 8).then_some((number, cell))
+        })
         .collect();
-    keys.sort_by_key(|k| k.0);
-    keys.iter()
-        .map(|(_, v)| ((v % 1000) as u16, (v / 1000) as u16))
-        .collect()
+    waypoints.sort_by_key(|(number, _)| *number);
+    waypoints.into_iter().map(|(_, cell)| cell).collect()
 }
 
 fn armor_idx(rules_techno: &yr_rules::TechnoType) -> u8 {

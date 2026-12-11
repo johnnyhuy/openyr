@@ -17,6 +17,12 @@ const MAX_ISO_PACK_BYTES: usize = ISO_ENTRY_BYTES * MAX_TERRAIN_CELLS + ISO_TRAI
 /// No overlay in this cell.
 pub const NO_OVERLAY: u8 = 0xFF;
 
+/// Decode a packed terrain or waypoint cell, stored as y * 1000 + x.
+pub fn parse_packed_cell(value: &str) -> Option<(u16, u16)> {
+    let packed = value.trim().parse::<u32>().ok()?;
+    Some(((packed % 1000) as u16, u16::try_from(packed / 1000).ok()?))
+}
+
 /// One cell from `[IsoMapPack5]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IsoTile {
@@ -224,12 +230,8 @@ impl MapFile {
         let overlay_data = overlay_pack(&ini, "OverlayDataPack", grid, 0, cancelled)?;
 
         let terrain = parse_records(ini.section("Terrain"), cancelled, |key, value| {
-            let cell: u32 = key.trim().parse().ok()?;
-            Some((
-                (cell % 1000) as u16,
-                (cell / 1000) as u16,
-                value.trim().to_string(),
-            ))
+            let (x, y) = parse_packed_cell(key)?;
+            Some((x, y, value.trim().to_string()))
         })?;
         let objects = |section, fields_before_facing| {
             parse_records(ini.section(section), cancelled, |_, value| {
@@ -385,6 +387,22 @@ mod tests {
         chunk.extend(u16::try_from(bytes.len()).unwrap().to_le_bytes());
         chunk.extend(lzo);
         chunk
+    }
+
+    #[test]
+    fn packed_map_cells_do_not_wrap_terrain_coordinates() {
+        let packed = b64(&iso_literal_chunk(
+            &[0; 2 * ISO_ENTRY_BYTES + ISO_TRAILER_BYTES],
+        ));
+        let text = format!(
+            "[Map]\nTheater=TEMPERATE\nSize=0,0,10,10\n[IsoMapPack5]\n1={packed}\n[Terrain]\n20010=TREE01\n65545009=WRAPPED\n-1=NEGATIVE\n"
+        );
+        let map = MapFile::parse(&text).unwrap();
+        assert_eq!(map.terrain, [(10, 20, "TREE01".to_owned())]);
+        assert_eq!(parse_packed_cell(" 65535999 "), Some((999, u16::MAX)));
+        assert_eq!(parse_packed_cell("65536000"), None);
+        assert_eq!(parse_packed_cell("-1"), None);
+        println!("Packed cells keep the maximum valid coordinate and skip terrain records with values outside the cell range.");
     }
 
     #[test]

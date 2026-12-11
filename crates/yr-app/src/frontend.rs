@@ -180,8 +180,7 @@ fn preview_rgba(
 pub(crate) fn start_points(ini: &yr_formats::IniFile) -> [Option<(u16, u16)>; 8] {
     std::array::from_fn(|index| {
         let raw = ini.section("Waypoints")?.get(&index.to_string())?;
-        let packed = raw.trim().parse::<u32>().ok()?;
-        Some(((packed % 1000) as u16, u16::try_from(packed / 1000).ok()?))
+        yr_formats::map::parse_packed_cell(raw)
     })
 }
 

@@ -57,6 +57,58 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn automatic_starts_ignore_wrapped_waypoints_and_round_trip() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let name = "FIXTURE.MAP";
+    let path = fixture.0.join(name);
+    let base = std::fs::read_to_string(&path).unwrap();
+    let write_map = |first: &str| {
+        std::fs::write(
+            &path,
+            format!("{base}\n[Waypoints]\n{first}\n1=10010\n2=12012\n"),
+        )
+        .unwrap();
+    };
+    let options = yr_app::session::StartOptions {
+        shared_forces: true,
+        units: Some(0),
+        ..Default::default()
+    };
+    let open = || yr_app::session::load_with_options(directory, name, 42, options).unwrap();
+    let encode = |session: &Session| yr_app::snapshot::encode(session).unwrap();
+    let old_path = fixture.0.join("wrapped.oyrsave");
+    let fixed_path = fixture.0.join("checked.oyrsave");
+
+    // A valid explicit (9,9) models the cell the old decoder took from the
+    // malformed value, without duplicating that decoder in the test.
+    write_map("0=9009");
+    let wrapped_bytes = encode(&open());
+    std::fs::write(&old_path, &wrapped_bytes).unwrap();
+    write_map("");
+    let expected_bytes = encode(&open());
+    assert_ne!(expected_bytes, wrapped_bytes);
+
+    write_map("0=65545009");
+    let preview = yr_app::frontend::load_preview(directory, name, 1).unwrap();
+    let starts = [None, Some((10, 10)), Some((12, 12))];
+    assert_eq!(&preview.starts[..3], &starts);
+    let checked = open();
+    let checked_bytes = encode(&checked);
+    assert_eq!(checked_bytes, expected_bytes);
+    std::fs::write(&fixed_path, &checked_bytes).unwrap();
+    let restored = yr_app::snapshot::load(directory, name, &fixed_path).unwrap();
+    assert_eq!(encode(&restored), checked_bytes);
+
+    let error = yr_app::snapshot::load(directory, name, &old_path)
+        .err()
+        .unwrap();
+    assert!(error.starts_with("save does not match this map, rules or engine setup"));
+    assert_eq!(std::fs::read(&old_path).unwrap(), wrapped_bytes);
+    println!("The preview and automatic starts ignored the wrapped waypoint. The corrected match round-tripped exact save bytes, and the old layout reported a setup mismatch.");
+}
+
+#[test]
 fn menu_worker_prepares_match_audio_with_cancel_and_retry() {
     for saved in [false, true] {
         let fixture = install();
