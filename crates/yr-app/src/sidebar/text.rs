@@ -2,7 +2,7 @@
 
 use yr_formats::{FontGlyph, UnicodeFont};
 
-pub(crate) const MAX_WIDTH: i32 = 224;
+const MAX_WIDTH: i32 = 224;
 pub(crate) const MAX_CHARS: usize = 224;
 const MAX_LINES: usize = 3;
 
@@ -46,20 +46,24 @@ impl<'a> Typeface<'a> {
 
     /// Keep word boundaries, split long words, and bound work for arbitrary
     /// localized names. Width comes from the same advances used to paint.
-    pub fn name_lines(self, name: &str) -> Vec<String> {
-        let mut rest = name.trim();
+    pub fn tooltip_lines(self, text: &str, available_width: i32) -> Vec<String> {
+        let limit = available_width.min(MAX_WIDTH);
+        let mut rest = text.trim();
         let mut lines = Vec::new();
         while !rest.is_empty() && lines.len() < MAX_LINES {
             let mut width = 0;
             let end = rest.char_indices().take(MAX_CHARS + 1).find_map(|(i, ch)| {
                 width += self.advance(ch);
-                (width - i32::from(self.glyph(ch).is_some()) > MAX_WIDTH).then_some(i)
+                (width - i32::from(self.glyph(ch).is_some()) > limit).then_some(i)
             });
             let end = end.or_else(|| rest.char_indices().nth(MAX_CHARS).map(|(i, _)| i));
             let Some(end) = end else {
                 lines.push(rest.to_string());
                 return lines;
             };
+            if end == 0 {
+                break;
+            }
             let split = rest[..end]
                 .rfind(char::is_whitespace)
                 .filter(|&i| i > 0)
@@ -67,12 +71,16 @@ impl<'a> Typeface<'a> {
             lines.push(rest[..split].to_string());
             rest = rest[split..].trim_start();
         }
-        if !rest.is_empty() {
+        let ellipsis = "..";
+        let ellipsis_width = self.width(ellipsis);
+        if !rest.is_empty() && ellipsis_width <= limit {
             if let Some(last) = lines.last_mut() {
-                while !last.is_empty() && self.width(last) + self.width("..") + 1 > MAX_WIDTH {
+                while !last.is_empty() && self.width(last) + ellipsis_width + 1 > limit {
                     last.pop();
                 }
-                last.push_str("..");
+                last.push_str(ellipsis);
+            } else {
+                lines.push(ellipsis.into());
             }
         }
         lines
@@ -87,14 +95,19 @@ mod tests {
     fn fallback_names_and_long_words_stay_inside_tooltips() {
         let face = Typeface(None);
         assert_eq!(
-            face.name_lines("Airforce Command Headquarters"),
+            face.tooltip_lines("Airforce Command Headquarters", MAX_WIDTH),
             ["Airforce Command", "Headquarters"]
         );
-        let lines = face.name_lines(&"界".repeat(10000));
+        let lines = face.tooltip_lines(&"界".repeat(10000), MAX_WIDTH);
         assert_eq!(lines.len(), 3);
         assert!(lines.iter().all(|line| face.width(line) <= MAX_WIDTH));
         assert!(lines.last().unwrap().ends_with(".."));
         assert_eq!(face.width(""), 0);
+        assert_eq!(
+            face.tooltip_lines("Right-click to cancel", 96),
+            ["Right-click", "to cancel"]
+        );
+        assert!(face.tooltip_lines("Airforce", 7).is_empty());
     }
 }
 
@@ -117,11 +130,11 @@ mod retail_tests {
         assert!(face.width("11111") < face.width("WWWWW"));
         assert_eq!(face.width("10000"), 28);
         assert_eq!(face.line_height(), 17);
-        let lines = face.name_lines(&"界".repeat(10000));
+        let lines = face.tooltip_lines(&"界".repeat(10000), MAX_WIDTH);
         assert_eq!(lines.len(), 3);
         assert!(lines.iter().all(|line| face.width(line) <= MAX_WIDTH));
         assert!(lines.last().unwrap().ends_with(".."));
-        let lines = face.name_lines("Air Force Command Headquarters");
+        let lines = face.tooltip_lines("Air Force Command Headquarters", MAX_WIDTH);
         assert_eq!(lines, ["Air Force Command Headquarters"]);
         let mut actual = vec![0u8; 800 * 140 * 4];
         let mut expected = actual.clone();
@@ -201,7 +214,7 @@ mod hostile_layout_tests {
         bytes.extend([0, 0]);
         let font = UnicodeFont::parse(&bytes).unwrap();
         let face = Typeface(Some(&font));
-        let lines = face.name_lines(&"A".repeat(100000));
+        let lines = face.tooltip_lines(&"A".repeat(100000), MAX_WIDTH);
         assert_eq!(lines.len(), 3);
         assert!(lines
             .iter()

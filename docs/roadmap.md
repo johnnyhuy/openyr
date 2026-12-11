@@ -625,6 +625,10 @@ Johnny on 2026-10-31.
       (#510, #86, #97). Scroll, held arrows, queue restore and feedback
       checks use the configured retail data. Invalid explicit data fails
       while the optional home fallback remains (`docs/formats/sidebar.md`).
+- [x] Keep sidebar tooltips inside compact windows (#835, #86, #97).
+      Measured text wraps to the logical frame. Authored compositor checks
+      verify the tooltip border and exact save bytes
+      (`docs/formats/sidebar.md`).
 - [ ] Complete original sidebar behavior and command bar (#86), including
       radar calibration/shroud, power-meter calibration, repair/sell fidelity, text calibration,
       button transitions,

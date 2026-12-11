@@ -46,6 +46,86 @@ fn valid(app: &App, slot: usize) -> (u16, u16) {
 }
 
 #[test]
+fn sidebar_tooltips_keep_their_border_inside_compact_frames() {
+    for (label, physical, scale) in [
+        ("compact-cameo", (272, 608), 2.0),
+        ("standard-cameo", (640, 480), 1.0),
+        ("narrow-power", (48, 278), 1.0),
+    ] {
+        let (mut app, _, slot) = ready(physical, 1.0);
+        let map = app.map.as_mut().unwrap();
+        map.rgba = [30, 42, 31, 255].repeat((map.width * map.height) as usize);
+        app.resize_window(physical, scale).unwrap();
+        let (width, height) = app.frame_size;
+        let session = app.session.as_mut().unwrap();
+        session.buildables[slot].name = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(4);
+        let saved = yr_app::snapshot::encode(session).unwrap();
+        let index = sidebar::slots(session, app.sidebar_view.category)
+            .position(|s| s == slot)
+            .unwrap();
+        let (x, y) = sidebar::slot_origin(width, index);
+        app.pointer_moved(if label == "narrow-power" {
+            (8.0, 248.0)
+        } else {
+            (f64::from(x + 10), f64::from(y + 40))
+        });
+        let now = Instant::now();
+        let mut before = vec![0; (width * height * 4) as usize];
+        let mut frame = before.clone();
+        app.menu.settings.tooltips = false;
+        app.compose_at(&mut before, width, height, now);
+        app.menu.settings.tooltips = true;
+        app.compose_at(&mut frame, width, height, now);
+        let (left, top, right, bottom) = before
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(frame.as_chunks::<4>().0)
+            .enumerate()
+            .filter(|(_, (before, after))| before != after)
+            .fold(
+                (width, height, 0, 0),
+                |(left, top, right, bottom), (index, _)| {
+                    let (x, y) = (index as u32 % width, index as u32 / width);
+                    (left.min(x), top.min(y), right.max(x), bottom.max(y))
+                },
+            );
+        assert!(
+            left + 12 < right && top + 8 < bottom,
+            "{label}: missing tooltip"
+        );
+        let pixel = |x, y| {
+            let at = ((y * width + x) * 4) as usize;
+            &frame[at..at + 4]
+        };
+        let gold = [255, 220, 96, 255];
+        for x in left..=right {
+            assert_eq!(pixel(x, top), gold, "{label}: top border");
+            assert_eq!(pixel(x, bottom), gold, "{label}: bottom border");
+        }
+        for y in top..=bottom {
+            assert_eq!(pixel(left, y), gold, "{label}: left border");
+            assert_eq!(pixel(right, y), gold, "{label}: right border");
+        }
+        assert!((top + 1..bottom).any(|y| (left + 1..right).any(|x| pixel(x, y) == gold)));
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        println!("{label} kept a complete tooltip border in the {width}x{height} frame and preserved save bytes.");
+        if let Some(dir) = std::env::var_os("OPENYR_TOOLTIP_PROOF") {
+            let dir = PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join(format!("{label}.png")),
+                yr_render::png::encode_rgba(width, height, &frame),
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
 fn placement_mode_pickup_and_completion_do_not_resurrect_attack_move() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         for zoom in [0.5, 1.0, 2.0] {
