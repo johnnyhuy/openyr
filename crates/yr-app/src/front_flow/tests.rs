@@ -1223,6 +1223,50 @@ fn skirmish_previews_the_external_map_after_returning_to_main() {
 }
 
 #[test]
+fn skirmish_recovers_after_rejecting_oversized_map_sources() {
+    use crate::menu_flow::Scratch;
+
+    let scratch = Scratch::new();
+    let install = scratch.0.join("install");
+    std::fs::create_dir(&install).unwrap();
+    let installed = install.join("Large.MAP");
+    let external = scratch.0.join("External.MAP");
+    for (kind, path, reference) in [
+        ("installed", &installed, "Large.MAP"),
+        ("external", &external, external.to_str().unwrap()),
+    ] {
+        std::fs::File::create(path)
+            .unwrap()
+            .set_len(64 * 1024 * 1024 + 1)
+            .unwrap();
+        let mut app = new_app(install.to_str().unwrap().into(), reference.into(), 1);
+        app.enter_front();
+        click(&mut app, Button::Back);
+        click(&mut app, Button::SinglePlayer);
+        click(&mut app, Button::Skirmish);
+        wait(&mut app);
+        assert!(matches!(&app.menu.page, Page::Message { text, back }
+            if text == &format!("{reference}: map source exceeds 64 MiB")
+                && **back == Page::SinglePlayer));
+        assert!(app.front_preview.is_none() && app.session.is_none());
+        proof(&app, &format!("oversized-{kind}-map-error"));
+        click(&mut app, Button::Back);
+
+        let replacement = scratch.0.join("replacement");
+        std::fs::write(&replacement, BATTLE_PREVIEW_MAP).unwrap();
+        std::fs::rename(replacement, path).unwrap();
+        click(&mut app, Button::Skirmish);
+        wait(&mut app);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert_eq!(app.map_name, reference);
+        let preview = app.front_preview.as_ref().unwrap();
+        assert!(preview.authored);
+        assert_eq!(preview.rgba, [10, 20, 30, 255].repeat(4));
+        println!("The {kind} map exceeded 64 MiB. Skirmish reported the limit and accepted the replacement's exact preview.");
+    }
+}
+
+#[test]
 fn skirmish_rejects_a_nonregular_external_map_and_accepts_its_replacement() {
     use crate::menu_flow::Scratch;
 

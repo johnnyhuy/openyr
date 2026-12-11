@@ -1544,6 +1544,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The shared reader preserves regular files and links to them. An authored
       preview check verifies the diagnostic and a successful replacement
       (`docs/formats/map.md`).
+- [x] Bound source map reads before parsing (#857, #96).
+      A shared 64 MiB budget covers installed and external sources. External
+      reads check length before buffering and cap the stream if it grows.
+      Authored Skirmish checks reject both sources and accept exact
+      replacement preview pixels (`docs/formats/map.md`).
 - [x] Improve native start-flow loading within #96: prepare the sprite bank
       on the worker, show map/save names and actual loading stages, and queue
       an immediate retry behind cancelled work. Cancel removes queued retries;

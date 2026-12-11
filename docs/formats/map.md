@@ -320,6 +320,14 @@ checks the opened handle and uses a nonblocking open on Unix if a path changes
 during loading. A link to a regular map can still be used, and the preview
 error identifies an invalid path before returning to the menu.
 
+Native map loading limits each source to 64 MiB (#857). This budget includes
+the encoded thumbnail, terrain and overlay packs, and INI rules and objects.
+The asset loader checks borrowed installed entries before parsing and checks
+the opened external file's length before reading. External reads remain
+cancellable at 64 KiB intervals and detect data beyond the byte budget if
+the file grows. The error identifies the selected source and leaves the
+menu available for a corrected file. This is a native resource limit.
+
 For EB1, 356 ore cells were projected into the authored thumbnail during the
 channel-order probe. Of those, 251 samples carry gold-like RGB values and none
 carry the byte-reversed gold pattern. Cells (44,31) and (45,31) both map to
