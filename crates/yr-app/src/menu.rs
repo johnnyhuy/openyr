@@ -51,6 +51,7 @@ pub enum LoadStage {
     Session,
     Terrain,
     Artwork,
+    Audio,
 }
 
 impl LoadStage {
@@ -61,6 +62,7 @@ impl LoadStage {
             Self::Session => "Preparing the match...",
             Self::Terrain => "Loading terrain...",
             Self::Artwork => "Loading unit and building artwork...",
+            Self::Audio => "Preparing audio...",
         }
     }
 }

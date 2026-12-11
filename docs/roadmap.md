@@ -1335,6 +1335,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       catalog. Removing the source file at Terrain preserves preview and
       battlefield pixels, live artwork and save bytes
       (`docs/formats/loading-screen.md`).
+- [x] Prepare opening match audio on the menu load worker (#849, #96).
+      Fresh starts and saved loads retain parsed map audio overrides, prepare
+      the opening tracks before playback, and keep optional audio failures
+      silent. Authored checks cover cancellation, map removal, exact PCM and
+      identical save bytes (`docs/formats/loading-screen.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

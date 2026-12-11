@@ -186,6 +186,7 @@ fn focus_and_prepared_match_commit_do_not_revive_held_keys() {
                 map_name: "AUTHORED.MAP".into(),
                 save_path: None,
                 sprites: None,
+                audio: Ok(None),
             }))
             .ok()
             .unwrap();

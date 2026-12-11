@@ -30,6 +30,62 @@ impl Drop for CaptureDir {
 }
 
 #[test]
+fn prepared_match_audio_keeps_map_cues_and_opening_tracks() {
+    let fixture = CaptureDir::new();
+    let directory = fixture.0.to_str().unwrap();
+    let map_path = fixture.0.join("custom.map");
+    let map_ini = "[AudioVisual]\nStopSound=MapStop\n";
+    let tracks = "[Themes]\n0=First\n1=Second\n[First]\nSound=one\n[Second]\nSound=two\n";
+    for (name, body) in [
+        ("RULESMD.INI", "[AudioVisual]\nStopSound=BaseStop\n"),
+        ("SOUNDMD.INI", "[MapStop]\nSounds=stop\n"),
+        ("THEMEMD.INI", tracks),
+        ("custom.map", map_ini),
+    ] {
+        std::fs::write(fixture.0.join(name), body).unwrap();
+    }
+    for (name, sample) in [("one", 100), ("two", 200), ("stop", 300)] {
+        let wav = yr_formats::audio::encode_wav(&yr_formats::audio::Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![sample; 16],
+        })
+        .unwrap();
+        std::fs::write(fixture.0.join(format!("{name}.WAV")), wav).unwrap();
+    }
+    let parsed = yr_formats::IniFile::parse(&std::fs::read_to_string(&map_path).unwrap());
+    std::fs::remove_file(&map_path).unwrap();
+
+    let old = SoundBank::new(
+        AssetFs::open(&fixture.0).unwrap(),
+        "custom.map",
+        Side::Allied,
+    );
+    assert_eq!(
+        old.rules.value("AudioVisual", "StopSound"),
+        Some("BaseStop")
+    );
+    assert!(PreparedMatchAudio::prepare(directory, &parsed, Side::Allied, &|| true).is_err());
+    let mut prepared =
+        PreparedMatchAudio::prepare(directory, &parsed, Side::Allied, &|| false).unwrap();
+    assert_eq!(
+        prepared.bank.rules.value("AudioVisual", "StopSound"),
+        Some("MapStop")
+    );
+    let effect = prepared.bank.cue("MapStop", Bus::Effect).unwrap();
+    assert_eq!(effect.playback.pcm.samples, [300; 16]);
+    for (theme, (expected, sample)) in [
+        (&prepared.first, ("First", 100)),
+        (&prepared.upcoming, ("Second", 200)),
+    ] {
+        let (track, cue) = theme.as_ref().unwrap();
+        assert_eq!(track.name, expected);
+        assert_eq!(cue.playback.pcm.samples, [sample; 16]);
+    }
+    println!("Prepared the map-specific stop cue and exact PCM for both opening tracks after removing the map. No device was opened.");
+}
+
+#[test]
 fn retail_eva_uses_player_side_for_fresh_and_disk_restored_matches() {
     let install = super::retail_directory();
     if !install.is_dir() {

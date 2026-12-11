@@ -68,6 +68,10 @@ impl SoundBank {
         if let Ok(bytes) = fs.read_map(map) {
             rules.merge_from(&IniFile::parse(&String::from_utf8_lossy(&bytes)));
         }
+        Self::with_rules(fs, rules, side)
+    }
+
+    pub(super) fn with_rules(fs: AssetFs, rules: IniFile, side: Side) -> Self {
         let mut banks = Vec::new();
         // The VFS winner covers loose overrides and expansion archives.
         // Only pair files from the same source, never an IDX with another BAG.
@@ -340,6 +344,14 @@ impl SoundBank {
     }
 
     pub(super) fn theme_after(&self, current: Option<&MatchTheme>) -> Option<(MatchTheme, Cue)> {
+        self.theme_after_with_cancel(current, &|| false)
+    }
+
+    pub(super) fn theme_after_with_cancel(
+        &self,
+        current: Option<&MatchTheme>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<(MatchTheme, Cue)> {
         let entries = &self.themes.section("Themes")?.entries;
         let start = current.map_or(0, |track| track.index + 1);
         let count = entries.len().saturating_sub(usize::from(current.is_some()));
@@ -349,6 +361,7 @@ impl SoundBank {
             .cycle()
             .skip(start)
             .take(count)
+            .take_while(|_| !cancelled())
             .find_map(|(index, (_, id))| {
                 let theme = self.themes.section(id)?;
                 if id.eq_ignore_ascii_case("Intro")

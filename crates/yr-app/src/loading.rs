@@ -198,7 +198,7 @@ pub fn draw(
         let completed = match state.loading.stage {
             LoadStage::Waiting | LoadStage::Preview | LoadStage::Session => 0,
             LoadStage::Terrain => 1,
-            LoadStage::Artwork => 2,
+            LoadStage::Artwork | LoadStage::Audio => 2,
         };
         client(
             &mut canvas,
