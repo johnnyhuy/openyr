@@ -686,6 +686,11 @@ Johnny on 2026-10-31.
       projectile trailers (#846). Authored tests cover held frames, the
       first transition and one-shot expiry, including missing `Rate`
       (`docs/formats/shp.md`, `docs/formats/effects.md`).
+- [x] Verify the retail animation frame delays in the app and renderer (#851).
+      Compare every held GI death frame and check that each death actor leaves
+      the scene at its expected age. Restore three saved flights through trailer
+      expiry and verify the refinery overlay during ore delivery
+      (`docs/formats/shp.md`, `docs/formats/effects.md`).
 
 ## M4: Simulation v1
 

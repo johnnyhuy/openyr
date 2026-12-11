@@ -75,10 +75,8 @@ fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
                 }
             }
             let layers = bank.get_building("GAREFN", remap, state).unwrap();
-            assert_eq!(
-                layers.layers.len(),
-                4 + usize::from(elapsed * 200 / 225 < 19)
-            );
+            // GAREFNOR plays 19 frames at Rate=200, four ticks per frame.
+            assert_eq!(layers.layers.len(), 4 + usize::from(elapsed < 19 * 4));
         }
         for event in session.sim.drain_events() {
             if let yr_sim::Event::Unloaded { id, value, total } = event {
