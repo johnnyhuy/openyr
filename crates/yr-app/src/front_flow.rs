@@ -93,7 +93,7 @@ impl App {
         let bytes = assets
             .read("RA2TS_L.BIK")
             .ok_or("Menu movie RA2TS_L.BIK is missing")?;
-        self.movie = Some(yr_app::movie::Movie::new(bytes.to_vec())?);
+        self.movie = Some(yr_app::movie::Movie::new(bytes)?);
         Ok(())
     }
     pub(super) fn start_front_preview(&mut self) {

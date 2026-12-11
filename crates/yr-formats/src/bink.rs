@@ -9,6 +9,7 @@ pub enum BinkError {
     Dimensions,
     Rate,
     Index,
+    FrameLimit,
     Audio,
 }
 impl std::fmt::Display for BinkError {
@@ -44,6 +45,11 @@ pub struct BinkFile<'a> {
 }
 impl<'a> BinkFile<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self, BinkError> {
+        Self::parse_with_frame_limit(data, usize::MAX)
+    }
+
+    /// Apply the caller's frame budget before allocating the index.
+    pub fn parse_with_frame_limit(data: &'a [u8], max_frames: usize) -> Result<Self, BinkError> {
         use BinkError::*;
         let mut c = Cursor::new(data);
         if c.take(3) != Some(b"BIK".as_slice()) {
@@ -58,6 +64,9 @@ impl<'a> BinkFile<'a> {
             return Err(Size);
         }
         let count = c.u32().ok_or(Header)? as usize;
+        if count > max_frames {
+            return Err(FrameLimit);
+        }
         let max_frame = c.u32().ok_or(Header)? as usize;
         let _repeat_count = c.u32().ok_or(Header)?;
         let width = c.u32().ok_or(Header)?;
@@ -162,6 +171,25 @@ mod tests {
         assert!(f.frames[0].keyframe);
         assert_eq!(f.packet(1), Some([1; 4].as_slice()));
         assert!(f.packet(2).is_none());
+    }
+    #[test]
+    fn frame_budget_applies_before_reading_index_entries() {
+        let mut bytes = fixture();
+        let allowed = BinkFile::parse_with_frame_limit(&bytes, 2).unwrap();
+        assert_eq!(allowed.frames.len(), 2);
+        assert_eq!(allowed.packet(1), Some([1; 4].as_slice()));
+        assert_eq!(
+            BinkFile::parse_with_frame_limit(&bytes, 1).unwrap_err(),
+            BinkError::FrameLimit
+        );
+
+        bytes[48..52].fill(0);
+        assert_eq!(BinkFile::parse(&bytes).unwrap_err(), BinkError::Index);
+        assert_eq!(
+            BinkFile::parse_with_frame_limit(&bytes, 1).unwrap_err(),
+            BinkError::FrameLimit
+        );
+        println!("The frame budget rejects an over-limit count before reading its index. At the limit, packet lookup still works.");
     }
     #[test]
     fn hostile_headers_indices_and_truncation_are_rejected_before_allocation() {

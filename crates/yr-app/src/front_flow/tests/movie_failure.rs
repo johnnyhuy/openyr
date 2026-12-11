@@ -41,6 +41,34 @@ fn preview() -> yr_app::frontend::Preview {
 }
 
 #[test]
+fn oversized_menu_movie_recovers_before_playback() {
+    let install = crate::menu_flow::Scratch::new();
+    let file = std::fs::File::create(install.0.join("RA2TS_L.BIK")).unwrap();
+    file.set_len(16 * 1024 * 1024 + 1).unwrap();
+    drop(file);
+
+    let mut app = new_app(install.0.to_str().unwrap().into(), "FIXTURE.MAP".into(), 1);
+    app.frame_size = (640, 480);
+    app.enter_front();
+    assert_eq!(
+        app.menu.page,
+        Page::Message {
+            text: "Menu movie exceeds 16 MiB".into(),
+            back: Box::new(Page::Main),
+        }
+    );
+    assert!(app.movie.is_none() && app.session.is_none());
+    capture(
+        &app,
+        "oversized-movie-recovery",
+        "authored 16 MiB plus one byte",
+    );
+    app.menu_key_code(KeyCode::Enter, None, false);
+    assert_eq!(app.menu.page, Page::Main);
+    println!("The front menu rejected 16 MiB plus one byte, kept playback stopped, and returned to Main on Enter.");
+}
+
+#[test]
 fn movie_failure_recovery_ignores_late_load_results_and_progress() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         for success in [true, false] {
@@ -52,13 +80,13 @@ fn movie_failure_recovery_ignores_late_load_results_and_progress() {
             app.open_menu(Page::Loading);
             app.menu.loading.name = "Synthetic map".into();
             if size == (640, 480) && success {
-                capture(&app, "00-loading");
+                capture(&app, "00-loading", "56-byte synthetic malformed BIKi");
             }
             poll_failure(&mut app);
             let message = app.menu.page.clone();
             assert!(matches!(message, Page::Message { ref back, .. } if **back == Page::Main));
             if size == (640, 480) && success {
-                capture(&app, "01-movie-error");
+                capture(&app, "01-movie-error", "56-byte synthetic malformed BIKi");
             }
             progress
                 .send(LoadProgress::Status(LoadStatus {
@@ -90,12 +118,16 @@ fn movie_failure_recovery_ignores_late_load_results_and_progress() {
             assert_eq!(app.menu.loading.name, "Synthetic map");
             assert!(app.session.is_none());
             if size == (640, 480) && success {
-                capture(&app, "02-late-result-ignored");
+                capture(
+                    &app,
+                    "02-late-result-ignored",
+                    "56-byte synthetic malformed BIKi",
+                );
             }
             app.menu_key_code(KeyCode::Enter, None, false);
             assert_eq!(app.menu.page, Page::Main);
             if size == (640, 480) && success {
-                capture(&app, "03-main-recovery");
+                capture(&app, "03-main-recovery", "56-byte synthetic malformed BIKi");
             }
         }
     }
@@ -141,7 +173,7 @@ fn movie_failure_recovery_drops_queued_retry_and_clears_input() {
     assert_eq!(app.menu.page, message);
 }
 
-fn capture(app: &App, name: &str) {
+fn capture(app: &App, name: &str, movie_input: &str) {
     let Some(dir) = std::env::var_os("OPENYR_MOVIE_RECOVERY_PROOF") else {
         return;
     };
@@ -159,6 +191,6 @@ fn capture(app: &App, name: &str) {
         "load_cancelled": app.load_job.as_ref().map(|j| j.cancelled),
         "load_name": app.menu.loading.name, "front_preview_present": app.front_preview.is_some(),
         "loading_preview_present": app.loading_preview.is_some(), "session_present": app.session.is_some(),
-        "retail_art": false, "movie_input": "56-byte synthetic malformed BIKi",
+        "retail_art": false, "movie_input": movie_input,
     })).unwrap()).unwrap();
 }
