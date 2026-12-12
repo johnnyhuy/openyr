@@ -1,0 +1,45 @@
+Baseline b5613a7 with the timing export regression applied
+cargo test -p yr-app --bin openyr --locked headless_frame_timing_matches_saved_speed_and_wav -- --nocapture
+running 1 test
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-196709-0/input.oyrsave at tick 4, hash 729744fa29de5a75, Ongoing
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00004.png: Structures tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00004-defences.png: Defences tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00004-infantry.png: Infantry tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00004-vehicles.png: Vehicles tab
+AI: $0, queue 0, groups 0, scout false, hash 729744fa29de5a75
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00004.png: tick 4 $10000 player 0 units / 1 buildings / enemy 0 units, 0 enemy buildings, power (0, 0), queue 0, Ongoing
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00005.png: Structures tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00005-defences.png: Defences tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00005-infantry.png: Infantry tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00005-vehicles.png: Vehicles tab
+AI: $0, queue 0, groups 0, scout false, hash f4ace9860e04d988
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00005.png: tick 5 $10000 player 0 units / 1 buildings / enemy 0 units, 0 enemy buildings, power (0, 0), queue 0, Ongoing
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00008.png: Structures tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00008-defences.png: Defences tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00008-infantry.png: Infantry tab
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00008-vehicles.png: Vehicles tab
+AI: $0, queue 0, groups 0, scout false, hash 25e7fbd97965eb09
+/tmp/openyr-menu-flow-196709-0/Slow/frame-00008.png: tick 8 $10000 player 0 units / 1 buildings / enemy 0 units, 0 enemy buildings, power (0, 0), queue 0, Ongoing
+/tmp/openyr-menu-flow-196709-0/Slow/audio.wav: stereo 44100 Hz, 6 ticks; cues in /tmp/openyr-menu-flow-196709-0/Slow/audio-cues.tsv
+OpenYR: headless tick 10, hash f2f2d3816f50fbdf, Ongoing
+OpenYR: saved /tmp/openyr-menu-flow-196709-0/output.oyrsave at tick 10, hash f2f2d3816f50fbdf, Ongoing
+
+thread 'menu_flow::loading::render_cancel_tests::headless_frame_timing_matches_saved_speed_and_wav' (196710) panicked at crates/yr-app/src/menu_flow/loading/render_cancel_tests.rs:826:42:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test menu_flow::loading::render_cancel_tests::headless_frame_timing_matches_saved_speed_and_wav ... FAILED
+
+failures:
+
+failures:
+    menu_flow::loading::render_cancel_tests::headless_frame_timing_matches_saved_speed_and_wav
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 359 filtered out; finished in 2.54s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`

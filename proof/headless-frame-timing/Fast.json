@@ -1,0 +1,24 @@
+{
+  "audio_frame_count": 8820,
+  "audio_sample_rate": 44100,
+  "end_tick": 10,
+  "frames": [
+    {
+      "audio_end_frame": 0,
+      "audio_start_frame": 0,
+      "tick": 4
+    },
+    {
+      "audio_end_frame": 1470,
+      "audio_start_frame": 0,
+      "tick": 5
+    },
+    {
+      "audio_end_frame": 5880,
+      "audio_start_frame": 4410,
+      "tick": 8
+    }
+  ],
+  "start_tick": 4,
+  "ticks_per_second": 30
+}
