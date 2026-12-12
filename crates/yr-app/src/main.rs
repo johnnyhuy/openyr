@@ -1223,6 +1223,10 @@ impl App {
                     coverage.ground(),
                 )
             });
+        let explored_terrain_fog = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.explored_terrain_fog);
         for sy in 0..fh as i32 {
             let my = self.view.cam_y + sy as f32 / self.view.zoom;
             for sx in 0..fw as i32 {
@@ -1257,14 +1261,16 @@ impl App {
                         };
                     let target = &mut frame[dst..dst + 4];
                     match knowledge {
-                        CellKnowledge::Visible => target.copy_from_slice(&sample),
-                        CellKnowledge::Explored => {
+                        CellKnowledge::Explored if explored_terrain_fog => {
                             target.copy_from_slice(&[
                                 sample[0] / 2,
                                 sample[1] / 2,
                                 sample[2] / 2,
                                 255,
                             ]);
+                        }
+                        CellKnowledge::Visible | CellKnowledge::Explored => {
+                            target.copy_from_slice(&sample);
                         }
                         CellKnowledge::Unexplored => target.copy_from_slice(&[0, 0, 0, 255]),
                     }

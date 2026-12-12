@@ -57,6 +57,50 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn explored_fog_uses_merged_rules_and_map_flags_after_save_reload() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let name = "FIXTURE.MAP";
+    let map_path = fixture.0.join(name);
+    let rules_path = fixture.0.join("RULESMD.INI");
+    let base_map = std::fs::read_to_string(&map_path).unwrap();
+    let base_rules = std::fs::read_to_string(&rules_path).unwrap();
+    let open = || yr_app::session::load(directory, name, 42).unwrap();
+    let baseline = yr_app::snapshot::encode(&open()).unwrap();
+    let save = fixture.0.join("explored-fog.oyrsave");
+    std::fs::write(&save, &baseline).unwrap();
+
+    for (rules_flag, map_override, expected) in [
+        ("invalid", "", true),
+        ("no", "", false),
+        ("no", "[MultiplayerDialogSettings]\nFogOfWar=YES", true),
+        ("yes", "[MultiplayerDialogSettings]\nFogOfWar=0", false),
+        ("yes", "[SpecialFlags]\nFogOfWar=FaLsE", false),
+        ("no", "[SpecialFlags]\nFogOfWar=invalid", false),
+    ] {
+        std::fs::write(
+            &rules_path,
+            base_rules.replace(
+                "UnitCount=0",
+                &format!("UnitCount=0\nFogOfWar={rules_flag}"),
+            ),
+        )
+        .unwrap();
+        std::fs::write(&map_path, format!("{base_map}\n{map_override}\n")).unwrap();
+        let fresh = open();
+        let loaded = yr_app::snapshot::load(directory, name, &save).unwrap();
+        for session in [fresh, loaded] {
+            assert_eq!(
+                session.explored_terrain_fog, expected,
+                "{rules_flag}, {map_override:?}"
+            );
+            assert_eq!(yr_app::snapshot::encode(&session).unwrap(), baseline);
+        }
+    }
+    println!("Six merged fog configurations match on fresh and loaded sessions with identical save bytes.");
+}
+
+#[test]
 fn automatic_starts_ignore_wrapped_waypoints_and_round_trip() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

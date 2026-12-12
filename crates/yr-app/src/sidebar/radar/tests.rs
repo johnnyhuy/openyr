@@ -254,7 +254,15 @@ fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
         session.sim.cell_knowledge(OWNER_ENEMY, 6, 7),
         Some(CellKnowledge::Visible)
     );
-    println!("Radar power recovery preserved both players' exploration and hid stale resource and enemy markers.");
+    let saved = snapshot::encode(&session).unwrap();
+    session.explored_terrain_fog = false;
+    let without_fog = frame(&session, "power-restored-fog-off");
+    for (x, y) in [(3, 6), (6, 7), (7, 6), (8, 6), (6, 13)] {
+        assert_eq!(pixel(&session, &without_fog, x, y), GROUND);
+    }
+    assert_eq!(pixel(&session, &without_fog, 9, 6), BLACK);
+    assert_eq!(snapshot::encode(&session).unwrap(), saved);
+    println!("Radar preserves both players' exploration and hides stale resource and enemy markers with explored fog on or off.");
 }
 
 fn capture(session: &Session, name: &str) {
