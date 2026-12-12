@@ -1,0 +1,46 @@
+Script started on 2026-12-12 20:29:11+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+8e713172dc6197bba0d9b0813f1f512749986d0f
+2a0c106343ac430a62126b4a57cc17f67bf99ff3
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261212-202450/crates/yr-render)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261212-202450/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261212-202450/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261212-202450/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 26.47s
++ OPENYR_RADAR_EXPLORATION_PROOF=/workspace/openyr-core-20261212-202450/.tmp/authored/radar
++ cargo test -p yr-app --lib --locked powered_radar_uses_player_sight_through_scouting_power_and_restore -- --nocapture
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261212-202450/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.05s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-app/003b614c9596b7ce/out/yr_app-003b614c9596b7ce)
+
+running 1 test
+Radar untracked, tick 1, power (100, 25)
+Radar before-scouting, tick 1, power (100, 25)
+Radar scouting, tick 14, power (100, 25)
+Radar power-off, tick 80, power (0, 25)
+Radar power-restored, tick 145, power (100, 25)
+Radar power-restored-fog-off, tick 145, power (100, 25)
+Radar preserves both players' exploration and hides stale resource and enemy markers with explored fog on or off.
+test sidebar::radar::tests::powered_radar_uses_player_sight_through_scouting_power_and_restore ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 193 filtered out; finished in 0.07s
+
++ OPENYR_TERRAIN_PROOF=/workspace/openyr-core-20261212-202450/.tmp/authored/world
++ cargo test --workspace --locked
++ rg 'explored_fog.*ok|baked_tree_uses_its_own_cell.*ok|battlefield_contacts_follow_current_sight.*ok' .tmp/test.log
+412:test hover_feedback::tests::ownership::terrain_shroud::baked_tree_uses_its_own_cell_when_it_overhangs_raised_terrain ... ok
+413:test hover_feedback::tests::ownership::terrain_shroud::battlefield_terrain_shroud_tracks_raised_tiles_explored_fog_and_save_restore ... ok
+430:test hover_feedback::tests::ownership::visibility::battlefield_contacts_follow_current_sight_through_scouting_and_restore ... ok
+469:test menu_flow::loading::render_cancel_tests::explored_fog_uses_merged_rules_and_map_flags_after_save_reload ... ok
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1048 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-12 20:33:54+00:00 [COMMAND_EXIT_CODE="0"]
