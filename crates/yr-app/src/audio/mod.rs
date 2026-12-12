@@ -2,10 +2,12 @@
 //! Audio never consumes the simulation RNG or changes a command/state hash.
 
 mod bank;
+mod front;
 pub mod mixer;
 mod output;
 
 pub use bank::SoundBank;
+pub use front::{FrontAudioLoad, PreparedFrontAudio};
 pub use output::LiveOutput;
 
 use crate::match_config::Side;
@@ -289,16 +291,7 @@ impl AudioScene {
         levels: [u8; 3],
         muted: bool,
     ) -> Result<Self, String> {
-        let output = LiveOutput::open()?;
-        output.set_volumes(levels);
-        output.set_muted(muted);
-        let bank = SoundBank::new(assets, "", Side::Allied);
-        let mut scene = Self::empty(bank, Output::Live(output));
-        if let Some(theme) = scene.bank.menu_theme() {
-            println!("OpenYR: menu theme {}", theme.sample);
-            scene.emit(0, theme);
-        }
-        Ok(scene)
+        PreparedFrontAudio::prepare(assets).start(levels, muted)
     }
 
     fn empty(bank: SoundBank, output: Output) -> Self {
