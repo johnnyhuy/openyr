@@ -73,6 +73,22 @@ of packed cell IDs (#862). The decoder requires an unsigned value and a
 row that fits in a `u16`. A malformed coordinate is skipped before it can
 become a decoration or a starting cell.
 
+### Map-wide lighting
+
+`[Lighting]` can supply an `Ambient` multiplier and `Red`, `Green` and
+`Blue` channel multipliers (#892). OpenYR multiplies each RGB sample by
+ambient and that channel's multiplier, truncates fractions and caps at 255.
+Missing, malformed and negative factors default independently to 1.
+Alpha and black shroud pixels retain their values.
+
+Static map renders apply the tint after drawing map objects. Matches apply
+it after drawing the world, before health bars, order markers and the
+sidebar. Authored tests compare both paths at map scales 1, 2 and 4 and
+check unchanged sidebar pixels and save bytes. Authored thumbnail data
+retains its supplied colours. This is a map-wide native approximation.
+Elevation, local light sources and comparisons to original installed-map
+captures remain open under #892.
+
 ### Initial unit facing
 
 Map-authored vehicles, infantry and aircraft now initialize their simulation

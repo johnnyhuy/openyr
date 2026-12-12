@@ -127,6 +127,106 @@ fn building_idle_background_excludes_known_structures_but_preview_keeps_them() {
 }
 
 #[test]
+fn map_lighting_tints_static_and_live_world_but_keeps_sidebar_and_saves() {
+    let dir = install();
+    let path = dir.0.to_str().unwrap();
+    let neutral_text = std::fs::read_to_string(dir.0.join("IDLE.MAP")).unwrap();
+    std::fs::write(
+        dir.0.join("LIT.MAP"),
+        format!("{neutral_text}\n[Lighting]\nAmbient=0.5\nRed=0.5\nGreen=1\nBlue=2\n"),
+    )
+    .unwrap();
+    let tint = |[r, g, b, a]: [u8; 4]| [r / 4, g / 2, b, a];
+    let size = (640, 480);
+    let (mut app, _, _) = scene(size);
+    app.selected.clear();
+    let session = app.session.as_mut().unwrap();
+    let kind = session.kinds.iter().position(|k| k == "GACNST").unwrap() as u16;
+    let id = session.sim.next_id_peek();
+    session.sim.step(&[Command::PlaceBuilding {
+        kind,
+        x: 20,
+        y: 20,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 0,
+        owner: yr_sim::OWNER_NEUTRAL,
+        role: yr_sim::Role::Combat,
+    }]);
+    while session.sim.tick() < 8 {
+        session.sim.step(&[]);
+    }
+    let saved = yr_app::snapshot::encode(session).unwrap();
+    let viewport = (size.0 - SIDEBAR_W) as usize;
+    let captures = std::env::var_os("OPENYR_MAP_LIGHTING_PROOF").map(PathBuf::from);
+
+    for scale in [1, 2, 4] {
+        let neutral_static = yr_render::render_map(path, "IDLE.MAP", scale).unwrap();
+        let lit_static = yr_render::render_map(path, "LIT.MAP", scale).unwrap();
+        let neutral = yr_render::render_map_background(path, "IDLE.MAP", scale).unwrap();
+        let lit = yr_render::render_map_background(path, "LIT.MAP", scale).unwrap();
+        assert_ne!(neutral_static.rgba, neutral.rgba);
+        assert_ne!(neutral_static.rgba, lit_static.rgba);
+        assert_eq!(neutral.rgba, lit.rgba, "lighting is deferred in matches");
+        for (untinted, tinted) in neutral_static
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(lit_static.rgba.as_chunks::<4>().0)
+        {
+            assert_eq!(*tinted, tint(*untinted));
+        }
+
+        let mut frames = Vec::new();
+        for (name, map) in [("IDLE.MAP", neutral), ("LIT.MAP", lit)] {
+            app.map = Some(map);
+            app.view.zoom = 6.0 * scale as f32;
+            app.sprites = Some(std::cell::RefCell::new(
+                yr_render::sprites::SpriteBank::open(path, name).unwrap(),
+            ));
+            point_at(&mut app, id, size);
+            app.invalidate_pointer();
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            assert_eq!(
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                saved
+            );
+            if let Some(dir) = captures.as_ref().filter(|_| scale == 1) {
+                std::fs::write(
+                    dir.join(format!("{name}.png")),
+                    yr_render::png::encode_rgba(size.0, size.1, &frame),
+                )
+                .unwrap();
+            }
+            frames.push(frame);
+        }
+        let center = ((size.1 as usize / 2) * size.0 as usize + viewport / 2) * 4;
+        assert_eq!(&frames[0][center..center + 4], &[0, 255, 0, 255]);
+        assert_eq!(&frames[1][center..center + 4], &[0, 127, 0, 255]);
+        let pitch = size.0 as usize * 4;
+        for (neutral, lit) in frames[0]
+            .chunks_exact(pitch)
+            .zip(frames[1].chunks_exact(pitch))
+        {
+            assert_eq!(&neutral[viewport * 4..], &lit[viewport * 4..]);
+            for (untinted, tinted) in neutral[..viewport * 4]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(lit[..viewport * 4].as_chunks::<4>().0)
+            {
+                assert_eq!(*tinted, tint(*untinted));
+            }
+        }
+    }
+    println!("Matching static and live map lighting at scales 1, 2 and 4. Sidebar pixels and full save bytes match.");
+}
+
+#[test]
 fn building_idle_neutral_layers_animate_without_production_or_saved_state_changes() {
     let dir = install();
     let path = dir.0.to_str().unwrap();

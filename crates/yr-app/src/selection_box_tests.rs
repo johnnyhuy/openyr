@@ -14,6 +14,7 @@ fn selection_box_does_not_paint_over_the_sidebar() {
                 .take((size.0 * size.1 * 4) as usize)
                 .collect(),
             terrain_coverage: None,
+            lighting: None,
             summary: "Synthetic selection canvas".into(),
             origin_x: 0,
             origin_y: 0,
@@ -80,6 +81,7 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
         height: 8000,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 6000,
         origin_y: 4000,
@@ -352,6 +354,7 @@ fn projection_map(scale: u32) -> yr_render::RenderedMap {
         height: 8000,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 6000,
         origin_y: 4000,

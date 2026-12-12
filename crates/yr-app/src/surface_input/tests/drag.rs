@@ -32,6 +32,7 @@ fn fixture(size: (u32, u32), zoom: f32, texture: bool) -> App {
         height: extent,
         rgba,
         terrain_coverage: None,
+        lighting: None,
         summary: "Synthetic camera grid".into(),
         origin_x: 0,
         origin_y: 0,

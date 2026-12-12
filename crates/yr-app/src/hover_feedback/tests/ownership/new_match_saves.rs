@@ -13,6 +13,7 @@ fn prepared(fresh: Session, path: Option<PathBuf>) -> Prepared {
             origin_y: -200,
             scale: 1,
             terrain_coverage: None,
+            lighting: None,
             summary: "Authored save-target canvas".into(),
         },
         map_name: "NEW.MAP".into(),
