@@ -14,7 +14,7 @@ pub(super) enum Publish {
 }
 
 pub(super) fn open(path: &Path) -> Result<File, String> {
-    require_regular(path, std::fs::metadata(path))?;
+    regular_len(path, std::fs::metadata(path))?;
     open_checked(path)
 }
 
@@ -30,14 +30,16 @@ fn open_checked(path: &Path) -> Result<File, String> {
     let file = options
         .open(path)
         .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    require_regular(path, file.metadata())?;
+    if regular_len(path, file.metadata())? > super::LIMIT as u64 {
+        return Err(super::INVALID_SAVE.into());
+    }
     Ok(file)
 }
 
-fn require_regular(path: &Path, metadata: std::io::Result<Metadata>) -> Result<(), String> {
+fn regular_len(path: &Path, metadata: std::io::Result<Metadata>) -> Result<u64, String> {
     let metadata = metadata.map_err(|e| format!("cannot inspect {}: {e}", path.display()))?;
     if metadata.is_file() {
-        Ok(())
+        Ok(metadata.len())
     } else {
         Err(format!("Save must be a regular file: {}", path.display()))
     }

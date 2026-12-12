@@ -693,6 +693,49 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
 }
 
 #[test]
+fn oversized_saved_match_is_rejected_before_buffering_and_can_be_retried() {
+    let fixture = install();
+    let map = "FIXTURE.MAP";
+    let directory = fixture.0.to_str().unwrap();
+    let checkpoint = fixture.0.join("oversized.oyrsave");
+    let oversized = 128 * 1024 * 1024;
+    let file = std::fs::File::create(&checkpoint).unwrap();
+    file.set_len(oversized).unwrap();
+    drop(file);
+
+    let checks = Cell::new(0);
+    let resolved = Cell::new(false);
+    let result = yr_app::snapshot::load_from_menu_with_cancel(
+        directory,
+        map,
+        &checkpoint,
+        |_, _| {
+            resolved.set(true);
+            Ok(())
+        },
+        &|| {
+            checks.set(checks.get() + 1);
+            // The second check would precede the first payload read.
+            checks.get() > 1
+        },
+    );
+    assert!(matches!(result, Err(ref error)
+        if error == "invalid or truncated OpenYR match save (limit 64 MiB)"));
+    assert_eq!(checks.get(), 1);
+    assert!(!resolved.get());
+    assert_eq!(std::fs::metadata(&checkpoint).unwrap().len(), oversized);
+
+    let original = yr_app::session::load(directory, map, 42).unwrap();
+    let bytes = yr_app::snapshot::encode(&original).unwrap();
+    std::fs::write(&checkpoint, &bytes).unwrap();
+    let (restored, resolved_map) =
+        yr_app::snapshot::load_from_menu(directory, map, &checkpoint).unwrap();
+    assert_eq!(resolved_map, map);
+    assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), bytes);
+    println!("The 128 MiB sparse save was rejected before the first read or metadata callback. The replacement restored exact save bytes.");
+}
+
+#[test]
 fn saved_match_lookup_reuses_catalog_during_reconstruction() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();
