@@ -281,7 +281,9 @@ that reads version 3.
 ## Loading and writing
 
 Readers reject unsupported versions before parsing the payload. The app
-reads at most 64 MiB plus 4403 bytes of bounded match metadata and one sentinel byte. JSON
+rejects regular files larger than 64 MiB plus 4403 bytes of match metadata
+using the opened handle's size before buffering (#859). The chunked reader
+still stops at that limit plus one sentinel byte if a file grows. JSON
 vectors grow from actual elements, never header counts. After decoding,
 checked terrain dimensions must equal the actual cell count and fit the
 u16 coordinate domain. Entity ids must be ordered and unique with a valid

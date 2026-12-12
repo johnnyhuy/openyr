@@ -15,6 +15,7 @@ const OPTIONS_BYTES: usize = 11;
 const CONFIG_LIMIT: usize = 4096;
 const LIMIT: usize =
     yr_sim::save::MAX_SAVE_BYTES + HEADER + 2 + MAP_LIMIT + OPTIONS_BYTES + 2 + CONFIG_LIMIT;
+const INVALID_SAVE: &str = "invalid or truncated OpenYR match save (limit 64 MiB)";
 
 pub(crate) fn valid_map_reference(name: &str) -> bool {
     !name.is_empty()
@@ -103,7 +104,7 @@ struct Header<'a> {
 
 fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     if bytes.len() > LIMIT || bytes.len() < HEADER || &bytes[..8] != MAGIC {
-        return Err("invalid or truncated OpenYR match save (limit 64 MiB)".into());
+        return Err(INVALID_SAVE.into());
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
     if !matches!(version, 1..=5) {
@@ -268,7 +269,7 @@ fn read(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
         }
     };
     check_cancel()?;
-    // Do not trust metadata length or allocate from a count in the file.
+    // Keep the read limit in case the file grows after the opened-file check.
     let mut file = storage::open(path)?.take(LIMIT as u64 + 1);
     let mut bytes = Vec::new();
     loop {

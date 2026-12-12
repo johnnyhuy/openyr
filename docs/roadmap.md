@@ -1389,6 +1389,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The worker stops between bounded reads before publishing save metadata.
       The saved file and the retried match retain identical bytes
       (`docs/formats/save.md`).
+- [x] Reject oversized saved matches before buffering (#859).
+      The opened regular file's size is checked against the envelope limit.
+      An authored sparse file fails before the first chunk and a corrected
+      save retries with exact bytes (`docs/formats/save.md`).
 - [x] Cancel saved simulation decoding during menu loads (#769, #96, #97).
       Cancel stops the decoder between 64 KiB inputs. The saved-match retry
       restores the original snapshot bytes (`docs/formats/save.md`).

@@ -23,6 +23,23 @@ impl Drop for Scratch {
     }
 }
 
+#[test]
+fn saved_match_open_checks_the_envelope_limit_on_the_handle() {
+    let dir = Scratch::new();
+    let path = dir.0.join("boundary.oyrsave");
+    let file = File::create(&path).unwrap();
+    let limit = super::super::LIMIT as u64;
+    file.set_len(limit).unwrap();
+    assert_eq!(
+        open_checked(&path).unwrap().metadata().unwrap().len(),
+        limit
+    );
+    file.set_len(limit + 1).unwrap();
+    assert_eq!(open_checked(&path).unwrap_err(), super::super::INVALID_SAVE);
+    assert_eq!(file.metadata().unwrap().len(), limit + 1);
+    println!("The opened file accepts the exact envelope size and rejects one byte over before buffering.");
+}
+
 #[cfg(unix)]
 #[test]
 fn save_read_accepts_regular_links_and_rejects_special_files() {
