@@ -13,10 +13,13 @@
 //! no direct calls in this executable. A byte mixer calls `0x65c8b0` for
 //! buffers and is not one of the two gameplay streams.
 //!
-//! Scatter headings at `0x49f420` still go through x87 sine and cosine.
-//! This module does not emulate that unit. Straight movement divides by the
-//! Euclidean length so a diagonal step is no longer a full step on both
-//! axes. The retail lepton-distance routine is not pinned yet.
+//! Weapon range on a new match uses the lepton distance at `0x5f6440`
+//! (fast square root at `0x4cac40`, then a chop to an integer). Scatter
+//! headings at `0x49f420` use the sine at `0x4cacb0` and the cosine at
+//! `0x4cad00`. Both stay in this module so the rest of the sim only sees
+//! integers. The building-footprint shrink inside the retail distance
+//! function is object data, not this kernel. Straight movement still
+//! divides by the ceiling of the integer square root.
 
 use crate::hash::Hasher;
 use crate::Fix;
@@ -301,6 +304,238 @@ pub(crate) fn facing(dx: i32, dy: i32) -> u8 {
     }
 }
 
+const SIN_SCALE: f32 = f32::from_bits(0x4522_f983);
+const HEADING_STEP: f64 = f64::from_bits(0xbf19_222d_989f_5e57);
+const SQRT_BIAS: u32 = 127 << 23;
+
+/// Retail lepton distance for weapon range.
+///
+/// Squares are summed in round-nearest double precision, the fast square
+/// root stores a single, and the result is chopped toward zero. A value
+/// that does not fit in `i32` comes back as `i32::MIN`, which is what the
+/// retail conversion returns for an out-of-range float.
+pub(crate) fn lepton_distance(dx: i32, dy: i32) -> i32 {
+    let dx = f64::from(dx);
+    let dy = f64::from(dy);
+    let sum = dx * dx + dy * dy;
+    ftol(f64::from(fast_sqrt(sum)))
+}
+
+/// One scatter sample from a heading byte.
+///
+/// `heading` is the low byte of one scenario Random2 draw. Zero faces cell
+/// -Y and the circle runs clockwise. `distance` is in leptons. A nonzero
+/// `center` snaps the result to the cell center after the map check.
+/// Live shots do not call this yet. The retail numbers are pinned in tests.
+#[allow(dead_code)]
+pub(crate) fn scatter_near(
+    x: i32,
+    y: i32,
+    z: i32,
+    distance: i32,
+    center: bool,
+    heading: u8,
+) -> (i32, i32, i32) {
+    let angle = heading_angle(heading);
+    let sine = sine_at(sin_index(scale_nearest(angle)));
+    // Sine's conversion leaves the chop control word in place, so the
+    // cosine scale multiply rounds toward zero.
+    let cosine = sine_at(cos_index(scale_toward_zero(angle)));
+    let dist = f64::from(distance);
+    let mut nx = ftol(add_rz(f64::from(x), mul_rz(f64::from(cosine), dist)));
+    let mut ny = ftol(add_rz(f64::from(y), mul_rz(f64::from(-sine), dist)));
+    if !cell_in_map(nx) || !cell_in_map(ny) {
+        nx = x;
+        ny = y;
+    }
+    if center {
+        nx = snap_cell_center(nx);
+        ny = snap_cell_center(ny);
+    }
+    (nx, ny, z)
+}
+
+fn heading_angle(heading: u8) -> f64 {
+    let wide = i32::from(heading) << 8;
+    let signed = i32::from(wide as i16);
+    f64::from(signed - 0x3fff) * HEADING_STEP
+}
+
+fn scale_nearest(angle: f64) -> i32 {
+    ftol(angle * f64::from(SIN_SCALE))
+}
+
+fn scale_toward_zero(angle: f64) -> i32 {
+    ftol(mul_rz(angle, f64::from(SIN_SCALE)))
+}
+
+fn sin_index(raw: i32) -> i32 {
+    let odd = raw & 1;
+    let mut index = if raw < 0 { raw.wrapping_add(1) } else { raw };
+    index >>= 1;
+    index &= 0x8000_1fffu32 as i32;
+    if index < 0 {
+        index = (index.wrapping_sub(1) | (0xffff_e000u32 as i32)).wrapping_add(1);
+        if index < 0 {
+            index = index.wrapping_add(0x2000);
+        }
+    }
+    if odd != 0 && index < 0x1fff {
+        index += 1;
+    }
+    index
+}
+
+fn cos_index(raw: i32) -> i32 {
+    let odd = raw & 1;
+    let mut index = if raw < 0 { raw.wrapping_add(1) } else { raw };
+    index >>= 1;
+    index &= 0x8000_1fffu32 as i32;
+    if index < 0 {
+        index = (index.wrapping_sub(1) | (0xffff_e000u32 as i32)).wrapping_add(1);
+        if index < 0 {
+            index = index.wrapping_add(0x2800);
+        } else {
+            index += 0x800;
+        }
+    } else {
+        index += 0x800;
+    }
+    if odd != 0 && index < 0x27ff {
+        index += 1;
+    }
+    index
+}
+
+/// `sin(2 * pi * index / 8192)` chopped to f32.
+///
+/// Index 4096 and index 8192 are the two full-turn residuals. A rounded
+/// sine is one ulp larger there, and that ulp changes the chopped scatter
+/// coordinate. Every other index is the truncated sine of the index itself.
+fn sine_at(index: i32) -> f32 {
+    match index {
+        4096 => f32::from_bits(0x250d_3000),
+        8192 => f32::from_bits(0xa58d_3000),
+        _ => rz_f32((f64::from(index) * 2.0 * std::f64::consts::PI / 8192.0).sin()),
+    }
+}
+
+fn fast_sqrt(value: f64) -> f32 {
+    let value = if value < 0.0 { -value } else { value };
+    if value == 0.0 {
+        return 0.0;
+    }
+    let bits = (value as f32).to_bits();
+    let mut mant = bits & 0x7f_ffff;
+    let exp = ((bits >> 23) & 0xff) as i32 - 0x7f;
+    if exp & 1 != 0 {
+        mant |= 0x0080_0000;
+    }
+    let mut ax = (exp as u16) as u32;
+    if ax & 0x8000 != 0 {
+        let signed = (ax as u16) as i16;
+        ax = u32::from((signed >> 1) as u16);
+    } else {
+        ax >>= 1;
+    }
+    let exp2 = if ax & 0x8000 != 0 {
+        (ax as i32) - 0x1_0000
+    } else {
+        ax as i32
+    };
+    let adjustment = sqrt_adjustment(mant >> 10);
+    let merged = adjustment.wrapping_add(((exp2 + 0x7f) as u32) << 23);
+    f32::from_bits(merged)
+}
+
+fn sqrt_adjustment(index: u32) -> u32 {
+    let exponent = if index < 8192 { 127 } else { 128 };
+    let significand = (exponent << 23) | ((index << 10) & 0x7f_ffff);
+    let root = rz_f32(f64::from(f32::from_bits(significand)).sqrt());
+    root.to_bits().wrapping_sub(SQRT_BIAS)
+}
+
+fn ftol(value: f64) -> i32 {
+    if !value.is_finite() || value >= 2147483648.0 || value < -2147483648.0 {
+        i32::MIN
+    } else {
+        value as i32
+    }
+}
+
+fn cell_in_map(coord: i32) -> bool {
+    let cell = coord / 256;
+    (0..0x200).contains(&cell)
+}
+
+fn snap_cell_center(coord: i32) -> i32 {
+    (coord & !0xff) + 0x80
+}
+
+fn mul_rz(left: f64, right: f64) -> f64 {
+    let (product, err) = two_product(left, right);
+    toward_zero_if_rounded_away(product, err)
+}
+
+fn add_rz(left: f64, right: f64) -> f64 {
+    let (sum, err) = two_sum(left, right);
+    toward_zero_if_rounded_away(sum, err)
+}
+
+fn toward_zero_if_rounded_away(value: f64, err: f64) -> f64 {
+    if (value > 0.0 && err < 0.0) || (value < 0.0 && err > 0.0) {
+        next_toward_zero(value)
+    } else {
+        value
+    }
+}
+
+fn next_toward_zero(value: f64) -> f64 {
+    if value == 0.0 {
+        0.0
+    } else {
+        f64::from_bits(value.to_bits() - 1)
+    }
+}
+
+fn two_sum(left: f64, right: f64) -> (f64, f64) {
+    let sum = left + right;
+    let right_virtual = sum - left;
+    let left_virtual = sum - right_virtual;
+    let right_roundoff = right - right_virtual;
+    let left_roundoff = left - left_virtual;
+    (sum, left_roundoff + right_roundoff)
+}
+
+fn two_product(left: f64, right: f64) -> (f64, f64) {
+    let product = left * right;
+    // One fused multiply-add is the exact rounding error of `left * right`.
+    (product, left.mul_add(right, -product))
+}
+
+fn rz_f32(value: f64) -> f32 {
+    if value == 0.0 || !value.is_finite() {
+        return 0.0;
+    }
+    let bits = value.to_bits();
+    let sign = ((bits >> 63) as u32) << 31;
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    let mant = bits & ((1 << 52) - 1);
+    if exp == 0 {
+        return f32::from_bits(sign);
+    }
+    let unbiased = exp - 1023;
+    if unbiased > 127 {
+        return f32::from_bits(sign | (0xfe << 23) | 0x7f_ffff);
+    }
+    if unbiased < -126 {
+        return f32::from_bits(sign);
+    }
+    let full = (1u64 << 52) | mant;
+    let frac = ((full >> (52 - 23)) & 0x7f_ffff) as u32;
+    f32::from_bits(sign | ((unbiased + 127) as u32) << 23 | frac)
+}
+
 fn mix(seed: i32, index: i32) -> i32 {
     let mut loword = seed;
     let mut hiword = index;
@@ -445,5 +680,99 @@ mod tests {
             speed,
         );
         assert_eq!((x.raw(), y.raw()), (100, 0));
+    }
+
+    #[test]
+    fn lepton_distance_matches_executed_retail_results() {
+        let samples = [
+            (0, 0, 0),
+            (1, 0, 1),
+            (0, -1, 1),
+            (-3, -4, 5),
+            (3, 4, 5),
+            (5, 12, 13),
+            (8, 15, 17),
+            (20, 21, 29),
+            (6, 8, 10),
+            (9, 12, 15),
+            (100, 1, 100),
+            (255, 1, 254),
+            (256, 256, 362),
+            (364, 0, 364),
+            (1000, 1, 1000),
+            (1280, 0, 1280),
+            (1472, 1472, 2081),
+            (50, 50, 70),
+            (7, 1, 7),
+            (1024, 1024, 1448),
+            (20_000, 15_000, 24_999),
+            (100_000, 1, 99_996),
+            (123_456, 789, 123_454),
+            (1_048_576, 1, 1_048_576),
+            (1_073_741_823, 0, 1_073_741_824),
+        ];
+        for (dx, dy, expected) in samples {
+            assert_eq!(lepton_distance(dx, dy), expected, "distance {dx},{dy}");
+        }
+    }
+
+    #[test]
+    fn scatter_headings_match_executed_retail_results() {
+        let origin = (1000, 2000, 40);
+        // byte, distance, center, expected x, y
+        let samples = [
+            (0, 0, false, 1000, 2000),
+            (0, 0, true, 896, 1920),
+            (0, 1, false, 1000, 1999),
+            (0, 1, true, 896, 1920),
+            (0, 100, false, 1000, 1900),
+            (0, 100, true, 896, 1920),
+            (0, 256, false, 1000, 1744),
+            (0, 256, true, 896, 1664),
+            (1, 1, false, 1000, 1999),
+            (1, 100, false, 1002, 1900),
+            (1, 256, false, 1006, 1744),
+            (1, 256, true, 896, 1664),
+            (64, 1, false, 1001, 2000),
+            (64, 100, false, 1100, 2000),
+            (64, 100, true, 1152, 1920),
+            (64, 256, false, 1256, 2000),
+            (64, 256, true, 1152, 1920),
+            (127, 1, false, 1000, 2000),
+            (127, 100, false, 1002, 2099),
+            (127, 100, true, 896, 2176),
+            (127, 256, false, 1006, 2255),
+            (127, 256, true, 896, 2176),
+            (128, 1, false, 999, 2001),
+            (128, 100, false, 999, 2100),
+            (128, 100, true, 896, 2176),
+            (128, 256, false, 999, 2256),
+            (128, 256, true, 896, 2176),
+            (192, 1, false, 999, 1999),
+            (192, 100, false, 900, 1999),
+            (192, 256, false, 744, 1999),
+            (192, 256, true, 640, 1920),
+            (200, 100, false, 901, 1980),
+            (200, 256, false, 748, 1950),
+            (200, 256, true, 640, 1920),
+            (255, 1, false, 999, 1999),
+            (255, 100, false, 997, 1900),
+            (255, 256, false, 993, 1744),
+            (255, 256, true, 896, 1664),
+        ];
+        for (byte, distance, center, ex, ey) in samples {
+            assert_eq!(
+                scatter_near(origin.0, origin.1, origin.2, distance, center, byte),
+                (ex, ey, origin.2),
+                "byte {byte} dist {distance} center {center}"
+            );
+        }
+        assert_eq!(
+            scatter_near(130_816, 1000, 7, 256, false, 64),
+            (130_816, 1000, 7),
+            "cell 512 restores both coordinates"
+        );
+        assert_eq!(scatter_near(100, 100, 7, 300, false, 0), (100, -200, 7));
+        assert_eq!(scatter_near(-10, 2000, 7, 1, false, 128), (-10, 2001, 7));
     }
 }

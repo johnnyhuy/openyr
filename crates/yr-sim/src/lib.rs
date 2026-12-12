@@ -1,9 +1,11 @@
 //! Deterministic simulation core for OpenYR.
 //!
-//! Rules (docs/architecture.md): fixed-point maths only, no floats, no
+//! Rules (docs/architecture.md): fixed-point tick maths, no
 //! `HashMap`/`HashSet` iteration in sim paths, fixed tick order, seeded
 //! RNG carried in the state, and a state hash so identical command
 //! streams provably produce identical games. No I/O, no wall clock.
+//! The retail lepton distance and scatter kernels live in `native` and
+//! use the original floating operations. Callers here only see integers.
 //!
 //! This is the M4 skeleton: units with positions and move targets on a
 //! flat plane. Terrain, combat and economy arrive in later issues and
@@ -797,7 +799,7 @@ impl Sim {
             };
             let (ex, ey) = (e.0, e.1);
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            if dist2(dx, dy) <= i64::from(w.range.raw()) * i64::from(w.range.raw()) {
+            if weapon_reaches(dx, dy, w.range, legacy) {
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
@@ -854,14 +856,22 @@ impl Sim {
             return None;
         }
         let w = me.weapon?;
-        let range2 = i64::from(w.range.raw()) * i64::from(w.range.raw());
+        let legacy = self.rng.is_legacy();
         let mut best: Option<(i64, u32)> = None;
         let mut consider = |id: u32, owner: u8, x: Fix, y: Fix| {
             if owner == me.owner || owner == OWNER_NEUTRAL {
                 return;
             }
-            let d = dist2(x - me.x, y - me.y);
-            if d <= range2 && best.is_none_or(|(bd, _)| d < bd) {
+            let (dx, dy) = (x - me.x, y - me.y);
+            if !weapon_reaches(dx, dy, w.range, legacy) {
+                return;
+            }
+            let d = if legacy {
+                dist2(dx, dy)
+            } else {
+                i64::from(native::lepton_distance(dx.raw(), dy.raw()))
+            };
+            if best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, id));
             }
         };
@@ -1250,7 +1260,7 @@ impl Sim {
                 continue;
             };
             let (dx, dy) = (ex - u.x, ey - u.y);
-            if dist2(dx, dy) > i64::from(w.range.raw()) * i64::from(w.range.raw()) {
+            if !weapon_reaches(dx, dy, w.range, self.rng.is_legacy()) {
                 continue;
             }
             self.events.push(Event::Fired {
@@ -2147,10 +2157,20 @@ impl Sim {
     }
 }
 
-/// Squared lepton distance (no floats, no sqrt).
+/// Squared lepton distance. Legacy matches and guard arrival still use it.
 fn dist2(dx: Fix, dy: Fix) -> i64 {
     let (a, b) = (i64::from(dx.raw()), i64::from(dy.raw()));
     a * a + b * b
+}
+
+/// In weapon range. New matches use the retail lepton distance. Legacy
+/// matches keep the squared comparison so old combat does not move.
+fn weapon_reaches(dx: Fix, dy: Fix, range: Fix, legacy: bool) -> bool {
+    if legacy {
+        dist2(dx, dy) <= i64::from(range.raw()) * i64::from(range.raw())
+    } else {
+        native::lepton_distance(dx.raw(), dy.raw()) <= range.raw()
+    }
 }
 
 #[cfg(test)]
@@ -2623,6 +2643,59 @@ mod tests {
         assert_eq!(ids, vec![1, 3, 4]);
         assert_eq!(sim.units()[0].x, Fix::ZERO);
         assert!(sim.units()[0].attack.is_none());
+    }
+
+    #[test]
+    fn retail_range_reaches_254_where_squared_distance_does_not() {
+        let mut verses = [yr_rules::Decimal::ZERO; crate::combat::ARMOR_COUNT];
+        verses[0] = yr_rules::Decimal::ONE;
+        let weapon = WeaponSpec {
+            source: None,
+            damage: 50,
+            rof_ticks: 1,
+            range: Fix::from_raw(254),
+            projectile_speed: Fix::ZERO,
+            verses,
+        };
+        let setup = [
+            Command::Spawn {
+                kind: 0,
+                x: Fix::ZERO,
+                y: Fix::ZERO,
+                loco: terrain::Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: Some(weapon),
+            },
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_raw(255),
+                y: Fix::from_raw(1),
+                loco: terrain::Loco::Track,
+                speed: Fix::ZERO,
+                hp: 40,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_ENEMY,
+            },
+        ];
+        let mut current = Sim::new(1);
+        current.step(&setup);
+        assert_eq!(current.units().len(), 1, "distance 254 is in range");
+        assert!(current.units()[0].shots >= 1);
+
+        let mut legacy = Sim::new_with_legacy_kernels(1);
+        legacy.step(&setup);
+        assert_eq!(legacy.units().len(), 2, "255^2 + 1 stays outside 254^2");
+        assert_eq!(legacy.units()[0].shots, 0);
     }
 
     #[test]

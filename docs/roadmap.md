@@ -751,8 +751,9 @@ Johnny on 2026-10-31.
 - [x] Use the two retail Random2 streams and spend movement and projectile
       speed along the straight line (`docs/formats/native-kernels.md`).
       A diagonal step no longer advances a full step on both axes. Old
-      snapshots that stored one integer still load. The retail lepton
-      distance routine and the x87 scatter heading are still open (#834).
+      snapshots that stored one integer still load. Weapon range on a new
+      match uses the retail lepton distance, and scatter headings match
+      the retail sine and cosine (`docs/formats/native-kernels.md`, #834).
 - [x] Restore matches saved before the Random2 change (#842).
       Match loading checks the previous setup and state hashes and keeps
       the old RNG and movement for those saves. New matches retain Random2
