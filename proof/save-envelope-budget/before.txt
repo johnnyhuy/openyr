@@ -1,0 +1,18 @@
+Baseline 0b48461 with only the authored regression applied
+cargo test -p yr-app --bin openyr --locked oversized_saved_match_is_rejected_before_buffering_and_can_be_retried -- --nocapture
+running 1 test
+
+thread 'menu_flow::loading::render_cancel_tests::oversized_saved_match_is_rejected_before_buffering_and_can_be_retried' (181075) panicked at crates/yr-app/src/menu_flow/loading/render_cancel_tests.rs:722:5:
+assertion failed: matches!(result, Err(ref error) if error ==
+    "invalid or truncated OpenYR match save (limit 64 MiB)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test menu_flow::loading::render_cancel_tests::oversized_saved_match_is_rejected_before_buffering_and_can_be_retried ... FAILED
+
+failures:
+
+failures:
+    menu_flow::loading::render_cancel_tests::oversized_saved_match_is_rejected_before_buffering_and_can_be_retried
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 357 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p yr-app --bin openyr`
