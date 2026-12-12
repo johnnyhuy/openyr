@@ -160,6 +160,74 @@ fn automatic_starts_match_preview_for_redefined_waypoints() {
 }
 
 #[test]
+fn automatic_starts_skip_aliases_of_the_players_cell() {
+    let fixture = install();
+    std::fs::write(
+        fixture.0.join("ARTMD.INI"),
+        "[GACNST]\nFoundation=1x1\n[GAPOWR]\nFoundation=1x1\n[GAREFN]\nFoundation=1x1\n[GAWEAP]\nFoundation=1x1\n[GAPILE]\nFoundation=1x1\n",
+    )
+    .unwrap();
+    let directory = fixture.0.to_str().unwrap();
+    let name = "FIXTURE.MAP";
+    let path = fixture.0.join(name);
+    let base = std::fs::read_to_string(&path).unwrap();
+    let write_map = |waypoints: &str| {
+        std::fs::write(&path, format!("{base}\n[Waypoints]\n{waypoints}")).unwrap();
+    };
+    let options = yr_app::session::StartOptions {
+        shared_forces: true,
+        units: Some(0),
+        ..Default::default()
+    };
+    let open = || yr_app::session::load_with_options(directory, name, 42, options).unwrap();
+    let encode = |session: &Session| yr_app::snapshot::encode(session).unwrap();
+    write_map("0=9009\n2=12012\n");
+    let expected = encode(&open());
+    write_map("0=9009\n1=9009\n2=12012\n");
+    let preview = yr_app::frontend::load_preview(directory, name, 1).unwrap();
+    assert_eq!(
+        &preview.starts[..3],
+        &[Some((9, 9)), Some((9, 9)), Some((12, 12))]
+    );
+    let actual = encode(&open());
+    assert!(actual == expected, "Auto selected the aliased first cell");
+    let new_save = fixture.0.join("distinct.oyrsave");
+    std::fs::write(&new_save, &actual).unwrap();
+    assert_eq!(
+        encode(&yr_app::snapshot::load(directory, name, &new_save).unwrap()),
+        actual
+    );
+
+    if let Some(path) = std::env::var_os("OPENYR_ALIAS_LEGACY_SAVE") {
+        let path = PathBuf::from(path);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_ne!(bytes, actual);
+        let restored = yr_app::snapshot::load(directory, name, &path).unwrap();
+        assert_eq!(encode(&restored), bytes);
+        let mut app = new_app(directory.into(), name.into(), 1);
+        app.session = Some(restored);
+        app.open_menu(Page::Pause);
+        app.start_load(LoadKind::Match(None));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.load_job.is_some() {
+            app.poll_menu_load();
+            assert!(Instant::now() < deadline, "restart did not finish");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(app.menu.page, Page::Closed);
+        assert_eq!(encode(app.session.as_ref().unwrap()), actual);
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        println!("The pre-fix aliased save restored byte for byte. Restart used the distinct layout and left the original save unchanged.");
+    }
+
+    write_map("0=9009\n");
+    let single = encode(&open());
+    write_map("0=9009\n1=9009\n");
+    assert!(encode(&open()) == single);
+    println!("Auto assigned the next distinct cell, preserved all preview indices, and round-tripped the new save. Aliases alone kept the single-start setup.");
+}
+
+#[test]
 fn menu_worker_prepares_match_audio_with_cancel_and_retry() {
     for saved in [false, true] {
         let fixture = install();

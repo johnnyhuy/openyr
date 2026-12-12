@@ -83,6 +83,12 @@ Restart retains the loaded profile, seed, overrides and simulation rules
 movement. A new match from the front menu uses Random2, the shared-force
 profile and the displayed controls.
 
+An older snapshot can use the same automatic start cell for both participants
+(#873). The loader tries that layout only for a two-player Auto map whose
+first two numbered starts share a cell, and accepts it only when the setup
+fingerprint matches. Restart uses the current distinct-cell assignment
+with the saved seed, profile and controls.
+
 Versions 1 and 2 remain readable. They reconstruct the prior Allied sandbox
 with three computer guards, retaining its starting fingerprint. Version 1 uses
 the supplied map; version 2 follows its recorded installed map in menus. Saving

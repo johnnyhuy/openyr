@@ -178,6 +178,13 @@ does not create another start. Earlier saves whose generated positions
 depended on ignored entries report a setup mismatch if that setup changes.
 Matches with the same effective starting cells keep their save compatibility.
 
+With both participants set to Auto, the computer uses the next waypoint
+whose cell differs from the human's start (#873). Aliases alone count as
+one available start and use the existing single-start setup. The preview
+keeps all authored waypoint numbers. An older save can still recover the
+shared-cell layout if that setup matches its stored fingerprint. Restarting
+builds a new match with distinct starts where available.
+
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test

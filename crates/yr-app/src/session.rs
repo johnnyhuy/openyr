@@ -786,44 +786,68 @@ pub(crate) fn load_with_setup(
     let profile = MatchSetup {
         seed,
         legacy_kernels: matches!(mode, SetupMode::Legacy),
+        legacy_auto_starts: false,
         shared_forces: options.shared_forces,
         config: &config,
         addon_vehicles: &addon_vehicles,
         rules_ini: Some(&rules_ini),
     };
-    let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled)?;
+    let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled);
     let saved_setup = match mode {
         SetupMode::Saved(hash) => Some(hash),
         _ => None,
     };
-    if let Some(hash) = saved_setup.filter(|&hash| hash != session.setup_hash) {
+    if let Some(hash) = saved_setup.filter(|&hash| {
+        !session
+            .as_ref()
+            .is_ok_and(|session| session.setup_hash == hash)
+    }) {
+        let aliased_automatic_starts = config.second_computer.is_none()
+            && config.players.iter().all(|player| player.start.is_none())
+            && matches!(start_waypoints(&map).as_slice(), [first, second, ..] if first == second);
         // Older snapshots can use the pre-Random2 setup or the original
-        // sidebar slots from before an installed add-on added new units.
+        // sidebar slots from before an installed add-on added new units. Only
+        // maps with aliased Auto starts also need the earlier start assignment.
         let empty = HashSet::new();
         let candidates = [
+            Some((false, &addon_vehicles)),
             (!addon_vehicles.is_empty()).then_some((false, &empty)),
             Some((true, &addon_vehicles)),
             (!addon_vehicles.is_empty()).then_some((true, &empty)),
         ];
-        for (legacy_kernels, addon_vehicles) in candidates.into_iter().flatten() {
-            let candidate = setup_profile(
-                &mut fs,
-                &map,
-                &rules,
-                &overlay_types,
-                MatchSetup {
-                    legacy_kernels,
-                    addon_vehicles,
-                    ..profile
-                },
-                cancelled,
-            )?;
-            if hash == candidate.setup_hash {
-                session = candidate;
-                break;
+        let start_policies = [(false, session.is_ok()), (true, aliased_automatic_starts)]
+            .into_iter()
+            .filter_map(|(legacy, supported)| supported.then_some(legacy));
+        'compatibility: for legacy_auto_starts in start_policies {
+            for (legacy_kernels, addon_vehicles) in candidates
+                .into_iter()
+                .flatten()
+                .skip(usize::from(!legacy_auto_starts))
+            {
+                match setup_profile(
+                    &mut fs,
+                    &map,
+                    &rules,
+                    &overlay_types,
+                    MatchSetup {
+                        legacy_kernels,
+                        legacy_auto_starts,
+                        addon_vehicles,
+                        ..profile
+                    },
+                    cancelled,
+                ) {
+                    Ok(candidate) if hash == candidate.setup_hash => {
+                        session = Ok(candidate);
+                        break 'compatibility;
+                    }
+                    Err(error) if !aliased_automatic_starts || cancelled() => return Err(error),
+                    _ => {}
+                }
             }
         }
     }
+    let mut session = session?;
     session.start_options = options;
     if crate::snapshot::valid_map_reference(map_name) && fs.read(map_name).is_some() {
         session.source_map = Some(map_name.to_owned());
@@ -876,6 +900,7 @@ pub fn setup(
         MatchSetup {
             seed,
             legacy_kernels: false,
+            legacy_auto_starts: false,
             shared_forces: true,
             config: &MatchConfig::default(),
             addon_vehicles: &HashSet::new(),
@@ -922,6 +947,7 @@ fn match_starts(
     config: &MatchConfig,
     map: &MapFile,
     grid: &TerrainGrid,
+    legacy_auto_starts: bool,
 ) -> Result<[Option<StartCell>; 3], String> {
     let authored = crate::frontend::start_points(&map.ini);
     if config.second_computer.is_some() {
@@ -942,14 +968,13 @@ fn match_starts(
         .and_then(|i| authored[usize::from(i)]);
     let player_default = waypoints.clone().find(|&cell| Some(cell) != enemy_explicit);
     let player_at = chosen(0, player_default)?.unwrap_or((10, 10));
-    let explicit = config.players.iter().any(|p| p.start.is_some());
-    let enemy_default = if explicit {
-        waypoints.find(|&cell| cell != player_at)
-    } else {
+    let enemy_default = if legacy_auto_starts {
         waypoints.nth(1)
+    } else {
+        waypoints.find(|&cell| cell != player_at)
     };
     let enemy_at = chosen(1, enemy_default)?;
-    if explicit && enemy_at == Some(player_at) {
+    if !legacy_auto_starts && enemy_at == Some(player_at) {
         return Err("Choose different starting positions".into());
     }
     Ok([Some(player_at), enemy_at, None])
@@ -959,6 +984,7 @@ fn match_starts(
 struct MatchSetup<'a> {
     seed: u64,
     legacy_kernels: bool,
+    legacy_auto_starts: bool,
     shared_forces: bool,
     config: &'a MatchConfig,
     addon_vehicles: &'a HashSet<String>,
@@ -973,6 +999,7 @@ fn setup_profile(
     MatchSetup {
         seed,
         legacy_kernels,
+        legacy_auto_starts,
         shared_forces,
         config,
         addon_vehicles,
@@ -988,7 +1015,7 @@ fn setup_profile(
         validate_country_setup(fs, rules, theater, player.country)?;
     }
     let grid = yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
-    let starts = match_starts(config, map, &grid)?;
+    let starts = match_starts(config, map, &grid, legacy_auto_starts)?;
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();
     let target_count = starting_count(rules, &grid)?;
