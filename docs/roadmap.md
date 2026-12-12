@@ -1139,6 +1139,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored checks cover exact 10/15/30 Hz pacing, bounded redraw stalls,
       pause and result handling, saved-speed WAV duration and sidebar tooltips
       (`docs/formats/front-menu.md`, `docs/formats/audio.md`, `docs/formats/sidebar.md`).
+- [x] Record frame playback rates and exact WAV spans in headless exports
+      (#879). Authored saves exercise all three speeds, a loaded still, and
+      sparse and repeated frame requests (`docs/formats/audio.md`).
 - [x] Start a retail skirmish as Yuri (#686). The tenth country uses the
       retail yard, power, refinery, war factory and barracks, with PCV, SMIN,
       LTNK and INIT. EVA reads the `Yuri` speech key. Authored checks cover

@@ -2013,6 +2013,15 @@ fn demo_spot(session: &Session, slot: usize, near: (u16, u16)) -> Option<(u16, u
 
 /// Script decisions use absolute sim ticks and current state so a saved
 /// demo resumes with the same future commands as an uninterrupted demo.
+const FRAME_TIMING_FILE: &str = "frame-timing.json";
+
+#[derive(serde::Serialize)]
+struct FrameTiming {
+    tick: u64,
+    audio_start_frame: u32,
+    audio_end_frame: u32,
+}
+
 fn headless_frames(
     mut app: App,
     dir: Option<&str>,
@@ -2030,6 +2039,7 @@ fn headless_frames(
     if end < start || ticks.iter().any(|t| *t < start || *t > end) {
         return Err(format!("requested tick precedes loaded tick {start}"));
     }
+    let ticks_per_second = session.match_config.speed.ticks_per_second();
     if let Some(dir) = dir {
         app.map = Some(yr_render::render_map_background(
             &app.gamedir,
@@ -2038,6 +2048,12 @@ fn headless_frames(
         )?);
         app.sprites = load_sprites(&app.gamedir, &app.map_name);
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let timing = PathBuf::from(dir).join(FRAME_TIMING_FILE);
+        match std::fs::remove_file(&timing) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{}: {error}", timing.display())),
+        }
         app.audio = Some(yr_app::audio::AudioScene::capture(
             &app.gamedir,
             &app.map_name,
@@ -2050,6 +2066,13 @@ fn headless_frames(
     app.pointer.focused = true;
     let (fw, fh) = (WIN_W, WIN_H);
     let mut frame = vec![0u8; (fw * fh * 4) as usize];
+    let mut frame_timing = Vec::new();
+    let captured_frames = |app: &App| {
+        app.audio
+            .as_ref()
+            .and_then(yr_app::audio::AudioScene::captured_frames)
+            .unwrap_or(0)
+    };
     // Map cell the camera holds on until a tick (placement close-ups).
     let mut focus: Option<((u16, u16), u64)> = None;
     for t in start..=end {
@@ -2138,6 +2161,7 @@ fn headless_frames(
         if t == start {
             app.selection_audio();
         }
+        let audio_start_frame = captured_frames(&app);
         if advancing {
             app.tick_session();
         }
@@ -2188,6 +2212,11 @@ fn headless_frames(
                     .map_err(|e| e.to_string())?;
                 println!("{path}: {} tab", category.label());
             }
+            frame_timing.push(FrameTiming {
+                tick: t,
+                audio_start_frame,
+                audio_end_frame: captured_frames(&app),
+            });
             let count = |o: u8| sim.units().iter().filter(|u| u.owner == o).count();
             println!(
                 "AI: ${}, queue {}, groups {}, scout {}, hash {:016x}",
@@ -2225,10 +2254,22 @@ fn headless_frames(
             }
         }
     }
+    let audio_frame_count = captured_frames(&app);
     if let Some(audio) = app.audio.take() {
         audio.finish()?;
     }
     if let Some(dir) = dir {
+        let timing = serde_json::json!({
+            "ticks_per_second": ticks_per_second,
+            "audio_sample_rate": yr_app::audio::CAPTURE_RATE,
+            "start_tick": start,
+            "end_tick": end,
+            "audio_frame_count": audio_frame_count,
+            "frames": frame_timing,
+        });
+        let path = PathBuf::from(dir).join(FRAME_TIMING_FILE);
+        let bytes = serde_json::to_vec_pretty(&timing).map_err(|e| e.to_string())?;
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         println!(
             "{dir}/audio.wav: stereo 44100 Hz, {} ticks; cues in {dir}/audio-cues.tsv",
             end - start
@@ -3215,7 +3256,12 @@ mod render_tests {
         let existing = scratch.0.join("existing");
         let absent = scratch.0.join("absent");
         fs::create_dir(&existing).unwrap();
-        let outputs = ["audio.wav", "audio-cues.tsv", "frame-00001.png"];
+        let outputs = [
+            "audio.wav",
+            "audio-cues.tsv",
+            "frame-00001.png",
+            FRAME_TIMING_FILE,
+        ];
         for name in outputs {
             fs::write(existing.join(name), name).unwrap();
         }
@@ -3247,6 +3293,15 @@ mod render_tests {
         assert_eq!(
             fs::read(absent.join("audio-cues.tsv")).unwrap(),
             b"tick\tbus\tevent\tsample\n"
+        );
+        let timing: serde_json::Value =
+            serde_json::from_slice(&fs::read(absent.join(FRAME_TIMING_FILE)).unwrap()).unwrap();
+        assert_eq!(timing["audio_frame_count"], 0);
+        assert_eq!(
+            timing["frames"],
+            serde_json::json!([
+                {"tick": 1, "audio_start_frame": 0, "audio_end_frame": 0}
+            ])
         );
         assert_eq!(fs::read(save).unwrap(), saved);
         println!("Tick 1 accepted with a PNG, WAV and cue log, and the source save stayed byte-identical.");
