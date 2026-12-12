@@ -68,6 +68,8 @@ pub struct Session {
     pub buildables: Vec<Buildable>,
     pub sidebar_art: crate::sidebar::SidebarArt,
     pub radar: crate::sidebar::radar::Radar,
+    /// Whether remembered terrain is dimmed in the battlefield and radar.
+    pub explored_terrain_fog: bool,
     pub cursor_art: crate::cursor::Art,
     pub(crate) services: crate::service::Services,
     /// Rules ids by sim `kind` tag (units and buildings); the first
@@ -1405,6 +1407,12 @@ fn setup_profile(
         color_palette,
         start_options: StartOptions::default(),
         radar,
+        explored_terrain_fog: map
+            .ini
+            .section("SpecialFlags")
+            .and_then(|section| section.get_bool("FogOfWar"))
+            .or(rules.skirmish.fog_of_war)
+            .unwrap_or(true),
         services: crate::service::Services::load(rules),
         sim,
         outcome: Outcome::Ongoing,
@@ -2511,6 +2519,7 @@ pub(crate) mod save_tests {
             deployments: Vec::new(),
             sidebar_art: Default::default(),
             radar: Default::default(),
+            explored_terrain_fog: true,
             cursor_art: Default::default(),
             services: Default::default(),
             kind_classes: vec![None; kinds.len()],

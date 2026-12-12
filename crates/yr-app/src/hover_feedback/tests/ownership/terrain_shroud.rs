@@ -34,7 +34,7 @@ fn tile(foreground: bool) -> Vec<u8> {
 }
 
 #[test]
-fn battlefield_terrain_shroud_tracks_opaque_raised_tiles_and_save_restore() {
+fn battlefield_terrain_shroud_tracks_raised_tiles_explored_fog_and_save_restore() {
     let fixture = Scratch::new();
     let mut palette = vec![0; 768];
     palette[3..12].copy_from_slice(&[15, 20, 25, 30, 35, 40, 45, 50, 55]);
@@ -114,16 +114,21 @@ fn battlefield_terrain_shroud_tracks_opaque_raised_tiles_and_save_restore() {
             ("rear-visible", [rear, black, black]),
             ("rear-explored", [dim, black, black]),
             ("restored", [dim, black, black]),
-            ("front-visible", [dim, palette.rgba(2), palette.rgba(3)]),
+            ("restored-fog-off", [rear, black, black]),
+            ("front-visible", [rear, palette.rgba(2), palette.rgba(3)]),
         ] {
             let session = app.session.as_mut().unwrap();
             match phase {
                 "unexplored" => session.sim.enable_exploration(vec![2; session.kinds.len()]),
                 "rear-visible" => session.sim.step(&spawn(scout, 6, 4)),
                 "rear-explored" => session.sim.step(&[Command::Remove { id: scout }]),
-                "restored" => {
+                "restored" | "restored-fog-off" => {
                     let saved = yr_app::snapshot::encode(session).unwrap();
-                    let mut fresh = super::session();
+                    let mut fresh = if phase == "restored-fog-off" {
+                        super::session_with_rules("", "[MultiplayerDialogSettings]\nFogOfWar=no")
+                    } else {
+                        super::session()
+                    };
                     yr_app::snapshot::restore(&mut fresh, &saved).unwrap();
                     assert_eq!(yr_app::snapshot::encode(&fresh).unwrap(), saved);
                     *session = fresh;
@@ -131,7 +136,7 @@ fn battlefield_terrain_shroud_tracks_opaque_raised_tiles_and_save_restore() {
                 "front-visible" => session.sim.step(&spawn(session.sim.next_id_peek(), 9, 7)),
                 _ => (),
             }
-            if phase == "restored" {
+            if phase.starts_with("restored") {
                 assert_eq!(
                     session.sim.cell_knowledge(OWNER_PLAYER, 8, 4),
                     Some(CellKnowledge::Explored)
@@ -271,6 +276,7 @@ fn baked_tree_uses_its_own_cell_when_it_overhangs_raised_terrain() {
         ("front-visible", front),
         ("tree-visible", tree),
         ("tree-explored", dim_tree),
+        ("tree-explored-fog-off", tree),
     ] {
         let session = app.session.as_mut().unwrap();
         match phase {
@@ -283,13 +289,14 @@ fn baked_tree_uses_its_own_cell_when_it_overhangs_raised_terrain() {
                 scout = spawn(session, 6, 4);
             }
             "tree-explored" => session.sim.step(&[Command::Remove { id: scout }]),
+            "tree-explored-fog-off" => session.explored_terrain_fog = false,
             _ => (),
         }
         assert_eq!(
             session.sim.cell_knowledge(OWNER_PLAYER, 8, 4),
             Some(match phase {
                 "tree-visible" => CellKnowledge::Visible,
-                "tree-explored" => CellKnowledge::Explored,
+                "tree-explored" | "tree-explored-fog-off" => CellKnowledge::Explored,
                 _ => CellKnowledge::Unexplored,
             }),
             "{phase} tree cell"

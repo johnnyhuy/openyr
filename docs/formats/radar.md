@@ -75,7 +75,8 @@ use the same rules color conversion as world sprites. Ore/gem marker colors
 are provisional. Resource depletion and unit/building removal do not leave
 stale art. Powered radar reads the local player's exploration state (#694).
 Visible cells keep their normal terrain colors, explored cells outside
-current sight use half brightness, and unexplored cells draw black.
+current sight use half brightness when explored-terrain fog is enabled,
+and unexplored cells draw black.
 Live resources and unit markers require current sight. Building footprints
 paint only their currently visible cells. Matches without sight tracking use
 the full map. Powered radar navigation still samples the underlying terrain.
@@ -103,7 +104,8 @@ impacts use the sight at their positions, and trails require sight at both
 endpoints. Issued orders and simulation targeting continue to run as before.
 
 The battlefield background uses the same three knowledge states as radar.
-Unexplored terrain is black. Remembered terrain uses half RGB brightness.
+Unexplored terrain is black. Remembered terrain uses half RGB brightness
+when explored-terrain fog is enabled and full color when it is disabled.
 Currently visible terrain uses its full color. The background records the
 last opaque TMP tile at each sampled pixel, including its extras. This
 keeps shading aligned with raised terrain and transparent pixels at every
@@ -134,6 +136,21 @@ the same source cell as the painted destination pixel,
 so letterboxing, border pixels, empty cells and transitions accept no
 orders or navigation. Selected units receive normal `Command::Move` or
 `Command::AttackMove` orders; UI input never edits sim positions.
+
+## Explored-terrain fog setting
+
+OpenYR uses a map's explicit `[SpecialFlags] FogOfWar` first, then
+`[MultiplayerDialogSettings] FogOfWar` from the merged rules (#893). If
+neither yields a Boolean, remembered terrain retains half brightness.
+The setting is read when building a session, including during save
+restoration. Both settings use the same saved knowledge, and enemy
+contacts and live resources still require current sight.
+
+ModEnc documents both INI keys and describes separate explored fog and
+unexplored shroud. It reports that original Yuri's Revenge skirmish
+does not expose a fog toggle. The precedence above is OpenYR's policy.
+Original mask orientation, opacity and boundary rendering remain open.
+[ModEnc FogOfWar](https://modenc.renegadeprojects.com/FogOfWar)
 
 ## Validation and proof
 

@@ -333,8 +333,10 @@ impl Radar {
                 let color = self.terrain.colors[sample];
                 let rgb = if tracks_sight {
                     match self.terrain.cells[sample].and_then(knowledge) {
-                        Some(CellKnowledge::Visible) => color,
-                        Some(CellKnowledge::Explored) => color.map(|channel| channel / 2),
+                        Some(CellKnowledge::Explored) if session.explored_terrain_fog => {
+                            color.map(|channel| channel / 2)
+                        }
+                        Some(CellKnowledge::Visible | CellKnowledge::Explored) => color,
                         _ => continue,
                     }
                 } else {

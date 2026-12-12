@@ -872,6 +872,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Preserve baked voxels over unexplored scenery (#729, #694).
       Authored checks cover opaque pixels, blended edges and untouched
       scenery at all three background render scales.
+- [x] Respect the explored-terrain fog setting on the battlefield and radar
+      (#893). Authored checks cover merged rules, raised terrain, overhanging
+      scenery, hidden contacts and byte-identical saves. Retail boundary mask
+      rendering remains open (`docs/formats/radar.md`).
 - [x] Apply map-wide ambient and RGB lighting to static renders and the
       live battlefield (#892). Authored fixtures compare terrain, building
       pixels, the unchanged sidebar and save bytes. Elevation and retail

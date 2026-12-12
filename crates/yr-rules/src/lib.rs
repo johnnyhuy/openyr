@@ -485,6 +485,7 @@ pub struct SkirmishDefaults {
     pub max_money: Option<i64>,
     pub unit_count: Option<i64>,
     pub tech_level: Option<i64>,
+    pub fog_of_war: Option<bool>,
 }
 
 /// A playable house/country from `[Sides]` (GDI/Nod/ThirdSide/...).
@@ -1085,6 +1086,7 @@ fn load_skirmish(rules: &IniFile) -> SkirmishDefaults {
         max_money: int("MaxMoney"),
         unit_count: int("UnitCount"),
         tech_level: int("TechLevel"),
+        fog_of_war: s.and_then(|section| section.get_bool("FogOfWar")),
     }
 }
 

@@ -53,7 +53,8 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
             "02-explored" => session.sim.step(&[Command::Remove { id: scout }]),
             "03-restored" => {
                 let saved = yr_app::snapshot::encode(session).unwrap();
-                let mut restored = super::session();
+                let mut restored =
+                    super::session_with_rules("", "[MultiplayerDialogSettings]\nFogOfWar=no");
                 yr_app::snapshot::restore(&mut restored, &saved).unwrap();
                 assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), saved);
                 *session = restored;
