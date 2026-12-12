@@ -12,6 +12,9 @@ impl App {
     }
 
     pub(super) fn pointer_moved(&mut self, physical: (f64, f64)) {
+        if !self.surface_ready {
+            return;
+        }
         let mapped = if !(physical.0 as f32).is_finite() || !(physical.1 as f32).is_finite() {
             None
         } else {
@@ -94,6 +97,9 @@ impl App {
     }
 
     pub(super) fn pointer_button(&mut self, state: ElementState, button: MouseButton) {
+        if !self.surface_ready {
+            return;
+        }
         if !self.pointer.active(self.camera_size(), self.cursor) {
             self.invalidate_pointer();
             return;

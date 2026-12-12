@@ -117,6 +117,8 @@ impl View {
 
 struct App {
     frame_size: (u32, u32),
+    // The last framebuffer can outlive a usable physical coordinate space.
+    surface_ready: bool,
     gamedir: String,
     map_name: String,
     scale: u32,
@@ -1723,8 +1725,9 @@ impl ApplicationHandler for App {
         let size = window.inner_size();
         let surface = SurfaceTexture::new(size.width.max(1), size.height.max(1), window.clone());
         let frame =
-            window_size::frame_for_surface((size.width, size.height), window.scale_factor())
-                .unwrap_or((1, 1));
+            window_size::frame_for_surface((size.width, size.height), window.scale_factor());
+        self.surface_ready = frame.is_some();
+        let frame = frame.unwrap_or((1, 1));
         let pixels = match Pixels::new(frame.0, frame.1, surface) {
             Ok(pixels) => pixels,
             Err(e) => {
@@ -1913,6 +1916,7 @@ fn sprites_or_markers(
 fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
     App {
         frame_size: (WIN_W, WIN_H),
+        surface_ready: true,
         gamedir,
         map_name,
         scale,
