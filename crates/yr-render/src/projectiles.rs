@@ -184,13 +184,12 @@ impl Body {
     }
 
     /// Voxel facing for the projected flight step: back-project the
-    /// screen direction to a continuous cell angle, using the same
-    /// inversion as the octant mapping for voxel units. Without a
-    /// step, falling bodies face screen-down as a provisional policy.
+    /// screen direction to a continuous cell angle. With no movement,
+    /// rotation zero points down the screen along the (+x, +y) diagonal.
     fn voxel_facing(motion: Option<(i32, i32)>) -> u16 {
         let (dx, dy) = match motion {
             Some((dx, dy)) if dx != 0 || dy != 0 => (f64::from(dx), f64::from(dy)),
-            _ => return crate::sprites::voxel_facing(4),
+            _ => return 0,
         };
         let (sx, sy) = (dx - dy, (dx + dy) / 2.0);
         let (c, s) = (sx / 60.0 + sy / 30.0, sy / 30.0 - sx / 60.0);
@@ -628,12 +627,12 @@ mod tests {
         assert_eq!(facings.len(), 8);
         assert_eq!(
             Body::voxel_facing(None),
-            crate::sprites::voxel_facing(4),
+            Body::voxel_facing(Some((1, 1))),
             "stationary voxel bodies face screen-down"
         );
         assert_eq!(
             Body::voxel_facing(Some((0, 0))),
-            crate::sprites::voxel_facing(4)
+            Body::voxel_facing(Some((1, 1)))
         );
         // North and south are exact opposites under the voxel camera.
         let north = Body::voxel_facing(Some((-1, -1)));

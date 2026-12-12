@@ -270,18 +270,32 @@ RGB blend is an inference from those assets. Original in-match colour
 conversion and voxel lighting remain uncalibrated against a fresh retail
 capture.
 
-## Static map unit heading agreement (#350)
+## Unit headings on the map and in a match (#350, #881)
 
-Map unit VXL jobs now pass the normalized heading through the live renderer's
-screen-octant projection and voxel rotation adapter. They share eight screen
-directions instead of the old direct raw-angle path. An authored asymmetric
-vehicle with a differently colored nose checks opposite headings, body pixels
-and ground anchors against live SpriteBank decoding. Static voxel buildings
-retain their earlier raw-angle path. Supplied model front axes and the original
-map compass convention remain uncalibrated here; no retail/original runtime
-comparison ran for this change. Supported map VXL bodies now leave match
-backgrounds for live composition in #351 (`map.md`), retaining position,
-direction and original-house remap across movement/load and removal.
+A unit heading runs clockwise from cell -Y in 256 steps. The model's +X
+axis starts at heading 64 and the voxel camera adds 32. Both draw paths
+therefore pass `(heading - 96) mod 256` to the camera. The sprite cache
+keeps the heading byte alongside each part's HVA frame and the house colour.
+Static buildings keep their own rotation. Sprite sheets still use octants.
+
+Rounding to a screen octant before rotating the model made a heading of 64
+point down the screen at 45 degrees. A step along cell +X projects to 30
+pixels right and 15 down. The direct rotation gives that 2:1 slope.
+
+Before omitting a model from the map background, OpenYR bounds the initial
+pose once, including all parts and the ground anchor. The ground diagonal of
+that box bounds its width at any angle. Half the diagonal plus the projected
+vertical span bounds the height. Six pixels cover the raster border and
+rounding. This conservative check can leave unusually large custom art
+baked into the map. Later HVA poses still have the 512 pixel per-side cap.
+
+The asymmetric fixture in `map_facing_tests.rs` matched direct projection
+and the ground anchor at 8 of 256 headings before the change and all 256
+after it. A separate axis test checks the isometric projection at every
+heading. The installed MTNK, HTNK, CMIN and SHAD models each gave 14
+distinct samples including 255, 0 and 1. These checks cover the headings
+OpenYR supplies. Original turn duration, compass conventions and individual
+model front axes still need independent observations.
 
 ## Shared voxel projection setup (#434)
 

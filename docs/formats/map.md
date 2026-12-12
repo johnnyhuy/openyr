@@ -88,15 +88,11 @@ The byte uses the existing native movement convention: zero points along cell
 ownership, positions or orders. Generated and produced units retain their
 existing default heading. Missing simulation ids are ignored.
 
-Static unit previews now use the live renderer's screen-octant quantization
-and voxel rotation adapter. SHP units select the same standing/Ready sequence
-and corresponding shadow as live sprites, with bounded missing/invalid sequence
-fallback. This intentionally changes the old raw-angle VXL and frame-zero SHP
-previews. Buildings keep their prior paths. Authored asymmetric VXL and
-independently colored directional SHP checks prove static/live pixel/anchor
-agreement, not original compass calibration, model orientation or pixel parity.
-Retail/original direction observations remain open. Supported map-unit lifetime
-and map-house remap now use the live path described below (#351).
+Static and live voxel units preserve the full heading byte through the
+shared model rotation (#881, see `vxl.md`). SHP units still select a screen
+octant, the corresponding standing or Ready frame and its shadow. Buildings
+keep their existing rotation. The authored tests check static and live
+pixels and ground anchors. Original compass calibration remains open.
 
 ### Live map-unit art
 
@@ -107,9 +103,9 @@ and chooser previews retain the full map image. A shared per-type preflight
 drives background exclusion and SpriteBank eligibility, avoiding a second live
 body over unsupported baked art.
 
-Preflight checks all eight native screen directions at the initial pose. VXL
-models must load and produce bounded sprites at every direction. SHPs must be
-readable native unit `.SHP` files with positive dimensions at most 512x512,
+Preflight checks the initial VXL pose against the sprite size limit across
+all rotations. It checks all eight screen directions for SHP units. These
+must be readable native `.SHP` files with positive dimensions at most 512x512,
 at most 4096 frames and decodable standing/fallback bodies and shadows.
 Theater-only SHP units are not yet resolved by the live unit path, so they keep
 the static fallback. Missing, malformed or unsupported art retains its earlier

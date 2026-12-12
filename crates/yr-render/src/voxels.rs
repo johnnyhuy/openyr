@@ -31,7 +31,46 @@ pub(crate) struct VoxelModel {
 /// Presentation cadence at 15 ticks/s, pending the Wine comparison.
 const HVA_FRAME_TICKS: u64 = 2;
 
+const MAX_SPRITE_SIDE: f32 = 512.0;
+
+/// The heading byte runs clockwise from cell -Y. Model +X starts at
+/// heading 64 and the camera adds another 32 before projecting.
+pub(crate) fn unit_rotation(heading: u8) -> u16 {
+    u16::from(heading.wrapping_sub(64 + 32))
+}
+
 impl VoxelModel {
+    /// Bound the initial pose at every heading before removing a map unit
+    /// from the background. Include the ground anchor in the model bounds.
+    pub(crate) fn fits_unit_sprite(&self) -> bool {
+        let mut min = [0.0_f32; 3];
+        let mut max = [0.0_f32; 3];
+        let mut visible = false;
+        for part in &self.parts {
+            for limb in &part.vxl.limbs {
+                let Some(m) = pose(part, limb, 0) else {
+                    continue;
+                };
+                for voxel in &limb.voxels {
+                    let Some(p) = model_point(limb, &m, voxel) else {
+                        continue;
+                    };
+                    visible = true;
+                    for axis in 0..3 {
+                        min[axis] = min[axis].min(p[axis]);
+                        max[axis] = max[axis].max(p[axis]);
+                    }
+                }
+            }
+        }
+        // No ground-plane rotation spans more than the box diagonal.
+        // The camera halves ground depth and projects height at cos(30).
+        // Allow four pixels for the raster border and two for rounding.
+        let span = (max[0] - min[0]).hypot(max[1] - min[1]);
+        let height = span * 0.5 + (max[2] - min[2]) * Projection::vertical_scale();
+        visible && span.max(height) <= MAX_SPRITE_SIDE - 6.0
+    }
+
     /// Heap capacities retained by parsed parts, geometry, normals and HVA poses.
     /// Allocator bookkeeping and temporary parsing/projection storage are separate.
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -149,7 +188,7 @@ fn animated_sprite_remap(
         }
     }
     let [w, h] = std::array::from_fn(|i| max[i] - min[i] + 1.);
-    if w > 512. || h > 512. {
+    if w > MAX_SPRITE_SIDE || h > MAX_SPRITE_SIDE {
         return None;
     }
     let (w, h, ax, ay) = (w as u32, h as u32, -min[0] as i32, -min[1] as i32);
@@ -225,13 +264,17 @@ struct Projection {
 }
 
 impl Projection {
+    fn vertical_scale() -> f32 {
+        3.0_f32.sqrt() / 2.0
+    }
+
     fn new(facing: u16) -> Self {
         let ang = f32::from((facing % 256 + 32) % 256) * (std::f32::consts::TAU / 256.0);
         let (sin, cos) = ang.sin_cos();
         Self {
             sin,
             cos,
-            vertical: 3.0_f32.sqrt() / 2.0,
+            vertical: Self::vertical_scale(),
         }
     }
 
@@ -683,6 +726,40 @@ mod tests {
     }
 
     #[test]
+    fn unit_headings_project_the_model_axis_along_the_cell_direction() {
+        for heading in 0..=u8::MAX {
+            let angle = f64::from(heading) * std::f64::consts::TAU / 256.0;
+            let (dx, dy) = (angle.sin(), -angle.cos());
+            let [x, y, _] = project([1., 0., 0.], unit_rotation(heading));
+            let scale = std::f64::consts::FRAC_1_SQRT_2;
+            assert!((f64::from(x) - (dx - dy) * scale).abs() < 1e-6, "{heading}");
+            assert!(
+                (f64::from(y) - (dx + dy) * scale / 2.).abs() < 1e-6,
+                "{heading}"
+            );
+        }
+    }
+
+    #[test]
+    fn unit_headings_check_the_whole_initial_pose_before_omitting_baked_art() {
+        let mut model = VoxelModel {
+            parts: vec![part(vec![limb("body")])],
+        };
+        assert!(model.fits_unit_sprite());
+        // Each axis fits alone, but rotating this offset point can exceed 512.
+        model.parts[0].vxl.limbs[0].transform[0][3] = 400.;
+        model.parts[0].vxl.limbs[0].transform[1][3] = 400.;
+        assert!(!model.fits_unit_sprite());
+        model.parts.push(part(vec![limb("other")]));
+        model.parts[0].vxl.limbs[0].transform = IDENTITY;
+        model.parts[1].vxl.limbs[0].transform[2][3] = 600.;
+        assert!(!model.fits_unit_sprite());
+        model.parts.truncate(1);
+        model.parts[0].vxl.limbs[0].voxels.clear();
+        assert!(!model.fits_unit_sprite());
+    }
+
+    #[test]
     fn fixed_camera_preserves_origin_size_and_wraps_extreme_facings() {
         for facing in [0, 32, 64, 128, 192, 255, u16::MAX] {
             close(project([0.; 3], facing), [0.; 3]);
@@ -889,6 +966,10 @@ mod tests {
         }
         for id in ["MTNK", "HTNK", "CMIN", "ROBO", "SHAD", "ZEP"] {
             let model = VoxelModel::load(&fs, id).unwrap();
+            assert!(
+                model.fits_unit_sprite(),
+                "{id} must remain eligible for live drawing"
+            );
             for facing in (0..256).step_by(32) {
                 let s = sprite(&model, facing, &pal, [220, 30, 30]).expect("bounded retail sprite");
                 let mut expected = vec![0; 256 * 256 * 4];

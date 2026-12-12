@@ -207,7 +207,6 @@ pub(crate) fn map_unit_kinds(
     vfs: &AssetFs,
     rules: &Rules,
     infantry: &HashMap<String, InfantrySequences>,
-    pal: &Palette,
     map: &MapFile,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<HashSet<String>, String> {
@@ -216,7 +215,6 @@ pub(crate) fn map_unit_kinds(
         check_render_cancel(cancelled)?;
         kinds.insert(obj.kind.to_ascii_uppercase());
     }
-    let voxel_light = crate::voxels::light_table(vfs);
     let is_live = |id: &str| {
         let Some(t) = rules.techno(id) else {
             return false;
@@ -229,18 +227,7 @@ pub(crate) fn map_unit_kinds(
             else {
                 return false;
             };
-            let poses = model.frames_at(0);
-            return (0..8).all(|octant| {
-                crate::voxels::animated_sprite(
-                    &model,
-                    voxel_facing(octant),
-                    &poses,
-                    pal,
-                    [170; 3],
-                    voxel_light,
-                )
-                .is_some()
-            });
+            return model.fits_unit_sprite();
         }
         // Theater-only unit files are not yet resolved by the live SHP path.
         if t.art.as_ref().is_some_and(|a| a.theater) {
@@ -317,7 +304,7 @@ struct LayerKey {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum SpriteFrame {
     Shp(usize),
-    Voxel { octant: u8, poses: Vec<usize> },
+    Voxel { heading: u8, poses: Vec<usize> },
 }
 
 type SpriteKey = (String, SpriteFrame, [u8; 3]);
@@ -402,7 +389,7 @@ impl SpriteBank {
             }
         }
         let infantry = load_infantry_sequences(&vfs, &rules, &art_ini, cancelled)?;
-        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, &unit_pal, map, cancelled)?;
+        let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, map, cancelled)?;
         check_render_cancel(cancelled)?;
         Ok(SpriteBank {
             vfs,
@@ -772,7 +759,7 @@ impl SpriteBank {
 
     /// Sprite for rules type `id` facing `facing` (sim convention: 0 is
     /// map north / cell -y, clockwise in 256ths), remapped to `remap`.
-    /// Facing is quantised to the 8 screen octants. `None` when the art
+    /// Only sprite sheets use screen octants. `None` when the art
     /// does not resolve (callers fall back to a marker).
     pub fn get(&mut self, id: &str, facing: u8, remap: [u8; 3]) -> Option<&Sprite> {
         self.get_animated(id, facing, remap, InfantryAnimation::default())
@@ -801,14 +788,13 @@ impl SpriteBank {
         animation: InfantryAnimation,
         tick: u64,
     ) -> Option<&Sprite> {
-        let octant = screen_octant(facing);
         let id = id.to_ascii_uppercase();
         let frame = if self
             .rules
             .techno(&id)
             .is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel))
         {
-            return self.voxel_sprite(id, octant, remap, tick);
+            return self.voxel_sprite(id, facing, remap, tick);
         } else if self
             .rules
             .techno(&id)
@@ -816,6 +802,7 @@ impl SpriteBank {
         {
             SpriteFrame::Shp(0)
         } else {
+            let octant = screen_octant(facing);
             SpriteFrame::Shp(self.infantry.get(&id).map_or_else(
                 || infantry_stand_frame(octant),
                 |s| s.frame(octant, animation),
@@ -827,7 +814,7 @@ impl SpriteBank {
     fn voxel_sprite(
         &mut self,
         id: String,
-        octant: u8,
+        heading: u8,
         remap: [u8; 3],
         tick: u64,
     ) -> Option<&Sprite> {
@@ -853,7 +840,7 @@ impl SpriteBank {
         let key = (
             id.clone(),
             SpriteFrame::Voxel {
-                octant,
+                heading,
                 poses: poses.clone(),
             },
             remap,
@@ -861,7 +848,7 @@ impl SpriteBank {
         if !self.cache.contains_key(&key) {
             let sprite = crate::voxels::animated_sprite(
                 model,
-                voxel_facing(octant),
+                crate::voxels::unit_rotation(heading),
                 &poses,
                 &self.unit_pal,
                 remap,
@@ -891,11 +878,11 @@ impl SpriteBank {
         let art = t.art.as_ref();
         let image = t.image.to_ascii_uppercase();
         let frame = match frame {
-            SpriteFrame::Voxel { octant, poses } => {
+            SpriteFrame::Voxel { heading, poses } => {
                 let model = self.voxels.get(id)?.as_ref()?;
                 return crate::voxels::animated_sprite(
                     model,
-                    voxel_facing(*octant),
+                    crate::voxels::unit_rotation(*heading),
                     poses,
                     &self.unit_pal,
                     remap,
@@ -986,20 +973,6 @@ pub fn screen_octant(facing: u8) -> u8 {
 /// (observed on E1/GGI; see docs/formats/shp.md).
 fn infantry_stand_frame(octant: u8) -> usize {
     usize::from((8 - octant) % 8)
-}
-
-/// `draw_voxel` facing for a screen octant: back-project the octant's
-/// screen direction to a cell-space angle and offset it to the
-/// renderer's model rotation (model +x faces `(facing + 32)` in 256ths).
-pub(crate) fn voxel_facing(octant: u8) -> u16 {
-    let a = f32::from(octant) * std::f32::consts::TAU / 8.0;
-    // Screen direction (sx, sy) = (sin a, -cos a); invert the iso map
-    // sx = (c - s) * 30, sy = (c + s) * 15.
-    let (sx, sy) = (a.sin(), -a.cos());
-    let (c, s) = (sx / 60.0 + sy / 30.0, sy / 30.0 - sx / 60.0);
-    let cell = s.atan2(c).rem_euclid(std::f32::consts::TAU);
-    let units = (cell * 256.0 / std::f32::consts::TAU).round() as i32;
-    ((units - 32).rem_euclid(256)) as u16
 }
 
 #[cfg(test)]
@@ -1481,6 +1454,29 @@ mod tests {
     }
 
     #[test]
+    fn retail_unit_headings_keep_adjacent_poses_distinct_in_the_cache() {
+        let Some(dir) = install_dir() else {
+            return;
+        };
+        let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+        let remap = bank.house_color("Americans");
+        for kind in ["MTNK", "HTNK", "CMIN", "SHAD"] {
+            let mut images = HashSet::new();
+            for heading in [255, 0, 1, 4, 16, 31, 32, 33, 63, 64, 65, 127, 128, 129] {
+                let unit = bank.get(kind, heading, remap).unwrap();
+                assert!(
+                    images.insert((unit.w, unit.h, unit.ax, unit.ay, unit.rgba.clone())),
+                    "{kind} repeated a pose at {heading}"
+                );
+            }
+            println!(
+                "{kind} drew {} distinct headings including 255, 0 and 1.",
+                images.len()
+            );
+        }
+    }
+
+    #[test]
     fn retail_voxel_cache_uses_resolved_poses_and_stays_bounded() {
         let Some(dir) = install_dir() else {
             return;
@@ -1729,16 +1725,5 @@ mod tests {
         assert_eq!(screen_octant(192), 7);
         // Diagonal (+x, -y) is screen right.
         assert_eq!(screen_octant(32), 2);
-    }
-
-    #[test]
-    fn voxel_facing_points_model_x_along_the_octant() {
-        // Model +x faces (facing + 32); screen right (octant 2) is the
-        // cell direction (+x, -y), i.e. sim facing 32 -> 32 - 32 + ... .
-        for octant in 0..8u8 {
-            let f = voxel_facing(octant);
-            let sim = (f + 32) % 256 + 64;
-            assert_eq!(screen_octant((sim % 256) as u8), octant, "octant {octant}");
-        }
     }
 }
