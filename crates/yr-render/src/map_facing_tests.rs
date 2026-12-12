@@ -174,6 +174,56 @@ fn addon_ini_registers_original_art_in_static_and_live_rendering() {
 }
 
 #[test]
+fn unit_headings_keep_voxel_detail_and_sheet_directions() {
+    let dir = fixture();
+    fs::write(dir.0.join("FACE.MAP"), map("")).unwrap();
+    let mut bank = sprites::SpriteBank::open(dir.0.to_str().unwrap(), "FACE.MAP").unwrap();
+    let files = AssetFs::open(&dir.0).unwrap();
+    let model = voxels::VoxelModel::load(&files, "VEH").unwrap();
+    let pal = Palette::parse(files.read("UNITTEM.PAL").unwrap()).unwrap();
+    let remap = [170; 3];
+    let proof = std::env::var_os("OPENYR_MAP_FACING_PROOF").map(PathBuf::from);
+    if let Some(out) = &proof {
+        fs::create_dir_all(out).unwrap();
+    }
+    let mut mismatches = Vec::new();
+    let mut sheets = std::collections::HashSet::new();
+    for heading in 0..=u8::MAX {
+        // Raw model rotation zero projects the long axis straight down.
+        // In map coordinates that is (+x, +y), or heading 96.
+        let rotation = (u16::from(heading) + 256 - 96) % 256;
+        let expected = voxels::sprite(&model, rotation, &pal, remap).unwrap();
+        let got = bank.get("VEH", heading, remap).unwrap();
+        if (got.w, got.h, got.ax, got.ay) != (expected.w, expected.h, expected.ax, expected.ay)
+            || got.rgba != expected.rgba
+        {
+            mismatches.push(heading);
+        }
+        if let Some(out) = &proof {
+            if heading % 4 == 0 {
+                fs::write(
+                    out.join(format!("heading-{heading:03}.png")),
+                    png::encode_rgba(got.w, got.h, &got.rgba),
+                )
+                .unwrap();
+            }
+        }
+        sheets.insert(bank.get("E1", heading, remap).unwrap().rgba.clone());
+    }
+    println!(
+        "{} of 256 unit headings match the projected model and anchor. SHP uses {} directions.",
+        256 - mismatches.len(),
+        sheets.len()
+    );
+    assert_eq!(sheets.len(), 8);
+    assert!(
+        mismatches.is_empty(),
+        "first mismatch at {:?}",
+        mismatches.first()
+    );
+}
+
+#[test]
 fn map_unit_facing_static_and_live_share_directional_shp_and_voxel_art() {
     let dir = fixture();
     let root = dir.0.to_str().unwrap();
@@ -191,7 +241,8 @@ fn map_unit_facing_static_and_live_share_directional_shp_and_voxel_art() {
     ] {
         let mut images = Vec::new();
         for raw in [
-            "0", "32", "64", "96", "128", "160", "192", "224", "255", "256", "65535", "bad", "",
+            "0", "32", "64", "96", "128", "160", "192", "224", "4", "17", "73", "255", "256",
+            "65535", "bad", "",
         ] {
             let text = map(&format!(
                 "[{section}]\n0=Neutral,{kind},256,20,20,{prefix}{raw}\n"
@@ -279,7 +330,7 @@ fn map_unit_facing_static_and_live_share_directional_shp_and_voxel_art() {
     if let Some(out) = proof {
         fs::write(out.join("cases.txt"), cases.join("\n")).unwrap();
     }
-    println!("39 authored static/live facing cases: asymmetric VXL vehicle, directional Ready SHP infantry and SHP aircraft agree on opaque body anchors and source shadows; overflow/missing/malformed policies are shared. Original-game direction calibration and baked unit lifetime remain open.");
+    println!("48 authored static/live facing cases: asymmetric VXL vehicle, directional Ready SHP infantry and SHP aircraft agree on opaque body anchors and source shadows; overflow/missing/malformed policies are shared. Original-game direction calibration and baked unit lifetime remain open.");
 }
 
 #[test]

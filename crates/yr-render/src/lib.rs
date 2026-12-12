@@ -262,7 +262,7 @@ pub fn render_parsed_map_with_cancel(
     let live_units = if include_map_objects {
         Default::default()
     } else {
-        sprites::map_unit_kinds(vfs, &rules, &infantry, &unit_pal, map, cancelled)?
+        sprites::map_unit_kinds(vfs, &rules, &infantry, map, cancelled)?
     };
     let overlay_types = type_list(&rules_ini, "OverlayTypes");
 
@@ -546,7 +546,7 @@ pub fn render_parsed_map_with_cancel(
                 let facing = if techno.is_some_and(|t| t.kind == yr_rules::TechnoKind::Building) {
                     obj.facing.unwrap_or(0)
                 } else {
-                    sprites::voxel_facing(sprites::screen_octant(obj.initial_facing()))
+                    voxels::unit_rotation(obj.initial_facing())
                 };
                 job.voxel = Some((image.to_ascii_uppercase(), facing));
                 job.remap = Some(house_color(&rules_ini, &obj.owner));

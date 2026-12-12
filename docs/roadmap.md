@@ -384,6 +384,10 @@ Johnny on 2026-10-31.
       standing frames per octant, voxel tanks, house-colour remap,
       half-alpha shadows; window + `--frames` dumps). Static HVA poses
       apply to map and live voxels (#73)
+- [x] Keep the full heading byte for voxel units in previews and live
+      matches (#881). All 256 headings match direct projection and the
+      ground anchor on an asymmetric fixture. SHP units retain eight screen
+      directions. Original turn timing remains open (`docs/formats/vxl.md`).
 - [x] Authored HVA frame playback for live voxel units (#78). Each body,
       turret and barrel advances within its own actual frame count on an
       absolute presentation clock. Black Hawk rotor poses match retail HVA
