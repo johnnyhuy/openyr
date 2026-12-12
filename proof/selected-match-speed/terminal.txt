@@ -1,0 +1,71 @@
+Script started on 2026-12-12 12:29:49+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+122f98e71f600a43ecfc29b5a7a436c3c54c43f3
+bdcd339ade666697fffedf60dc22659fd5134912
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261212-122438/crates/yr-render)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261212-122438/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261212-122438/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261212-122438/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.66s
++ OPENYR_SPEED_TOOLTIP_PROOF=/workspace/openyr-core-20261212-122438/.tmp/frames
++ cargo test -p yr-app --lib --bin openyr --locked selected_speed_ -- --nocapture
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261212-122438/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.50s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-app/003b614c9596b7ce/out/yr_app-003b614c9596b7ce)
+
+running 2 tests
+Slow captured 44100 stereo frames for 10 ticks after save restore.
+Normal captured 44100 stereo frames for 15 ticks after save restore.
+Slow displays 44.1s for 441 production ticks.
+Fast captured 44100 stereo frames for 30 ticks after save restore.
+test audio::tests::selected_speed_sets_capture_duration_from_saved_match ... ok
+Normal displays 29.4s for 441 production ticks.
+Fast displays 14.7s for 441 production ticks.
+test sidebar::tests::selected_speed_changes_the_shared_production_tooltip ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 191 filtered out; finished in 0.20s
+
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: match OpenYR: FIXTURE.MAP | $10000 | tick 906 | AI groups 0 | 0 selected | Lost
+Normal ran 900 ticks in 60 seconds, admitted 3 after a stall, and matched direct stepping through pause and the decisive result.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: match OpenYR: FIXTURE.MAP | $10000 | tick 1810 | AI groups 0 | 0 selected | Lost
+Fast ran 1800 ticks in 60 seconds, admitted 7 after a stall, and matched direct stepping through pause and the decisive result.
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: match OpenYR: FIXTURE.MAP | $10000 | tick 605 | AI groups 0 | 0 selected | Lost
+Slow ran 600 ticks in 60 seconds, admitted 2 after a stall, and matched direct stepping through pause and the decisive result.
+test menu_flow::loading::render_cancel_tests::selected_speed_keeps_the_window_clock_exact_and_bounds_long_stalls ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 358 filtered out; finished in 0.14s
+
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1029 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-12 12:33:35+00:00 [COMMAND_EXIT_CODE="0"]
