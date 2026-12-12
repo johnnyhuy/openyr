@@ -22,6 +22,7 @@ fn canvas(size: (u32, u32)) -> App {
             .take(1600 * 1200 * 4)
             .collect(),
         terrain_coverage: None,
+        lighting: None,
         summary: "Synthetic camera input canvas".into(),
         origin_x: 0,
         origin_y: 0,

@@ -109,6 +109,7 @@ fn scene(size: (u32, u32)) -> (App, u32, u32) {
         height: 1200,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: "Synthetic ownership canvas".into(),
         origin_x: -600,
         origin_y: -200,

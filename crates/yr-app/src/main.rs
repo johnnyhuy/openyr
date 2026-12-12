@@ -1441,6 +1441,12 @@ impl App {
             }
         }
         drop(bank);
+        let world_width = fw.saturating_sub(SIDEBAR_W) as usize;
+        if let Some(lighting) = map.lighting.as_deref().filter(|_| world_width > 0) {
+            for row in frame.chunks_exact_mut(fw as usize * 4) {
+                lighting.apply(&mut row[..world_width * 4]);
+            }
+        }
         for m in &markers {
             // Preserve the existing selected-or-damaged visibility policy.
             if m.selected || m.hp < 1.0 {
@@ -2899,6 +2905,7 @@ mod render_tests {
                 height: 4000 / scale,
                 rgba: Vec::new(),
                 terrain_coverage: None,
+                lighting: None,
                 summary: String::new(),
                 origin_x: -90,
                 origin_y: -200,
@@ -3074,6 +3081,7 @@ mod render_tests {
             height: 100,
             rgba: Vec::new(),
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -20,
             origin_y: -40,
@@ -3112,6 +3120,7 @@ mod render_tests {
             height: 10,
             rgba: Vec::new(),
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: -200,

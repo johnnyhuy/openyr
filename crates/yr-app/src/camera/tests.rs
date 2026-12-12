@@ -6,6 +6,7 @@ fn map(width: u32, height: u32) -> yr_render::RenderedMap {
         height,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 0,
         origin_y: 0,

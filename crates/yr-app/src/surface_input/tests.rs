@@ -167,6 +167,7 @@ fn menu_motion_keeps_the_first_match_pan_delta_local() {
         height: 4000,
         rgba: Vec::new(),
         terrain_coverage: None,
+        lighting: None,
         summary: String::new(),
         origin_x: 0,
         origin_y: 0,

@@ -14,6 +14,8 @@ mod buildings;
 pub mod depth;
 mod effects;
 pub use effects::DamageSmokeSpec;
+mod lighting;
+pub use lighting::MapLighting;
 pub mod png;
 mod projectiles;
 pub use projectiles::{LineTrail, ProjectileTrailer};
@@ -39,6 +41,8 @@ pub struct RenderedMap {
     pub rgba: Vec<u8>,
     /// Last opaque terrain tile at each sampled background pixel.
     pub terrain_coverage: Option<TerrainCoverage>,
+    /// Lighting deferred until live world sprites have been composited.
+    pub lighting: Option<Box<MapLighting>>,
     pub summary: String,
     /// Iso origin: map pixel `(0, 0)` is cell-space `(-origin_x, -origin_y)`
     /// before downscaling. Kept so the app can map sim cells <-> pixels.
@@ -803,7 +807,7 @@ pub fn render_parsed_map_with_cancel(
 
     // Optional nearest-neighbour downscale for eyeball-sized output.
     check_render_cancel(cancelled)?;
-    let rgba = if stride == 1 {
+    let mut rgba = if stride == 1 {
         rgba
     } else {
         let mut out = vec![0u8; raster_bounds::rgba_len(ow, oh)?];
@@ -816,12 +820,21 @@ pub fn render_parsed_map_with_cancel(
         }
         out
     };
+    let mut lighting = MapLighting::from_ini(&map.ini);
+    if let (true, Some(table)) = (include_map_objects, lighting.as_deref()) {
+        for row in rgba.chunks_exact_mut(ow * 4) {
+            check_render_cancel(cancelled)?;
+            table.apply(row);
+        }
+        lighting = None;
+    }
     check_render_cancel(cancelled)?;
     Ok(RenderedMap {
         width: ow as u32,
         height: oh as u32,
         rgba,
         terrain_coverage,
+        lighting,
         origin_x: x0,
         origin_y: y0,
         scale,
@@ -1093,6 +1106,7 @@ mod tests {
             height: 100,
             rgba: Vec::new(),
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: 50,
@@ -1120,6 +1134,7 @@ mod tests {
             height: 10,
             rgba: vec![0; 400],
             terrain_coverage: None,
+            lighting: None,
             summary: String::new(),
             origin_x: -90,
             origin_y: -200,

@@ -872,6 +872,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Preserve baked voxels over unexplored scenery (#729, #694).
       Authored checks cover opaque pixels, blended edges and untouched
       scenery at all three background render scales.
+- [x] Apply map-wide ambient and RGB lighting to static renders and the
+      live battlefield (#892). Authored fixtures compare terrain, building
+      pixels, the unchanged sidebar and save bytes. Elevation and retail
+      calibration remain open (`docs/formats/map.md`).
 - [x] Gate weapon reports on local battlefield sight (#724, #694).
       Authored cue and waveform checks cover scouting, lost sight, owned
       fire, untracked matches and a visible shooter removed on its firing tick.
