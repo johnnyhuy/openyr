@@ -1,0 +1,64 @@
+Script started on 2026-12-12 18:30:45+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+abf617f2d1ac9f7facf2d42e78a94f0972aafa55
+847988a7ff21508f69be0ffdf1929bf90f6a39bf
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261212-182420/tools/sim-bench)
+    Checking yr-sim v0.1.0 (/workspace/openyr-core-20261212-182420/crates/yr-sim)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261212-182420/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261212-182420/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.47s
++ OPENYR_MAP_LIGHTING_PROOF=/workspace/openyr-core-20261212-182420/.tmp/authored
++ cargo test -p yr-app --bin openyr --locked map_lighting_tints_static -- --nocapture
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261212-182420/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261212-182420/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 44.09s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 1 test
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar GAREFN has no usable CSF value for <no UIName>; using GAREFN
+OpenYR: sidebar GAWEAP has no usable CSF value for <no UIName>; using GAWEAP
+OpenYR: sidebar GAPILE has no usable CSF value for <no UIName>; using GAPILE
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: sidebar MTNK has no usable CSF value for <no UIName>; using MTNK
+OpenYR: sidebar CMIN has no usable CSF value for <no UIName>; using CMIN
+OpenYR: sidebar E1 has no usable CSF value for <no UIName>; using E1
+OpenYR: sidebar GAPOWR has no usable CSF value for <no UIName>; using GAPOWR
+OpenYR: sidebar GAREFN has no usable CSF value for <no UIName>; using GAREFN
+OpenYR: sidebar GAWEAP has no usable CSF value for <no UIName>; using GAWEAP
+OpenYR: sidebar GAPILE has no usable CSF value for <no UIName>; using GAPILE
+OpenYR: cursor art unavailable; keeping the system pointer
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+no building art for BADBODY (BTDBODY.SHP, BGDBODY.SHP, BADBODY.SHP)
+Matching static and live map lighting at scales 1, 2 and 4. Sidebar pixels and full save bytes match.
+test hover_feedback::tests::ownership::building_idle::map_lighting_tints_static_and_live_world_but_keeps_sidebar_and_saves ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 361 filtered out; finished in 0.60s
+
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1047 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-12 18:36:05+00:00 [COMMAND_EXIT_CODE="0"]
