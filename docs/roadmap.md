@@ -1547,6 +1547,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored checks retain the current Battle catalog and exact intro PCM
       after the source directory moves, including missing-movie recovery
       (`docs/formats/front-menu.md`).
+- [x] Prepare intro audio off the front menu window thread (#867, #96).
+      One worker handles preparation and keeps only the latest pending load.
+      Authored checks verify the replacement's PCM and discard results
+      superseded by a folder change or match (`docs/formats/front-menu.md`).
 - [x] Render a terrain preview when an optional map thumbnail is invalid
       (#628, #96). Skirmish setup and the Battle chooser keep valid maps
       selectable. Failed terrain previews still show a diagnostic

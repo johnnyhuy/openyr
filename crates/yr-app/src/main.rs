@@ -176,6 +176,7 @@ struct App {
     quit_requested: bool,
     startup_menu: bool,
     front_art: yr_app::frontend::Art,
+    front_audio_load: yr_app::audio::FrontAudioLoad,
     front_preview: Option<yr_app::frontend::Preview>,
     chooser_preview: Option<yr_app::frontend::Preview>,
     chooser_job: Option<front_flow::chooser::Job>,
@@ -1862,6 +1863,7 @@ impl ApplicationHandler for App {
                 self.view.dirty |= self.order_feedback.expire(Instant::now());
                 self.poll_front_presentation();
                 self.poll_menu_load();
+                self.poll_front_audio();
                 self.poll_match_music();
                 let stepped = self.advance_clock(Instant::now());
                 self.update_camera(Instant::now(), self.camera_size());
@@ -1972,6 +1974,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         quit_requested: false,
         startup_menu: false,
         front_art: Default::default(),
+        front_audio_load: Default::default(),
         front_preview: None,
         chooser_preview: None,
         chooser_job: None,

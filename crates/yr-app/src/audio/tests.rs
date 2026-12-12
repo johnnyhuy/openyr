@@ -4,9 +4,9 @@ use crate::session::StartOptions;
 use crate::snapshot;
 use std::path::PathBuf;
 
-struct CaptureDir(PathBuf, bool);
+pub(super) struct CaptureDir(pub(super) PathBuf, bool);
 impl CaptureDir {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let retained = std::env::var_os("OPENYR_EVA_PROOF").map(PathBuf::from);
         let parent = retained.clone().unwrap_or_else(std::env::temp_dir);
         std::fs::create_dir_all(&parent).unwrap();

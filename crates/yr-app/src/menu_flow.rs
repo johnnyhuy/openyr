@@ -783,6 +783,7 @@ impl App {
                 let restored = save_path.is_some();
                 let fresh_front_match = self.menu.front && !restored;
                 self.menu.front = false;
+                self.front_audio_load.cancel();
                 self.movie = None;
                 self.front_preview = None;
                 self.front_art = Default::default();

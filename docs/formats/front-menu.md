@@ -310,7 +310,11 @@ was unavailable.
 
 Front artwork, the Battle catalog, and menu music use the same mounted asset
 catalog (#852). A readable catalog can still supply the intro when the movie
-is missing. Playback starts with the current mute and volume settings.
+is missing. A worker builds the sound bank and decodes the intro after the
+front menu mounts the assets (#867). The window starts playback with the
+current mute and volume settings when it receives the result. A directory
+change discards the old result and retains only the latest pending request.
+An accepted match clears that request and discards any old menu audio.
 
 The music router selects THEMEMD.INI's INTRO sound, even though Normal=no
 excludes it from the match playlist. The existing CoreAudio worker owns its

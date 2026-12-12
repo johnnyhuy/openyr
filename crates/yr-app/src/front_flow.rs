@@ -58,6 +58,7 @@ impl App {
     }
     fn reload_front_presentation(&mut self) -> Result<(), String> {
         self.audio = None;
+        self.front_audio_load.cancel();
         self.movie = None;
         self.front_preview = None;
         self.loading_preview = None;
@@ -71,18 +72,20 @@ impl App {
             .map_err(|error| error.to_string())?;
         let movie = self.load_front_art(&assets);
         if self.window.is_some() {
-            match yr_app::audio::AudioScene::front_live_with_assets(
-                assets,
-                self.menu.settings.volume,
-                self.menu.muted,
-            ) {
+            self.front_audio_load.queue(assets);
+        }
+        movie
+    }
+
+    pub(super) fn poll_front_audio(&mut self) {
+        if let Some(prepared) = self.front_audio_load.poll().filter(|_| self.menu.front) {
+            match prepared.start(self.menu.settings.volume, self.menu.muted) {
                 Ok(audio) => self.audio = Some(audio),
                 Err(error) => {
                     eprintln!("OpenYR: menu audio unavailable ({error}); continuing silently");
                 }
             }
         }
-        movie
     }
 
     fn load_front_art(&mut self, assets: &yr_assets::AssetFs) -> Result<(), String> {
