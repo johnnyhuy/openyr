@@ -291,6 +291,11 @@ apply.
 Unit tests cover truncated chunks, lying chunk sizes, a corrupted iso
 trailer, and a short overlay pack.
 
+`[Map] Size` and `LocalSize` read four signed 32-bit values directly (#896).
+An extra field rejects the rectangle without collecting the rest of the
+list. Invalid `Size` reports an error. Missing or invalid `LocalSize` uses
+`Size`.
+
 The menu workers pass their cancellation signal to the map parser (#777, #779).
 It checks before decoding each IsoMapPack5, OverlayPack and OverlayDataPack
 chunk, after every 64 INI lines, and after every 4096 bytes of pack base64.

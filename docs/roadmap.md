@@ -1615,6 +1615,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       reads check length before buffering and cap the stream if it grows.
       Authored Skirmish checks reject both sources and accept exact
       replacement preview pixels (`docs/formats/map.md`).
+- [x] Bound field parsing for map rectangles (#896, #96).
+      `Size` and `LocalSize` read four signed values without allocating a list.
+      Authored checks preserve the required size diagnostic and optional
+      local size fallback (`docs/formats/map.md`).
 - [x] Improve native start-flow loading within #96: prepare the sprite bank
       on the worker, show map/save names and actual loading stages, and queue
       an immediate retry behind cancelled work. Cancel removes queued retries;
