@@ -255,6 +255,15 @@ fn armor_idx(rules_techno: &yr_rules::TechnoType) -> u8 {
         .unwrap_or(0) as u8
 }
 
+fn vehicle_turn_rate(rules: &Rules, id: &str) -> u8 {
+    rules
+        .techno(id)
+        .filter(|ty| ty.kind == TechnoKind::Vehicle)
+        .and_then(|ty| ty.rot)
+        .and_then(|rate| u8::try_from(rate).ok())
+        .unwrap_or(0)
+}
+
 fn techno_loco(kind: TechnoKind) -> Loco {
     match kind {
         TechnoKind::Infantry => Loco::Foot,
@@ -1298,6 +1307,14 @@ fn setup_profile(
             install_computers(&mut sim, &controllers)?;
         }
     }
+    // Resolve the complete kind table once, including deploys and AI production.
+    if !legacy_kernels {
+        let rates = kinds
+            .iter()
+            .map(|id| vehicle_turn_rate(rules, id))
+            .collect();
+        sim.set_vehicle_turn_rates(Some(rates));
+    }
     let sight: Vec<_> = kinds
         .iter()
         .map(|id| rules.techno(id).and_then(|ty| ty.sight))
@@ -2158,6 +2175,20 @@ impl Session {
 #[cfg(test)]
 mod starting_force_tests {
     use super::*;
+
+    #[test]
+    fn vehicle_turn_rates_use_merged_rules_and_ignore_invalid_values() {
+        let mut ini = IniFile::parse(
+            "[VehicleTypes]\n0=CAR\n1=BUGGY\n2=TRUCK\n3=VAN\n[InfantryTypes]\n0=FOOT\n\
+             [CAR]\nROT=5\n[BUGGY]\nROT=-1\n[TRUCK]\nROT=256\n[VAN]\nSpeed=6\n[FOOT]\nROT=8",
+        );
+        ini.merge_from(&IniFile::parse("[CAR]\nROT=9\n"));
+        let rules = Rules::load(&ini, &IniFile::parse(""));
+        assert_eq!(vehicle_turn_rate(&rules, "CAR"), 9);
+        for id in ["BUGGY", "TRUCK", "VAN", "FOOT", "UNKNOWN"] {
+            assert_eq!(vehicle_turn_rate(&rules, id), 0, "{id}");
+        }
+    }
 
     #[test]
     fn pack_catalogue_keeps_effective_eligible_vehicles_after_builtin_slots() {

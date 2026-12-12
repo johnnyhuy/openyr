@@ -1,0 +1,212 @@
+use super::*;
+use crate::{terrain::Ground, Command};
+
+fn centre(cell: i32) -> Fix {
+    Fix::from_int(cell) + Fix::from_raw(128)
+}
+
+fn drive(x: i32, y: i32) -> Command {
+    Command::Move {
+        id: 1,
+        x: centre(x),
+        y: centre(y),
+    }
+}
+
+fn spawn(loco: Loco, speed: i32) -> Command {
+    Command::Spawn {
+        kind: 1,
+        x: centre(3),
+        y: centre(5),
+        loco,
+        speed: Fix::from_raw(speed),
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }
+}
+
+fn setup(grid: bool, heading: u8, speed: i32) -> Sim {
+    let mut sim = Sim::new(42);
+    if grid {
+        sim.set_terrain(TerrainGrid::new(0, 0, 14, 12));
+    }
+    sim.set_vehicle_turn_rates(Some(vec![0, 5]));
+    sim.step(&[
+        spawn(Loco::Track, speed),
+        Command::SetMapUnitFacing {
+            id: 1,
+            facing: heading,
+        },
+    ]);
+    sim
+}
+
+fn pose(sim: &Sim) -> (u8, i32, i32) {
+    let u = &sim.units()[0];
+    (u.facing, (u.x - centre(3)).raw(), (u.y - centre(5)).raw())
+}
+
+#[test]
+fn reversal_takes_the_same_ticks_on_a_route_and_in_open_space() {
+    let mut route = setup(true, 128, 179);
+    let mut direct = setup(false, 128, 179);
+    let mut previous = route.clone();
+    previous.set_vehicle_turn_rates(None);
+    let mut resumed = None::<Sim>;
+    for tick in 0..=36 {
+        if tick > 0 {
+            let orders = [drive(3, 1)];
+            let commands = if tick == 1 { &orders[..] } else { &[] };
+            for sim in [&mut route, &mut direct, &mut previous] {
+                sim.step(commands);
+            }
+            if let Some(copy) = &mut resumed {
+                copy.step(commands);
+                assert_eq!(copy.state_hash(), route.state_hash());
+            }
+        }
+        if tick == 12 {
+            resumed = Some(Sim::from_save_bytes(&route.save_bytes().unwrap()).unwrap());
+        }
+        let (old, _, old_y) = pose(&previous);
+        let (heading, _, y) = pose(&route);
+        println!("TURN {tick} {old} {old_y} {heading} {y}");
+        assert_eq!(pose(&direct), pose(&route));
+        if tick < 26 {
+            assert_eq!(pose(&route), (128 + tick as u8 * 5, 0, 0));
+        } else {
+            assert_eq!(pose(&route), (0, 0, -((tick - 25) * 179).min(1024)));
+        }
+        if tick == 1 {
+            assert_eq!(pose(&previous), (0, 0, -179));
+        }
+    }
+    assert!(route.units()[0].target.is_none());
+    assert_eq!(
+        resumed.unwrap().save_bytes().unwrap(),
+        route.save_bytes().unwrap()
+    );
+}
+
+#[test]
+fn turns_cross_zero_in_both_directions_and_stop_at_the_target() {
+    for (start, dest, next) in [(254, drive(9, 5), 3), (2, drive(1, 5), 253)] {
+        let mut sim = setup(true, start, 48);
+        sim.step(&[dest]);
+        assert_eq!(pose(&sim), (next, 0, 0));
+        sim.step(&[drive(3, 1)]);
+        assert_eq!(pose(&sim), (0, 0, -48));
+    }
+}
+
+#[test]
+fn redirect_replaces_old_waypoints_and_stop_holds_the_partial_turn() {
+    let mut sim = setup(true, 128, 179);
+    sim.step(&[drive(9, 5)]);
+    assert_eq!(pose(&sim), (123, 0, 0));
+    sim.step(&[drive(1, 5)]);
+    assert_eq!(pose(&sim), (128, 0, 0));
+    assert_eq!(sim.units()[0].path.front(), Some(&(2, 5)));
+    sim.step(&[Command::Stop { id: 1 }]);
+    sim.step(&[]);
+    assert_eq!(pose(&sim), (128, 0, 0));
+    assert!(sim.units()[0].path.is_empty());
+    sim.step(&[drive(3, 9)]);
+    sim.step(&[drive(3, 9)]);
+    assert_eq!(pose(&sim), (128, 0, 358));
+}
+
+#[test]
+fn final_offsets_respect_one_budget_even_in_the_current_cell() {
+    for offset in [0, 100, 156, 356, 640] {
+        let mut sim = setup(true, 64, 97);
+        let target = centre(3) + Fix::from_raw(offset);
+        sim.step(&[Command::Move {
+            id: 1,
+            x: target,
+            y: centre(5),
+        }]);
+        for tick in 1..=8 {
+            let travelled = (tick * 97).min(offset);
+            assert_eq!(pose(&sim), (64, travelled, 0));
+            assert_eq!(sim.units()[0].target.is_none(), travelled == offset);
+            sim.step(&[]);
+        }
+    }
+}
+
+#[test]
+fn straight_routes_preserve_speed_and_check_each_cell() {
+    for speed in [153, 179, 512] {
+        let mut sim = setup(true, 64, speed);
+        sim.step(&[drive(12, 5)]);
+        for tick in 1..=4 {
+            assert_eq!(pose(&sim), (64, tick * speed, 0));
+            sim.step(&[]);
+        }
+    }
+    let mut sim = setup(true, 64, 512);
+    sim.terrain.as_mut().unwrap().cell_mut(4, 5).unwrap().ground = Ground::Rough;
+    sim.step(&[drive(5, 5)]);
+    assert_eq!(pose(&sim), (64, 256 + 153, 0));
+
+    let mut sim = setup(true, 64, 768);
+    sim.step(&[spawn(Loco::Track, 0)]);
+    sim.units[1].x = centre(5);
+    sim.step(&[drive(8, 5)]);
+    assert_eq!(pose(&sim), (64, 256, 0));
+    assert_eq!(sim.units()[0].blocked, 1);
+    sim.step(&[drive(8, 5)]);
+    assert_eq!(sim.units()[0].blocked, 2);
+    sim.step(&[drive(1, 5)]);
+    assert_eq!(sim.units()[0].blocked, 0);
+}
+
+#[test]
+fn a_bend_cannot_spend_a_second_turn_in_the_same_tick() {
+    let mut sim = setup(true, 61, 512);
+    sim.units[0].path = [(4, 5), (4, 4)].into();
+    sim.units[0].target = Some((centre(4), centre(4)));
+    sim.step(&[]);
+    assert_eq!(pose(&sim), (64, 256, 0));
+    sim.step(&[]);
+    assert_eq!(pose(&sim), (59, 256, 0));
+}
+
+#[test]
+fn instant_kinds_and_other_locomotors_keep_their_heading_behaviour() {
+    for (loco, rates) in [
+        (Loco::Foot, vec![0, 5]),
+        (Loco::Fly, vec![0, 5]),
+        (Loco::Track, vec![0, 0]),
+        (Loco::Track, vec![]),
+    ] {
+        let mut sim = Sim::new(42);
+        sim.set_vehicle_turn_rates(Some(rates));
+        sim.step(&[spawn(loco, 48), drive(8, 5)]);
+        assert_eq!(pose(&sim), (64, 48, 0));
+    }
+}
+
+#[test]
+fn rates_affect_hashes_and_malformed_tables_are_rejected() {
+    let mut sim = setup(true, 64, 179);
+    let original = sim.state_hash();
+    let bytes = sim.save_bytes().unwrap();
+    sim.set_vehicle_turn_rates(Some(vec![0, 6]));
+    assert_ne!(sim.state_hash(), original);
+    sim.set_vehicle_turn_rates(None);
+    assert_ne!(sim.state_hash(), original);
+    let mut json: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+    json["vehicle_turn_rates"] = serde_json::json!(vec![1; usize::from(u16::MAX) + 2]);
+    let mut hostile = bytes[..12].to_vec();
+    hostile.extend(serde_json::to_vec(&json).unwrap());
+    assert!(Sim::from_save_bytes(&hostile)
+        .unwrap_err()
+        .to_string()
+        .contains("invalid vehicle turn rates"));
+    let mut legacy = Sim::new_with_legacy_kernels(42);
+    legacy.set_vehicle_turn_rates(Some(vec![5]));
+    assert!(legacy.save_bytes().is_err());
+}

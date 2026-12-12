@@ -767,6 +767,11 @@ Johnny on 2026-10-31.
       pre-Random2 match. Authored checks compare the complete starting save,
       cancelled restart and fresh Random2 setup (`docs/formats/save.md`).
 - [x] Unit movement on the grid (A*, occupancy)
+- [x] Turn moving vehicles using each type's configured rate (#885).
+      The rate scale and turn-before-travel timing are provisional.
+      Resume and restart preserve the movement rules of earlier matches.
+- [x] Replan changed destinations (#886), finish sub-cell moves within
+      budget (#887) and carry spare distance along straight routes (#888).
 - [x] Reject absent map tiles inside the terrain bounding rectangle (#105).
       Missing coordinates block movement, placement, setup searches and world
       orders; sparse support survives version-3 saves and changes setup keys.

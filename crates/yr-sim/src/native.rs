@@ -246,6 +246,12 @@ pub(crate) fn legacy_facing(dx: Fix, dy: Fix) -> u8 {
     }
 }
 
+/// Round up so a completed segment never costs less than its length.
+pub(crate) fn ceil_distance(squared: u64) -> u64 {
+    let floor = squared.isqrt();
+    floor + u64::from(floor * floor < squared)
+}
+
 /// Move at most `speed` leptons toward `(tx, ty)`.
 ///
 /// Arrival snaps to the target, so a cardinal run still lands on exact
@@ -261,13 +267,7 @@ pub(crate) fn approach(x: Fix, y: Fix, tx: Fix, ty: Fix, speed: Fix) -> (Fix, Fi
     if dist2 <= step * step {
         return (tx, ty);
     }
-    let floor = (dist2 as u64).isqrt();
-    let dist = if floor * floor < dist2 as u64 {
-        floor + 1
-    } else {
-        floor
-    }
-    .max(1) as i64;
+    let dist = ceil_distance(dist2 as u64) as i64;
     let mut sx = dx * step / dist;
     let mut sy = dy * step / dist;
     if step > 0 && sx == 0 && sy == 0 {

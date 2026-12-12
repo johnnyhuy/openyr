@@ -250,7 +250,7 @@ fn menu_worker_prepares_match_audio_with_cancel_and_retry() {
             map: map_name.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: true,
             options,
             config: Default::default(),
@@ -364,7 +364,11 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         }
     };
 
-    for legacy in [true, false] {
+    for (label, legacy, instant) in [
+        ("SplitMix", true, false),
+        ("Random2 without turn rates", false, true),
+        ("Random2", false, false),
+    ] {
         let mut initial = yr_app::session::load_with_map_and_kernels(
             directory,
             map,
@@ -376,6 +380,9 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         )
         .unwrap()
         .session;
+        if instant {
+            initial.sim.set_vehicle_turn_rates(None);
+        }
         let start_bytes = yr_app::snapshot::encode(&initial).unwrap();
         initial.sim.next_random();
         initial.sim.step(&[]);
@@ -418,8 +425,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         assert_eq!(restarted.sim.uses_legacy_kernels(), legacy);
         assert_eq!(yr_app::snapshot::encode(restarted).unwrap(), start_bytes);
         assert_eq!(std::fs::read(&checkpoint).unwrap(), saved_bytes);
-        println!("{} restart rebuilt the exact starting save. Cancellation kept the active match and saved file.",
-            if legacy { "SplitMix" } else { "Random2" });
+        println!("{label} restart rebuilt the exact starting save. Cancellation kept the active match and saved file.");
     }
 
     let mut app = new_app(directory.into(), map.into(), 1);
@@ -476,7 +482,7 @@ fn menu_worker_cancels_between_map_pack_chunks_and_retries() {
             map: map.into(),
             scale: 2,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -556,7 +562,7 @@ fn menu_worker_cancels_external_map_reads_before_finishing_the_file() {
             map: path.to_str().unwrap().into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options: yr_app::session::StartOptions {
                 units: Some(0),
@@ -646,7 +652,7 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
         map: map.into(),
         scale: 1,
         seed: 42,
-        legacy_kernels: false,
+        rules: MatchRules::Current,
         prepare_audio: false,
         options,
         config: Default::default(),
@@ -1086,7 +1092,7 @@ fn menu_worker_cancels_simulation_terrain_before_rendering() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -1156,7 +1162,7 @@ fn menu_worker_cancels_artwork_during_sprite_bank_preparation() {
         map: "FIXTURE.MAP".into(),
         scale: 1,
         seed: 42,
-        legacy_kernels: false,
+        rules: MatchRules::Current,
         prepare_audio: false,
         options: yr_app::session::StartOptions {
             units: Some(0),
@@ -1248,7 +1254,7 @@ fn fresh_match_reuses_the_session_map_after_its_external_file_disappears() {
         map: path.to_str().unwrap().into(),
         scale: 2,
         seed: 42,
-        legacy_kernels: false,
+        rules: MatchRules::Current,
         prepare_audio: false,
         options: yr_app::session::StartOptions {
             units: Some(0),
@@ -1356,7 +1362,7 @@ fn battle_preview_and_terrain_reuse_the_session_map() {
             map: if saved { "unused.map" } else { map_name }.into(),
             scale: 2,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -1428,7 +1434,7 @@ fn menu_worker_cancels_generated_preview_and_match_rasters_during_rendering() {
             map: "FIXTURE.MAP".into(),
             scale: 2,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options: yr_app::session::StartOptions {
                 units: Some(0),
@@ -1636,7 +1642,7 @@ fn menu_worker_cancels_map_text_decoding_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -1884,7 +1890,7 @@ fn menu_loads_cancel_theater_archive_mounts_and_retry() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -2002,7 +2008,7 @@ fn menu_worker_cancels_placed_map_record_parsing_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -2087,7 +2093,7 @@ fn menu_worker_cancels_an_addon_patch_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -2172,7 +2178,7 @@ fn menu_worker_cancels_a_loose_asset_scan_and_retries() {
             map: (if saved { "missing-fallback.map" } else { map }).into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -2280,7 +2286,7 @@ fn menu_worker_cancels_tileset_index_expansion_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -2394,7 +2400,7 @@ fn menu_worker_cancels_ini_override_merges_and_retries() {
             map: name.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: config.clone(),
@@ -2473,7 +2479,7 @@ fn menu_worker_cancels_typed_rules_conversion_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),
@@ -2585,7 +2591,7 @@ fn menu_worker_cancels_rules_art_and_tileset_parsing_and_retries() {
             map: map.into(),
             scale: 1,
             seed: 42,
-            legacy_kernels: false,
+            rules: MatchRules::Current,
             prepare_audio: false,
             options,
             config: Default::default(),

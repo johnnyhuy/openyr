@@ -19,6 +19,7 @@ mod fix;
 mod hash;
 #[cfg(test)]
 mod impact_tests;
+mod movement;
 mod native;
 pub mod path;
 pub mod production;
@@ -369,7 +370,7 @@ pub struct Unit {
     /// Leptons per tick at 100% terrain speed.
     pub speed: Fix,
     pub loco: terrain::Loco,
-    /// 0 is cell -y, clockwise in 256ths. The renderer quantises this.
+    /// Zero is cell -y, clockwise in 256ths.
     pub facing: u8,
     /// Remaining waypoints (map cells) from the last A* plan.
     pub path: std::collections::VecDeque<(u16, u16)>,
@@ -467,6 +468,9 @@ pub struct Sim {
     repairs: std::collections::BTreeMap<u32, service::RepairJob>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exploration: Option<exploration::Exploration>,
+    /// Saves without this table keep the earlier waypoint and turning rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vehicle_turn_rates: Option<Vec<u8>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -520,6 +524,7 @@ impl Sim {
             low_power_speeds: (Fix::from_raw(128), Fix::ONE),
             repairs: Default::default(),
             exploration: None,
+            vehicle_turn_rates: None,
         }
     }
 
@@ -718,6 +723,10 @@ impl Sim {
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.attack = None;
                         u.guard = None;
+                        if self.vehicle_turn_rates.is_some() && u.target != Some((x, y)) {
+                            u.path.clear();
+                            u.blocked = 0;
+                        }
                         u.target = Some((x, y));
                     }
                 }
@@ -822,10 +831,10 @@ impl Sim {
             match &terrain {
                 Some(grid) => self.move_on_grid(i, grid, tx, ty),
                 None => {
+                    let rate = self.turn_rate(i);
                     let u = &mut self.units[i];
-                    let (dx, dy) = (tx - u.x, ty - u.y);
-                    if !legacy && (dx != Fix::ZERO || dy != Fix::ZERO) {
-                        u.facing = native::facing(dx.raw(), dy.raw());
+                    if !legacy && !u.align_for_move(tx, ty, rate) {
+                        continue;
                     }
                     let approach = if legacy {
                         native::legacy_approach
@@ -2052,6 +2061,12 @@ impl Sim {
             goal = sub;
             (tx, ty) = (centre(sub.0), centre(sub.1));
         }
+        let current = self.vehicle_turn_rates.is_some();
+        let u = &mut self.units[i];
+        if current && u.path.back().is_some_and(|&cell| cell != goal) {
+            u.path.clear();
+            u.blocked = 0;
+        }
         if self.units[i].path.is_empty() && start != goal {
             match path::find_path(grid, loco, start, goal) {
                 Some(p) => self.units[i].path = p.into(),
@@ -2061,48 +2076,16 @@ impl Sim {
                 }
             }
         }
+        if current {
+            self.follow_route(i, grid, goal, (tx, ty));
+            return;
+        }
         let Some(&(wx, wy)) = self.units[i].path.front() else {
             self.units[i].target = None;
             return;
         };
-        // Ground units may not enter a cell another ground unit holds.
-        if loco != terrain::Loco::Fly {
-            let holder = |sim: &Sim, cx: u16, cy: u16| {
-                sim.units.iter().enumerate().any(|(j, o)| {
-                    j != i
-                        && o.loco != terrain::Loco::Fly
-                        && o.x.to_int_floor() as u16 == cx
-                        && o.y.to_int_floor() as u16 == cy
-                })
-            };
-            if holder(self, wx, wy) {
-                let u = &mut self.units[i];
-                if u.path.len() == 1 {
-                    // The goal cell itself is held: arrived as near as possible.
-                    u.path.clear();
-                    u.target = None;
-                    u.blocked = 0;
-                    return;
-                }
-                u.blocked += 1;
-                if u.blocked >= BLOCKED_REPLAN_TICKS {
-                    u.blocked = 0;
-                    let avoid: Vec<(u16, u16)> = self
-                        .units
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, o)| *j != i && o.loco != terrain::Loco::Fly)
-                        .map(|(_, o)| (o.x.to_int_floor() as u16, o.y.to_int_floor() as u16))
-                        .collect();
-                    // No detour: keep the old path and wait for the cell.
-                    if let Some(p) = path::find_path_avoiding(grid, loco, start, goal, &avoid) {
-                        if !p.is_empty() {
-                            self.units[i].path = p.into();
-                        }
-                    }
-                }
-                return;
-            }
+        if self.waypoint_blocked(i, grid, start, (wx, wy), goal) {
+            return;
         }
         let (px, py) = (centre(wx), centre(wy));
         let factor = grid
@@ -2144,6 +2127,57 @@ impl Sim {
                 }
             }
         }
+    }
+
+    fn waypoint_blocked(
+        &mut self,
+        i: usize,
+        grid: &TerrainGrid,
+        start: (u16, u16),
+        (wx, wy): (u16, u16),
+        goal: (u16, u16),
+    ) -> bool {
+        let loco = self.units[i].loco;
+        // Ground units may not enter a cell another ground unit holds.
+        if loco != terrain::Loco::Fly {
+            let holder = |sim: &Sim, cx: u16, cy: u16| {
+                sim.units.iter().enumerate().any(|(j, o)| {
+                    j != i
+                        && o.loco != terrain::Loco::Fly
+                        && o.x.to_int_floor() as u16 == cx
+                        && o.y.to_int_floor() as u16 == cy
+                })
+            };
+            if holder(self, wx, wy) {
+                let u = &mut self.units[i];
+                if u.path.len() == 1 {
+                    // The goal cell itself is held: arrived as near as possible.
+                    u.path.clear();
+                    u.target = None;
+                    u.blocked = 0;
+                    return true;
+                }
+                u.blocked = u.blocked.saturating_add(1);
+                if u.blocked >= BLOCKED_REPLAN_TICKS {
+                    u.blocked = 0;
+                    let avoid: Vec<(u16, u16)> = self
+                        .units
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, o)| *j != i && o.loco != terrain::Loco::Fly)
+                        .map(|(_, o)| (o.x.to_int_floor() as u16, o.y.to_int_floor() as u16))
+                        .collect();
+                    // No detour: keep the old path and wait for the cell.
+                    if let Some(p) = path::find_path_avoiding(grid, loco, start, goal, &avoid) {
+                        if !p.is_empty() {
+                            self.units[i].path = p.into();
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        false
     }
 
     /// Draw from the active match's scenario random stream.

@@ -255,6 +255,13 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     if let Some(exploration) = &sim.exploration {
         exploration.hash(&mut h);
     }
+    if let Some(rates) = sim.vehicle_turn_rates() {
+        h.write_u64(0x5455_524e);
+        h.write_u64(rates.len() as u64);
+        for &rate in rates {
+            h.write_u64(u64::from(rate));
+        }
+    }
     h.finish()
 }
 

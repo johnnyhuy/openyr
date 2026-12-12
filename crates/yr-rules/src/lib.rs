@@ -100,6 +100,7 @@ pub struct TechnoType {
     pub tech_level: Option<i64>,
     pub sight: Option<i64>,
     pub speed: Option<i64>,
+    pub rot: Option<i64>,
     pub owner: Vec<String>,
     pub prerequisite: Vec<String>,
     /// Countries that alone may build it (`RequiredHouses=`, e.g. the
@@ -817,6 +818,7 @@ fn load_techno(
         tech_level: int(sec, "TechLevel"),
         sight: int(sec, "Sight"),
         speed: int(sec, "Speed"),
+        rot: int(sec, "ROT"),
         owner: list(sec, "Owner"),
         prerequisite: list(sec, "Prerequisite"),
         required_houses: list(sec, "RequiredHouses"),

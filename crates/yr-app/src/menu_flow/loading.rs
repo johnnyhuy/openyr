@@ -10,13 +10,20 @@ pub(crate) enum LoadKind {
     Match(Option<PathBuf>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MatchRules {
+    Current,
+    InstantTurns,
+    SplitMix,
+}
+
 pub(super) struct LoadRequest {
     kind: LoadKind,
     directory: String,
     map: String,
     scale: u32,
     seed: u64,
-    legacy_kernels: bool,
+    rules: MatchRules,
     prepare_audio: bool,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
@@ -104,19 +111,25 @@ impl App {
             && self.menu.front
             && self.menu.page == Page::Skirmish
             && self.front_preview.is_some();
-        let legacy_kernels = matches!(kind, LoadKind::Match(None))
-            && !self.menu.front
-            && self
-                .session
-                .as_ref()
-                .is_some_and(|session| session.sim.uses_legacy_kernels());
+        let rules = match self.session.as_ref() {
+            Some(session) if matches!(kind, LoadKind::Match(None)) && !self.menu.front => {
+                if session.sim.uses_legacy_kernels() {
+                    MatchRules::SplitMix
+                } else if session.sim.vehicle_turn_rates().is_none() {
+                    MatchRules::InstantTurns
+                } else {
+                    MatchRules::Current
+                }
+            }
+            _ => MatchRules::Current,
+        };
         let request = LoadRequest {
             kind,
             directory: self.gamedir.clone(),
             map: self.map_name.clone(),
             scale: self.scale,
             seed: self.session.as_ref().map_or(42, Session::seed),
-            legacy_kernels,
+            rules,
             prepare_audio: self.window.is_some(),
             options,
             config: if self.menu.front {
@@ -223,7 +236,7 @@ impl LoadRequest {
             }
             LoadKind::Match(path) => {
                 report(LoadStage::Session, &self.status.map_name, &self.config)?;
-                let (loaded, map_name) = match &path {
+                let (mut loaded, map_name) = match &path {
                     Some(path) => yr_app::snapshot::load_from_menu_with_map_and_cancel(
                         &self.directory,
                         &self.map,
@@ -238,12 +251,15 @@ impl LoadRequest {
                             self.seed,
                             self.options,
                             self.config.clone(),
-                            self.legacy_kernels,
+                            self.rules == MatchRules::SplitMix,
                             cancelled,
                         )?,
                         self.map,
                     ),
                 };
+                if self.rules == MatchRules::InstantTurns {
+                    loaded.session.sim.set_vehicle_turn_rates(None);
+                }
                 let yr_app::session::LoadedSession {
                     session,
                     mut assets,
