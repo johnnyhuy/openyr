@@ -133,6 +133,9 @@ Johnny on 2026-10-31.
       open. The case with parser errors and the ordinary output, input-error,
       extraction and non-BrokenPipe checks all stay in the workspace suite.
 - [x] PCX reader (8-bit paletted + 24-bit planar; all 271 retail files)
+- [x] Bound PCX canvas and padded raster allocations (#871, #96). Authored
+      checks cover complete images at and above the pixel limit, padded
+      scanlines and loading-art fallback (`docs/formats/pcx.md`).
 - [x] Reject PCX RLE runs exceeding the declared complete image (#367),
       retaining padding and cross-row/plane runs. Authored boundary and native
       loading-flag rejection/recovery checks preserve valid neighbor pixels;
