@@ -240,23 +240,12 @@ const PLAYER: u8 = yr_sim::OWNER_PLAYER;
 const ENEMY: u8 = yr_sim::OWNER_ENEMY;
 const NEUTRAL: u8 = yr_sim::OWNER_NEUTRAL;
 
-/// Start waypoints from `[Waypoints]`: keys 0..=7 sorted, value is
-/// `y * 1000 + x` (the same packing as `[Terrain]` keys).
+/// Effective starts for `[Waypoints]` keys 0 through 7, in index order.
 pub fn start_waypoints(map: &MapFile) -> Vec<(u16, u16)> {
-    let Some(sec) = map.ini.section("Waypoints") else {
-        return Vec::new();
-    };
-    let mut waypoints: Vec<_> = sec
-        .entries
-        .iter()
-        .filter_map(|(key, value)| {
-            let number = key.trim().parse::<u8>().ok()?;
-            let cell = yr_formats::map::parse_packed_cell(value)?;
-            (number < 8).then_some((number, cell))
-        })
-        .collect();
-    waypoints.sort_by_key(|(number, _)| *number);
-    waypoints.into_iter().map(|(_, cell)| cell).collect()
+    crate::frontend::start_points(&map.ini)
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 fn armor_idx(rules_techno: &yr_rules::TechnoType) -> u8 {
@@ -938,7 +927,7 @@ fn match_starts(
     if config.second_computer.is_some() {
         return free_for_all_starts(config, authored, grid);
     }
-    let waypoints = start_waypoints(map);
+    let mut waypoints = authored.into_iter().flatten();
     let chosen =
         |owner: usize, fallback: Option<(u16, u16)>| -> Result<Option<(u16, u16)>, String> {
             match config.players[owner].start {
@@ -951,20 +940,13 @@ fn match_starts(
     let enemy_explicit = config.players[1]
         .start
         .and_then(|i| authored[usize::from(i)]);
-    let player_default = if enemy_explicit.is_some() {
-        waypoints
-            .iter()
-            .copied()
-            .find(|p| Some(*p) != enemy_explicit)
-    } else {
-        waypoints.first().copied()
-    };
+    let player_default = waypoints.clone().find(|&cell| Some(cell) != enemy_explicit);
     let player_at = chosen(0, player_default)?.unwrap_or((10, 10));
     let explicit = config.players.iter().any(|p| p.start.is_some());
     let enemy_default = if explicit {
-        waypoints.iter().copied().find(|p| *p != player_at)
+        waypoints.find(|&cell| cell != player_at)
     } else {
-        waypoints.get(1).copied()
+        waypoints.nth(1)
     };
     let enemy_at = chosen(1, enemy_default)?;
     if explicit && enemy_at == Some(player_at) {
