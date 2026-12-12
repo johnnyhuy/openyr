@@ -1,0 +1,73 @@
+Script started on 2026-12-12 00:28:23+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+d601a72f0fdf4077a860687e18736163dce3916c
+ee3823627979ae5e7bb4f72eec1bedef10219eb6
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261212-002505/crates/yr-render)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261212-002505/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261212-002505/tools/mix-dump)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261212-002505/tools/sim-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.63s
++ cargo test -p yr-app --bin openyr --locked automatic_starts_ -- --nocapture
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261212-002505/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.68s
+     Running unittests src/main.rs (/workspace/openyr-target/debug/build/yr-app/77a33af3fd343624/out/openyr-77a33af3fd343624)
+
+running 2 tests
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: loaded /tmp/openyr-menu-flow-144214-0/checked.oyrsave at tick 1, hash 90fbee9f63107be6, Ongoing
+OpenYR: loaded /tmp/openyr-menu-flow-144214-1/waypoints.oyrsave at tick 1, hash 90fbee9f63107be6, Ongoing
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: cursor art unavailable; keeping the system pointer
+Preview and Auto both used cells (10,10) and (12,12). The match round-tripped exact save bytes. The superseded setup reported a mismatch and its file was preserved.
+The preview and automatic starts ignored the wrapped waypoint. The corrected match round-tripped exact save bytes, and the old layout reported a setup mismatch.
+test menu_flow::loading::render_cancel_tests::automatic_starts_match_preview_for_redefined_waypoints ... ok
+test menu_flow::loading::render_cancel_tests::automatic_starts_ignore_wrapped_waypoints_and_round_trip ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 353 filtered out; finished in 0.14s
+
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1016 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-12 00:31:02+00:00 [COMMAND_EXIT_CODE="0"]
