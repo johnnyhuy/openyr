@@ -60,6 +60,11 @@ missing assets are excluded. Filenames must pass the same bounded bare-map
 reference validation used for saved matches. Packet scanning stops at 4096
 entries and titles at 128 characters.
 
+OpenYR checks the packet's 4 MiB source limit before converting it to text or
+parsing it (#869). An oversized packet leaves the catalog empty and shows a
+front menu diagnostic. The current map can still open in Skirmish. Replacing
+the packet and reloading the installed folder rebuilds the catalog.
+
 The chooser lists 18 rows at a 19-pixel pitch. List text begins at `(341,128)`;
 mode text begins at `(119,128)`. List backing subtracts one saturated RGB565
 quantum per channel. The original `(515,127,20,345)` scrollbar leaves the

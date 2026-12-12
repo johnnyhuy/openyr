@@ -3,6 +3,7 @@ use yr_formats::{CsfFile, IniFile};
 
 pub const VISIBLE: usize = 18;
 const THUMB_TRAVEL: i64 = 258;
+const MAX_PACKET_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapChoice {
@@ -11,16 +12,19 @@ pub struct MapChoice {
 }
 
 /// The packet's active order is the displayed order, not a title sort.
-pub fn catalog(fs: &AssetFs) -> Vec<MapChoice> {
+pub fn catalog(fs: &AssetFs) -> Result<Vec<MapChoice>, String> {
     let Some(bytes) = fs.read("MISSIONSMD.PKT") else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
+    if bytes.len() > MAX_PACKET_BYTES {
+        return Err("Battle catalog MISSIONSMD.PKT exceeds 4 MiB".into());
+    }
     let packet = IniFile::parse(&String::from_utf8_lossy(bytes));
     let strings = fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok());
-    from_packet(&packet, strings.as_ref())
+    Ok(from_packet(&packet, strings.as_ref())
         .into_iter()
         .filter(|entry| fs.read(&entry.asset).is_some())
-        .collect()
+        .collect())
 }
 
 fn from_packet(packet: &IniFile, strings: Option<&CsfFile>) -> Vec<MapChoice> {

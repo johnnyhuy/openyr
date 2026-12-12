@@ -74,7 +74,7 @@ fn retail_chooser_backdrop_matches_original_unobstructed_pixels() {
         front: true,
         ..State::default()
     };
-    state.maps.entries = crate::menu::maps::catalog(&fs);
+    state.maps.entries = crate::menu::maps::catalog(&fs).unwrap();
     state.maps.ready = Some(0);
     state.set(Page::ChooseMap);
     let mut frame = vec![0; 800 * 600 * 4];
@@ -995,7 +995,7 @@ fn retail_battle_catalog_previews_every_available_map() {
         return;
     }
     let fs = yr_assets::AssetFs::open(&directory).unwrap();
-    let entries = crate::menu::maps::catalog(&fs);
+    let entries = crate::menu::maps::catalog(&fs).unwrap();
     assert_eq!(entries.len(), 91);
     for entry in entries {
         let preview = load_preview(directory.to_str().unwrap(), &entry.asset, 1)

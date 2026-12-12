@@ -1455,6 +1455,70 @@ fn unavailable_game_directory_discards_the_old_battle_catalog() {
 }
 
 #[test]
+fn oversized_battle_packet_keeps_skirmish_usable_and_reloads() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let install = &scratch.0;
+    let filename = "FIXTURE.MAP";
+    std::fs::write(install.join(filename), BATTLE_PREVIEW_MAP).unwrap();
+    let packet = install.join("MISSIONSMD.PKT");
+    std::fs::write(
+        &packet,
+        b"[MultiMaps]\n0=FIXTURE\n[FIXTURE]\nGameMode=standard\nDescription=Authored Battle\n;",
+    )
+    .unwrap();
+    let resize_packet = |bytes| {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&packet)
+            .unwrap();
+        file.set_len(bytes).unwrap();
+    };
+    resize_packet(4 * 1024 * 1024 + 1);
+    let mut app = new_app(install.to_str().unwrap().into(), filename.into(), 1);
+    app.enter_front();
+    assert!(
+        app.menu.maps.entries.is_empty(),
+        "the oversized packet populated the Battle list"
+    );
+    assert!(matches!(&app.menu.page, Page::Message { text, back }
+        if text.contains("MISSIONSMD.PKT exceeds 4 MiB") && **back == Page::Main));
+    proof(&app, "oversized-battle-packet-01-diagnostic");
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert!(app.front_preview.is_some());
+
+    resize_packet(4 * 1024 * 1024);
+    app.enter_front();
+    assert!(matches!(&app.menu.page, Page::Message { text, .. }
+        if text == "Menu movie RA2TS_L.BIK is missing"));
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    click(&mut app, Button::ChooseMap);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert_eq!(app.menu.maps.entries.len(), 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.menu.maps.ready != Some(0) {
+        app.poll_map_chooser();
+        assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+        assert!(
+            Instant::now() < deadline,
+            "replacement chooser preview stalled"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    proof(&app, "oversized-battle-packet-02-recovered");
+    click(&mut app, Button::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, filename);
+    println!("The oversized Battle packet produced a diagnostic and left Skirmish usable. A packet at the exact 4 MiB limit restored the chooser and accepted its authored preview.");
+}
+
+#[test]
 fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     use crate::menu_flow::Scratch;
     let scratch = Scratch::new();
@@ -1477,7 +1541,7 @@ fn skirmish_preview_failure_recovers_through_the_battle_map_chooser() {
     click(&mut app, Button::Back);
     assert_eq!(app.menu.page, Page::SinglePlayer);
     app.menu.maps.entries =
-        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&scratch.0).unwrap());
+        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&scratch.0).unwrap()).unwrap();
     assert_eq!(app.menu.maps.entries.len(), 1);
 
     click(&mut app, Button::Skirmish);
