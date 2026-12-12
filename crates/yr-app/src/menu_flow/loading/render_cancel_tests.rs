@@ -786,6 +786,119 @@ fn selected_speed_keeps_the_window_clock_exact_and_bounds_long_stalls() {
 }
 
 #[test]
+fn headless_frame_timing_matches_saved_speed_and_wav() {
+    use yr_app::match_config::{GameSpeed, MatchConfig};
+    use yr_app::snapshot;
+
+    let fixture = install();
+    let root = &fixture.0;
+    let directory = root.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let mut equal_tick_frame = None;
+    for (speed, rate) in [
+        (GameSpeed::Slow, 10),
+        (GameSpeed::Normal, 15),
+        (GameSpeed::Fast, 30),
+    ] {
+        let mut reference = yr_app::session::load_with_config(
+            directory,
+            map,
+            42,
+            Default::default(),
+            MatchConfig {
+                speed,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for _ in 0..3 {
+            reference.step(&[]);
+            reference.sim.drain_events();
+        }
+        assert_eq!(reference.sim.tick(), 4);
+        let input = root.join("input.oyrsave");
+        let output = root.join("output.oyrsave");
+        let saved = snapshot::encode(&reference).unwrap();
+        std::fs::write(&input, &saved).unwrap();
+        let capture = root.join(speed.label());
+        crate::run(
+            &[
+                directory,
+                map,
+                "--load",
+                input.to_str().unwrap(),
+                "--passive",
+                "--frames",
+                capture.to_str().unwrap(),
+                "8",
+                "4",
+                "5",
+                "8",
+                "--ticks",
+                "10",
+                "--save",
+                output.to_str().unwrap(),
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+        )
+        .unwrap();
+
+        let wav = yr_formats::audio::decode_wav(&std::fs::read(capture.join("audio.wav")).unwrap())
+            .unwrap();
+        assert_eq!((wav.sample_rate, wav.channels), (44_100, 2));
+        let samples_per_tick = 44_100 / rate;
+        assert_eq!(wav.samples.len() / 2, 6 * samples_per_tick);
+        let timing_path = capture.join("frame-timing.json");
+        let timing: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&timing_path).unwrap()).unwrap();
+        assert_eq!(
+            timing,
+            serde_json::json!({
+                "ticks_per_second": rate,
+                "audio_sample_rate": wav.sample_rate,
+                "start_tick": 4,
+                "end_tick": 10,
+                "audio_frame_count": wav.samples.len() / 2,
+                "frames": [
+                    {"tick": 4, "audio_start_frame": 0, "audio_end_frame": 0},
+                    {"tick": 5, "audio_start_frame": 0, "audio_end_frame": samples_per_tick},
+                    {"tick": 8, "audio_start_frame": 3 * samples_per_tick, "audio_end_frame": 4 * samples_per_tick}
+                ]
+            })
+        );
+
+        let png_path = capture.join("frame-00008.png");
+        let frame = std::fs::read(&png_path).unwrap();
+        if let Some(expected) = &equal_tick_frame {
+            assert!(expected == &frame, "tick 8 pixels differ at {speed:?}");
+        } else {
+            equal_tick_frame = Some(frame);
+        }
+        for _ in 4..10 {
+            reference.step(&[]);
+            reference.sim.drain_events();
+        }
+        assert_eq!(std::fs::read(&input).unwrap(), saved);
+        assert_eq!(
+            std::fs::read(&output).unwrap(),
+            snapshot::encode(&reference).unwrap()
+        );
+
+        if let Some(dir) = std::env::var_os("OPENYR_FRAME_TIMING_PROOF") {
+            let dir = PathBuf::from(dir);
+            std::fs::copy(timing_path, dir.join(format!("{}.json", speed.label()))).unwrap();
+            if speed == GameSpeed::Normal {
+                std::fs::copy(png_path, dir.join("frame-00008.png")).unwrap();
+            }
+        }
+        println!("{speed:?} exported ticks 4, 5 and 8 in order at {rate} Hz, with {} WAV stereo frames and the direct-step save.", wav.samples.len() / 2);
+    }
+    println!("Equal-tick frames matched at all three speeds.");
+}
+
+#[test]
 fn oversized_saved_match_is_rejected_before_buffering_and_can_be_retried() {
     let fixture = install();
     let map = "FIXTURE.MAP";

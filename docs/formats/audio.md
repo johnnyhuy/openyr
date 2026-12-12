@@ -231,6 +231,21 @@ respectively (#877). Each preset produces 44,100 frames over one second of
 its simulation ticks. The WAV is an offline mix.
 These outputs contain retail audio/art and must remain outside git.
 
+Frame exports also write `frame-timing.json` (#879). It records
+`ticks_per_second`, `audio_sample_rate`, the loaded `start_tick`, the last
+simulated `end_tick`, and the WAV's total `audio_frame_count`. Each entry in
+`frames` contains an absolute tick and a zero-based, half-open stereo frame
+span from `audio_start_frame` to `audio_end_frame`. The span covers the audio
+rendered while advancing to that tick. A still at the loaded tick has span
+`[0, 0)`. Duplicate requests yield one entry, in increasing tick order, and
+every sidebar image for a tick uses its same span.
+
+Use `audio_end_frame / audio_sample_rate` for an image's playback timestamp
+and divide each adjacent offset difference by the same rate for its duration.
+This preserves gaps in sparse captures. Compare `audio_frame_count` with the
+WAV's sample frames per channel to check the full span, including time after the
+last still if `--ticks` requested more simulation.
+
 ## Player-side EVA checks (#398)
 
 Before the fix, actual Soviet infantry production submitted `ceva066` at tick

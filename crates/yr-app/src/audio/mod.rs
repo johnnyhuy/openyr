@@ -22,7 +22,7 @@ use yr_assets::AssetFs;
 use yr_rules::TechnoKind;
 use yr_sim::{Command, Event, Factory, OWNER_PLAYER};
 
-const CAPTURE_RATE: u32 = 44100;
+pub const CAPTURE_RATE: u32 = 44100;
 
 struct Entity {
     kind: String,
@@ -630,6 +630,14 @@ impl AudioScene {
         match &self.output {
             Output::Live(output) => output.frames_played(),
             Output::Capture(_) => 0,
+        }
+    }
+
+    /// Stereo frames written to the offline WAV, excluding its header.
+    pub fn captured_frames(&self) -> Option<u32> {
+        match &self.output {
+            Output::Capture(recorder) => Some(recorder.bytes / 4),
+            Output::Live(_) => None,
         }
     }
 
