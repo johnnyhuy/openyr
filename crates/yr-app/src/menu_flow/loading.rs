@@ -4,6 +4,7 @@ use std::sync::{
     mpsc, Arc,
 };
 use yr_app::menu::{LoadStage, LoadStatus};
+use yr_app::session::MatchRules;
 
 pub(crate) enum LoadKind {
     Preview,
@@ -16,7 +17,7 @@ pub(super) struct LoadRequest {
     map: String,
     scale: u32,
     seed: u64,
-    legacy_kernels: bool,
+    rules: MatchRules,
     prepare_audio: bool,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
@@ -104,19 +105,25 @@ impl App {
             && self.menu.front
             && self.menu.page == Page::Skirmish
             && self.front_preview.is_some();
-        let legacy_kernels = matches!(kind, LoadKind::Match(None))
-            && !self.menu.front
-            && self
-                .session
-                .as_ref()
-                .is_some_and(|session| session.sim.uses_legacy_kernels());
+        let rules = match self.session.as_ref() {
+            Some(session) if matches!(kind, LoadKind::Match(None)) && !self.menu.front => {
+                if session.sim.uses_legacy_kernels() {
+                    MatchRules::SplitMix
+                } else if session.sim.vehicle_turn_rates().is_none() {
+                    MatchRules::InstantTurns
+                } else {
+                    MatchRules::Current
+                }
+            }
+            _ => MatchRules::Current,
+        };
         let request = LoadRequest {
             kind,
             directory: self.gamedir.clone(),
             map: self.map_name.clone(),
             scale: self.scale,
             seed: self.session.as_ref().map_or(42, Session::seed),
-            legacy_kernels,
+            rules,
             prepare_audio: self.window.is_some(),
             options,
             config: if self.menu.front {
@@ -232,13 +239,13 @@ impl LoadRequest {
                         cancelled,
                     )?,
                     None => (
-                        yr_app::session::load_with_map_and_kernels(
+                        yr_app::session::load_with_map_and_rules(
                             &self.directory,
                             &self.map,
                             self.seed,
                             self.options,
                             self.config.clone(),
-                            self.legacy_kernels,
+                            self.rules,
                             cancelled,
                         )?,
                         self.map,

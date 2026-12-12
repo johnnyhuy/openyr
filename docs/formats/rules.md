@@ -25,6 +25,30 @@ combined INI. Session and radar colors reuse the loaded rules.
 | Enum values are case-insensitive | retail uses `Armor=Plate` beside `Armor=plate` |
 | `none` means no reference | `Primary=none` |
 
+## Vehicle movement (#885 to #888)
+
+On the local installation, `mix-dump vfs <gamedir> rulesmd.ini` resolves
+`RULESMD.INI` from `EXPANDMD01.MIX`. The field description identifies `ROT`
+as a turn rate. `mix-dump rules <gamedir> MTNK HTNK CMIN E1` reports
+`ROT=5` for the first three types and no rate for `E1`. Their `Speed` values
+are 7, 6, 4 and 4 respectively. The data alone does not establish turn
+duration or when translation begins.
+
+OpenYR treats a vehicle's positive byte-sized `ROT` as the maximum change
+in its 256-step heading per simulation tick. It chooses the shorter arc,
+breaks ties clockwise and starts moving on the tick it lines up. A half
+turn at rate 5 therefore takes 26 ticks. This timing is an approximation
+pending a frame count from the original game. Missing, zero or out-of-range
+rates and other unit classes retain instant heading changes. The movement
+rule covers the body during travel. Stationary aiming is unchanged.
+
+New sessions carry unused movement through straight waypoints, checking
+occupancy and rescaling the remainder at each new centre for terrain speed.
+A bend waits for the next tick. The last segment aims at the requested
+sub-cell position, even when the destination is in the current cell.
+An amended move order discards the old route. Repeating an identical
+order preserves progress and the wait for a blocked cell.
+
 ## Type registration
 
 - Technos come from `[InfantryTypes]`, `[VehicleTypes]`, `[AircraftTypes]` and

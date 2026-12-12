@@ -168,6 +168,49 @@ fn yuri_skirmish_resumes_ore_production_and_orders_through_match_result() {
     let mut session =
         session::load_with_config(&dir, "EB1.MMX", 7, StartOptions::default(), config.clone())
             .unwrap();
+    // The earlier layout fills every walkable entrance with starting units.
+    let previous = session::load_with_map_and_rules(
+        &dir,
+        "EB1.MMX",
+        7,
+        StartOptions::default(),
+        config.clone(),
+        session::MatchRules::InstantTurns,
+        &|| false,
+    )
+    .unwrap()
+    .session;
+    let free_entrance = |s: &session::Session| {
+        let b = s
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| b.owner == OWNER_PLAYER && b.slaves.is_some())
+            .unwrap();
+        let (x, y) = b.cell;
+        let (w, h) = b.size;
+        (y - 1..=y + h).any(|cy| {
+            (x - 1..=x + w).any(|cx| {
+                s.sim.terrain().unwrap().passable(Loco::Foot, cx, cy)
+                    && !s.sim.units().iter().any(|u| {
+                        u.loco != Loco::Fly
+                            && u.master().is_none()
+                            && (u.x.to_int_floor(), u.y.to_int_floor())
+                                == (i32::from(cx), i32::from(cy))
+                    })
+            })
+        })
+    };
+    assert!(!free_entrance(&previous));
+    assert!(free_entrance(&session));
+    let path = std::env::temp_dir().join(format!("openyr-instant-{}.oyr", std::process::id()));
+    snapshot::save(&previous, &path).unwrap();
+    let restored = snapshot::load(&dir, "EB1.MMX", &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        snapshot::encode(&restored).unwrap(),
+        snapshot::encode(&previous).unwrap()
+    );
     for id in Country::Yuri.side().buildings() {
         assert!(
             session

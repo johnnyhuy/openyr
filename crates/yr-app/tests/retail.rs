@@ -14,6 +14,68 @@ mod retail_support;
 use retail_support::retail_directory;
 
 #[test]
+fn eb1_vehicle_reverses_at_its_configured_rate_and_resumes_mid_turn() {
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let mut session = yr_app::session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
+    let rates = session.sim.vehicle_turn_rates().unwrap();
+    for (name, expected) in [("MTNK", 5), ("CMIN", 5), ("E1", 0)] {
+        let kind = session.kinds.iter().position(|id| id == name).unwrap();
+        assert_eq!(rates[kind], expected, "{name}");
+    }
+    let units = session.sim.units();
+    let grid = session.sim.terrain().unwrap();
+    let (unit, heading, x, y) = units
+        .iter()
+        .filter(|u| u.owner == yr_sim::OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "MTNK")
+        .find_map(|u| {
+            [(0u8, 0, -1), (64, 1, 0), (128, 0, 1), (192, -1, 0)]
+                .into_iter()
+                .find_map(|(heading, dx, dy)| {
+                    let x = u.x + yr_sim::Fix::from_int(dx);
+                    let y = u.y + yr_sim::Fix::from_int(dy);
+                    let cell = (x.to_int_floor(), y.to_int_floor());
+                    (grid.passable(u.loco, cell.0 as u16, cell.1 as u16)
+                        && !units
+                            .iter()
+                            .any(|v| (v.x.to_int_floor(), v.y.to_int_floor()) == cell))
+                    .then_some((u, heading, x, y))
+                })
+        })
+        .expect("free adjacent cell for a starting vehicle");
+    let (id, start) = (unit.id, (unit.x, unit.y));
+    let facing = heading.wrapping_add(128);
+    let commands = [
+        Command::SetMapUnitFacing { id, facing },
+        Command::Move { id, x, y },
+    ];
+    let mut saved = Vec::new();
+    for tick in 1..=26 {
+        session.step(if tick == 1 { &commands } else { &[] });
+        let u = session.sim.units().iter().find(|u| u.id == id).unwrap();
+        if tick < 26 {
+            assert_eq!(u.facing, facing.wrapping_add(tick * 5));
+            assert_eq!((u.x, u.y), start);
+        } else {
+            assert_eq!(u.facing, heading);
+            assert_ne!((u.x, u.y), start);
+        }
+        if tick == 12 {
+            saved = yr_app::snapshot::encode(&session).unwrap();
+        }
+    }
+    let arrived = yr_app::snapshot::encode(&session).unwrap();
+    yr_app::snapshot::restore(&mut session, &saved).unwrap();
+    for _ in 13..=26 {
+        session.step(&[]);
+    }
+    assert_eq!(yr_app::snapshot::encode(&session).unwrap(), arrived);
+    println!("EB1.MMX MTNK turned from {facing} to {heading} at ROT 5. First travel on tick 26. Reload from tick 12 matched every save byte.");
+}
+
+#[test]
 fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
     let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");

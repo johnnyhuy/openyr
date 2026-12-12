@@ -84,6 +84,19 @@ pub fn find_path_avoiding(
     if !grid.passable(loco, to.0, to.1) {
         return None;
     }
+    find_path_until(grid, loco, from, to, avoid, |cell| cell == to)
+}
+
+/// Search towards a reference cell and stop at the first acceptable stand.
+/// A refinery centre can guide the search even though its footprint is blocked.
+pub(crate) fn find_path_until(
+    grid: &TerrainGrid,
+    loco: Loco,
+    from: (u16, u16),
+    to: (u16, u16),
+    avoid: &[(u16, u16)],
+    arrived: impl Fn((u16, u16)) -> bool,
+) -> Option<Vec<(u16, u16)>> {
     let (w, h) = (grid.width(), grid.height());
     let n = w * h;
     let mut g_score = vec![i64::MAX; n];
@@ -123,9 +136,9 @@ pub fn find_path_avoiding(
             continue;
         }
         closed[cur] = true;
-        if cur == goal {
+        if arrived(grid.cell_at_local(cur % w, cur / w)) {
             let mut path = Vec::new();
-            let mut at = goal;
+            let mut at = cur;
             while at != start {
                 path.push(grid.cell_at_local(at % w, at / w));
                 at = came[at].expect("path chain leads to start");

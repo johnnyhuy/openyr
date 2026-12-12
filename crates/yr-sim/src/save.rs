@@ -74,6 +74,7 @@ impl Sim {
     pub fn setup_fingerprint_bytes(&self) -> Result<Vec<u8>, SaveError> {
         let mut setup = self.clone();
         setup.exploration = None;
+        setup.vehicle_turn_rates = None;
         for unit in &mut setup.units {
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
@@ -193,6 +194,12 @@ impl Sim {
                 && self.low_power_speeds.1 <= crate::Fix::ONE,
             "invalid low-power speeds",
         )?;
+        if let Some(rates) = self.vehicle_turn_rates() {
+            require(
+                !self.uses_legacy_kernels() && rates.len() <= usize::from(u16::MAX) + 1,
+                "invalid vehicle turn rates",
+            )?;
+        }
         if let Some(g) = &self.terrain {
             g.validate_save()?;
         }

@@ -228,6 +228,18 @@ fn restore_with_cancel(
     if sim.uses_legacy_kernels() != session.sim.uses_legacy_kernels() {
         return Err("save simulation rules do not match this engine setup".into());
     }
+    if let Some(saved) = sim.vehicle_turn_rates() {
+        // A caller can replace the live sim with an empty one before restore.
+        // The session still owns the ordered kind tags.
+        if saved.len() != session.kinds.len()
+            || session
+                .sim
+                .vehicle_turn_rates()
+                .is_some_and(|rates| rates != saved)
+        {
+            return Err("save vehicle turn rates do not match this setup".into());
+        }
+    }
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
     }
