@@ -197,12 +197,19 @@ impl GameSpeed {
             Self::Fast => "Fast",
         }
     }
+    pub fn ticks_per_second(self) -> u32 {
+        match self {
+            Self::Slow => 10,
+            Self::Normal => crate::session::TICKS_PER_SEC as u32,
+            Self::Fast => 30,
+        }
+    }
+
+    /// Shortest whole-nanosecond delay that guarantees a tick from a fresh clock.
     pub fn tick(self) -> std::time::Duration {
-        std::time::Duration::from_millis(match self {
-            Self::Slow => 100,
-            Self::Normal => 1000 / 15,
-            Self::Fast => 1000 / 30,
-        })
+        std::time::Duration::from_nanos(
+            1_000_000_000u64.div_ceil(u64::from(self.ticks_per_second())),
+        )
     }
 }
 

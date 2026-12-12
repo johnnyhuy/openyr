@@ -1135,6 +1135,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Short Game and native speed presets. Choices feed side-specific forces,
       production/AI, sidebar art, radar/remaps, country loading and bounded
       version-4 save metadata. Default/legacy save fingerprints stay compatible.
+- [x] Use the selected speed for redraw pacing, capture and estimates (#877).
+      Authored checks cover exact 10/15/30 Hz pacing, bounded redraw stalls,
+      pause and result handling, saved-speed WAV duration and sidebar tooltips
+      (`docs/formats/front-menu.md`, `docs/formats/audio.md`, `docs/formats/sidebar.md`).
 - [x] Start a retail skirmish as Yuri (#686). The tenth country uses the
       retail yard, power, refinery, war factory and barracks, with PCV, SMIN,
       LTNK and INIT. EVA reads the `Yuri` speech key. Authored checks cover

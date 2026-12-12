@@ -88,6 +88,10 @@ never advances the clock or modifies the sim. A paid queue head keeps its
 normal brightness beneath the clock even when the balance is below its
 full cost. Unavailable unqueued entries dim as before.
 
+Full-power duration in the production tooltip uses the match's selected
+10, 15 or 30 ticks per second and rounds up to the next tenth (#877).
+The queue still uses the rule-derived tick count and actual power state.
+
 Repair and sell use their authored normal/active sheets and shared input
 modes. See [structure service rules and limits](structure-services.md).
 

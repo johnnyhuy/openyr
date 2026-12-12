@@ -30,6 +30,49 @@ impl Drop for CaptureDir {
 }
 
 #[test]
+fn selected_speed_sets_capture_duration_from_saved_match() {
+    use crate::match_config::GameSpeed;
+
+    let fixture = CaptureDir::new();
+    for (speed, ticks) in [
+        (GameSpeed::Slow, 10),
+        (GameSpeed::Normal, 15),
+        (GameSpeed::Fast, 30),
+    ] {
+        let fresh = || crate::session::save_tests::fresh("GI", 200, None);
+        let mut original = fresh();
+        original.match_config.speed = speed;
+        let saved = snapshot::encode(&original).unwrap();
+        let mut restored = fresh();
+        snapshot::restore(&mut restored, &saved).unwrap();
+        assert_eq!(restored.match_config.speed, speed);
+        let out = fixture.0.join(speed.label());
+        std::fs::create_dir(&out).unwrap();
+        let mut capture = AudioScene::capture(
+            fixture.0.to_str().unwrap(),
+            "",
+            &restored,
+            out.to_str().unwrap(),
+        )
+        .unwrap();
+        for _ in 0..ticks {
+            restored.sim.step(&[]);
+            let events = restored.sim.drain_events();
+            capture.update(&restored, &events);
+        }
+        capture.finish().unwrap();
+        let wav =
+            yr_formats::audio::decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
+        assert_eq!((wav.sample_rate, wav.channels), (44_100, 2));
+        assert_eq!(wav.samples.len() / 2, 44_100, "{speed:?}");
+        println!(
+            "{speed:?} captured {} stereo frames for {ticks} ticks after save restore.",
+            wav.samples.len() / 2
+        );
+    }
+}
+
+#[test]
 fn prepared_match_audio_keeps_map_cues_and_opening_tracks() {
     let fixture = CaptureDir::new();
     let directory = fixture.0.to_str().unwrap();
