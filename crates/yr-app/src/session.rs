@@ -233,7 +233,7 @@ impl Buildable {
 /// generic air pad).
 pub const PLAYER_COUNTRY: &str = "Americans";
 
-/// Ticks per second the session runs at (the window steps at 15 Hz).
+/// Baseline tick rate used to convert rule times into simulation ticks.
 pub const TICKS_PER_SEC: u64 = 15;
 
 const PLAYER: u8 = yr_sim::OWNER_PLAYER;

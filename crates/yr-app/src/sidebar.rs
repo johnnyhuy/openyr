@@ -12,7 +12,7 @@ pub use art::SidebarArt;
 use text::Typeface;
 
 pub use crate::session::BuildCategory as Category;
-use crate::session::{Session, TICKS_PER_SEC};
+use crate::{match_config::GameSpeed, session::Session};
 use font8x8::{UnicodeFonts, BASIC_FONTS, GREEK_FONTS, HIRAGANA_FONTS, LATIN_FONTS};
 
 pub const WIDTH: u32 = 168;
@@ -158,7 +158,11 @@ pub fn ready_category(session: &Session) -> Option<Category> {
 
 /// Full-power duration, rounded up to the next tenth of a second.
 pub fn duration(ticks: u32) -> String {
-    let tenths = (u64::from(ticks) * 10).div_ceil(TICKS_PER_SEC);
+    duration_at_speed(ticks, GameSpeed::Normal)
+}
+
+fn duration_at_speed(ticks: u32, speed: GameSpeed) -> String {
+    let tenths = (u64::from(ticks) * 10).div_ceil(u64::from(speed.ticks_per_second()));
     if tenths.is_multiple_of(10) {
         format!("{}s", tenths / 10)
     } else {
@@ -339,7 +343,7 @@ pub fn draw_tooltip(
         add_lines(&format!(
             "${} {}",
             buildable.cost,
-            duration(buildable.ticks)
+            duration_at_speed(buildable.ticks, session.match_config.speed)
         ));
         if let Some(head) = session.slot_head(slot).filter(|o| !o.done()) {
             if head.held {
@@ -503,5 +507,52 @@ mod tests {
         assert_eq!(duration(441), "29.4s");
         assert_eq!(duration(1), "0.1s");
         assert_eq!(duration(u32::MAX), "286331153s");
+    }
+
+    #[test]
+    fn selected_speed_changes_the_shared_production_tooltip() {
+        let (width, height) = (640, 480);
+        let (x, y) = slot_origin(width, 0);
+        let cursor = (f64::from(x + 10), f64::from(y + 10));
+        let mut session = crate::session::save_tests::fresh("GI", 200, None);
+        session.buildables[0].ticks = 441;
+        let mut previous = None;
+        for (speed, estimate) in [
+            (GameSpeed::Slow, "44.1s"),
+            (GameSpeed::Normal, "29.4s"),
+            (GameSpeed::Fast, "14.7s"),
+        ] {
+            session.match_config.speed = speed;
+            let before = crate::snapshot::encode(&session).unwrap();
+            assert_eq!(
+                duration_at_speed(session.buildables[0].ticks, speed),
+                estimate
+            );
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &session,
+                Category::Infantry,
+                None,
+            );
+            draw_tooltip(
+                &mut frame,
+                width,
+                height,
+                &session,
+                Category::Infantry,
+                cursor,
+            );
+            assert_ne!(previous.as_ref(), Some(&frame));
+            if let Some(dir) = std::env::var_os("OPENYR_SPEED_TOOLTIP_PROOF") {
+                let path = std::path::PathBuf::from(dir).join(format!("{}.png", speed.label()));
+                std::fs::write(path, yr_render::png::encode_rgba(width, height, &frame)).unwrap();
+            }
+            assert_eq!(crate::snapshot::encode(&session).unwrap(), before);
+            previous = Some(frame);
+            println!("{speed:?} displays {estimate} for 441 production ticks.");
+        }
     }
 }

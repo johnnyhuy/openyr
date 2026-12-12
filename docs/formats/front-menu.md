@@ -200,7 +200,11 @@ integer ratios, avoiding float cancellation at exact component boundaries. They 
 radar, fallback markers and loading bars. Short Game counts surviving structures
 for victory; otherwise surviving units also count. Slow/Normal/Fast pace the
 window at 10/15/30 steps per second without changing simulation tick arithmetic.
-These are native speed presets, not measured original speed-slider timings.
+The redraw clock carries fractional ticks and processes at most 250 ms of
+elapsed time per redraw (#877). Excess time from a stall is discarded. Menus
+and match results clear the clock, so the next live tick starts from a fresh
+interval. Captured WAV duration and sidebar estimates use the selected rate.
+These presets describe native timing. Original speed-slider calibration remains open.
 Unsupported MCV Repacks, Crates, Superweapons and Build Off Ally remain disabled.
 Soviet source controls differ from Allied dimensions: repair/sell are 52x32,
 power pips 16x2 and tabs 32x28. Decode bounds and pointer hits use those sizes;

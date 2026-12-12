@@ -155,6 +155,7 @@ struct App {
     suppressed_keys: std::collections::HashSet<KeyCode>,
     held_keys: std::collections::HashSet<KeyCode>,
     last_tick: Instant,
+    // Elapsed duration scaled by the selected rate. Each whole second is one tick.
     accum: Duration,
     title: String,
     /// The match result has been printed once.

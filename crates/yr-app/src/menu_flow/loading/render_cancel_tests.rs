@@ -693,6 +693,99 @@ fn menu_worker_cancels_a_saved_match_during_the_file_read() {
 }
 
 #[test]
+fn selected_speed_keeps_the_window_clock_exact_and_bounds_long_stalls() {
+    use yr_app::match_config::{GameSpeed, MatchConfig};
+    use yr_sim::{Command, OWNER_PLAYER};
+
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    for (speed, rate) in [
+        (GameSpeed::Normal, 15),
+        (GameSpeed::Fast, 30),
+        (GameSpeed::Slow, 10),
+    ] {
+        let open = || {
+            yr_app::session::load_with_config(
+                directory,
+                map,
+                42,
+                Default::default(),
+                MatchConfig {
+                    speed,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        let mut app = new_app(directory.into(), map.into(), 1);
+        app.session = Some(open());
+        let mut reference = open();
+        let initial = reference.sim.tick();
+        let epoch = app.last_tick;
+        let mut elapsed = 0;
+        for milliseconds in [10, 98, 37, 215, 140, 200, 119, 181]
+            .into_iter()
+            .cycle()
+            .take(60 * 8)
+        {
+            elapsed += milliseconds;
+            app.advance_clock(epoch + Duration::from_millis(elapsed));
+            assert_eq!(
+                app.session.as_ref().unwrap().sim.tick(),
+                initial + elapsed * rate / 1000,
+                "{speed:?} after {elapsed} ms"
+            );
+        }
+        assert_eq!(elapsed, 60_000);
+        let step_reference = |reference: &mut Session, count, commands: &[Command]| {
+            for step in 0..count {
+                reference.step(if step == 0 { commands } else { &[] });
+                reference.sim.drain_events();
+            }
+        };
+        let assert_synced = |app: &App, reference: &Session| {
+            assert!(
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap()
+                    == yr_app::snapshot::encode(reference).unwrap(),
+                "{speed:?} differs from direct stepping"
+            );
+        };
+        step_reference(&mut reference, 60 * rate, &[]);
+        assert_synced(&app, &reference);
+        let stalled = epoch + Duration::from_secs(120);
+        assert!(app.advance_clock(stalled));
+        step_reference(&mut reference, rate / 4, &[]);
+        assert_synced(&app, &reference);
+        assert!(!app.advance_clock(stalled));
+        app.open_menu(Page::Pause);
+        assert!(!app.advance_clock(app.last_tick + Duration::from_secs(60)));
+        app.open_menu(Page::Closed);
+        assert!(app.advance_clock(app.last_tick + speed.tick()));
+        step_reference(&mut reference, 1, &[]);
+        assert_synced(&app, &reference);
+
+        let decisive: Vec<_> = reference
+            .sim
+            .buildings()
+            .iter()
+            .filter(|building| building.owner == OWNER_PLAYER)
+            .map(|building| Command::Destroy { id: building.id })
+            .collect();
+        assert!(!decisive.is_empty());
+        step_reference(&mut reference, 1, &decisive);
+        assert_eq!(reference.outcome, Outcome::Lost);
+        app.pending = decisive;
+        assert!(app.advance_clock(app.last_tick + Duration::from_secs(60)));
+        assert_eq!(app.menu.page, Page::Result(false));
+        assert_synced(&app, &reference);
+        assert!(!app.advance_clock(app.last_tick + Duration::from_secs(60)));
+        assert_synced(&app, &reference);
+        println!("{speed:?} ran {} ticks in 60 seconds, admitted {} after a stall, and matched direct stepping through pause and the decisive result.", 60 * rate, rate / 4);
+    }
+}
+
+#[test]
 fn oversized_saved_match_is_rejected_before_buffering_and_can_be_retried() {
     let fixture = install();
     let map = "FIXTURE.MAP";

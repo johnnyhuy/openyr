@@ -125,12 +125,17 @@ impl App {
     }
 
     pub(super) fn advance_clock(&mut self, now: Instant) -> bool {
-        if self.menu.visible() || self.session.is_none() {
+        const MAX_REDRAW_GAP: Duration = Duration::from_millis(250);
+        const ONE_TICK: Duration = Duration::from_secs(1);
+        let Some(session) = self.session.as_ref().filter(|_| !self.menu.visible()) else {
             self.last_tick = now;
             self.accum = Duration::ZERO;
             return false;
-        }
-        self.accum += now.saturating_duration_since(self.last_tick);
+        };
+        let elapsed = now
+            .saturating_duration_since(self.last_tick)
+            .min(MAX_REDRAW_GAP);
+        self.accum += elapsed * session.match_config.speed.ticks_per_second();
         self.last_tick = now;
         let mut stepped = false;
         while let Some(session) = &self.session {
@@ -138,11 +143,10 @@ impl App {
                 self.open_menu(Page::Result(session.outcome == Outcome::Won));
                 break;
             }
-            let tick = session.match_config.speed.tick();
-            if self.accum < tick {
+            if self.accum < ONE_TICK {
                 break;
             }
-            self.accum -= tick;
+            self.accum -= ONE_TICK;
             self.tick_session();
             stepped = true;
         }

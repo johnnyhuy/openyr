@@ -10,7 +10,7 @@ pub use bank::SoundBank;
 pub use front::{FrontAudioLoad, PreparedFrontAudio};
 pub use output::LiveOutput;
 
-use crate::match_config::Side;
+use crate::match_config::{GameSpeed, Side};
 use crate::session::{Outcome, Session};
 use crate::visibility;
 use bank::{Cue, MatchTheme};
@@ -582,13 +582,13 @@ impl AudioScene {
         }
         self.entities
             .retain(|id, _| session.sim.target_pos(*id).is_some());
-        if let Err(e) = self.record_tick(tick) {
+        if let Err(e) = self.record_tick(tick, session.match_config.speed) {
             self.error.get_or_insert(e.to_string());
         }
     }
 
-    fn record_tick(&mut self, tick: u64) -> std::io::Result<()> {
-        let mut remaining = CAPTURE_RATE / crate::session::TICKS_PER_SEC as u32;
+    fn record_tick(&mut self, tick: u64, speed: GameSpeed) -> std::io::Result<()> {
+        let mut remaining = CAPTURE_RATE / speed.ticks_per_second();
         while remaining > 0 {
             let Output::Capture(recorder) = &mut self.output else {
                 break;
