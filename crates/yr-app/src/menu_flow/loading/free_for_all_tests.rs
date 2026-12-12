@@ -86,7 +86,7 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     let mut app = new_app(dir.into(), "FIXTURE.MAP".into(), 1);
     app.menu.front = true;
     app.menu.maps.entries =
-        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&fixture.0).unwrap());
+        yr_app::menu::maps::catalog(&yr_assets::AssetFs::open(&fixture.0).unwrap()).unwrap();
     app.open_menu(Page::SinglePlayer);
     button(&mut app, Button::Skirmish);
     wait(&mut app);

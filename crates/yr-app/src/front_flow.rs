@@ -92,12 +92,18 @@ impl App {
         self.front_art = yr_app::frontend::Art::load(assets);
         self.loading_art = yr_app::loading::Art::load(assets);
         self.menu_art = yr_app::menu::Art::load(assets);
-        self.menu.maps.entries = yr_app::menu::maps::catalog(assets);
-        let bytes = assets
+        let catalog = yr_app::menu::maps::catalog(assets).map(|entries| {
+            self.menu.maps.entries = entries;
+        });
+        let movie = assets
             .read("RA2TS_L.BIK")
-            .ok_or("Menu movie RA2TS_L.BIK is missing")?;
-        self.movie = Some(yr_app::movie::Movie::new(bytes)?);
-        Ok(())
+            .ok_or_else(|| "Menu movie RA2TS_L.BIK is missing".to_string())
+            .and_then(yr_app::movie::Movie::new)
+            .map(|movie| self.movie = Some(movie));
+        match (catalog, movie) {
+            (Err(catalog), Err(movie)) => Err(format!("{catalog}\n\n{movie}")),
+            (catalog, movie) => catalog.and(movie),
+        }
     }
     pub(super) fn start_front_preview(&mut self) {
         if self.front_preview.is_some() {
