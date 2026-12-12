@@ -364,25 +364,27 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         }
     };
 
-    for (label, legacy, instant) in [
-        ("SplitMix", true, false),
-        ("Random2 without turn rates", false, true),
-        ("Random2", false, false),
+    for (label, rules) in [
+        ("SplitMix", MatchRules::SplitMix),
+        ("Random2 without turn rates", MatchRules::InstantTurns),
+        ("Random2", MatchRules::Current),
     ] {
-        let mut initial = yr_app::session::load_with_map_and_kernels(
+        let legacy = rules == MatchRules::SplitMix;
+        let mut initial = yr_app::session::load_with_map_and_rules(
             directory,
             map,
             seed,
             options,
             Default::default(),
-            legacy,
+            rules,
             &|| false,
         )
         .unwrap()
         .session;
-        if instant {
-            initial.sim.set_vehicle_turn_rates(None);
-        }
+        assert_eq!(
+            initial.sim.vehicle_turn_rates().is_some(),
+            rules == MatchRules::Current
+        );
         let start_bytes = yr_app::snapshot::encode(&initial).unwrap();
         initial.sim.next_random();
         initial.sim.step(&[]);

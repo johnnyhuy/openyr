@@ -585,6 +585,7 @@ fn place_base(
     near: (u16, u16),
     owner: u8,
     spec: &BaseSpec,
+    reserve_dock: bool,
     commands: &mut Vec<Command>,
 ) {
     let (rules, grid) = (ctx.rules, ctx.grid);
@@ -596,6 +597,7 @@ fn place_base(
     ];
     let mut placed: Vec<(String, Role)> = defs.iter().map(|(a, b)| (a.to_string(), *b)).collect();
     placed.extend(spec.extra.iter().map(|e| (e.to_string(), Role::Combat)));
+    let mut worker_dock = None;
     for (id, role) in placed {
         let Some(t) = rules.techno(&id) else { continue };
         let role = match building_role(t) {
@@ -656,10 +658,22 @@ fn place_base(
             role,
         });
         if let Some(slaves) = slave_roster(rules, ctx.kinds, t) {
+            worker_dock = Some((x, y, fw, fh));
             commands.push(Command::ArmSlaves {
                 id: building_id,
                 slaves,
             });
+        }
+    }
+    // Leave one walkable entrance after all the base footprints are known.
+    if let Some((x, y, w, h)) = worker_dock.filter(|_| reserve_dock) {
+        for cy in y.saturating_sub(1)..=y.saturating_add(h) {
+            for cx in x.saturating_sub(1)..=x.saturating_add(w) {
+                if grid.passable(Loco::Foot, cx, cy) && !taken_cells.contains(&(cx, cy)) {
+                    taken_cells.push((cx, cy));
+                    return;
+                }
+            }
         }
     }
 }
@@ -718,10 +732,18 @@ pub fn load_with_map_and_cancel(
     config: MatchConfig,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<LoadedSession, String> {
-    load_with_map_and_kernels(gamedir, map_name, seed, options, config, false, cancelled)
+    load_with_map_and_rules(
+        gamedir,
+        map_name,
+        seed,
+        options,
+        config,
+        MatchRules::Current,
+        cancelled,
+    )
 }
 
-/// Rebuild the selected setup, retaining the previous simulation rules for a restart.
+/// Compatibility entry point for callers selecting the original SplitMix profile.
 pub fn load_with_map_and_kernels(
     gamedir: &str,
     map_name: &str,
@@ -729,6 +751,24 @@ pub fn load_with_map_and_kernels(
     options: StartOptions,
     config: MatchConfig,
     legacy_kernels: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<LoadedSession, String> {
+    let rules = if legacy_kernels {
+        MatchRules::SplitMix
+    } else {
+        MatchRules::Current
+    };
+    load_with_map_and_rules(gamedir, map_name, seed, options, config, rules, cancelled)
+}
+
+/// Rebuild the selected setup, retaining the previous simulation rules for a restart.
+pub fn load_with_map_and_rules(
+    gamedir: &str,
+    map_name: &str,
+    seed: u64,
+    options: StartOptions,
+    config: MatchConfig,
+    match_rules: MatchRules,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<LoadedSession, String> {
     load_with_setup(
@@ -740,18 +780,20 @@ pub fn load_with_map_and_kernels(
         seed,
         options,
         config,
-        if legacy_kernels {
-            SetupMode::Legacy
-        } else {
-            SetupMode::Current
-        },
+        SetupMode::Fresh(match_rules),
         cancelled,
     )
 }
 
-pub(crate) enum SetupMode {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MatchRules {
     Current,
-    Legacy,
+    InstantTurns,
+    SplitMix,
+}
+
+pub(crate) enum SetupMode {
+    Fresh(MatchRules),
     Saved(u64),
 }
 
@@ -794,7 +836,10 @@ pub(crate) fn load_with_setup(
         .map_or_else(HashSet::new, |patch| addon_vehicle_ids(patch, &map.ini));
     let profile = MatchSetup {
         seed,
-        legacy_kernels: matches!(mode, SetupMode::Legacy),
+        match_rules: match mode {
+            SetupMode::Fresh(rules) => rules,
+            SetupMode::Saved(_) => MatchRules::Current,
+        },
         legacy_auto_starts: false,
         shared_forces: options.shared_forces,
         config: &config,
@@ -814,21 +859,21 @@ pub(crate) fn load_with_setup(
         let aliased_automatic_starts = config.second_computer.is_none()
             && config.players.iter().all(|player| player.start.is_none())
             && matches!(start_waypoints(&map).as_slice(), [first, second, ..] if first == second);
-        // Older snapshots can use the pre-Random2 setup or the original
-        // sidebar slots from before an installed add-on added new units. Only
-        // maps with aliased Auto starts also need the earlier start assignment.
+        // Earlier matches can omit the reserved dock, use SplitMix or predate
+        // installed sidebar additions. Only aliased Auto starts need the old
+        // start assignment. Accept a candidate only on an exact setup key.
         let empty = HashSet::new();
         let candidates = [
-            Some((false, &addon_vehicles)),
-            (!addon_vehicles.is_empty()).then_some((false, &empty)),
-            Some((true, &addon_vehicles)),
-            (!addon_vehicles.is_empty()).then_some((true, &empty)),
+            Some((MatchRules::Current, &addon_vehicles)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::Current, &empty)),
+            Some((MatchRules::InstantTurns, &addon_vehicles)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::InstantTurns, &empty)),
+            Some((MatchRules::SplitMix, &addon_vehicles)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::SplitMix, &empty)),
         ];
-        let start_policies = [(false, session.is_ok()), (true, aliased_automatic_starts)]
-            .into_iter()
-            .filter_map(|(legacy, supported)| supported.then_some(legacy));
+        let start_policies = std::iter::once(false).chain(aliased_automatic_starts.then_some(true));
         'compatibility: for legacy_auto_starts in start_policies {
-            for (legacy_kernels, addon_vehicles) in candidates
+            for (match_rules, addon_vehicles) in candidates
                 .into_iter()
                 .flatten()
                 .skip(usize::from(!legacy_auto_starts))
@@ -839,7 +884,7 @@ pub(crate) fn load_with_setup(
                     &rules,
                     &overlay_types,
                     MatchSetup {
-                        legacy_kernels,
+                        match_rules,
                         legacy_auto_starts,
                         addon_vehicles,
                         ..profile
@@ -850,7 +895,7 @@ pub(crate) fn load_with_setup(
                         session = Ok(candidate);
                         break 'compatibility;
                     }
-                    Err(error) if !aliased_automatic_starts || cancelled() => return Err(error),
+                    Err(error) if cancelled() => return Err(error),
                     _ => {}
                 }
             }
@@ -908,7 +953,7 @@ pub fn setup(
         overlay_types,
         MatchSetup {
             seed,
-            legacy_kernels: false,
+            match_rules: MatchRules::Current,
             legacy_auto_starts: false,
             shared_forces: true,
             config: &MatchConfig::default(),
@@ -992,7 +1037,7 @@ fn match_starts(
 #[derive(Clone, Copy)]
 struct MatchSetup<'a> {
     seed: u64,
-    legacy_kernels: bool,
+    match_rules: MatchRules,
     legacy_auto_starts: bool,
     shared_forces: bool,
     config: &'a MatchConfig,
@@ -1007,7 +1052,7 @@ fn setup_profile(
     overlay_types: &[String],
     MatchSetup {
         seed,
-        legacy_kernels,
+        match_rules,
         legacy_auto_starts,
         shared_forces,
         config,
@@ -1028,7 +1073,7 @@ fn setup_profile(
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();
     let target_count = starting_count(rules, &grid)?;
-    let mut sim = if legacy_kernels {
+    let mut sim = if match_rules == MatchRules::SplitMix {
         Sim::new_with_legacy_kernels(seed)
     } else {
         Sim::new(seed)
@@ -1156,6 +1201,7 @@ fn setup_profile(
                 refinery,
                 extra: &[war_factory, barracks],
             },
+            match_rules == MatchRules::Current,
             &mut cmds,
         );
     }
@@ -1213,6 +1259,7 @@ fn setup_profile(
                     refinery: enemy_base[2],
                     extra: &enemy_base[3..],
                 },
+                match_rules == MatchRules::Current,
                 &mut cmds,
             );
         }
@@ -1308,7 +1355,7 @@ fn setup_profile(
         }
     }
     // Resolve the complete kind table once, including deploys and AI production.
-    if !legacy_kernels {
+    if match_rules == MatchRules::Current {
         let rates = kinds
             .iter()
             .map(|id| vehicle_turn_rate(rules, id))

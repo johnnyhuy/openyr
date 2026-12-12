@@ -780,6 +780,8 @@ Johnny on 2026-10-31.
 - [x] Preserve authored clear-sentinel tiles in simulation terrain (#125).
       Resolve them through tile set 0, matching the map renderer, rather than
       treating their records as missing ground.
+- [x] Route loaded gatherers to an open cell beside their own refinery
+      and retry if all entrances are blocked (#889).
 - [x] Building placement, harvesting loop (production queues in M5 sidebar)
 - [x] Full-footprint refinery docking (#68, #69): harvesters deliver beside
       the retail 4x3 foundation and retain cargo if their refinery is lost.
@@ -1185,6 +1187,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       order and the pack sound. A retail EB1 check keeps `PROC` on the
       mobile miner and reloads the packed match (`docs/formats/rules.md`).
       Mind control stays open.
+- [x] Keep one walkable entrance clear when placing starting forces
+      around a worker refinery (#890). Older saves retain their layout.
 - [x] Let a deployed Yuri refinery gather with slaves (#686). Retail
       `YAREFN` releases five `SLAV` on `SlaveReloadRate` ticks, each
       carrying `Storage=4` bails, and replaces a loss after

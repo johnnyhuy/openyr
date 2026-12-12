@@ -183,3 +183,43 @@ fn out_of_range_roster_does_not_arm() {
     );
     assert_eq!(sim.buildings()[0].slaves.unwrap().spec.count, 2);
 }
+
+#[test]
+fn a_loaded_worker_can_use_another_entrance_when_the_first_is_occupied() {
+    let mut sim = field();
+    sim.set_vehicle_turn_rates(Some(vec![]));
+    let worker = sim.units.iter_mut().find(|u| u.master().is_some()).unwrap();
+    let id = worker.id;
+    let centre = |x| Fix::from_int(x) + Fix::from_raw(128);
+    worker.x = centre(7);
+    worker.y = centre(4);
+    worker.speed = Fix::from_raw(48);
+    worker.cargo = 25;
+    worker.bails = 1;
+    worker.harvest = Harvest::ToRefinery(5, 5);
+    worker.path.clear();
+    worker.target = None;
+    sim.step(&[Command::Spawn {
+        kind: 0,
+        x: centre(6),
+        y: centre(4),
+        loco: Loco::Track,
+        speed: Fix::ZERO,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }]);
+    let mut resumed = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    for _ in 0..100 {
+        sim.step(&[]);
+        resumed.step(&[]);
+        assert_eq!(sim.state_hash(), resumed.state_hash());
+        if sim.drain_events().iter().any(
+            |event| matches!(event, Event::Unloaded { id: worker, value: 25, .. } if *worker == id),
+        ) {
+            return;
+        }
+        resumed.drain_events();
+    }
+    panic!("worker never reached a free entrance");
+}

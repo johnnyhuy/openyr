@@ -277,9 +277,12 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     )
     .unwrap();
     let legacy_hash = old.sim.state_hash();
+    let mut before_turns = old.sim.clone();
+    before_turns.set_vehicle_turn_rates(None);
+    assert_eq!(before_turns.state_hash(), 0xad0139528708af48);
     assert_eq!(
-        legacy_hash, 0xad0139528708af48,
-        "fresh legacy-profile EB1 includes corrected map state, exploration, Allied Bombard and its prism-tank build offers"
+        legacy_hash, 0xb4b2fe2ce34ce347,
+        "a fresh three-guard match includes the vehicle turn rates"
     );
     let path = temp.join("Legacy.oyrsave");
     yr_app::snapshot::save(&old, &path).unwrap();

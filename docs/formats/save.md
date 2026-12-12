@@ -103,8 +103,8 @@ loaded at EB1 tick 1, seed 42, hash `57dac47c915b074a`. That historical EB1 setu
 is intentionally incompatible after the initial map health/heading corrections
 below. The optional `OPENYR_LEGACY_SETUP_PROOF` fixture now verifies both old
 files reject with a setup mismatch and that the source files are left
-untouched (#370). Fresh legacy-profile EB1 saves round-trip
-complete bytes at hash `33c1b175b491f88e` with exploration enabled (#705).
+untouched (#370). A fresh three-guard EB1 save now round-trips
+at hash `b4b2fe2ce34ce347` with vehicle turn rates enabled (#885).
 The historical-state comparison is described in [skirmish-setup.md](skirmish-setup.md).
 Save files remain outside Git and are not distributed proof assets.
 
@@ -130,7 +130,8 @@ turn needs only the existing facing, position and route.
 
 The absence of the table preserves the earlier instant turns and grid
 steps on both resume and restart, including Random2 matches from before
-this change. SplitMix saves cannot carry the table. Older readers reject
+this change. Earlier worker refinery layouts retain their original setup
+fingerprint on load and restart (#890). SplitMix saves cannot carry the table. Older readers reject
 the new field. Loading a save leaves the file untouched.
 
 Applied projectile damage has a different bound from raw weapon damage (#424).

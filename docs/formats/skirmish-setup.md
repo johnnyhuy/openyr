@@ -111,6 +111,15 @@ Failed models and the original pre-fix differences remain in the proof bundle.
 
 ## Session behavior
 
+On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the
+worker refinery at (34,76) leave three walkable cells along the north
+edge. Previously the starting force occupied all three. New setups reserve
+one open cell on the perimeter before placing starting units (#890).
+Earlier layouts still load by their setup fingerprint. Returning workers
+search for an open cell beside their own refinery (#889). If the whole
+perimeter is blocked they retry after ten ticks. The participant test
+resumes at tick 128 and delivers 100 credits on tick 749 in both runs.
+
 Starting-unit count now applies to both generated owners (#166). Zero yields
 no generated starting units; six yields six for each owner. The same credits
 reach both economies. The composition is still the documented Allied sandbox
@@ -190,10 +199,11 @@ Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test
 `retail_skirmish_settings_start_save_restore_and_restart_both_participants`
 checks 5000 credits and six units per owner through Start, saved loading,
-malformed-option recovery, restart and front-menu return. With exploration
-enabled, the custom match retains tick-1 hash `2d9c3fe39aafed73` through
-save/load and restart. A fresh legacy-force-profile EB1 match with seed 42 has
-tick-1 hash `33c1b175b491f88e` (#705). The test checks exact save bytes across
+malformed-option recovery, restart and front-menu return. With vehicle turn
+rates enabled, the custom match retains tick-1 hash `6e7e5dcbd4d283ea` through
+save/load and restart. A fresh three-guard EB1 match with seed 42 has
+tick-1 hash `b4b2fe2ce34ce347`. Removing just the turn rates reproduces
+the earlier hash `ad0139528708af48` (#885). The test checks exact save bytes across
 loading that profile, along with participant and state-hash checks. Before
 #703 added exploration, the respective hashes were `b3b7b060c10d0b7d` and
 `4601c68d2468f7dc` (#370).

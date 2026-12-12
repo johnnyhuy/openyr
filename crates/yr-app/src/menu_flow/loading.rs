@@ -4,17 +4,11 @@ use std::sync::{
     mpsc, Arc,
 };
 use yr_app::menu::{LoadStage, LoadStatus};
+use yr_app::session::MatchRules;
 
 pub(crate) enum LoadKind {
     Preview,
     Match(Option<PathBuf>),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum MatchRules {
-    Current,
-    InstantTurns,
-    SplitMix,
 }
 
 pub(super) struct LoadRequest {
@@ -236,7 +230,7 @@ impl LoadRequest {
             }
             LoadKind::Match(path) => {
                 report(LoadStage::Session, &self.status.map_name, &self.config)?;
-                let (mut loaded, map_name) = match &path {
+                let (loaded, map_name) = match &path {
                     Some(path) => yr_app::snapshot::load_from_menu_with_map_and_cancel(
                         &self.directory,
                         &self.map,
@@ -245,21 +239,18 @@ impl LoadRequest {
                         cancelled,
                     )?,
                     None => (
-                        yr_app::session::load_with_map_and_kernels(
+                        yr_app::session::load_with_map_and_rules(
                             &self.directory,
                             &self.map,
                             self.seed,
                             self.options,
                             self.config.clone(),
-                            self.rules == MatchRules::SplitMix,
+                            self.rules,
                             cancelled,
                         )?,
                         self.map,
                     ),
                 };
-                if self.rules == MatchRules::InstantTurns {
-                    loaded.session.sim.set_vehicle_turn_rates(None);
-                }
                 let yr_app::session::LoadedSession {
                     session,
                     mut assets,
