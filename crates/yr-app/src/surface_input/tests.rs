@@ -105,6 +105,61 @@ fn surface_change_between_press_and_release_cannot_activate_a_menu_control() {
 }
 
 #[test]
+fn unusable_resize_blocks_pointer_until_fresh_motion_after_restore() {
+    use yr_app::menu::Button;
+
+    for (unusable, scale) in [
+        ((0, 800), 1.0),
+        ((1280, 0), 1.0),
+        ((0, 0), 1.0),
+        ((1280, 800), f64::NAN),
+    ] {
+        let mut app = chooser();
+        let (width, height) = app.camera_size();
+        let layout = Layout::for_state(&app.menu, width, height);
+        let index = app
+            .menu
+            .buttons()
+            .iter()
+            .position(|b| b.0 == Button::Back)
+            .unwrap();
+        let (x, y, _, _) = layout.button(index, Button::Back);
+        let back = (
+            layout.origin.0 + f64::from(x + 10) * layout.scale,
+            layout.origin.1 + f64::from(y + 10) * layout.scale,
+        );
+        let wheel = MouseScrollDelta::LineDelta(0.0, -1.0);
+
+        app.pointer_moved(back);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(app.menu.pressed, Some(Button::Back));
+        app.resize_window(unusable, scale).unwrap();
+        assert_eq!(app.camera_size(), (width, height));
+        app.pointer_moved(back);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        app.pointer_wheel(wheel);
+        assert_eq!(app.menu.maps.top, 4, "{unusable:?} at {scale}");
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert!(app.menu.pressed.is_none());
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::ChooseMap);
+        assert!(!app.pointer.inside);
+
+        app.resize_window((width, height), 1.0).unwrap();
+        app.pointer_wheel(wheel);
+        assert_eq!(app.menu.maps.top, 4);
+        app.pointer_moved(back);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::ChooseMap);
+        app.pointer_wheel(wheel);
+        assert_eq!(app.menu.maps.top, 5);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::SinglePlayer);
+    }
+}
+
+#[test]
 fn menu_motion_keeps_the_first_match_pan_delta_local() {
     let mut app = new_app(String::new(), String::new(), 1);
     app.map = Some(yr_render::RenderedMap {

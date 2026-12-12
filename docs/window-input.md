@@ -55,15 +55,19 @@ open under #97/#98. The historical margin check above covers #223.
 ## Compact clients (#224)
 
 Resize and DPI events update both the physical surface and bounded logical
-framebuffer. Zero-sized minimized clients keep their last usable buffer;
-invalid scale factors do not allocate. Drawing, menu clicks and slider drags,
+framebuffer. A zero physical dimension or invalid scale retains the last
+usable buffer. Pointer events resume after a successful resize and fresh
+in-frame motion (#882). Drawing, menu clicks and slider drags,
 sidebar hits and camera centering share the actual framebuffer dimensions,
 including while the renderer temporarily owns the pixel buffer. Resize clears
 old gestures and preserves map zoom. Forced clients below the requested minimum
 remain bounded, but the supported usable minimum is 640x480 logical pixels.
 
 Tests cover fractional and doubled scales, extreme dimensions, minimization,
-menu activation/dragging and zoom preservation. Retail EB1 checks at 640x480,
+menu activation/dragging and zoom preservation. An authored map chooser test
+checks that an unusable resize cancels a held click, blocks subsequent mouse
+events and requires a fresh press to activate the Back button after restore.
+Retail EB1 checks at 640x480,
 1000x700 and 1280x800 traverse start/loading, select a sidebar category and an
 owned world unit, then pause/resume through the guarded pointer handlers.
 Complete match save bytes remain unchanged. Shared-compositor images document

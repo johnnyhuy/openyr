@@ -1677,6 +1677,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Retail start/loading, selection, pause/resume, save-byte invariance and
       Linux live before/after captures cover 640x480 and 1000x700; map zoom is
       preserved. Physical Retina delivery remains open under #97.
+- [x] Block pointer input while the window surface is unusable (#882, #97).
+      Zero-sized clients and invalid scales retain the buffer and clear
+      gestures. An authored map chooser sequence checks ignored motion,
+      clicks and wheels until a successful resize and fresh in-frame motion
+      (`docs/window-input.md`).
 - [x] Reject invalid configured data in retail window tests (#600, #96, #97).
       Pointer guards and compact start-to-pause use the shared strict lookup.
       An incomplete install fails fixture loading and the standard home

@@ -13,6 +13,7 @@ pub(super) fn frame_for_surface(physical: (u32, u32), scale: f64) -> Option<(u32
 
 impl App {
     pub(super) fn resize_window(&mut self, physical: (u32, u32), scale: f64) -> Result<(), String> {
+        self.surface_ready = false;
         self.order_feedback.clear();
         self.invalidate_pointer();
         let Some(frame) = frame_for_surface(physical, scale) else {
@@ -29,6 +30,7 @@ impl App {
             }
         }
         self.frame_size = frame;
+        self.surface_ready = true;
         self.view.dirty = true;
         Ok(())
     }
