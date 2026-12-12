@@ -871,7 +871,10 @@ pub(crate) fn load_with_setup(
             Some((MatchRules::SplitMix, &addon_vehicles)),
             (!addon_vehicles.is_empty()).then_some((MatchRules::SplitMix, &empty)),
         ];
-        let start_policies = std::iter::once(false).chain(aliased_automatic_starts.then_some(true));
+        // Do not retry a cancelled load as an older movement profile.
+        let start_policies = [(false, session.is_ok()), (true, aliased_automatic_starts)]
+            .into_iter()
+            .filter_map(|(legacy, supported)| supported.then_some(legacy));
         'compatibility: for legacy_auto_starts in start_policies {
             for (match_rules, addon_vehicles) in candidates
                 .into_iter()
@@ -895,7 +898,7 @@ pub(crate) fn load_with_setup(
                         session = Ok(candidate);
                         break 'compatibility;
                     }
-                    Err(error) if cancelled() => return Err(error),
+                    Err(error) if !aliased_automatic_starts || cancelled() => return Err(error),
                     _ => {}
                 }
             }
