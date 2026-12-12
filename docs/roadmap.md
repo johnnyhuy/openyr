@@ -1316,6 +1316,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#865, #96). The authored load check covers repeated keys, sparse
       indices, exact save reload and the diagnostic for a superseded layout
       (`docs/formats/skirmish-setup.md`).
+- [x] Skip shared waypoint cells when assigning Skirmish Auto starts
+      (#873, #96). Authored checks cover distinct placement, single-start
+      maps and exact restore of a pre-fix aliased save
+      (`docs/formats/skirmish-setup.md`, `docs/formats/save.md`).
 - [x] Keep passable waypoint aliases in Free For All (#781, #96).
       The setup counts distinct passable cells and retains all their authored
       numbers. Native menu checks retain a selected alias through enabling the
