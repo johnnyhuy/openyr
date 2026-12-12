@@ -109,6 +109,57 @@ fn automatic_starts_ignore_wrapped_waypoints_and_round_trip() {
 }
 
 #[test]
+fn automatic_starts_match_preview_for_redefined_waypoints() {
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let name = "FIXTURE.MAP";
+    let path = fixture.0.join(name);
+    let base = std::fs::read_to_string(&path).unwrap();
+    let write_map = |waypoints: &str| {
+        std::fs::write(&path, format!("{base}\n[Waypoints]\n{waypoints}")).unwrap();
+    };
+    let options = yr_app::session::StartOptions {
+        shared_forces: true,
+        units: Some(0),
+        ..Default::default()
+    };
+    let open = || yr_app::session::load_with_options(directory, name, 42, options).unwrap();
+    let encode = |session: &Session| yr_app::snapshot::encode(session).unwrap();
+    let save = fixture.0.join("waypoints.oyrsave");
+    let old_save = fixture.0.join("superseded.oyrsave");
+
+    // Equivalent numbered starts for the first two entries the old loader used.
+    write_map("0=9009\n1=10010\n");
+    let old = encode(&open());
+    std::fs::write(&old_save, &old).unwrap();
+    write_map("0=10010\n2=12012\n");
+    let expected = encode(&open());
+    assert!(old != expected);
+    write_map("0=9009\n0=10010\n01=11011\n1=11011\n1=invalid\n2=12012\n");
+    let preview = yr_app::frontend::load_preview(directory, name, 1).unwrap();
+    assert_eq!(
+        &preview.starts[..3],
+        &[Some((10, 10)), None, Some((12, 12))]
+    );
+    let actual = encode(&open());
+    assert!(
+        actual == expected,
+        "Auto used a cell absent from the preview"
+    );
+    std::fs::write(&save, &actual).unwrap();
+    assert_eq!(
+        encode(&yr_app::snapshot::load(directory, name, &save).unwrap()),
+        actual
+    );
+    let error = yr_app::snapshot::load(directory, name, &old_save)
+        .err()
+        .unwrap();
+    assert!(error.starts_with("save does not match this map, rules or engine setup"));
+    assert_eq!(std::fs::read(&old_save).unwrap(), old);
+    println!("Preview and Auto both used cells (10,10) and (12,12). The match round-tripped exact save bytes. The superseded setup reported a mismatch and its file was preserved.");
+}
+
+#[test]
 fn menu_worker_prepares_match_audio_with_cancel_and_retry() {
     for saved in [false, true] {
         let fixture = install();

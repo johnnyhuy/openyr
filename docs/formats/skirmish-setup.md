@@ -171,6 +171,13 @@ report a setup mismatch when opened. Start a fresh match from the corrected
 map for those cases. Authored checks retain byte-for-byte reload with valid
 starts and verify the existing mismatch diagnostic for the old layout.
 
+Two-player Auto uses the same numbered `[Waypoints]` entries as the preview
+(#865). It visits keys 0 through 7 in order and uses the last definition of
+each key. A final invalid value omits that start. Spelling a key as `01`
+does not create another start. Earlier saves whose generated positions
+depended on ignored entries report a setup mismatch if that setup changes.
+Matches with the same effective starting cells keep their save compatibility.
+
 The new app envelope records the shared-force profile and explicit overrides.
 Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test
