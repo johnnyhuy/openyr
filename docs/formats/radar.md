@@ -141,35 +141,41 @@ orders or navigation. Selected units receive normal `Command::Move` or
 
 ## Explored-terrain fog setting
 
-OpenYR uses a map's explicit `[SpecialFlags] FogOfWar` first, then
-`[MultiplayerDialogSettings] FogOfWar` from the merged rules (#893). If
-neither yields a Boolean, remembered terrain retains half brightness.
-The setting is read when building a session, including during save
-restoration. Both settings use the same saved knowledge, and enemy
-contacts and live resources still require current sight.
+OpenYR checks `FogOfWar` in the map's `[SpecialFlags]`, then in the merged
+`[MultiplayerDialogSettings]`, then in `[General]` (#893, #906). The first
+valid Boolean wins. Absent a setting, remembered terrain uses half brightness.
+`[General] BlendedFog=no` turns off boundary blending without changing sight.
+New and restored sessions read the same settings. Neither flag enters saves.
+In the local install, RULESMD.INI disables fog in both sections and enables
+blending. EB1, EB2, EB3 and EB5 disable fog explicitly. EB4 inherits the
+rules. The precedence is OpenYR policy. [ModEnc](https://modenc.renegadeprojects.com/FogOfWar)
+describes the distinction between remembered terrain and unexplored shroud.
 
-ModEnc documents both INI keys and describes separate explored fog and
-unexplored shroud. It reports that original Yuri's Revenge skirmish
-does not expose a fog toggle. The precedence above is OpenYR's policy.
-[ModEnc FogOfWar](https://modenc.renegadeprojects.com/FogOfWar)
+### Boundary sheets
 
-The battlefield reads `SHROUD.SHP` and `FOG.SHP` when a match or a
-headless frame run loads the map. Each mask is the 60 by 30 diamond of
-one cell, including that cell's height. Frames 0-15 are the four
-orthogonal neighbours as bits, in the order -Y, +X, +Y, -X. Frames
-32-35 are the top, right, bottom and left diagonals. Adjacent diagonal
-pairs are frames 36-39, and any other diagonal mix is frame 44. An
-orthogonal neighbour wins over diagonals. A worse unexplored neighbour
-selects `SHROUD.SHP`. A worse explored neighbour selects `FOG.SHP` while
-explored-terrain fog is on. Palette index 127 leaves the chosen color,
-a lower index darkens toward black, and index 254 is outside the
-diamond. One frame cannot mix the two sheets, so any unexplored worse
-neighbour uses the shroud sheet for the whole shape. Missing files, a
-wrong canvas size, or a missing frame keep the hard edge. The geometric
-terrain cell owns the mask. An unexplored object still reveals the
-ground underneath, and that ground uses the terrain cell's mask. Unknown
-ground stays black, and hidden contacts stay hidden. Original sight
-geometry remains open.
+The installed `RA2.MIX/CONQUER.MIX` contains `SHROUD.SHP` and `FOG.SHP`.
+Each has 96 frames on a 60 by 30 canvas. On both sheets, the first four
+interior samples occupy row 1 at columns 28 through 31. The widest row
+is 15. TMP uses rows 0 and 14 for those spans. Sampling one row lower
+in the sheet, after restoring the native tile coordinates, covers all
+900 terrain pixels. Reading the same row missed 60 at scale 1 (#903).
+
+The first 47 frames cover every combination of lighter and darker neighbours.
+Edges run clockwise from -Y, then +X, +Y and -X. The corners run clockwise
+from screen north. Each dark edge already covers its endpoints. Frames 0-15
+encode the four edge bits. Frames 16-31 add independent corners to an edge
+pattern, and 32-46 cover corners alone (#904). The installed test samples
+four edge midpoints and four corners on each sheet for all 256 neighbour
+combinations. It checks the direction of each gradient, not the original
+engine's blend arithmetic.
+
+The renderer chooses shroud and fog frames independently. It uses the
+darker sample at overlaps, once (#905). Index 127 keeps the colour, 254
+is outside the diamond and lower values scale RGB towards black. Missing
+or malformed sheets retain hard edges. A missing frame leaves the other
+sheet usable. The geometric terrain cell owns the mask, including ground
+beneath an undiscovered overhang. Unexplored ground stays black. Sight
+geometry and exact original blending remain unverified.
 
 ## Validation and proof
 

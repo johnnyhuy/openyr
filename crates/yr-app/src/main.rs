@@ -873,7 +873,7 @@ impl App {
         ) else {
             return Vec::new();
         };
-        if session.sim.exploration_sight().is_none() {
+        if !session.blended_fog || session.sim.exploration_sight().is_none() {
             return Vec::new();
         }
         let mut edges = vec![None; coverage.cells().len() + 1];
@@ -886,6 +886,9 @@ impl App {
                     .unwrap_or(CellKnowledge::Unexplored),
                 fog,
             );
+            if self_rank == 2 {
+                continue;
+            }
             let at = |dx: i32, dy: i32| {
                 let nx = i32::from(x) + dx;
                 let ny = i32::from(y) + dy;
@@ -1339,12 +1342,7 @@ impl App {
                                     prepared.level,
                                     (mx as i32, my as i32),
                                 );
-                                let sheet = if prepared.edge.shroud {
-                                    &masks.shroud
-                                } else {
-                                    &masks.fog
-                                };
-                                if let Some(index) = sheet.sample(prepared.edge.frame, lx, ly) {
+                                if let Some(index) = masks.sample(prepared.edge, lx, ly) {
                                     painted = yr_render::shade_toward_black(painted, index);
                                 }
                             }
