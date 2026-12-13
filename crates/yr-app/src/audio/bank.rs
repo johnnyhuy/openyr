@@ -8,7 +8,7 @@ use yr_assets::AssetFs;
 use yr_formats::audio::{
     decode_wav_with_cancel, parse_bag_index_with_cancel, AudFile, AudioError, BagEntry, Pcm,
 };
-use yr_formats::{CsfFile, IniFile, MixArchive};
+use yr_formats::{CsfError, CsfFile, IniFile, MixArchive};
 
 struct Bank {
     container: Option<String>,
@@ -132,13 +132,21 @@ impl SoundBank {
         let sound_data = yr_rules::SoundData::load_with_cancel(&sounds, cancelled)?;
         let eva = read("EVAMD.INI")?;
         let themes = read("THEMEMD.INI")?;
+        let csf = match fs
+            .read("RA2MD.CSF")
+            .map(|bytes| CsfFile::parse_with_cancel(bytes, cancelled))
+        {
+            Some(Ok(table)) => Some(table),
+            Some(Err(CsfError::Cancelled)) => return Err("Loading cancelled".into()),
+            _ => None,
+        };
         Ok(Self {
             sounds,
             sound_data,
             eva,
             eva_side: side,
             themes,
-            csf: fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok()),
+            csf,
             fs,
             rules,
             banks,
@@ -469,6 +477,84 @@ impl SoundBank {
 mod tests {
     use super::*;
     use yr_formats::audio::encode_wav;
+
+    #[test]
+    fn match_csf_cancels_and_retries_with_sidebar_theme_and_voice_names() {
+        use std::cell::Cell;
+
+        let mut table = b" FSC".to_vec();
+        for field in [3u32, 3, 130, 0, 0] {
+            table.extend(field.to_le_bytes());
+        }
+        for (label, count, value, sound) in [
+            ("NAME:GI", 128u32, "Local infantry", None),
+            ("THEME:Start", 1, "Local opening", None),
+            ("VOX:Notice", 1, "Local notice", Some("tone")),
+        ] {
+            table.extend(b" LBL");
+            table.extend(count.to_le_bytes());
+            table.extend((label.len() as u32).to_le_bytes());
+            table.extend(label.as_bytes());
+            table.extend(if sound.is_some() { b"WRTS" } else { b" RTS" });
+            table.extend((value.encode_utf16().count() as u32).to_le_bytes());
+            for unit in value.encode_utf16() {
+                table.extend((!unit).to_le_bytes());
+            }
+            if let Some(sound) = sound {
+                table.extend((sound.len() as u32).to_le_bytes());
+                table.extend(sound.as_bytes());
+            }
+            for _ in 1..count {
+                table.extend(b"NRTS");
+            }
+        }
+        let pcm = Pcm {
+            sample_rate: 22_050,
+            channels: 1,
+            samples: vec![25, -25],
+        };
+        let assets = || {
+            AssetFs::from_files(vec![
+                ("RA2MD.CSF".into(), table.clone()),
+                (
+                    "THEMEMD.INI".into(),
+                    b"[Themes]\n0=First\n[First]\nSound=tone\nName=THEME:Start\n".to_vec(),
+                ),
+                ("tone.wav".into(), encode_wav(&pcm).unwrap()),
+            ])
+        };
+        let checks = Cell::new(0);
+        let stop_after = |limit| {
+            checks.set(checks.get() + 1);
+            checks.get() == limit
+        };
+        let fs = assets();
+        let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| stop_after(2));
+        assert!(matches!(names, Err("Loading cancelled")));
+        assert_eq!(checks.replace(0), 2);
+        // Sound registry entry and completion precede the CSF checkpoints.
+        let bank = SoundBank::with_rules_and_cancel(fs, IniFile::default(), Side::Allied, &|| {
+            stop_after(4)
+        });
+        assert!(matches!(bank, Err(error) if error == "Loading cancelled"));
+        assert_eq!(checks.get(), 4);
+
+        let rules = yr_rules::Rules::load(
+            &IniFile::parse("[InfantryTypes]\n0=E1\n[E1]\nUIName=Name:GI\n"),
+            &IniFile::default(),
+        );
+        let fs = assets();
+        let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
+        assert_eq!(names.name(rules.techno("E1").unwrap()), "Local infantry");
+        let mut bank =
+            SoundBank::with_rules_and_cancel(fs, IniFile::default(), Side::Allied, &|| false)
+                .unwrap();
+        let (track, cue) = bank.theme_after(None).unwrap();
+        assert_eq!(track.name, "Local opening");
+        assert_eq!(*cue.playback.pcm, pcm);
+        assert_eq!(*bank.cue("vox:notice", Bus::Eva).unwrap().playback.pcm, pcm);
+        println!("Cancelled sidebar and sound-bank CSF parsing during a multi-value label. Retries preserved the first sidebar name, localized theme, and EVA PCM.");
+    }
 
     #[test]
     fn match_sound_metadata_cancels_and_retry_preserves_registry_and_cues() {

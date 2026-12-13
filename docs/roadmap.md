@@ -1416,6 +1416,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Cancel sound-bank index parsing during match loading (#925, #96).
       Authored loose and archived indexes stop between entry batches.
       Retries preserve duplicate precedence and exact PCM (`docs/formats/audio.md`).
+- [x] Reuse and cancel CSF parsing during match loading (#927, #96, #86).
+      Participant catalogs share one table. Authored retries preserve sidebar
+      names, localized themes and EVA PCM (`docs/formats/csf.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.
