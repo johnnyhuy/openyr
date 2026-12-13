@@ -34,6 +34,7 @@ pub enum AudioError {
     BadHeader,
     Truncated,
     Unsupported(String),
+    Cancelled,
 }
 
 impl std::fmt::Display for AudioError {
@@ -42,6 +43,7 @@ impl std::fmt::Display for AudioError {
             AudioError::BadHeader => write!(f, "invalid audio header"),
             AudioError::Truncated => write!(f, "truncated audio data"),
             AudioError::Unsupported(what) => write!(f, "unsupported audio: {what}"),
+            AudioError::Cancelled => write!(f, "audio decoding cancelled"),
         }
     }
 }
@@ -132,6 +134,17 @@ impl AudFile {
     }
 
     pub fn decode(data: &[u8]) -> Result<Pcm, AudioError> {
+        Self::decode_with_cancel(data, &|| false)
+    }
+
+    /// A cancelled decode discards the accumulated samples.
+    pub fn decode_with_cancel(
+        data: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Pcm, AudioError> {
+        if cancelled() {
+            return Err(AudioError::Cancelled);
+        }
         let hdr = Self::parse_header(data)?;
         if hdr.codec != AUD_CODEC_IMA || hdr.flags & AUD_FLAG_STEREO != 0 {
             return Err(AudioError::Unsupported(format!(
@@ -165,6 +178,9 @@ impl AudFile {
                         samples.push(ima.expand_mul(nibble));
                     }
                 }
+            }
+            if cancelled() {
+                return Err(AudioError::Cancelled);
             }
         }
         Ok(Pcm {

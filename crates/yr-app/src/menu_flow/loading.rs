@@ -292,13 +292,15 @@ impl LoadRequest {
                 }
                 let audio = if self.prepare_audio {
                     report(LoadStage::Audio, &map_name, &session.match_config)?;
-                    yr_app::audio::PreparedMatchAudio::prepare(
+                    match yr_app::audio::PreparedMatchAudio::prepare(
                         &self.directory,
                         &source_map.ini,
                         session.match_config.players[0].country.side(),
                         cancelled,
-                    )
-                    .map(|audio| Some(Box::new(audio)))
+                    ) {
+                        Err(error) if error == "Loading cancelled" => return Err(error),
+                        result => result.map(|audio| Some(Box::new(audio))),
+                    }
                 } else {
                     Ok(None)
                 };

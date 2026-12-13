@@ -121,10 +121,15 @@ impl PreparedMatchAudio {
             return Err("Loading cancelled".into());
         }
         let bank = SoundBank::with_rules(fs, rules, side);
-        let first = bank.theme_after_with_cancel(None, cancelled);
+        let first = bank
+            .theme_after_with_cancel(None, cancelled)
+            .map_err(|_| "Loading cancelled")?;
         let upcoming = first
             .as_ref()
-            .and_then(|(track, _)| bank.theme_after_with_cancel(Some(track), cancelled));
+            .map(|(track, _)| bank.theme_after_with_cancel(Some(track), cancelled))
+            .transpose()
+            .map_err(|_| "Loading cancelled")?
+            .flatten();
         if cancelled() {
             return Err("Loading cancelled".into());
         }

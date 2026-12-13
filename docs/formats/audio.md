@@ -44,6 +44,11 @@ chunks are 512 bytes in, 2,048 bytes out. **Retail final chunks may claim
 one more sample than their nibbles hold** (`out = in*4 + 2`, 7 of 23 files,
 e.g. `INTRO.AUD`, `EFFICIEN.AUD`). Decoding stops when the nibbles run out.
 
+The menu match worker checks Cancel before decoding AUD and after each
+chunk (#917). Cancellation drops the partial PCM and ends theme
+selection. An authored retry verifies predictor continuity and the
+opening track order after skipping malformed data.
+
 ### AUDIO.IDX / AUDIO.BAG
 
 ```

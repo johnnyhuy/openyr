@@ -5,7 +5,7 @@ use crate::match_config::Side;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use yr_assets::AssetFs;
-use yr_formats::audio::{decode_wav, parse_bag_index, AudFile, BagEntry, Pcm};
+use yr_formats::audio::{decode_wav, parse_bag_index, AudFile, AudioError, BagEntry, Pcm};
 use yr_formats::{CsfFile, IniFile, MixArchive};
 
 struct Bank {
@@ -144,6 +144,15 @@ impl SoundBank {
     }
 
     fn decode(&self, name: &str) -> Option<Pcm> {
+        self.decode_with_cancel(name, &|| false)
+            .expect("audio decoding without cancellation")
+    }
+
+    fn decode_with_cancel(
+        &self,
+        name: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<Pcm>, AudioError> {
         let has_ext = name.contains('.');
         for file in if has_ext {
             vec![name.to_string()]
@@ -154,10 +163,12 @@ impl SoundBank {
                 let decoded = if data.starts_with(b"RIFF") {
                     decode_wav(data)
                 } else {
-                    AudFile::decode(data)
+                    AudFile::decode_with_cancel(data, cancelled)
                 };
-                if let Some(pcm) = decoded.ok().filter(playable) {
-                    return Some(pcm);
+                match decoded {
+                    Ok(pcm) if playable(&pcm) => return Ok(Some(pcm)),
+                    Err(error @ AudioError::Cancelled) => return Err(error),
+                    _ => {}
                 }
             }
         }
@@ -170,17 +181,20 @@ impl SoundBank {
             else {
                 continue;
             };
-            let data = self
+            let Some(data) = self
                 .fs
-                .read(bank.container.as_deref().unwrap_or("AUDIO.BAG"))?;
+                .read(bank.container.as_deref().unwrap_or("AUDIO.BAG"))
+            else {
+                return Ok(None);
+            };
             let Some(bag) = data.get(bank.bag_range.clone()) else {
                 continue;
             };
             if let Some(pcm) = entry.decode(bag).ok().filter(playable) {
-                return Some(pcm);
+                return Ok(Some(pcm));
             }
         }
-        None
+        Ok(None)
     }
 
     fn effect_priority(&self, event: &str) -> EffectPriority {
@@ -345,63 +359,70 @@ impl SoundBank {
 
     pub(super) fn theme_after(&self, current: Option<&MatchTheme>) -> Option<(MatchTheme, Cue)> {
         self.theme_after_with_cancel(current, &|| false)
+            .expect("theme selection without cancellation")
     }
 
     pub(super) fn theme_after_with_cancel(
         &self,
         current: Option<&MatchTheme>,
         cancelled: &dyn Fn() -> bool,
-    ) -> Option<(MatchTheme, Cue)> {
-        let entries = &self.themes.section("Themes")?.entries;
+    ) -> Result<Option<(MatchTheme, Cue)>, AudioError> {
+        let Some(themes) = self.themes.section("Themes") else {
+            return Ok(None);
+        };
+        let entries = &themes.entries;
         let start = current.map_or(0, |track| track.index + 1);
         let count = entries.len().saturating_sub(usize::from(current.is_some()));
-        entries
-            .iter()
-            .enumerate()
-            .cycle()
-            .skip(start)
-            .take(count)
-            .take_while(|_| !cancelled())
-            .find_map(|(index, (_, id))| {
-                let theme = self.themes.section(id)?;
-                if id.eq_ignore_ascii_case("Intro")
-                    || id.eq_ignore_ascii_case("Loading")
-                    || theme.get_bool("Normal") == Some(false)
-                {
-                    return None;
-                }
-                let sample = theme.get("Sound").unwrap_or(id);
-                if current.is_some_and(|track| track.sample.eq_ignore_ascii_case(sample)) {
-                    return None;
-                }
-                // Keep long tracks out of the effect cache. Retain only the
-                // selected and upcoming music and bounded output commands.
-                let pcm = Arc::new(self.decode(sample.trim_start_matches('$'))?);
-                let selection = MatchTheme {
-                    index,
-                    name: theme
-                        .get("Name")
-                        .and_then(|label| self.csf.as_ref()?.get(label))
-                        .filter(|title| !title.trim().is_empty())
-                        .unwrap_or(id)
-                        .to_owned(),
-                    sample: sample.to_owned(),
-                };
-                let cue = Cue {
-                    event: "Theme".into(),
-                    sample: selection.sample.clone(),
-                    playback: Playback {
-                        playback_rate: pcm.sample_rate,
-                        pcm,
-                        bus: Bus::Music,
-                        gain: 1.0,
-                        music_end: None,
-                        effect_priority: EffectPriority::Normal,
-                        effect_limit: None,
-                    },
-                };
-                Some((selection, cue))
-            })
+        for (index, (_, id)) in entries.iter().enumerate().cycle().skip(start).take(count) {
+            if cancelled() {
+                return Err(AudioError::Cancelled);
+            }
+            let Some(theme) = self.themes.section(id) else {
+                continue;
+            };
+            if id.eq_ignore_ascii_case("Intro")
+                || id.eq_ignore_ascii_case("Loading")
+                || theme.get_bool("Normal") == Some(false)
+            {
+                continue;
+            }
+            let sample = theme.get("Sound").unwrap_or(id);
+            if current.is_some_and(|track| track.sample.eq_ignore_ascii_case(sample)) {
+                continue;
+            }
+            // Keep long tracks out of the effect cache. Retain only the
+            // selected and upcoming music and bounded output commands.
+            let Some(pcm) = self.decode_with_cancel(sample.trim_start_matches('$'), cancelled)?
+            else {
+                continue;
+            };
+            let pcm = Arc::new(pcm);
+            let selection = MatchTheme {
+                index,
+                name: theme
+                    .get("Name")
+                    .and_then(|label| self.csf.as_ref()?.get(label))
+                    .filter(|title| !title.trim().is_empty())
+                    .unwrap_or(id)
+                    .to_owned(),
+                sample: sample.to_owned(),
+            };
+            let cue = Cue {
+                event: "Theme".into(),
+                sample: selection.sample.clone(),
+                playback: Playback {
+                    playback_rate: pcm.sample_rate,
+                    pcm,
+                    bus: Bus::Music,
+                    gain: 1.0,
+                    music_end: None,
+                    effect_priority: EffectPriority::Normal,
+                    effect_limit: None,
+                },
+            };
+            return Ok(Some((selection, cue)));
+        }
+        Ok(None)
     }
 
     pub fn menu_theme(&mut self) -> Option<Cue> {
@@ -427,6 +448,67 @@ impl SoundBank {
 mod tests {
     use super::*;
     use yr_formats::audio::encode_wav;
+
+    #[test]
+    fn opening_aud_decode_cancels_between_chunks_and_retries_with_exact_pcm() {
+        use std::cell::Cell;
+
+        let mut aud = 22_050u16.to_le_bytes().to_vec();
+        aud.extend(27u32.to_le_bytes()); // Three 8-byte chunk headers and one byte each.
+        aud.extend(12u32.to_le_bytes());
+        aud.extend([2, 99]);
+        for _ in 0..3 {
+            aud.extend(1u16.to_le_bytes());
+            aud.extend(4u16.to_le_bytes());
+            aud.extend(0xDEAFu32.to_le_bytes());
+            aud.push(0x11);
+        }
+        let upcoming = Pcm {
+            sample_rate: 22_050,
+            channels: 1,
+            samples: vec![1000, -1000],
+        };
+        let fs = AssetFs::from_files(vec![
+            (
+                "THEMEMD.INI".into(),
+                b"[Themes]\n0=Bad\n1=First\n2=Next\n[Bad]\nSound=broken.aud\n[First]\nSound=first.aud\n[Next]\nSound=next.wav\n"
+                    .to_vec(),
+            ),
+            ("broken.aud".into(), vec![0]),
+            ("first.aud".into(), aud),
+            ("next.wav".into(), encode_wav(&upcoming).unwrap()),
+        ]);
+        let bank = SoundBank::new(fs, "", Side::Allied);
+        let checks = Cell::new(0);
+        let stopped = bank.theme_after_with_cancel(None, &|| {
+            checks.set(checks.get() + 1);
+            // Two candidate checks, two AUD entries and the first decoded chunk.
+            checks.get() == 5
+        });
+        assert!(matches!(stopped, Err(AudioError::Cancelled)));
+        assert_eq!(checks.get(), 5);
+
+        let (first, cue) = bank
+            .theme_after_with_cancel(None, &|| false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.sample, "first.aud");
+        assert_eq!(
+            *cue.playback.pcm,
+            Pcm {
+                sample_rate: 22_050,
+                channels: 1,
+                samples: vec![2, 4, 6, 8, 10, 12],
+            }
+        );
+        let (next, cue) = bank
+            .theme_after_with_cancel(Some(&first), &|| false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.sample, "next.wav");
+        assert_eq!(*cue.playback.pcm, upcoming);
+        println!("Cancelled after the first AUD chunk. Retry skipped the malformed track and reproduced the AUD and WAV PCM in theme order.");
+    }
 
     #[test]
     fn pitch_belongs_to_each_voice_even_when_the_sample_is_shared() {

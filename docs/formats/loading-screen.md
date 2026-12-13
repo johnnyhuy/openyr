@@ -93,8 +93,10 @@ For windowed menu loads, the worker also prepares the sound bank and first
 two playable music tracks after Artwork (#849). Audio keeps the map's parsed
 INI overrides even if the map disappears after session setup. It opens its
 base asset namespace with cancellation checks and checks again between
-music candidates. The window starts playback after accepting the worker's
-result, using the current mute and volume settings. An audio error still
+music candidates and between AUD chunks (#917). Cancel discards any
+unfinished music and ends the load. The window starts playback after
+accepting the worker's result, using the current mute and volume settings.
+An audio error still
 allows the match to start silently. Headless loading skips this preparation.
 The worker can report the resolved map before its preview is ready. The app
 discards cancelled progress and images. A queued retry captures its own setup. The old active map changes only when loading succeeds.
