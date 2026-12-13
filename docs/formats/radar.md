@@ -160,6 +160,17 @@ is 15. TMP uses rows 0 and 14 for those spans. Sampling one row lower
 in the sheet, after restoring the native tile coordinates, covers all
 900 terrain pixels. Reading the same row missed 60 at scale 1 (#903).
 
+A TMP extra may extend above or below its diamond (#908). On EB2, cell
+(116, 154) uses `SLOPE12.TEM` at level 9. Its extra starts 15 rows above
+the diamond. Reading those rows directly left bright triangles in the
+shroud. For each opaque extra pixel, the installed depth gives the mask
+row as `30 - depth`. This equals the nearest row within the same diamond
+column. The renderer clamps to that interval after restoring native
+coordinates, so no extra depth buffer is needed. A local scan checked
+567,640 opaque extra samples in the distinct tile and subtile pairs on
+EB1 through EB5, counting each pair once per map. All agreed with the
+stored depth. The regression test reads the EB2 slope from the install.
+
 The first 47 frames cover every combination of lighter and darker neighbours.
 Edges run clockwise from -Y, then +X, +Y and -X. The corners run clockwise
 from screen north. Each dark edge already covers its endpoints. Frames 0-15

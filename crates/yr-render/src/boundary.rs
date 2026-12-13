@@ -186,10 +186,15 @@ pub fn boundary_mask_pixel(
     let full_x = origin.0.saturating_add(buffer.0.saturating_mul(scale));
     let full_y = origin.1.saturating_add(buffer.1.saturating_mul(scale));
     let (cx, cy) = super::cell_screen(cell.0, cell.1, level);
-    (
-        full_x.saturating_sub(cx - super::HALF_W),
-        full_y.saturating_sub(cy - 1),
-    )
+    let x = full_x.saturating_sub(cx - super::HALF_W);
+    let y = full_y.saturating_sub(cy - 1);
+    if !(0..MASK_W).contains(&x) {
+        return (x, y);
+    }
+    // A TMP extra can rise above its cell. Its depth continues the nearest
+    // edge of the same column. The diamond widens by two pixels per side.
+    let top = MASK_H / 2 - x.min(MASK_W - 1 - x) / 2;
+    (x, y.clamp(top, MASK_H - top))
 }
 
 #[cfg(test)]
@@ -368,6 +373,60 @@ mod tests {
             }
             assert_eq!(missed, 0, "scale {scale}, {count} terrain pixels");
         }
+    }
+
+    #[test]
+    fn raised_extras_follow_the_first_and_last_pixel_in_each_diamond_column() {
+        let (cx, cy) = super::super::cell_screen(116, 154, 9);
+        let rows = diamond().diamond_rows();
+        for scale in [1, 2, 4] {
+            for x in (0..60u32).step_by(scale as usize) {
+                let mut column = rows
+                    .iter()
+                    .filter(|&&(_, left, w)| (left..left + w).contains(&x));
+                let first = column.next().unwrap().0 as i32 + 1;
+                let last = column.next_back().map_or(first, |r| r.0 as i32 + 1);
+                for (dy, expected) in [(-16, first), (32, last)] {
+                    let projected = boundary_mask_pixel(
+                        (cx - 30, cy + dy),
+                        scale,
+                        (116, 154),
+                        9,
+                        ((x / scale) as i32, 0),
+                    );
+                    assert_eq!(projected, (x as i32, expected));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn retail_eb2_slope_projects_opaque_extras_to_their_tmp_depth() {
+        let Some(dir) = crate::retail_support::install_dir() else {
+            return;
+        };
+        let mut fs = AssetFs::open(&dir).unwrap();
+        fs.set_theater(yr_assets::Theater::Temperate);
+        let slope = yr_formats::TmpFile::parse(fs.read("SLOPE12.TEM").unwrap()).unwrap();
+        let cell = slope.tiles[0].as_ref().unwrap();
+        let extra = cell.extra.as_ref().unwrap();
+        let depth = extra.depth.as_ref().unwrap();
+        let (cx, cy) = super::super::cell_screen(116, 154, 9);
+        let origin = (cx - 30 + extra.x - cell.x, cy + extra.y - cell.y);
+        let mut checked = 0;
+        for (off, &colour) in extra.pixels.iter().enumerate() {
+            if colour == 0 {
+                continue;
+            }
+            let xy = (
+                (off % extra.width as usize) as i32,
+                (off / extra.width as usize) as i32,
+            );
+            let (_, y) = boundary_mask_pixel(origin, 1, (116, 154), 9, xy);
+            assert_eq!(y, 30 - i32::from(depth[off]), "extra pixel {xy:?}");
+            checked += 1;
+        }
+        assert!(checked > 0);
     }
 
     #[test]
