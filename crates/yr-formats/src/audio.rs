@@ -428,29 +428,41 @@ impl BagEntry {
 /// Parse `AUDIO.IDX`: `"GABA"`, u32 version (2), u32 count, then 36-byte
 /// entries `name[16], offset, size, sample_rate, flags, chunk_size`.
 pub fn parse_bag_index(data: &[u8]) -> Result<Vec<BagEntry>, AudioError> {
+    parse_bag_index_with_cancel(data, &|| false)
+}
+
+/// Cancel between batches of index entries and discard an unfinished table.
+pub fn parse_bag_index_with_cancel(
+    data: &[u8],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<BagEntry>, AudioError> {
+    check_cancelled(cancelled)?;
     let mut c = Cursor::new(data);
     if c.take(4) != Some(b"GABA".as_slice()) {
         return Err(AudioError::BadHeader);
     }
     let version = c.u32().ok_or(AudioError::BadHeader)?;
     let count = c.u32().ok_or(AudioError::BadHeader)? as usize;
-    if version != 2 || data.len() != 12 + 36 * count {
+    if version != 2 || count.checked_mul(36) != Some(data.len() - c.pos()) {
         return Err(AudioError::BadHeader);
     }
-    (0..count)
-        .map(|_| {
-            let name = crate::bytes::fixed_name(c.take(16).ok_or(AudioError::Truncated)?);
-            let mut field = || c.u32().ok_or(AudioError::Truncated);
-            Ok(BagEntry {
-                name,
-                offset: field()?,
-                size: field()?,
-                sample_rate: field()?,
-                flags: field()?,
-                chunk_size: field()?,
-            })
-        })
-        .collect()
+    let mut entries = Vec::with_capacity(count);
+    for index in 0..count {
+        let name = crate::bytes::fixed_name(c.take(16).ok_or(AudioError::Truncated)?);
+        let mut field = || c.u32().ok_or(AudioError::Truncated);
+        entries.push(BagEntry {
+            name,
+            offset: field()?,
+            size: field()?,
+            sample_rate: field()?,
+            flags: field()?,
+            chunk_size: field()?,
+        });
+        if (index + 1).is_multiple_of(64) || index + 1 == count {
+            check_cancelled(cancelled)?;
+        }
+    }
+    Ok(entries)
 }
 
 struct WavLayout {
@@ -825,5 +837,9 @@ mod tests {
             (idx[0].flags, idx[0].chunk_size, idx[0].channels()),
             (12, 512, 1)
         );
+        for count in [0, 2, u32::MAX] {
+            d[8..12].copy_from_slice(&count.to_le_bytes());
+            assert_eq!(parse_bag_index(&d), Err(AudioError::BadHeader));
+        }
     }
 }
