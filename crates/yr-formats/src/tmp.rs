@@ -8,15 +8,17 @@
 use crate::bytes::Cursor;
 
 const TILE_HEADER_LEN: usize = 52;
+const MAX_DECODED_BYTES: usize = 128 * 1024 * 1024;
 const FLAG_EXTRA: u32 = 0x1;
 const FLAG_DEPTH: u32 = 0x2;
 const FLAG_DAMAGED: u32 = 0x4;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TmpError {
     BadHeader,
     Truncated,
     BadTile(usize),
+    DecodedBudget,
 }
 
 impl std::fmt::Display for TmpError {
@@ -25,6 +27,7 @@ impl std::fmt::Display for TmpError {
             TmpError::BadHeader => write!(f, "not a TS/RA2 TMP file"),
             TmpError::Truncated => write!(f, "truncated TMP file"),
             TmpError::BadTile(i) => write!(f, "TMP cell {i} is malformed"),
+            TmpError::DecodedBudget => write!(f, "TMP decoded payload exceeds 128 MiB budget"),
         }
     }
 }
@@ -83,6 +86,10 @@ fn valid_diamond(width: u32, height: u32) -> bool {
 
 impl TmpFile {
     pub fn parse(data: &[u8]) -> Result<Self, TmpError> {
+        Self::parse_with_budget(data, MAX_DECODED_BYTES)
+    }
+
+    fn parse_with_budget(data: &[u8], mut remaining: usize) -> Result<Self, TmpError> {
         let mut c = Cursor::new(data);
         let cells_x = c.u32().ok_or(TmpError::BadHeader)?;
         let cells_y = c.u32().ok_or(TmpError::BadHeader)?;
@@ -104,9 +111,7 @@ impl TmpFile {
             .enumerate()
             .map(|(i, &off)| match off {
                 0 => Ok(None),
-                off => parse_tile(data, off as usize, diamond)
-                    .map(Some)
-                    .ok_or(TmpError::BadTile(i)),
+                off => parse_tile(data, off as usize, diamond, i, &mut remaining).map(Some),
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(TmpFile {
@@ -141,52 +146,66 @@ impl TmpFile {
     }
 }
 
-fn parse_tile(data: &[u8], base: usize, diamond: usize) -> Option<TmpTile> {
+fn parse_tile(
+    data: &[u8],
+    base: usize,
+    diamond: usize,
+    index: usize,
+    remaining: &mut usize,
+) -> Result<TmpTile, TmpError> {
+    let invalid = TmpError::BadTile(index);
     let mut c = Cursor::at(data, base);
-    let x = c.i32()?;
-    let y = c.i32()?;
-    let extra_ofs = c.u32()? as usize;
-    let depth_ofs = c.u32()? as usize;
-    let extra_depth_ofs = c.u32()? as usize;
-    let extra_x = c.i32()?;
-    let extra_y = c.i32()?;
-    let extra_w = c.u32()?;
-    let extra_h = c.u32()?;
-    let flags = c.u32()?;
-    let height = c.u8()? as i8;
-    let terrain_type = c.u8()?;
-    let ramp_type = c.u8()?;
-    let radar_left = c.array::<3>()?;
-    let radar_right = c.array::<3>()?;
-    c.skip(3)?;
+    let x = c.i32().ok_or(invalid)?;
+    let y = c.i32().ok_or(invalid)?;
+    let extra_ofs = c.u32().ok_or(invalid)? as usize;
+    let depth_ofs = c.u32().ok_or(invalid)? as usize;
+    let extra_depth_ofs = c.u32().ok_or(invalid)? as usize;
+    let extra_x = c.i32().ok_or(invalid)?;
+    let extra_y = c.i32().ok_or(invalid)?;
+    let extra_w = c.u32().ok_or(invalid)?;
+    let extra_h = c.u32().ok_or(invalid)?;
+    let flags = c.u32().ok_or(invalid)?;
+    let height = c.u8().ok_or(invalid)? as i8;
+    let terrain_type = c.u8().ok_or(invalid)?;
+    let ramp_type = c.u8().ok_or(invalid)?;
+    let radar_left = c.array::<3>().ok_or(invalid)?;
+    let radar_right = c.array::<3>().ok_or(invalid)?;
+    c.skip(3).ok_or(invalid)?;
     debug_assert_eq!(c.pos() - base, TILE_HEADER_LEN);
 
-    let at = |ofs: usize, len: usize| data.get(base + ofs..base + ofs + len).map(<[u8]>::to_vec);
-    let pixels = c.take(diamond)?.to_vec();
+    let at = |offset: usize, len: usize| {
+        let start = base.checked_add(offset).ok_or(invalid)?;
+        let end = start.checked_add(len).ok_or(invalid)?;
+        data.get(start..end).ok_or(invalid)
+    };
+    let pixels = c.take(diamond).ok_or(invalid)?;
     let has_depth = flags & FLAG_DEPTH != 0;
-    let depth = if has_depth {
-        Some(at(depth_ofs, diamond)?)
-    } else {
-        None
-    };
+    let depth = has_depth.then(|| at(depth_ofs, diamond)).transpose()?;
     let extra = if flags & FLAG_EXTRA != 0 {
-        let n = (extra_w as usize).checked_mul(extra_h as usize)?;
-        Some(TmpExtra {
-            x: extra_x,
-            y: extra_y,
-            width: extra_w,
-            height: extra_h,
-            pixels: at(extra_ofs, n)?,
-            depth: if has_depth {
-                Some(at(extra_depth_ofs, n)?)
-            } else {
-                None
-            },
-        })
+        let n = (extra_w as usize)
+            .checked_mul(extra_h as usize)
+            .ok_or(invalid)?;
+        Some((
+            at(extra_ofs, n)?,
+            has_depth.then(|| at(extra_depth_ofs, n)).transpose()?,
+        ))
     } else {
         None
     };
-    Some(TmpTile {
+    for layer in [
+        Some(pixels),
+        depth,
+        extra.map(|(pixels, _)| pixels),
+        extra.and_then(|(_, depth)| depth),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        *remaining = remaining
+            .checked_sub(layer.len())
+            .ok_or(TmpError::DecodedBudget)?;
+    }
+    Ok(TmpTile {
         x,
         y,
         height,
@@ -195,9 +214,16 @@ fn parse_tile(data: &[u8], base: usize, diamond: usize) -> Option<TmpTile> {
         radar_left,
         radar_right,
         damaged: flags & FLAG_DAMAGED != 0,
-        pixels,
-        depth,
-        extra,
+        pixels: pixels.to_vec(),
+        depth: depth.map(<[u8]>::to_vec),
+        extra: extra.map(|(pixels, depth)| TmpExtra {
+            x: extra_x,
+            y: extra_y,
+            width: extra_w,
+            height: extra_h,
+            pixels: pixels.to_vec(),
+            depth: depth.map(<[u8]>::to_vec),
+        }),
     })
 }
 
@@ -247,6 +273,31 @@ mod tests {
         assert_eq!((e.x, e.y, e.width, e.height), (3, -5, 2, 1));
         assert_eq!(e.pixels, vec![77, 0]);
         assert_eq!(e.depth.as_deref(), Some(&[5u8, 6][..]));
+    }
+
+    #[test]
+    fn decoded_budget_counts_every_layer_even_when_cells_share_offsets() {
+        let mut data = [2u32, 1, 8, 4, 24, 24]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        data.extend_from_slice(&sample()[20..]);
+
+        // Each owned tile has 16 colour, 16 depth and two bytes per extra layer.
+        let exact = 2 * (16 + 16 + 2 + 2);
+        let tmp = TmpFile::parse_with_budget(&data, exact).unwrap();
+        let first = tmp.tiles[0].as_ref().unwrap();
+        let second = tmp.tiles[1].as_ref().unwrap();
+        assert_eq!(second.pixels, first.pixels);
+        assert_eq!(second.depth, first.depth);
+        assert_eq!(second.extra, first.extra);
+        assert_eq!(
+            TmpFile::parse_with_budget(&data, exact - 1).unwrap_err(),
+            TmpError::DecodedBudget
+        );
+        data.pop();
+        assert_eq!(TmpFile::parse(&data).unwrap_err(), TmpError::BadTile(0));
+        println!("Two shared cells fit an exact 72-byte decoded budget. A 71-byte budget rejects the second cell, and a truncated range remains a malformed-cell error.");
     }
 
     #[test]
