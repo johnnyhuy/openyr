@@ -49,6 +49,11 @@ value `Intro` (each UTF-16 unit stored inverted, `ff b6` = `!0x0049`).
 lookup by label name (case-insensitive). The renderer/localisation layer
 resolves labels at load time; the sim never reads CSF.
 
+Match setup and audio preparation check Cancel between batches of 64
+combined label and value records (#927). A cancelled parse discards
+the incomplete table. Authored retries preserve first-value lookup,
+localized theme names and EVA voice references.
+
 ## Bounded decoded storage
 
 The parser checks the table's minimum label/value bytes before reserving entry
@@ -76,7 +81,8 @@ check retains all 5,211 RA2MD.CSF entries, including its voice references.
 ## Production sidebar
 
 `yr-app::localization` reads `RA2MD.CSF` through the normal asset lookup
-order once per session setup and resolves each buildable's `UIName=` by
+order once per session setup and shares the table across participant
+catalogs. It resolves each buildable's `UIName=` by
 case-insensitive label lookup. Missing tables, parse failures, missing/null
 values and empty strings log a warning and fall back to the rules `Name=`,
 then the type id. Names stay in presentation data, excluded from the sim

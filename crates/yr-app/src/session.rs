@@ -1098,8 +1098,10 @@ fn setup_profile(
 
     let player_side = config.players[0].country.side();
     let [yard, power_plant, refinery, war_factory, barracks] = player_side.buildings();
+    let names = crate::localization::SidebarNames::load_with_cancel(fs, cancelled)?;
     let (buildables, mut kinds) = catalog_buildables(
         fs,
+        &names,
         rules,
         Some(yard),
         config.players[0].country,
@@ -1113,6 +1115,7 @@ fn setup_profile(
             let side = player.country.side();
             let (catalog, computer_kinds) = catalog_buildables(
                 fs,
+                &names,
                 rules,
                 Some(side.buildings()[0]),
                 player.country,
@@ -1852,6 +1855,7 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
 /// harvesters) are interned after the slots.
 fn catalog_buildables(
     fs: &AssetFs,
+    names: &crate::localization::SidebarNames,
     rules: &Rules,
     yard: Option<&str>,
     country: Country,
@@ -1859,7 +1863,6 @@ fn catalog_buildables(
 ) -> (Vec<Buildable>, Vec<String>) {
     let side = country.side();
     let country = country.id();
-    let names = crate::localization::SidebarNames::load(fs);
     let speed = rules.globals.build_speed.map_or(700_000, |d| d.units());
     let tech_level = rules.skirmish.tech_level.unwrap_or(10);
     let palette = ["CAMEO.PAL", "CAMEOMD.PAL"]
@@ -2312,10 +2315,13 @@ mod starting_force_tests {
         let addon_ids = addon_vehicle_ids(&patch, &map);
         let rules = Rules::load(&rules, &IniFile::parse(""));
         let fs = AssetFs::from_files(Vec::new());
-        let (slots, kinds) = catalog_buildables(&fs, &rules, None, Country::America, &addon_ids);
+        let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
+        let (slots, kinds) =
+            catalog_buildables(&fs, &names, &rules, None, Country::America, &addon_ids);
         assert_eq!(kinds, ["MTNK", "FIRST", "SECOND"]);
         assert!(slots.iter().all(|slot| slot.factory == Factory::Vehicle));
-        let (_, kinds) = catalog_buildables(&fs, &rules, None, Country::America, &HashSet::new());
+        let (_, kinds) =
+            catalog_buildables(&fs, &names, &rules, None, Country::America, &HashSet::new());
         assert_eq!(kinds, ["MTNK"]);
         assert_eq!(build_ticks(i64::MAX, i64::MAX), u32::MAX);
     }

@@ -1,16 +1,20 @@
 //! Presentation names from the install's CSF table. Never used by the sim.
 
 use yr_assets::AssetFs;
-use yr_formats::CsfFile;
+use yr_formats::{CsfError, CsfFile};
 use yr_rules::TechnoType;
 
 pub(crate) struct SidebarNames(Option<CsfFile>);
 
 impl SidebarNames {
-    pub(crate) fn load(fs: &AssetFs) -> Self {
+    pub(crate) fn load_with_cancel(
+        fs: &AssetFs,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
         let table = match fs.read("RA2MD.CSF") {
-            Some(bytes) => match CsfFile::parse(bytes) {
+            Some(bytes) => match CsfFile::parse_with_cancel(bytes, cancelled) {
                 Ok(table) => Some(table),
+                Err(CsfError::Cancelled) => return Err("Loading cancelled"),
                 Err(e) => {
                     eprintln!("OpenYR: cannot read sidebar names from RA2MD.CSF ({e})");
                     None
@@ -21,7 +25,7 @@ impl SidebarNames {
                 None
             }
         };
-        Self(table)
+        Ok(Self(table))
     }
 
     pub(crate) fn name(&self, techno: &TechnoType) -> String {
@@ -77,8 +81,13 @@ mod tests {
                 table.extend((!unit).to_le_bytes());
             }
         }
-        let load =
-            |bytes| SidebarNames::load(&AssetFs::from_files(vec![("RA2MD.CSF".into(), bytes)]));
+        let load = |bytes| {
+            SidebarNames::load_with_cancel(
+                &AssetFs::from_files(vec![("RA2MD.CSF".into(), bytes)]),
+                &|| false,
+            )
+            .unwrap()
+        };
         let names = load(table.clone());
         assert_eq!(names.name(techno), "First name");
         let entries = &names.0.as_ref().unwrap().entries;
@@ -117,7 +126,8 @@ mod tests {
         techno.ui_name = Some("Name:Missing".into());
         assert_eq!(table(Some("GI")).name(&techno), "Internal infantry");
         for files in [vec![], vec![("RA2MD.CSF".into(), b"broken".to_vec())]] {
-            let strings = SidebarNames::load(&AssetFs::from_files(files));
+            let strings =
+                SidebarNames::load_with_cancel(&AssetFs::from_files(files), &|| false).unwrap();
             assert_eq!(strings.name(&techno), "Internal infantry");
             techno.name = Some(" ".into());
             assert_eq!(strings.name(&techno), "E1");
