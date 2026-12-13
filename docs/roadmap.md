@@ -1515,6 +1515,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Cancel cursor art decoding during match setup (#913, #96, #98).
       An authored sheet verifies cancellation between frame batches and
       identical RGBA canvases on retry (`docs/formats/cursors.md`).
+- [x] Cancel sidebar art decoding during match setup (#915, #96, #86).
+      An authored Yuri radar sheet cancels between frame batches and
+      reproduces all 33 RGBA canvases on retry (`docs/formats/sidebar.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

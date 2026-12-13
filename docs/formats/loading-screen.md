@@ -151,6 +151,9 @@ to start with an empty minimap.
 Match setup checks Cancel before and after decoding cursor art and between
 batches of 16 frames (#913). Cancelling drops the partial cursor cache and
 stops session setup.
+Sidebar art preparation checks Cancel between sheets and after each
+batch of four SHP frames (#915). Match setup discards the unfinished
+sidebar on cancellation.
 The current compressed chunk or 64-line INI block can finish before the
 next check.
 Missing art uses the ordinary marker fallback. Mapped assets, individual
