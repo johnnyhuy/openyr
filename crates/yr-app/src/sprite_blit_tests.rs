@@ -12,7 +12,7 @@ impl Pass {
     fn native(self, mask: &mut [bool]) -> SpritePass<'_> {
         match self {
             Self::Body => SpritePass::Body,
-            Self::Effect => SpritePass::Effect,
+            Self::Effect => SpritePass::Effect(None),
             Self::Shadow => SpritePass::Shadow(mask),
         }
     }

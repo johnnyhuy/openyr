@@ -317,6 +317,7 @@ pub struct SpriteBank {
     art_ini: IniFile,
     theater: Theater,
     unit_pal: Palette,
+    lights: crate::lighting::ObjectLights,
     infantry: HashMap<String, InfantrySequences>,
     cache: DecodedCache<SpriteKey>,
     voxels: model_cache::ModelCache,
@@ -394,6 +395,7 @@ impl SpriteBank {
         Ok(SpriteBank {
             vfs,
             rules,
+            lights: crate::lighting::ObjectLights::new(&map.ini, &rules_ini),
             rules_ini,
             art_ini,
             theater,
@@ -724,7 +726,14 @@ impl SpriteBank {
             if let Some(sprite) = self.layers.get(key) {
                 return sprite.is_some();
             }
-            let sprite = self.decode_shp(&key.file, key.frame, key.shadow, remap, key.offset);
+            let sprite = self.decode_shp(
+                &key.file,
+                key.frame,
+                key.shadow,
+                remap,
+                key.offset,
+                TechnoKind::Building,
+            );
             // Cache pressure can omit a valid frame without triggering fallback.
             let decoded = sprite.is_some();
             self.layers.insert(key.clone(), sprite, protected);
@@ -846,20 +855,36 @@ impl SpriteBank {
             remap,
         );
         if !self.cache.contains_key(&key) {
-            let sprite = crate::voxels::animated_sprite(
-                model,
-                crate::voxels::unit_rotation(heading),
-                &poses,
-                &self.unit_pal,
-                remap,
-                crate::voxels::light_table(&self.vfs),
-            );
+            let sprite =
+                self.render_voxel(model, self.rules.techno(&id)?.kind, heading, &poses, remap);
             self.cache.insert(key.clone(), sprite, &[]);
         }
         if let Some(loaded) = loaded {
             self.voxels.insert(id, loaded);
         }
         self.cache.get(&key).and_then(Option::as_ref)
+    }
+
+    fn render_voxel(
+        &self,
+        model: &crate::voxels::VoxelModel,
+        kind: TechnoKind,
+        heading: u8,
+        poses: &[usize],
+        remap: [u8; 3],
+    ) -> Option<Sprite> {
+        let mut sprite = crate::voxels::animated_sprite(
+            model,
+            crate::voxels::unit_rotation(heading),
+            poses,
+            &self.unit_pal,
+            remap,
+            crate::voxels::light_table(&self.vfs),
+        )?;
+        if let Some(light) = self.lights.get(kind) {
+            light.apply(&mut sprite.rgba);
+        }
+        Some(sprite)
     }
 
     // Resolved frame keys and retained RGBA capacity bound history independently
@@ -880,14 +905,7 @@ impl SpriteBank {
         let frame = match frame {
             SpriteFrame::Voxel { heading, poses } => {
                 let model = self.voxels.get(id)?.as_ref()?;
-                return crate::voxels::animated_sprite(
-                    model,
-                    crate::voxels::unit_rotation(*heading),
-                    poses,
-                    &self.unit_pal,
-                    remap,
-                    crate::voxels::light_table(&self.vfs),
-                );
+                return self.render_voxel(model, t.kind, *heading, poses, remap);
             }
             SpriteFrame::Shp(frame) => *frame,
         };
@@ -905,7 +923,7 @@ impl SpriteBank {
             self.vfs.read(&file)?;
             (file, frame, (0, 0))
         };
-        self.decode_shp(&file, frame, true, remap, offset)
+        self.decode_shp(&file, frame, true, remap, offset, t.kind)
     }
 
     fn decode_shp(
@@ -915,6 +933,7 @@ impl SpriteBank {
         shadow: bool,
         remap: [u8; 3],
         offset: (i32, i32),
+        kind: TechnoKind,
     ) -> Option<Sprite> {
         let shp = ShpFile::parse(self.vfs.read(file)?).ok()?;
         let frame = if frame < shp.frames.len() / 2 {
@@ -938,12 +957,12 @@ impl SpriteBank {
                 }
             }
         }
+        let light = self.lights.get(kind);
         for (p, &i) in canvas.iter().enumerate() {
             if i != 0 {
-                rgba[p * 4..p * 4 + 4].copy_from_slice(&crate::remap_rgba(
-                    &self.unit_pal,
-                    i,
-                    Some(remap),
+                rgba[p * 4..p * 4 + 4].copy_from_slice(&crate::lighting::lit(
+                    light,
+                    crate::remap_rgba(&self.unit_pal, i, Some(remap)),
                 ));
             }
         }

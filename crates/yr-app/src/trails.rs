@@ -25,6 +25,11 @@ pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
     let Some(color) = trail.color(tick) else {
         return;
     };
+    let mut rgba = [color[0], color[1], color[2], 255];
+    if let Some(light) = map.lighting.as_deref() {
+        light.apply(&mut rgba);
+    }
+    let [r, g, b, _] = rgba;
     let (width, height) = size;
     if (width as usize)
         .checked_mul(height as usize)
@@ -49,7 +54,7 @@ pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
         project(trail.from),
         project(trail.to),
         f64::from(zoom / map.scale.max(1) as f32),
-        color,
+        [r, g, b],
     );
 }
 

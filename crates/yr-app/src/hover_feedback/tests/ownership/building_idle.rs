@@ -169,7 +169,17 @@ fn map_lighting_tints_static_and_live_world_but_keeps_sidebar_and_saves() {
         let lit = yr_render::render_map_background(path, "LIT.MAP", scale).unwrap();
         assert_ne!(neutral_static.rgba, neutral.rgba);
         assert_ne!(neutral_static.rgba, lit_static.rgba);
-        assert_eq!(neutral.rgba, lit.rgba, "lighting is deferred in matches");
+        // Terrain and sprites now receive light independently before blending.
+        assert_eq!(neutral.rgba.len(), lit.rgba.len());
+        for (base, world) in neutral
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(lit.rgba.as_chunks::<4>().0)
+        {
+            assert_eq!(*world, tint(*base));
+        }
         for (untinted, tinted) in neutral_static
             .rgba
             .as_chunks::<4>()

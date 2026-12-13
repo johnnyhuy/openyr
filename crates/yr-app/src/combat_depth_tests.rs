@@ -153,7 +153,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
                     wx,
                     wy,
                     app.view.zoom,
-                    SpritePass::Effect,
+                    SpritePass::Effect(None),
                 );
                 blit_sprite(
                     &mut old_overlay,
@@ -163,7 +163,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
                     wx,
                     wy,
                     app.view.zoom,
-                    SpritePass::Effect,
+                    SpritePass::Effect(None),
                 );
                 if (0..mask.len() / 4).any(|p| {
                     mask[p * 4 + 3] == 255 && alone[p * 4..p * 4 + 3] != baseline[p * 4..p * 4 + 3]
@@ -327,7 +327,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         (mx - app.view.cam_x) * app.view.zoom,
         (my - app.view.cam_y) * app.view.zoom,
         app.view.zoom,
-        SpritePass::Effect,
+        SpritePass::Effect(None),
     );
     let mut visible = 0;
     for p in 0..mask.len() / 4 {
