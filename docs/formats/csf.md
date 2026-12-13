@@ -81,8 +81,8 @@ check retains all 5,211 RA2MD.CSF entries, including its voice references.
 ## Production sidebar
 
 `yr-app::localization` reads `RA2MD.CSF` through the normal asset lookup
-order once per session setup and shares the table across participant
-catalogs. It resolves each buildable's `UIName=` by
+order once per session setup for the player catalog (#930). It resolves
+each player buildable's `UIName=` by
 case-insensitive label lookup. Missing tables, parse failures, missing/null
 values and empty strings log a warning and fall back to the rules `Name=`,
 then the type id. Names stay in presentation data, excluded from the sim

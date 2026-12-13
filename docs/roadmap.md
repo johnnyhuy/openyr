@@ -1418,8 +1418,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored loose and archived indexes stop between entry batches.
       Retries preserve duplicate precedence and exact PCM (`docs/formats/audio.md`).
 - [x] Reuse and cancel CSF parsing during match loading (#927, #96, #86).
-      Participant catalogs share one table. Authored retries preserve sidebar
+      Catalog preparation loads one table. Authored retries preserve sidebar
       names, localized themes and EVA PCM (`docs/formats/csf.md`).
+- [x] Skip unused computer cameo decoding during match setup (#930, #96, #86).
+      Catalog preparation checks Cancel across all candidate batches.
+      Authored retries preserve player cameo pixels and the production
+      setup fingerprint (`docs/formats/sidebar.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

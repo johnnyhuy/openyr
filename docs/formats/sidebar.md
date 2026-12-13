@@ -25,6 +25,8 @@ Match setup checks Cancel before sidebar loading, between sheets, after
 each batch of four SHP frames and before returning the finished sidebar
 (#915). A cancelled load discards partial art. The Yuri radar keeps its
 independent palette and archive lookup on retry.
+The player catalog prepares cameo pixels and localized names. Computer
+catalogs retain their production fields and slot kind tags (#930).
 
 Authored MIX/SHP/PAL fixtures check Allied and Soviet source-color crops at
 two layouts, misleading shared-archive names, independent overrides, absent/
