@@ -1101,32 +1101,30 @@ fn setup_profile(
     let names = crate::localization::SidebarNames::load_with_cancel(fs, cancelled)?;
     let (buildables, mut kinds) = catalog_buildables(
         fs,
-        &names,
+        Some(&names),
         rules,
         Some(yard),
         config.players[0].country,
         addon_vehicles,
-    );
-    let computers: Vec<_> = config
-        .participants()
-        .zip(starts)
-        .skip(1)
-        .map(|((owner, player), start)| {
-            let side = player.country.side();
-            let (catalog, computer_kinds) = catalog_buildables(
-                fs,
-                &names,
-                rules,
-                Some(side.buildings()[0]),
-                player.country,
-                addon_vehicles,
-            );
-            for id in &computer_kinds {
-                intern(&mut kinds, id);
-            }
-            (owner, side, start, catalog)
-        })
-        .collect();
+        cancelled,
+    )?;
+    let mut computers = Vec::new();
+    for ((owner, player), start) in config.participants().zip(starts).skip(1) {
+        let side = player.country.side();
+        let (catalog, computer_kinds) = catalog_buildables(
+            fs,
+            None,
+            rules,
+            Some(side.buildings()[0]),
+            player.country,
+            addon_vehicles,
+            cancelled,
+        )?;
+        for id in &computer_kinds {
+            intern(&mut kinds, id);
+        }
+        computers.push((owner, side, start, catalog));
+    }
     let mut cmds: Vec<Command> = Vec::new();
     let mut next_id = sim.next_id_peek();
     let mut taken_cells: Vec<(u16, u16)> = Vec::new();
@@ -1852,48 +1850,54 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
 /// level, open to the selected country, with a cost and a `Foundation=`.
 /// Walls, water-bound shipyards and the yard itself (deployed from an
 /// MCV) are left out. Slot `i` is kind tag `i`; free units (refinery
-/// harvesters) are interned after the slots.
+/// harvesters) are interned after the slots. Only the player catalog receives
+/// sidebar names and cameo art.
 fn catalog_buildables(
     fs: &AssetFs,
-    names: &crate::localization::SidebarNames,
+    names: Option<&crate::localization::SidebarNames>,
     rules: &Rules,
     yard: Option<&str>,
     country: Country,
     addon_vehicles: &HashSet<String>,
-) -> (Vec<Buildable>, Vec<String>) {
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(Vec<Buildable>, Vec<String>), &'static str> {
+    let check_batch = |index: usize| {
+        if index.is_multiple_of(16) && cancelled() {
+            return Err("Loading cancelled");
+        }
+        Ok(())
+    };
     let side = country.side();
     let country = country.id();
     let speed = rules.globals.build_speed.map_or(700_000, |d| d.units());
     let tech_level = rules.skirmish.tech_level.unwrap_or(10);
-    let palette = ["CAMEO.PAL", "CAMEOMD.PAL"]
-        .iter()
-        .find_map(|n| fs.read(n).and_then(yr_formats::Palette::parse));
+    let palette = names.and_then(|_| {
+        ["CAMEO.PAL", "CAMEOMD.PAL"]
+            .iter()
+            .find_map(|n| fs.read(n).and_then(yr_formats::Palette::parse))
+    });
     let mut out = Vec::new();
     let mut free_units: Vec<(usize, String)> = Vec::new();
     let units = side
         .vehicles()
         .iter()
-        .map(|id| (id.to_string(), Factory::Vehicle))
+        .map(|&id| (id, Factory::Vehicle, true))
         .chain(
             side.infantry()
                 .iter()
-                .map(|id| (id.to_string(), Factory::Infantry)),
+                .map(|&id| (id, Factory::Infantry, true)),
         );
-    let structures = rules
-        .buildings
-        .iter()
-        .filter(|t| {
-            let gated =
-                yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)));
-            gated
-                && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
-                && t.wall != Some(true)
-                && t.water_bound != Some(true)
-                && t.construction_yard != Some(true)
-        })
-        .map(|t| (t.id.clone(), Factory::Building));
-    let pack_vehicles = rules.vehicles.iter().filter(|t| {
-        addon_vehicles.contains(&t.id.to_ascii_uppercase())
+    let structures = rules.buildings.iter().map(|t| {
+        let gated = yard.is_some_and(|y| t.prerequisite.iter().any(|p| p.eq_ignore_ascii_case(y)));
+        let eligible = gated
+            && t.tech_level.is_some_and(|l| (1..=tech_level).contains(&l))
+            && t.wall != Some(true)
+            && t.water_bound != Some(true)
+            && t.construction_yard != Some(true);
+        (t.id.as_str(), Factory::Building, eligible)
+    });
+    let pack_vehicles = rules.vehicles.iter().map(|t| {
+        let eligible = addon_vehicles.contains(&t.id.to_ascii_uppercase())
             && t.defined
             && t.owner
                 .iter()
@@ -1907,13 +1911,16 @@ fn catalog_buildables(
             && !side
                 .vehicles()
                 .iter()
-                .any(|id| id.eq_ignore_ascii_case(&t.id))
+                .any(|id| id.eq_ignore_ascii_case(&t.id));
+        (t.id.as_str(), Factory::Vehicle, eligible)
     });
-    for (id, factory) in units
-        .chain(structures)
-        .chain(pack_vehicles.map(|t| (t.id.clone(), Factory::Vehicle)))
+    for (index, (id, factory, eligible)) in units.chain(structures).chain(pack_vehicles).enumerate()
     {
-        let Some(t) = rules.techno(&id) else { continue };
+        check_batch(index)?;
+        if !eligible {
+            continue;
+        }
+        let Some(t) = rules.techno(id) else { continue };
         let Some(cost) = t.cost else { continue };
         if !house_allows(t, country) {
             continue;
@@ -1936,8 +1943,8 @@ fn catalog_buildables(
             .zip(palette.as_ref())
             .and_then(|(c, pal)| decode_cameo(fs, c, pal));
         out.push(Buildable {
-            id: id.clone(),
-            name: names.name(t),
+            id: id.to_owned(),
+            name: names.map_or_else(|| id.to_owned(), |names| names.name(t)),
             category: BuildCategory::from_techno(t),
             factory,
             cost,
@@ -1948,21 +1955,26 @@ fn catalog_buildables(
         });
     }
     let mut kinds: Vec<String> = out.iter().map(|b| b.id.clone()).collect();
-    for (slot, id) in free_units {
+    for (index, (slot, id)) in free_units.into_iter().enumerate() {
+        check_batch(index)?;
         let Some(t) = rules.techno(&id) else { continue };
         let tag = intern(&mut kinds, &id);
         if let Product::Building(spec) = &mut out[slot].product {
             spec.free_unit = Some((tag, unit_spec(rules, t)));
         }
     }
-    for buildable in &mut out {
+    for (index, buildable) in out.iter_mut().enumerate() {
+        check_batch(index)?;
         let id = buildable.id.clone();
         let Some(t) = rules.techno(&id) else { continue };
         if let Product::Building(spec) = &mut buildable.product {
             spec.slaves = slave_roster(rules, &mut kinds, t);
         }
     }
-    (out, kinds)
+    if cancelled() {
+        return Err("Loading cancelled");
+    }
+    Ok((out, kinds))
 }
 
 /// First frame of a cameo SHP through the cameo palette (index 0 clear).
@@ -2293,6 +2305,72 @@ mod starting_force_tests {
     }
 
     #[test]
+    fn production_catalog_cancels_across_skipped_candidates_and_omits_computer_art() {
+        use std::{cell::Cell, fmt::Write};
+
+        let mut source =
+            "[VehicleTypes]\n0=MTNK\n[MTNK]\nCost=100\nName=Tank\n[BuildingTypes]\n".to_owned();
+        for i in 0..48 {
+            writeln!(source, "{i}=Unavailable{i}").unwrap();
+        }
+        let rules = Rules::load(
+            &IniFile::parse(&source),
+            &IniFile::parse("[MTNK]\nCameo=ICON\n"),
+        );
+        let mut shp = Vec::new();
+        for value in [0u16, 2, 1, 1, 0, 0, 2, 1] {
+            shp.extend(value.to_le_bytes());
+        }
+        shp.extend(1u32.to_le_bytes());
+        shp.extend([0; 8]);
+        shp.extend(32u32.to_le_bytes());
+        shp.extend([1, 0]);
+        let mut pal = vec![0; 768];
+        pal[3..6].copy_from_slice(&[10, 20, 30]);
+        let fs = AssetFs::from_files(vec![("CAMEO.PAL".into(), pal), ("ICON.SHP".into(), shp)]);
+        let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
+        let addons = HashSet::new();
+        let build = |sidebar, cancelled| {
+            catalog_buildables(
+                &fs,
+                sidebar,
+                &rules,
+                None,
+                Country::America,
+                &addons,
+                cancelled,
+            )
+        };
+        let checks = Cell::new(0);
+        let cancel = || {
+            checks.set(checks.get() + 1);
+            checks.get() == 4
+        };
+        assert!(matches!(
+            build(Some(&names), &cancel),
+            Err("Loading cancelled")
+        ));
+        assert_eq!(checks.get(), 4);
+
+        let (player, player_kinds) = build(Some(&names), &|| false).unwrap();
+        let (computer, computer_kinds) = build(None, &|| false).unwrap();
+        assert_eq!(player_kinds, ["MTNK"]);
+        assert_eq!(computer_kinds, player_kinds);
+        assert_eq!(player[0].name, "Tank");
+        assert_eq!(
+            player[0].cameo,
+            Some((2, 1, vec![40, 81, 121, 255, 0, 0, 0, 0]))
+        );
+        assert!(computer[0].cameo.is_none());
+        let sim = Sim::new(42);
+        assert_eq!(
+            setup_fingerprint(&sim, &player, &player_kinds, &[]).unwrap(),
+            setup_fingerprint(&sim, &computer, &computer_kinds, &[]).unwrap(),
+        );
+        println!("Cancelled inside skipped production candidates. Retry kept exact player cameo pixels and a matching setup fingerprint without computer art.");
+    }
+
+    #[test]
     fn pack_catalogue_keeps_effective_eligible_vehicles_after_builtin_slots() {
         let mut rules = IniFile::parse(
             "[VehicleTypes]\n0=MTNK\n1=RETAIL\n[MTNK]\nCost=100\n[RETAIL]\nCost=100\n",
@@ -2316,12 +2394,28 @@ mod starting_force_tests {
         let rules = Rules::load(&rules, &IniFile::parse(""));
         let fs = AssetFs::from_files(Vec::new());
         let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
-        let (slots, kinds) =
-            catalog_buildables(&fs, &names, &rules, None, Country::America, &addon_ids);
+        let (slots, kinds) = catalog_buildables(
+            &fs,
+            Some(&names),
+            &rules,
+            None,
+            Country::America,
+            &addon_ids,
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(kinds, ["MTNK", "FIRST", "SECOND"]);
         assert!(slots.iter().all(|slot| slot.factory == Factory::Vehicle));
-        let (_, kinds) =
-            catalog_buildables(&fs, &names, &rules, None, Country::America, &HashSet::new());
+        let (_, kinds) = catalog_buildables(
+            &fs,
+            Some(&names),
+            &rules,
+            None,
+            Country::America,
+            &HashSet::new(),
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(kinds, ["MTNK"]);
         assert_eq!(build_ticks(i64::MAX, i64::MAX), u32::MAX);
     }

@@ -98,7 +98,9 @@ decoding (#919). Sound, EVA and theme INIs also check Cancel during
 parsing, and typed sound registration checks between batches (#921).
 Loose and archived sound-bank indexes check Cancel every 64 entries (#925).
 Sidebar and audio preparation check Cancel during CSF parsing (#927).
-All participant catalogs share one sidebar string table.
+The player catalog uses that string table and loads cameo art. Computer
+catalogs prepare only production data, and setup checks Cancel across
+candidate batches including rejected entries (#930).
 Cancel discards unfinished audio preparation and ends the load.
 The window starts playback after accepting the worker's result, using
 the current mute and volume settings. An audio error still allows the
