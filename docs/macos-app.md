@@ -7,7 +7,7 @@ not depend on the checkout or its working directory after packaging.
 
 The bundle contains the release executable, a native log launcher, its
 `Info.plist` and the GPL licence. No EA assets are copied. The script uses
-local ad-hoc signing. The bundle layout follows
+ad-hoc signing by default. The bundle layout follows
 [Apple's bundle structure](https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles/BundleTypes/BundleTypes.html).
 
 ## Preparing a download
@@ -34,8 +34,19 @@ support once the downloaded build has passed the same checks on an Intel Mac.
 
 For distribution, the release owner needs an Apple Developer Program team,
 its Developer ID Application signing identity and access to Apple's notary
-service through `notarytool`. Apply hardened runtime and secure timestamps
-when re-signing the executable and then the app. Submit the resulting ZIP
+service through `notarytool`. Use the full certificate name from the
+login keychain and a separate output directory to avoid replacing a local ZIP.
+
+```sh
+./scripts/package-macos.sh --archive --sign 'Developer ID Application: Example (TEAMID)' target/signed
+```
+
+The script signs the engine and then the app (including the launcher) with
+hardened runtime and secure timestamps. Timestamping needs network access.
+Signing or verification failure stops the build before replacing the ZIP.
+A previous ZIP may still exist. Check the exit status before continuing.
+
+Submit the resulting ZIP
 for notarisation, staple the ticket to the app and recreate the ZIP with
 `ditto -c -k --keepParent`. Make the corresponding GPL source for the exact
 build available alongside the download. [Apple's distribution guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution), [Apple's notarisation workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
