@@ -106,7 +106,9 @@ endpoints. Issued orders and simulation targeting continue to run as before.
 The battlefield background uses the same three knowledge states as radar.
 Unexplored terrain is black. Remembered terrain uses half RGB brightness
 when explored-terrain fog is enabled and full color when it is disabled.
-Currently visible terrain uses its full color. The background records the
+Currently visible terrain uses its full color. A known cell then feathers
+that color toward black where a neighbour is darker, using the installed
+60 by 30 shroud and fog masks. Radar cells stay solid. The background records the
 last opaque TMP tile at each sampled pixel, including its extras. This
 keeps shading aligned with raised terrain and transparent pixels at every
 render scale. Baked overlays and terrain objects record their own cell
@@ -149,8 +151,25 @@ contacts and live resources still require current sight.
 ModEnc documents both INI keys and describes separate explored fog and
 unexplored shroud. It reports that original Yuri's Revenge skirmish
 does not expose a fog toggle. The precedence above is OpenYR's policy.
-Original mask orientation, opacity and boundary rendering remain open.
 [ModEnc FogOfWar](https://modenc.renegadeprojects.com/FogOfWar)
+
+The battlefield reads `SHROUD.SHP` and `FOG.SHP` when a match or a
+headless frame run loads the map. Each mask is the 60 by 30 diamond of
+one cell, including that cell's height. Frames 0-15 are the four
+orthogonal neighbours as bits, in the order -Y, +X, +Y, -X. Frames
+32-35 are the top, right, bottom and left diagonals. Adjacent diagonal
+pairs are frames 36-39, and any other diagonal mix is frame 44. An
+orthogonal neighbour wins over diagonals. A worse unexplored neighbour
+selects `SHROUD.SHP`. A worse explored neighbour selects `FOG.SHP` while
+explored-terrain fog is on. Palette index 127 leaves the chosen color,
+a lower index darkens toward black, and index 254 is outside the
+diamond. One frame cannot mix the two sheets, so any unexplored worse
+neighbour uses the shroud sheet for the whole shape. Missing files, a
+wrong canvas size, or a missing frame keep the hard edge. The geometric
+terrain cell owns the mask. An unexplored object still reveals the
+ground underneath, and that ground uses the terrain cell's mask. Unknown
+ground stays black, and hidden contacts stay hidden. Original sight
+geometry remains open.
 
 ## Validation and proof
 

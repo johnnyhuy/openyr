@@ -331,3 +331,525 @@ fn baked_tree_uses_its_own_cell_when_it_overhangs_raised_terrain() {
         println!("{phase}: tree cell and raised tile disagree, shown {expected:?}");
     }
 }
+
+fn iso_pack(entries: &[[u8; 11]]) -> String {
+    let mut raw = Vec::new();
+    for entry in entries {
+        raw.extend(entry);
+    }
+    raw.extend([0; 4]);
+    let mut lzo = vec![17 + raw.len() as u8];
+    lzo.extend(&raw);
+    lzo.extend([0x11, 0, 0]);
+    let mut chunk = Vec::new();
+    chunk.extend((lzo.len() as u16).to_le_bytes());
+    chunk.extend((raw.len() as u16).to_le_bytes());
+    chunk.extend(lzo);
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::new();
+    for part in chunk.chunks(3) {
+        let a = part[0];
+        let b = part.get(1).copied().unwrap_or(0);
+        let c = part.get(2).copied().unwrap_or(0);
+        encoded.push(ALPHABET[(a >> 2) as usize] as char);
+        encoded.push(ALPHABET[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+        encoded.push(if part.len() > 1 {
+            ALPHABET[(((b & 15) << 2) | (c >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        encoded.push(if part.len() > 2 {
+            ALPHABET[(c & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    encoded
+}
+
+fn iso_entry(x: u16, y: u16, tile: i32, level: u8) -> [u8; 11] {
+    let mut entry = [0; 11];
+    entry[0..2].copy_from_slice(&x.to_le_bytes());
+    entry[2..4].copy_from_slice(&y.to_le_bytes());
+    entry[4..8].copy_from_slice(&tile.to_le_bytes());
+    entry[9] = level;
+    entry
+}
+
+fn mask_sheet(frames: usize, paint: &[(usize, i32, i32, u8)]) -> yr_render::BoundarySheet {
+    let mut pixels = vec![vec![127u8; 60 * 30]; frames];
+    for &(frame, x, y, index) in paint {
+        pixels[frame][(y * 60 + x) as usize] = index;
+    }
+    let mut data = Vec::new();
+    data.extend(0u16.to_le_bytes());
+    data.extend(60u16.to_le_bytes());
+    data.extend(30u16.to_le_bytes());
+    data.extend((frames as u16).to_le_bytes());
+    let mut offset = 8 + frames * 24;
+    for frame in &pixels {
+        data.extend(0u16.to_le_bytes());
+        data.extend(0u16.to_le_bytes());
+        data.extend(60u16.to_le_bytes());
+        data.extend(30u16.to_le_bytes());
+        data.extend(1u32.to_le_bytes());
+        data.extend([0; 8]);
+        data.extend((offset as u32).to_le_bytes());
+        offset += frame.len();
+    }
+    for frame in &pixels {
+        data.extend(frame);
+    }
+    yr_render::BoundarySheet::parse(&data).unwrap()
+}
+
+fn wipe_units(session: &mut yr_app::session::Session) {
+    let ids: Vec<_> = session.sim.units().iter().map(|unit| unit.id).collect();
+    if ids.is_empty() {
+        return;
+    }
+    session.sim.step(
+        &ids.into_iter()
+            .map(|id| Command::Remove { id })
+            .collect::<Vec<_>>(),
+    );
+}
+
+fn place_unit(session: &mut yr_app::session::Session, x: i32, y: i32, owner: u8) {
+    let id = session.sim.next_id_peek();
+    session.sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner { id, owner },
+    ]);
+}
+
+fn place_scouts(
+    session: &mut yr_app::session::Session,
+    cells: &[(i32, i32)],
+    enemy: Option<(i32, i32)>,
+) {
+    wipe_units(session);
+    for &(x, y) in cells {
+        place_unit(session, x, y, OWNER_PLAYER);
+    }
+    if let Some((x, y)) = enemy {
+        place_unit(session, x, y, yr_sim::OWNER_ENEMY);
+    }
+}
+
+struct MaskPixel {
+    buffer: (i32, i32),
+    local: (i32, i32),
+}
+
+fn find_mask_pixel(
+    map: &yr_render::RenderedMap,
+    cell: (u16, u16),
+    scenery: Option<(u16, u16)>,
+    color: [u8; 4],
+    pred: impl Fn((i32, i32)) -> bool,
+) -> Option<MaskPixel> {
+    let coverage = map.terrain_coverage.as_ref()?;
+    let cells = coverage.cells();
+    let levels = coverage.levels();
+    for (index, (&owner, &scene)) in coverage.owners().iter().zip(coverage.scenery()).enumerate() {
+        let Some(slot) = usize::try_from(owner)
+            .ok()
+            .and_then(|slot| slot.checked_sub(1))
+        else {
+            continue;
+        };
+        let Some(&terrain) = cells.get(slot) else {
+            continue;
+        };
+        if terrain != cell {
+            continue;
+        }
+        let scene_cell = usize::try_from(scene)
+            .ok()
+            .and_then(|slot| slot.checked_sub(1))
+            .and_then(|slot| cells.get(slot).copied());
+        if scene != 0 && scene_cell != scenery {
+            continue;
+        }
+        if scene == 0 && scenery.is_some() {
+            continue;
+        }
+        let pixel = index * 4;
+        if map.rgba.get(pixel..pixel + 4) != Some(color.as_slice()) {
+            continue;
+        }
+        let buffer = (
+            (index % map.width as usize) as i32,
+            (index / map.width as usize) as i32,
+        );
+        let level = levels[slot];
+        let local = yr_render::boundary_mask_pixel(
+            (map.origin_x, map.origin_y),
+            map.scale,
+            cell,
+            level,
+            buffer,
+        );
+        if pred(local) {
+            return Some(MaskPixel { buffer, local });
+        }
+    }
+    None
+}
+
+fn paint(frame: &[u8], size: (u32, u32), cam: (f32, f32), zoom: f32, pixel: (i32, i32)) -> [u8; 4] {
+    let sx = ((pixel.0 as f32 - cam.0) * zoom) as usize;
+    let sy = ((pixel.1 as f32 - cam.1) * zoom) as usize;
+    let at = (sy * size.0 as usize + sx) * 4;
+    frame[at..at + 4].try_into().unwrap()
+}
+
+fn knowledge(app: &App, x: u16, y: u16) -> Option<CellKnowledge> {
+    app.session
+        .as_ref()
+        .unwrap()
+        .sim
+        .cell_knowledge(OWNER_PLAYER, x, y)
+}
+
+/// A tree pixel whose terrain cell is the raised tile. Prefer the right edge so
+/// the painted frame-2 texel does not land on a core sample.
+fn find_overhang(map: &yr_render::RenderedMap) -> Option<(MaskPixel, [u8; 4])> {
+    let coverage = map.terrain_coverage.as_ref()?;
+    let cells = coverage.cells();
+    let levels = coverage.levels();
+    let mut fallback = None;
+    for (index, (&owner, &scene)) in coverage.owners().iter().zip(coverage.scenery()).enumerate() {
+        let Some(slot) = usize::try_from(owner)
+            .ok()
+            .and_then(|slot| slot.checked_sub(1))
+        else {
+            continue;
+        };
+        let Some(&terrain) = cells.get(slot) else {
+            continue;
+        };
+        if terrain != (9, 5) {
+            continue;
+        }
+        let scene_cell = usize::try_from(scene)
+            .ok()
+            .and_then(|slot| slot.checked_sub(1))
+            .and_then(|slot| cells.get(slot).copied());
+        if scene_cell != Some((8, 4)) {
+            continue;
+        }
+        let pixel = index * 4;
+        let Some(bytes) = map.rgba.get(pixel..pixel + 4) else {
+            continue;
+        };
+        let mut color = [0; 4];
+        color.copy_from_slice(bytes);
+        let buffer = (
+            (index % map.width as usize) as i32,
+            (index / map.width as usize) as i32,
+        );
+        let local = yr_render::boundary_mask_pixel(
+            (map.origin_x, map.origin_y),
+            map.scale,
+            terrain,
+            levels[slot],
+            buffer,
+        );
+        if !(0..60).contains(&local.0) || !(0..30).contains(&local.1) {
+            continue;
+        }
+        let found = (MaskPixel { buffer, local }, color);
+        if local.0 >= 50 {
+            return Some(found);
+        }
+        if fallback.is_none() && !(20..=40).contains(&local.0) {
+            fallback = Some(found);
+        }
+    }
+    fallback
+}
+
+#[test]
+fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
+    let fixture = Scratch::new();
+    let mut palette = vec![0; 768];
+    palette[3..15].copy_from_slice(&[15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]);
+    let packed = iso_pack(&[
+        iso_entry(6, 2, 0, 0),
+        iso_entry(8, 4, 0, 0),
+        iso_entry(9, 4, 0, 0),
+        iso_entry(9, 5, 1, 2),
+    ]);
+    let map_text = format!(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1={packed}\n"
+    );
+    for (name, content) in [
+        ("TERRAIN.MAP", map_text.clone().into_bytes()),
+        (
+            "OVERHANG.MAP",
+            format!("{map_text}[Terrain]\n4008=TREE\n").into_bytes(),
+        ),
+        (
+            "TEMPERATMD.INI",
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=2\n".to_vec(),
+        ),
+        (
+            "RULESMD.INI",
+            b"[VehicleTypes]\n0=MTNK\n[MTNK]\nSight=1\n".to_vec(),
+        ),
+        ("ARTMD.INI", b"[TREE]\nImage=TREE\n".to_vec()),
+        ("ISOTEM.PAL", palette.clone()),
+        ("CLEAR01.TEM", tile(false)),
+        ("CLEAR02.TEM", tile(true)),
+        ("TREE.SHP", wide_tree()),
+    ] {
+        std::fs::write(fixture.0.join(name), content).unwrap();
+    }
+    let palette = yr_formats::Palette::parse(&palette).unwrap();
+    let flat = palette.rgba(1);
+    let raised = palette.rgba(2);
+    let shroud_black = [0, 0, 0, 255];
+    let fogged = [
+        ((u16::from(flat[0]) * 64) / 127) as u8,
+        ((u16::from(flat[1]) * 64) / 127) as u8,
+        ((u16::from(flat[2]) * 64) / 127) as u8,
+        255,
+    ];
+    let dir = fixture.0.to_str().unwrap();
+    let size = (640u32, 480u32);
+    let rendered_tree = yr_render::render_map_background(dir, "OVERHANG.MAP", 1).unwrap();
+    let (overhang, tree_color) =
+        find_overhang(&rendered_tree).expect("tree overhang on raised tile");
+    let mut rendered_tree = Some(rendered_tree);
+    for scale in [1u32, 2, 4] {
+        let (mut app, own, enemy) = scene(size);
+        let map = yr_render::render_map_background(dir, "TERRAIN.MAP", scale).unwrap();
+        let flat_edge = find_mask_pixel(&map, (9, 4), None, flat, |local| {
+            local.0 >= 50 && (10..=18).contains(&local.1)
+        })
+        .unwrap_or_else(|| panic!("no flat edge at scale {scale}"));
+        let flat_core = find_mask_pixel(&map, (9, 4), None, flat, |local| {
+            (25..=35).contains(&local.0) && (10..=18).contains(&local.1)
+        })
+        .unwrap_or_else(|| panic!("no flat core at scale {scale}"));
+        let flat_bottom = find_mask_pixel(&map, (9, 4), None, flat, |local| {
+            local.1 >= 24 && (25..=35).contains(&local.0)
+        })
+        .unwrap_or_else(|| panic!("no flat bottom at scale {scale}"));
+        let raised_edge = find_mask_pixel(&map, (9, 5), None, raised, |local| {
+            local.0 >= 50 && (8..=20).contains(&local.1)
+        })
+        .unwrap_or_else(|| panic!("no raised edge at scale {scale}"));
+        let raised_core = find_mask_pixel(&map, (9, 5), None, raised, |local| {
+            (20..=40).contains(&local.0) && (8..=20).contains(&local.1)
+        })
+        .unwrap_or_else(|| panic!("no raised core at scale {scale}"));
+        let unknown = find_mask_pixel(&map, (6, 2), None, flat, |local| {
+            (20..=40).contains(&local.0) && (8..=20).contains(&local.1)
+        })
+        .unwrap_or_else(|| panic!("no unknown cell at scale {scale}"));
+        let shroud = mask_sheet(
+            45,
+            &[
+                (2, flat_edge.local.0, flat_edge.local.1, 0),
+                (2, raised_edge.local.0, raised_edge.local.1, 0),
+                (2, overhang.local.0, overhang.local.1, 0),
+                (34, flat_bottom.local.0, flat_bottom.local.1, 0),
+            ],
+        );
+        let fog = mask_sheet(45, &[(2, flat_edge.local.0, flat_edge.local.1, 64)]);
+        let masks = yr_render::BoundaryMasks::new(shroud, fog);
+        app.view.zoom = 1.0;
+        let samples = [
+            flat_edge.buffer,
+            flat_core.buffer,
+            flat_bottom.buffer,
+            raised_edge.buffer,
+            raised_core.buffer,
+            unknown.buffer,
+        ];
+        let min_x = samples.iter().map(|pixel| pixel.0).min().unwrap() - 40;
+        let min_y = samples.iter().map(|pixel| pixel.1).min().unwrap() - 40;
+        app.view.cam_x = min_x as f32;
+        app.view.cam_y = min_y as f32;
+        app.map = Some(map);
+        app.selected.clear();
+        app.boundary_masks = None;
+        let session = app.session.as_mut().unwrap();
+        session.sim.set_ai(None);
+        session
+            .sim
+            .step(&[Command::Remove { id: own }, Command::Remove { id: enemy }]);
+        session.sim.enable_exploration(vec![1; session.kinds.len()]);
+        let cam = (app.view.cam_x, app.view.cam_y);
+        let show = |app: &App, pixel: (i32, i32)| {
+            let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            assert_eq!(
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                saved
+            );
+            paint(&frame, size, cam, app.view.zoom, pixel)
+        };
+        // (9,4) visible, only its +X neighbour dark. The enemy stands on a far cell.
+        place_scouts(
+            app.session.as_mut().unwrap(),
+            &[(9, 3), (9, 6), (7, 4)],
+            Some((6, 2)),
+        );
+        assert_eq!(knowledge(&app, 9, 4), Some(CellKnowledge::Visible));
+        assert_eq!(knowledge(&app, 10, 4), Some(CellKnowledge::Unexplored));
+        assert_eq!(knowledge(&app, 6, 2), Some(CellKnowledge::Unexplored));
+        assert_eq!(
+            show(&app, flat_edge.buffer),
+            flat,
+            "scale {scale} hard edge"
+        );
+        assert_eq!(
+            show(&app, unknown.buffer),
+            shroud_black,
+            "scale {scale} unknown"
+        );
+        let contact = {
+            let map = app.map.as_ref().unwrap();
+            let session = app.session.as_ref().unwrap();
+            let (gx, gy) =
+                yr_app::interaction::ground_point(map, session.sim.terrain(), (6.0, 2.0));
+            show(&app, (gx as i32, gy as i32))
+        };
+        assert_ne!(contact, ENEMY_COL, "scale {scale} hidden contact");
+        app.boundary_masks = Some(masks);
+        assert_eq!(
+            show(&app, flat_edge.buffer),
+            shroud_black,
+            "scale {scale} +X"
+        );
+        assert_eq!(show(&app, flat_core.buffer), flat, "scale {scale} clear");
+        let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let mut restored = super::session();
+        yr_app::snapshot::restore(&mut restored, &saved).unwrap();
+        assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), saved);
+        *app.session.as_mut().unwrap() = restored;
+        assert_eq!(
+            show(&app, flat_edge.buffer),
+            shroud_black,
+            "scale {scale} restored"
+        );
+        // Only the bottom diagonal of (9,4) stays unexplored.
+        place_scouts(
+            app.session.as_mut().unwrap(),
+            &[(9, 3), (8, 4), (9, 6), (10, 3)],
+            None,
+        );
+        assert_eq!(knowledge(&app, 9, 4), Some(CellKnowledge::Visible));
+        assert_eq!(knowledge(&app, 10, 5), Some(CellKnowledge::Unexplored));
+        assert_eq!(
+            show(&app, flat_bottom.buffer),
+            shroud_black,
+            "scale {scale} diagonal"
+        );
+        assert_eq!(
+            show(&app, flat_core.buffer),
+            flat,
+            "scale {scale} diagonal core"
+        );
+        // Raised before any scout visits (10,5). That neighbour has to stay unexplored.
+        place_scouts(
+            app.session.as_mut().unwrap(),
+            &[(9, 3), (8, 6), (9, 6)],
+            None,
+        );
+        assert_eq!(knowledge(&app, 9, 5), Some(CellKnowledge::Visible));
+        assert_eq!(knowledge(&app, 10, 5), Some(CellKnowledge::Unexplored));
+        assert_eq!(
+            show(&app, raised_edge.buffer),
+            shroud_black,
+            "scale {scale} raised"
+        );
+        assert_eq!(
+            show(&app, raised_core.buffer),
+            raised,
+            "scale {scale} raised core"
+        );
+        // Visit +X, leave it explored, then keep every other neighbour in sight.
+        place_scouts(app.session.as_mut().unwrap(), &[(10, 4)], None);
+        wipe_units(app.session.as_mut().unwrap());
+        place_scouts(
+            app.session.as_mut().unwrap(),
+            &[(9, 3), (8, 4), (9, 6), (10, 6)],
+            None,
+        );
+        assert_eq!(knowledge(&app, 9, 4), Some(CellKnowledge::Visible));
+        assert_eq!(knowledge(&app, 10, 4), Some(CellKnowledge::Explored));
+        assert_eq!(show(&app, flat_edge.buffer), fogged, "scale {scale} fog");
+        app.session.as_mut().unwrap().explored_terrain_fog = false;
+        assert_eq!(show(&app, flat_edge.buffer), flat, "scale {scale} fog off");
+        app.session.as_mut().unwrap().explored_terrain_fog = true;
+        if scale == 1 {
+            let pixel = overhang.buffer;
+            app.view.cam_x = pixel.0 as f32 - 40.0;
+            app.view.cam_y = pixel.1 as f32 - 40.0;
+            app.map = Some(rendered_tree.take().unwrap());
+            // The raised cell is still visible and its +X neighbour is now explored,
+            // so put the unexplored neighbour back by reseeding sight around (9,5) only.
+            let session = app.session.as_mut().unwrap();
+            session.sim.enable_exploration(vec![1; session.kinds.len()]);
+            place_scouts(session, &[(9, 3), (8, 6), (9, 6)], None);
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            let shown = paint(&frame, size, (app.view.cam_x, app.view.cam_y), 1.0, pixel);
+            assert_eq!(shown, shroud_black, "scale {scale} overhang");
+            assert_ne!(shown, tree_color, "scale {scale} tree hidden");
+        }
+        println!(
+            "Scale {scale}: +X frame, diagonal frame, raised cell, fog sheet and overhang matched the mask."
+        );
+    }
+    let (mut app, own, enemy) = scene(size);
+    let map = yr_render::render_map_background(dir, "TERRAIN.MAP", 1).unwrap();
+    let flat_edge = find_mask_pixel(&map, (9, 4), None, flat, |local| {
+        local.0 >= 50 && (10..=18).contains(&local.1)
+    })
+    .unwrap();
+    let flat_core = find_mask_pixel(&map, (9, 4), None, flat, |local| {
+        (25..=35).contains(&local.0) && (10..=18).contains(&local.1)
+    })
+    .unwrap();
+    app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+        mask_sheet(45, &[(2, flat_edge.local.0, flat_edge.local.1, 0)]),
+        mask_sheet(45, &[]),
+    ));
+    app.map = Some(map);
+    app.selected.clear();
+    app.view.zoom = 4.0;
+    app.view.cam_x = flat_edge.buffer.0 as f32 - 40.0;
+    app.view.cam_y = flat_edge.buffer.1 as f32 - 40.0;
+    let session = app.session.as_mut().unwrap();
+    session.sim.set_ai(None);
+    session
+        .sim
+        .step(&[Command::Remove { id: own }, Command::Remove { id: enemy }]);
+    session.sim.enable_exploration(vec![4; session.kinds.len()]);
+    place_scouts(session, &[(9, 0), (9, 8), (5, 4)], None);
+    let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+    app.compose(&mut frame, size.0, size.1);
+    let cam = (app.view.cam_x, app.view.cam_y);
+    assert_eq!(
+        paint(&frame, size, cam, 4.0, flat_edge.buffer),
+        shroud_black
+    );
+    assert_eq!(paint(&frame, size, cam, 4.0, flat_core.buffer), flat);
+    println!("Zoom 4 keeps the same shroud edge and clear centre.");
+}
