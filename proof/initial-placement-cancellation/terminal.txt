@@ -1,0 +1,34 @@
+Script started on 2026-12-13 02:34:37+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+5a4f5ba22b466ba054be2ba4e1444e893fca527a
+8e20510fe9741ab30c42192d6e93b1069251b408
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261213-022736/crates/yr-render)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261213-022736/tools/sim-bench)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261213-022736/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261213-022736/tools/mix-dump)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 08s
++ cargo test -p yr-app --bin openyr --locked menu_worker_cancels_initial_session_placement_and_retries -- --nocapture
++ tail -n 10 .tmp/targeted.log
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: RA2MD.CSF missing; using rules names in the sidebar
+OpenYR: cursor art unavailable; keeping the system pointer
+Eleven initial placement checkpoints stop before Terrain progress. The retry preserves both starting forces and all save bytes.
+test menu_flow::loading::render_cancel_tests::menu_worker_cancels_initial_session_placement_and_retries ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 364 filtered out; finished in 9.73s
+
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1057 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-13 02:44:22+00:00 [COMMAND_EXIT_CODE="0"]
