@@ -42,6 +42,7 @@ fn bank() -> SpriteBank {
         rules_ini,
         art_ini,
         theater: Theater::Temperate,
+        lights: Default::default(),
         unit_pal: Palette::parse(&palette).unwrap(),
         infantry: Default::default(),
         cache: Default::default(),

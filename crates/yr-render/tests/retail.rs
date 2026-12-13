@@ -160,6 +160,17 @@ fn sprite_bank_resolves_sandbox_art() {
     }
 }
 
+// EB1 has neutral ambient light and the installed infantry boost is .2.
+// Compare each decoded source shade in its expected RGB565 display colour.
+fn infantry_pixel([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let level = |c: u8, levels: u32| {
+        let six = (f64::from(c / 4) * 1.192).floor().min(63.) as u32;
+        let v = six * levels / 64;
+        (f64::from(v) * 255. / f64::from(levels - 1)).round() as u8
+    };
+    [level(r, 32), level(g, 64), level(b, 32), a]
+}
+
 /// Check live animation against independently selected retail body and
 /// shadow canvases. Optional dumps contain EA art and stay outside git.
 #[test]
@@ -238,7 +249,11 @@ fn infantry_animation_matches_retail_sequence_canvases() {
                             "{id} {action} facing {facing} phase {phase}, pixel {p}"
                         );
                         if index != 0 && !(16..=31).contains(&index) {
-                            assert_eq!(pixel, palette.rgba(index), "retail body pixel");
+                            assert_eq!(
+                                pixel,
+                                infantry_pixel(palette.rgba(index)),
+                                "retail body pixel"
+                            );
                         }
                     }
                     if let Some(out) = &out {
@@ -304,7 +319,11 @@ fn retail_team_colours_keep_the_source_infantry_shades() {
             if (16..=31).contains(&index) {
                 let value = f64::from(palette.rgba(index)[0]) / 255.0;
                 let [r, g, b] = base.map(|c| (f64::from(c) * value).round() as u8);
-                assert_eq!(*pixel, [r, g, b, 255], "{team} index {index}");
+                assert_eq!(
+                    *pixel,
+                    infantry_pixel([r, g, b, 255]),
+                    "{team} index {index}"
+                );
                 shades.insert(index);
             }
         }
@@ -342,9 +361,9 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
                             let expected = if (16..=31).contains(&index) {
                                 let value = f64::from(palette.rgba(index)[0]) / 255.0;
                                 let [r, g, b] = remap.map(|c| (f64::from(c) * value).round() as u8);
-                                [r, g, b, 255]
+                                infantry_pixel([r, g, b, 255])
                             } else if index != 0 {
-                                palette.rgba(index)
+                                infantry_pixel(palette.rgba(index))
                             } else if shadow[p] != 0 {
                                 [0, 0, 0, SHADOW_ALPHA]
                             } else {

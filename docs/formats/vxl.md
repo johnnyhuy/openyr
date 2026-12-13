@@ -228,8 +228,10 @@ colour. It also set the provisional geometry lighting to
 `0.78 + 0.22 * max(dot(normal, light), 0)` to reduce dark/light contrast.
 
 Voxel points now cover a 1.5-pixel square on a half-pixel sample grid instead
-of a hard integer 2x2 stamp. Four samples resolve each native output pixel,
-averaging covered colors and retaining fractional edge coverage. Sorting and
+of a hard integer 2x2 stamp. Four samples determine coverage at each output pixel.
+Unit pixels take the last covered colour in row-major order (#941). This
+keeps one surface shade where adjacent materials meet. Ownerless effects
+still average the covered colours. Sorting and
 HVA/model transforms remain unchanged. Supersampling allocates only a visible
 model footprint capped at 512x512 output pixels (four samples each), never a
 supersampled terrain raster. Invalid frames and offscreen/extreme coordinates
@@ -391,8 +393,17 @@ palette are 32 rows of 256 output indices. For source index 20, rows
 88, 80 and 15. The first example stays within the house ramp throughout.
 
 The map and live vehicle paths look up the lit index before resolving
-the theater unit palette and house colour. The native light samples
-rows 5 through 18 from the geometry-derived surface direction. Ambiguous
-normals use row 8. This range is a presentation choice. Original normal
-directions and light levels still need an in-game comparison. Missing or
-unsupported tables retain the existing RGB shading.
+the theatre unit palette and house colour. OpenYR estimates the light
+direction from the normalised vector (-5, 2, 4) in camera space. For
+a non-negative diffuse term d, the row is round(3 + 20d). Ambiguous
+normals use row 8. Missing or unsupported tables retain RGB shading.
+
+This fit uses a local XMP29U2 capture with DarkBlue units. Compare
+opaque sprite pixels at fixed ground anchors, excluding partial edges,
+shadows and terrain. At heading 0, mean absolute channel error on
+a Grizzly (MTNK, image GTNK) fell from 42.90 to 38.69 across 836
+pixels. On an Allied MCV it fell from 32.11 to 27.83 across 1,943.
+These numbers include the [class lighting change](map.md#mobile-unit-lighting).
+The same four additional Grizzly positions improved individually.
+Vehicle highlights, tracks and ground shadows still differ. The light
+direction and row range are estimates from this scene.

@@ -201,6 +201,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     expected.clone(),
                     pal,
                     remap,
+                    None,
                     |_, _, _| {},
                 );
                 let mut new = vec![0; old.len()];
@@ -213,6 +214,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     actual.clone(),
                     pal,
                     remap,
+                    None,
                     |_, _, _| {},
                 );
                 assert_eq!(new, old);
@@ -248,6 +250,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                         expected,
                         pal,
                         Some([220, 30, 30]),
+                        None,
                         |_, _, _| {},
                     );
                     assert_eq!(old, sprite.rgba);

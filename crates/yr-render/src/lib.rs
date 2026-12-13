@@ -46,7 +46,7 @@ pub struct RenderedMap {
     pub rgba: Vec<u8>,
     /// Last opaque terrain tile at each sampled background pixel.
     pub terrain_coverage: Option<TerrainCoverage>,
-    /// Lighting deferred until live world sprites have been composited.
+    /// World light for transient effects. The map and cached bodies are already lit.
     pub lighting: Option<Box<MapLighting>>,
     pub summary: String,
     /// Iso origin: map pixel `(0, 0)` is cell-space `(-origin_x, -origin_y)`
@@ -272,6 +272,9 @@ pub fn render_parsed_map_with_cancel(
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
     let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
+    let lights = lighting::ObjectLights::new(&map.ini, &rules_ini);
+    let ground_palette: [_; 256] =
+        std::array::from_fn(|i| lighting::lit(lights.world.as_deref(), pal.rgba(i as u8)));
     let infantry = sprites::load_infantry_sequences(vfs, &rules, &art_ini, cancelled)?;
     check_render_cancel(cancelled)?;
     let live_units = if include_map_objects {
@@ -393,7 +396,7 @@ pub fn render_parsed_map_with_cancel(
             }
             let (x, y) = (x as usize, y as usize);
             let at = (y * w + x) * 4;
-            rgba[at..at + 4].copy_from_slice(&pal.rgba(index));
+            rgba[at..at + 4].copy_from_slice(&ground_palette[usize::from(index)]);
             if let Some(coverage) = terrain_coverage
                 .as_mut()
                 .filter(|_| x.is_multiple_of(stride) && y.is_multiple_of(stride))
@@ -455,6 +458,7 @@ pub fn render_parsed_map_with_cancel(
         file: Option<String>,
         frame: usize,
         unit: bool,
+        kind: Option<yr_rules::TechnoKind>,
         /// Ore/gems: drawn with the theater object palette.
         tiberium: bool,
         marker: Option<[u8; 4]>,
@@ -483,6 +487,7 @@ pub fn render_parsed_map_with_cancel(
             file,
             frame,
             unit,
+            kind: None,
             tiberium: false,
             marker,
             shadow: false,
@@ -565,6 +570,7 @@ pub fn render_parsed_map_with_cancel(
                 } else {
                     voxels::unit_rotation(obj.initial_facing())
                 };
+                job.kind = techno.map(|t| t.kind);
                 job.voxel = Some((image.to_ascii_uppercase(), facing));
                 job.remap = Some(house_color(&rules_ini, &obj.owner));
                 return;
@@ -602,6 +608,7 @@ pub fn render_parsed_map_with_cancel(
                         file: Some(file),
                         frame: 0,
                         unit: true,
+                        kind: None,
                         tiberium: false,
                         marker: None,
                         shadow: true,
@@ -628,12 +635,14 @@ pub fn render_parsed_map_with_cancel(
         ) {
             let file = art_file(&image, art.map(|a| a.theater).unwrap_or(false), theater);
             cell_job(jobs, obj.x, obj.y, Some(file), 0, true, None);
-            jobs.last_mut().unwrap().frame = sprites::standing_frame(
+            let job = jobs.last_mut().unwrap();
+            job.kind = techno.map(|t| t.kind);
+            job.frame = sprites::standing_frame(
                 infantry.get(&obj.kind.to_ascii_uppercase()),
                 obj.initial_facing(),
             );
-            jobs.last_mut().unwrap().shadow = true;
-            jobs.last_mut().unwrap().remap = Some(house_color(&rules_ini, &obj.owner));
+            job.shadow = true;
+            job.remap = Some(house_color(&rules_ini, &obj.owner));
         } else {
             markers += 1;
             cell_job(jobs, obj.x, obj.y, None, 0, true, Some([0, 200, 255, 255]));
@@ -662,6 +671,9 @@ pub fn render_parsed_map_with_cancel(
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
+        let light = job
+            .kind
+            .map_or(lights.world.as_deref(), |kind| lights.get(kind));
         if let Some((image, facing)) = &job.voxel {
             if let Some(Some(model)) = vxl_cache.get(image) {
                 voxels::draw_voxel(
@@ -675,6 +687,7 @@ pub fn render_parsed_map_with_cancel(
                     &unit_pal,
                     job.remap,
                     voxel_light,
+                    light,
                     |x, y, source| {
                         let Some(coverage) = terrain_coverage.as_mut() else {
                             return;
@@ -733,7 +746,7 @@ pub fn render_parsed_map_with_cancel(
                     let (x, y) = (cx - width / 2 + dx, cy - HALF_H + row);
                     if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                         let at = (y as usize * w + x as usize) * 4;
-                        rgba[at..at + 4].copy_from_slice(&color);
+                        rgba[at..at + 4].copy_from_slice(&lighting::lit(light, color));
                         mark(x, y);
                     }
                 }
@@ -812,7 +825,8 @@ pub fn render_parsed_map_with_cancel(
             );
             if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                 let at = (y as usize * w + x as usize) * 4;
-                rgba[at..at + 4].copy_from_slice(&remap_rgba(palette, index, job.remap));
+                rgba[at..at + 4]
+                    .copy_from_slice(&lighting::lit(light, remap_rgba(palette, index, job.remap)));
                 mark(x, y);
             }
         }
@@ -820,7 +834,7 @@ pub fn render_parsed_map_with_cancel(
 
     // Optional nearest-neighbour downscale for eyeball-sized output.
     check_render_cancel(cancelled)?;
-    let mut rgba = if stride == 1 {
+    let rgba = if stride == 1 {
         rgba
     } else {
         let mut out = vec![0u8; raster_bounds::rgba_len(ow, oh)?];
@@ -833,14 +847,7 @@ pub fn render_parsed_map_with_cancel(
         }
         out
     };
-    let mut lighting = MapLighting::from_ini(&map.ini);
-    if let (true, Some(table)) = (include_map_objects, lighting.as_deref()) {
-        for row in rgba.chunks_exact_mut(ow * 4) {
-            check_render_cancel(cancelled)?;
-            table.apply(row);
-        }
-        lighting = None;
-    }
+    let lighting = lights.world;
     check_render_cancel(cancelled)?;
     Ok(RenderedMap {
         width: ow as u32,

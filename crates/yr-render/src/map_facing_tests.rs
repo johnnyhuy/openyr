@@ -515,3 +515,78 @@ fn baked_voxel_keeps_its_coverage_over_scenery() {
         assert_eq!(tree_coverage.owners(), both_coverage.owners());
     }
 }
+
+#[test]
+fn unit_pixels_respect_class_light_without_tinting_twice() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let mut vpl = vec![0; 16 + 768 + 32 * 256];
+    vpl[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
+    vpl[784..].fill(40);
+    fs::write(dir.0.join("VOXELS.VPL"), vpl).unwrap();
+    let path = dir.0.join("RULESMD.INI");
+    let mut rules = fs::read_to_string(&path).unwrap();
+    rules.push_str(
+        "[AudioVisual]\nExtraInfantryLight=.2\nExtraUnitLight=.1\nExtraAircraftLight=.3\n",
+    );
+    fs::write(path, rules).unwrap();
+    for (section, kind, prefix, expected) in [
+        ("Infantry", "E1", "0,Guard,", [41, 190, 90, 255]),
+        ("Units", "VEH", "", [41, 174, 82, 255]),
+        ("Aircraft", "ORCA", "", [49, 206, 99, 255]),
+    ] {
+        let data = map(&format!(
+            "[{section}]\n0=Neutral,{kind},256,20,20,{prefix}224\n[Lighting]\nAmbient=1\nGreen=.8\nBlue=.68\n"
+        ));
+        fs::write(dir.0.join("LIGHT.MAP"), data).unwrap();
+        let rendered = render_map(root, "LIGHT.MAP", 1).unwrap();
+        let mut bank = sprites::SpriteBank::open(root, "LIGHT.MAP").unwrap();
+        let sprite = bank.get(kind, 224, [170; 3]).unwrap();
+        let (cx, cy) = rendered.cell_to_px(20.5, 20.5);
+        let mut body = 0;
+        for (i, p) in sprite.rgba.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] != 255 {
+                continue;
+            }
+            let x = cx as i32 - sprite.ax + (i % sprite.w as usize) as i32;
+            let y = cy as i32 - sprite.ay + (i / sprite.w as usize) as i32;
+            let at = (y as usize * rendered.width as usize + x as usize) * 4;
+            assert_eq!(*p, expected, "{kind}");
+            assert_eq!(rendered.rgba[at..at + 4], expected, "{kind}");
+            body += 1;
+        }
+        assert!(body > 0);
+        println!("{kind} matched {body} opaque pixels in map and live paths");
+    }
+}
+
+#[test]
+fn unit_pixels_choose_a_lit_surface_colour_without_averaging() {
+    let dir = fixture();
+    fs::write(dir.0.join("PIXEL.MAP"), map("")).unwrap();
+    let mut vpl = vec![0; 16 + 768 + 32 * 256];
+    vpl[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
+    for row in vpl[784..].as_chunks_mut::<256>().0 {
+        row[40] = 40;
+        row[48] = 48;
+    }
+    fs::write(dir.0.join("VOXELS.VPL"), vpl).unwrap();
+    let mut bank = sprites::SpriteBank::open(dir.0.to_str().unwrap(), "PIXEL.MAP").unwrap();
+    let mut total = 0;
+    let mut mixed = 0;
+    for h in 0..=255 {
+        let s = bank.get("VEH", h, [170; 3]).unwrap();
+        for p in s.rgba.as_chunks::<4>().0 {
+            if p[3] == 0 {
+                continue;
+            }
+            total += 1;
+            if !matches!(p[..3], [40, 162, 81] | [203, 65, 81]) {
+                mixed += 1;
+            }
+        }
+    }
+    println!("256 headings, {total} covered pixels, {mixed} colours outside the two source shades");
+    assert!(total > 0);
+    assert_eq!(mixed, 0);
+}

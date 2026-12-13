@@ -202,6 +202,7 @@ fn animated_sprite_remap(
         points,
         pal,
         remap,
+        None,
         |_, _, _| {},
     );
     Some(crate::sprites::Sprite { w, h, ax, ay, rgba })
@@ -310,6 +311,7 @@ pub(crate) fn draw_voxel(
     pal: &Palette,
     remap: Option<[u8; 3]>,
     table: Option<VoxelLightTable<'_>>,
+    light: Option<&crate::MapLighting>,
     on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     raster(
@@ -321,6 +323,7 @@ pub(crate) fn draw_voxel(
         projected_points(model, facing, &[], table),
         pal,
         remap,
+        light,
         on_pixel,
     );
 }
@@ -370,6 +373,7 @@ fn raster(
     mut points: Vec<Point>,
     pal: &Palette,
     remap: Option<[u8; 3]>,
+    light: Option<&crate::MapLighting>,
     mut on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
@@ -438,15 +442,23 @@ fn raster(
     }
     for y in 0..height {
         for x in 0..width {
-            let mut sum = [0_u32; 3];
+            // Prefer the lower-right covered sample for the unit colour.
+            // Keep the coverage estimate independent of that choice. Ownerless
+            // effects retain their filtered colours.
+            let mut surface = [0; 4];
+            let mut sum = [0u32; 3];
             let mut covered = 0_u32;
             for dy in 0..2 {
                 for dx in 0..2 {
                     let c = samples[(y * 2 + dy) * sw + x * 2 + dx];
                     if c[3] != 0 {
                         covered += 1;
-                        for i in 0..3 {
-                            sum[i] += u32::from(c[i]);
+                        if remap.is_some() {
+                            surface = c;
+                        } else {
+                            for i in 0..3 {
+                                sum[i] += u32::from(c[i]);
+                            }
                         }
                     }
                 }
@@ -460,8 +472,11 @@ fn raster(
             if alpha == u32::from(crate::sprites::SHADOW_ALPHA) {
                 alpha -= 1;
             }
-            let [r, g, b] = sum.map(|value| ((value + covered / 2) / covered) as u8);
-            let source = [r, g, b, alpha as u8];
+            if remap.is_none() {
+                surface[..3].copy_from_slice(&sum.map(|v| ((v + covered / 2) / covered) as u8));
+            }
+            surface[3] = alpha as u8;
+            let source = crate::lighting::lit(light, surface);
             let (x, y) = (left + x, top + y);
             let at = (y * w + x) * 4;
             blend_pixel(&mut rgba[at..at + 4], source);
@@ -809,6 +824,7 @@ mod tests {
             &pal,
             None,
             None,
+            None,
             |_, _, _| {},
         );
         assert!(rgba
@@ -836,6 +852,7 @@ mod tests {
             &pal,
             None,
             None,
+            None,
             |_, _, _| {},
         );
         assert!(rgba.iter().all(|v| *v == 0));
@@ -853,6 +870,7 @@ mod tests {
             &model,
             0,
             &pal,
+            None,
             None,
             None,
             |_, _, _| {},
@@ -876,6 +894,7 @@ mod tests {
             points.clone(),
             &pal,
             remap,
+            None,
             |_, _, _| {},
         );
         let mut unlit = vec![0; shaded.len()];
@@ -888,6 +907,7 @@ mod tests {
             points.into_iter().map(|(p, c, _)| (p, c, 255)).collect(),
             &pal,
             remap,
+            None,
             |_, _, _| {},
         );
         let expected = [[158, 77, 37, 255], [72, 10, 10, 255]];
@@ -1002,6 +1022,7 @@ mod tests {
                     facing,
                     &pal,
                     Some([220, 30, 30]),
+                    None,
                     None,
                     |_, _, _| {},
                 );

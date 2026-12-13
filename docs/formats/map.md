@@ -81,13 +81,28 @@ ambient and that channel's multiplier, truncates fractions and caps at 255.
 Missing, malformed and negative factors default independently to 1.
 Alpha and black shroud pixels retain their values.
 
-Static map renders apply the tint after drawing map objects. Matches apply
-it after drawing the world, before health bars, order markers and the
-sidebar. Authored tests compare both paths at map scales 1, 2 and 4 and
-check unchanged sidebar pixels and save bytes. Authored thumbnail data
-retains its supplied colours. This is a map-wide native approximation.
-Elevation, local light sources and comparisons to original installed-map
-captures remain open under #892.
+Map previews and matches light each layer before blending it. Terrain,
+buildings and effects use world light. The sidebar, health bars, order
+markers and supplied thumbnail colours stay independent. Authored tests
+cover map scales 1, 2 and 4. Elevation and local lights remain open in #892.
+
+### Mobile unit lighting
+
+The installed rules set `ExtraInfantryLight`, `ExtraUnitLight` and
+`ExtraAircraftLight` in `[AudioVisual]` to 0.2 (#942). In one local
+capture on XMP29U2, the map has ambient 1 and RGB factors 1, 0.8 and
+0.68. A standing E1 at heading 32 has 219 opaque body pixels outside
+the house ramp. All 219 match the capture with the same gain of 1.192
+on each six-bit channel. Truncate the scaled levels, clamp at 63,
+drop the lowest bit of red and blue and round each RGB565 level to
+the nearest eight-bit display value. The other 29 opaque pixels use
+the house ramp and still differ (#534).
+
+For a positive class setting, OpenYR estimates the gain as
+`Ambient + 0.96 * extra` and skips the terrain RGB factors. Other maps,
+ambient levels and boosts need independent measurements. Missing,
+invalid and non-positive settings fall back to world light. The
+choice of light preserves coverage and the separate SHP shadow marker.
 
 ### Initial unit facing
 

@@ -354,6 +354,11 @@ Johnny on 2026-10-31.
       and ore deposits retain their respective terrain and object palettes.
 - [x] Use retail voxel light rows for vehicle hulls and house markings
       in map and match rendering (#715). See `docs/formats/vxl.md`.
+- [x] Keep one lit surface colour per unit pixel while preserving fractional
+      edge coverage and sprite anchors (#941). See `docs/formats/vxl.md`.
+- [x] Apply the configured infantry, vehicle and aircraft light before
+      blending sprites with terrain in map previews and matches (#942).
+      The measured fit and remaining limits are in `docs/formats/map.md`.
 - [x] Drive sprite team shades from the retail unit palettes (#532).
       Buildings, infantry and vehicles take their base hues from the rules
       and their bright-to-dark ordering from the source palette entries.

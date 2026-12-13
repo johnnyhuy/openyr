@@ -1481,7 +1481,7 @@ impl App {
                             (mx - self.view.cam_x) * self.view.zoom,
                             (my - self.view.cam_y) * self.view.zoom - rise,
                             k,
-                            SpritePass::Effect,
+                            SpritePass::Effect(map.lighting.as_deref()),
                         );
                     }
                 }
@@ -1509,7 +1509,7 @@ impl App {
                         };
                         if let Some(s) = sprite {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
-                                SpritePass::Effect
+                                SpritePass::Effect(map.lighting.as_deref())
                             } else {
                                 SpritePass::Body
                             };
@@ -1523,16 +1523,14 @@ impl App {
                 _ => false,
             };
             if !drawn && m.death.is_none() {
-                draw_diamond(frame, fw, fh, m.wx, m.wy, m.half_w, m.col);
+                let mut col = m.col;
+                if let Some(light) = map.lighting.as_deref() {
+                    light.apply(&mut col);
+                }
+                draw_diamond(frame, fw, fh, m.wx, m.wy, m.half_w, col);
             }
         }
         drop(bank);
-        let world_width = fw.saturating_sub(SIDEBAR_W) as usize;
-        if let Some(lighting) = map.lighting.as_deref().filter(|_| world_width > 0) {
-            for row in frame.chunks_exact_mut(fw as usize * 4) {
-                lighting.apply(&mut row[..world_width * 4]);
-            }
-        }
         for m in &markers {
             // Preserve the existing selected-or-damaged visibility policy.
             if m.selected || m.hp < 1.0 {
@@ -1661,7 +1659,7 @@ fn owner_remap(
 
 enum SpritePass<'a> {
     Body,
-    Effect,
+    Effect(Option<&'a yr_render::MapLighting>),
     Shadow(&'a mut [bool]),
 }
 
@@ -1740,9 +1738,13 @@ fn blit_sprite(
                     }
                     frame[dst + 3] = ((weight + 127) / 255) as u8;
                 }
-                (alpha, SpritePass::Effect) if alpha > 0 => {
+                (alpha, SpritePass::Effect(light)) if alpha > 0 => {
+                    let mut color = [s.rgba[src], s.rgba[src + 1], s.rgba[src + 2], alpha];
+                    if let Some(light) = light {
+                        light.apply(&mut color);
+                    }
                     for c in 0..3 {
-                        frame[dst + c] = ((u32::from(s.rgba[src + c]) * u32::from(alpha)
+                        frame[dst + c] = ((u32::from(color[c]) * u32::from(alpha)
                             + u32::from(frame[dst + c]) * u32::from(255 - alpha))
                             / 255) as u8;
                     }
@@ -2571,7 +2573,16 @@ mod render_tests {
             rgba: vec![240, 120, 0, 128, 255, 255, 255, 0],
         };
         let mut frame = vec![100, 80, 60, 255, 100, 80, 60, 255];
-        blit_sprite(&mut frame, 2, 1, &sprite, 0.0, 0.0, 1.0, SpritePass::Effect);
+        blit_sprite(
+            &mut frame,
+            2,
+            1,
+            &sprite,
+            0.0,
+            0.0,
+            1.0,
+            SpritePass::Effect(None),
+        );
         assert_eq!(frame, [170, 100, 29, 255, 100, 80, 60, 255]);
     }
 

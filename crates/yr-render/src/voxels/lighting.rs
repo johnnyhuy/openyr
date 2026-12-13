@@ -104,11 +104,12 @@ impl NormalPose {
 }
 
 /// Pose and fixed camera/light setup shared by one limb's source voxels.
-/// Retain the previous per-normal arithmetic order for exact palette output.
+/// The fallback RGB light is independent of the indexed palette fit.
 pub(super) struct Lighting {
     pose: Option<NormalPose>,
     projection: super::Projection,
     light: [f32; 3],
+    indexed_light: [f32; 3],
 }
 
 impl Lighting {
@@ -117,12 +118,13 @@ impl Lighting {
             pose: NormalPose::new(pose),
             projection,
             light: normalize([-0.45, -0.65, 0.61]).unwrap(),
+            indexed_light: normalize([-5., 2., 4.]).unwrap(),
         }
     }
 
     /// RGB shading for assets without a supported light table.
     pub(super) fn brightness(&self, normal: [f32; 3]) -> u8 {
-        self.diffuse(normal)
+        self.diffuse(normal, self.light)
             .map_or(255, |d| ((0.78 + 0.22 * d) * 255.).round() as u8)
     }
 
@@ -132,21 +134,21 @@ impl Lighting {
         normal: [f32; 3],
         table: yr_formats::vpl::VoxelLightTable<'_>,
     ) -> u8 {
-        // Row 8 preserves the retail house ramp. Sample either side of it
-        // for surfaces in shadow and surfaces facing the light.
+        // The vehicle capture fit uses rows 3 through 23. Row 8 preserves
+        // the house ramp on surfaces with no usable normal.
         let row = self
-            .diffuse(normal)
-            .map_or(8, |d| (5.0 + 13.0 * d).round() as usize);
+            .diffuse(normal, self.indexed_light)
+            .map_or(8, |d| (3.0 + 20.0 * d).round() as usize);
         table.rows()[row][usize::from(index)]
     }
 
-    fn diffuse(&self, normal: [f32; 3]) -> Option<f32> {
+    fn diffuse(&self, normal: [f32; 3], light: [f32; 3]) -> Option<f32> {
         let normal = self.pose.as_ref()?.apply(normal)?;
         let normal = self.projection.apply(normal);
         Some(
             normal
                 .into_iter()
-                .zip(self.light)
+                .zip(light)
                 .map(|(n, l)| n * l)
                 .sum::<f32>()
                 .clamp(0., 1.),
@@ -312,8 +314,11 @@ mod tests {
         let table = yr_formats::vpl::VoxelLightTable::parse(&bytes).unwrap();
         let light = Lighting::new(&IDENTITY, super::super::Projection::new(0));
         assert_eq!(light.lit_index(22, [0.; 3], table), 8);
-        assert!(light.lit_index(22, [0., 0., 1.], table) > 8);
-        assert_eq!(light.lit_index(22, [0., 0., -1.], table), 5);
+        // At this heading the local Y axis points towards screen left.
+        assert!(light.lit_index(22, [0., 1., 0.], table) > 8);
+        assert_eq!(light.lit_index(22, [0., -1., 0.], table), 3);
+        assert!(light.lit_index(22, [0., 0., 1.], table) > 3);
+        assert_eq!(light.lit_index(22, [0., 0., -1.], table), 3);
     }
 
     #[test]
