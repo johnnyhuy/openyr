@@ -1,6 +1,7 @@
 //! Bounded PCM mixer shared by the device callback and headless proof runs.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use yr_formats::audio::Pcm;
 
@@ -31,6 +32,43 @@ pub struct EffectLimit {
     pub max_voices: usize,
 }
 
+const PLAYING: u8 = 0;
+const STOPPED: u8 = 1;
+const CANCELLED: u8 = 2;
+
+/// Only an observed stop may play a closing clip. When a unit disappears
+/// or a scene is discarded, dropping the handle silences the whole voice.
+pub(super) struct MovementSound(Arc<AtomicU8>);
+
+impl MovementSound {
+    pub(super) fn stop(&self) {
+        self.0.store(STOPPED, Ordering::Relaxed);
+    }
+}
+
+impl Drop for MovementSound {
+    fn drop(&mut self) {
+        let _ = self
+            .0
+            .compare_exchange(PLAYING, CANCELLED, Ordering::Relaxed, Ordering::Relaxed);
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Sequence {
+    pub(super) attack: Option<Arc<Pcm>>,
+    pub(super) decay: Option<Arc<Pcm>>,
+    movement: Option<Arc<AtomicU8>>,
+}
+
+impl Sequence {
+    pub(super) fn start_loop(&mut self) -> MovementSound {
+        let state = Arc::new(AtomicU8::new(PLAYING));
+        self.movement = Some(state.clone());
+        MovementSound(state)
+    }
+}
+
 #[derive(Clone)]
 pub struct Playback {
     pub pcm: Arc<Pcm>,
@@ -43,8 +81,7 @@ pub struct Playback {
     pub effect_priority: EffectPriority,
     pub effect_limit: Option<EffectLimit>,
     pub delay_ms: u16,
-    /// Only the scene owns the strong handle, for the visible part of a trip.
-    pub repeat_while: Option<std::sync::Weak<()>>,
+    pub sequence: Sequence,
 }
 
 struct Voice {
@@ -52,6 +89,69 @@ struct Voice {
     /// Source frame position multiplied by the output sample rate.
     phase: u64,
     delay_frames: u64,
+    started: bool,
+    after_attack: Option<(Arc<Pcm>, u32)>,
+}
+
+impl Voice {
+    fn new(mut sound: Playback, delay_frames: u64) -> Self {
+        let after_attack = sound.sequence.attack.take().map(|intro| {
+            let rate = scaled_rate(&sound, &intro);
+            (
+                std::mem::replace(&mut sound.pcm, intro),
+                std::mem::replace(&mut sound.playback_rate, rate),
+            )
+        });
+        Self {
+            sound,
+            phase: 0,
+            delay_frames,
+            started: false,
+            after_attack,
+        }
+    }
+
+    fn continue_sequence(&mut self) -> bool {
+        if let Some((pcm, rate)) = self.after_attack.take() {
+            self.sound.pcm = pcm;
+            self.sound.playback_rate = rate;
+        } else if let Some(decay) = self.sound.sequence.decay.take() {
+            self.sound.playback_rate = scaled_rate(&self.sound, &decay);
+            self.sound.pcm = decay;
+        } else {
+            return false;
+        }
+        self.phase = 0;
+        true
+    }
+
+    fn audible(&mut self) -> bool {
+        let Some(status) = &self.sound.sequence.movement else {
+            return true;
+        };
+        match status.load(Ordering::Relaxed) {
+            PLAYING => true,
+            STOPPED if self.started => {
+                self.sound.sequence.movement = None;
+                self.after_attack = None;
+                self.continue_sequence()
+            }
+            _ => false,
+        }
+    }
+}
+
+fn scaled_rate(sound: &Playback, clip: &Pcm) -> u32 {
+    let rate = u64::from(sound.playback_rate) * u64::from(clip.sample_rate)
+        / u64::from(sound.pcm.sample_rate);
+    rate.clamp(1, u64::from(u32::MAX)) as u32
+}
+
+fn valid_pcm(pcm: &Pcm) -> bool {
+    matches!(pcm.channels, 1 | 2)
+        && pcm.sample_rate != 0
+        && !pcm.samples.is_empty()
+        && pcm.samples.len().is_multiple_of(usize::from(pcm.channels))
 }
 
 pub struct Mixer {
@@ -79,15 +179,14 @@ impl Mixer {
     }
 
     pub fn play(&mut self, sound: Playback) {
-        if !matches!(sound.pcm.channels, 1 | 2)
+        if !valid_pcm(&sound.pcm)
             || sound.playback_rate == 0
-            || sound.pcm.sample_rate == 0
-            || sound.pcm.samples.is_empty()
-            || !sound
-                .pcm
-                .samples
-                .len()
-                .is_multiple_of(usize::from(sound.pcm.channels))
+            || sound
+                .sequence
+                .attack
+                .iter()
+                .chain(&sound.sequence.decay)
+                .any(|pcm| !valid_pcm(pcm))
             || !sound.gain.is_finite()
         {
             return;
@@ -134,11 +233,7 @@ impl Mixer {
             self.voices.remove(i);
         }
         let delay_frames = u64::from(sound.delay_ms) * u64::from(self.rate) / 1000;
-        self.voices.push(Voice {
-            sound,
-            phase: 0,
-            delay_frames,
-        });
+        self.voices.push(Voice::new(sound, delay_frames));
     }
 
     /// One stereo output frame, with linear sample-rate conversion. A mono
@@ -146,6 +241,10 @@ impl Mixer {
     pub fn next_frame(&mut self) -> [f32; 2] {
         let mut out = [0.0; 2];
         for v in &mut self.voices {
+            if !v.audible() {
+                v.phase = u64::MAX;
+                continue;
+            }
             let pcm = &v.sound.pcm;
             let channels = usize::from(pcm.channels);
             let frames = pcm.samples.len() / channels;
@@ -153,19 +252,12 @@ impl Mixer {
             if v.phase >= end {
                 continue;
             }
-            if v.sound
-                .repeat_while
-                .as_ref()
-                .is_some_and(|handle| handle.strong_count() == 0)
-            {
-                v.phase = end;
-                continue;
-            }
             if v.delay_frames > 0 {
                 v.delay_frames -= 1;
                 continue;
             }
-            let looping = v.sound.repeat_while.is_some()
+            v.started = true;
+            let looping = (v.after_attack.is_none() && v.sound.sequence.movement.is_some())
                 || (v.sound.bus == Bus::Music && v.sound.music_end.is_none());
             let at = (v.phase / u64::from(self.rate)) as usize;
             let next = if at + 1 < frames {
@@ -190,15 +282,13 @@ impl Mixer {
             v.phase += u64::from(v.sound.playback_rate);
             if looping {
                 v.phase %= end;
+            } else if v.phase >= end && v.continue_sequence() {
+                continue;
             } else if v.phase >= end && v.sound.bus == Bus::Music {
                 self.music_end = v.sound.music_end;
             } else if v.sound.bus == Bus::Eva && v.phase >= end {
                 if let Some(queued) = self.eva.pop_front() {
-                    *v = Voice {
-                        sound: queued,
-                        phase: 0,
-                        delay_frames: 0,
-                    };
+                    *v = Voice::new(queued, 0);
                 }
             }
         }
@@ -233,7 +323,7 @@ mod tests {
             effect_priority: EffectPriority::Normal,
             effect_limit: None,
             delay_ms: 0,
-            repeat_while: None,
+            sequence: Default::default(),
         }
     }
 

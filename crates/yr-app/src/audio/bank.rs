@@ -284,13 +284,23 @@ impl SoundBank {
         sample_rate
     }
 
-    fn sound_sample(&mut self, event: &str, sustain: bool) -> Option<(String, Arc<Pcm>)> {
+    fn sound_sample(
+        &mut self,
+        event: &str,
+        grouped: bool,
+        sequence: &mut super::mixer::Sequence,
+    ) -> Option<(String, Arc<Pcm>)> {
         let section = self.sounds.section(event)?;
         let mut samples: Vec<String> = tokens(section.get("Sounds")?)
             .map(|s| s.trim_start_matches('$').to_owned())
             .collect();
-        if sustain {
-            // Attack and decay name separate clips. Only repeat the middle group.
+        let random = section
+            .get("Control")
+            .or_else(|| self.sounds.value("Defaults", "Control"))
+            .is_some_and(|control| {
+                tokens(control).any(|token| token.eq_ignore_ascii_case("random"))
+            });
+        if grouped {
             let definition = self.sound_data.events.get(event)?;
             let count = |token: &str, size: Option<i64>| {
                 if definition
@@ -307,15 +317,31 @@ impl SoundBank {
             let end = samples
                 .len()
                 .checked_sub(count("decay", definition.decay)?)?;
-            samples = samples.get(start..end)?.to_vec();
+            if start >= end {
+                return None;
+            }
+            if start > 0 || end < samples.len() {
+                let closing = samples.split_off(end);
+                let body = samples.split_off(start);
+                let selected = self.choose(event, body, random)?;
+                sequence.attack = self
+                    .choose(&format!("{event}/attack"), samples, random)
+                    .map(|(_, pcm)| pcm);
+                sequence.decay = self
+                    .choose(&format!("{event}/decay"), closing, random)
+                    .map(|(_, pcm)| pcm);
+                return Some(selected);
+            }
         }
-        let random = section
-            .get("Control")
-            .or_else(|| self.sounds.value("Defaults", "Control"))
-            .is_some_and(|control| {
-                tokens(control).any(|token| token.eq_ignore_ascii_case("random"))
-            });
+        self.choose(event, samples, random)
+    }
 
+    fn choose(
+        &mut self,
+        event: &str,
+        mut samples: Vec<String>,
+        random: bool,
+    ) -> Option<(String, Arc<Pcm>)> {
         if random {
             // Draw without replacement within one request so a broken sample can be skipped.
             while samples.len() > 1 {
@@ -346,7 +372,7 @@ impl SoundBank {
     pub(super) fn movement(
         &mut self,
         kind: &str,
-        handle: &mut Option<Arc<()>>,
+        handle: &mut Option<super::mixer::MovementSound>,
         action: super::MovementCue,
     ) -> Option<Cue> {
         let name = self.rules.value(kind, "MoveSound")?.to_owned();
@@ -370,7 +396,10 @@ impl SoundBank {
                 low as u16 + self.sample_rng.below((high - low + 1) as u64) as u16;
         }
         if repeat {
-            cue.playback.repeat_while = Some(Arc::downgrade(handle.insert(Arc::new(()))));
+            if action == super::MovementCue::Resume {
+                cue.playback.sequence.attack = None;
+            }
+            *handle = Some(cue.playback.sequence.start_loop());
         }
         Some(cue)
     }
@@ -380,6 +409,7 @@ impl SoundBank {
     }
 
     fn make_cue(&mut self, event: &str, bus: Bus, sustain: bool) -> Option<Cue> {
+        let mut sequence = super::mixer::Sequence::default();
         let (sample, pcm, gain) = if bus == Bus::Eva {
             let name = self
                 .eva
@@ -404,7 +434,8 @@ impl SoundBank {
             let pcm = self.sample(&name)?;
             (name, pcm, 1.0)
         } else {
-            let (sample, pcm) = self.sound_sample(event, sustain)?;
+            let (sample, pcm) =
+                self.sound_sample(event, sustain || bus == Bus::Response, &mut sequence)?;
             // Retail `Volume=` is a percentage in the range 0..100.
             // `[Defaults]` supplies the value for every event that does
             // not declare its own.
@@ -429,7 +460,7 @@ impl SoundBank {
                 music_end: None,
                 effect_priority: self.effect_priority(event),
                 delay_ms: 0,
-                repeat_while: None,
+                sequence,
                 effect_limit: if bus == Bus::Effect {
                     self.effect_limit(event)
                 } else {
@@ -506,7 +537,7 @@ impl SoundBank {
                     effect_priority: EffectPriority::Normal,
                     effect_limit: None,
                     delay_ms: 0,
-                    repeat_while: None,
+                    sequence: Default::default(),
                 },
             };
             return Ok(Some((selection, cue)));
@@ -529,7 +560,7 @@ impl SoundBank {
                 effect_priority: EffectPriority::Normal,
                 effect_limit: None,
                 delay_ms: 0,
-                repeat_while: None,
+                sequence: Default::default(),
             },
         })
     }

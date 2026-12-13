@@ -382,7 +382,7 @@ mod tests {
             effect_priority: Default::default(),
             effect_limit: None,
             delay_ms: 0,
-            repeat_while: None,
+            sequence: Default::default(),
         }
     }
 

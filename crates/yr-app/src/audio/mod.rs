@@ -43,7 +43,7 @@ struct Motion {
     facing: u8,
     travelling: bool,
     resuming: bool,
-    sound: Option<std::sync::Arc<()>>,
+    sound: Option<mixer::MovementSound>,
 }
 
 impl Motion {
@@ -63,7 +63,11 @@ impl Motion {
         self.position = position;
         self.facing = u.facing;
         if !visible || !self.travelling {
-            self.sound = None;
+            if let Some(sound) = self.sound.take() {
+                if visible && was_visible {
+                    sound.stop();
+                }
+            }
             return None;
         }
         // A vehicle entering sight can resume a loop without replaying its start.
