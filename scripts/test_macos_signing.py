@@ -26,7 +26,13 @@ class ArchiveSigning(unittest.TestCase):
         for name, body in {
             "uname": "echo Darwin",
             "cargo": "echo 'yr-app@1'",
-            "lipo": "echo arm64",
+            "lipo": """
+case "$2" in
+    */launch-openyr) echo "$LAUNCHER_ARCH" ;;
+    */openyr) echo arm64 ;;
+    *) exit 1 ;;
+esac
+""",
             "plutil": "exit 0",
             "codesign": """
 for arg do printf '<%s>' "$arg" >> "$LOG"; done
@@ -41,15 +47,25 @@ echo >> "$LOG"
             tool.write_text("#!/bin/sh\n" + body + "\n")
             tool.chmod(0o755)
 
-    def package(self, *args, fail=0):
+    def package(self, *args, fail=0, launcher_arch="arm64"):
         env = os.environ | {
             "PATH": f"{self.root}:/usr/bin:/bin",
             "CARGO": str(self.root / "cargo"),
             "CARGO_TARGET_DIR": str(self.root),
             "LOG": str(self.log),
             "FAIL": str(fail),
+            "LAUNCHER_ARCH": launcher_arch,
         }
         return subprocess.run([SCRIPT, "--archive", *args], env=env, capture_output=True, text=True)
+
+    def test_mismatched_launcher_preserves_archive_before_signing(self):
+        for arch in ("x86_64", "arm64 x86_64"):
+            with self.subTest(arch=arch):
+                result = self.package(self.root, launcher_arch=arch)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"Expected arm64 for launch-openyr, found {arch}", result.stderr)
+                self.assertFalse(self.log.exists())
+                self.assertEqual(self.archive.read_text(), "previous")
 
     def test_signing_order(self):
         for args, flags in [

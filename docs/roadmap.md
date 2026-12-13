@@ -1063,6 +1063,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       forwarding, launch log rotation and fallback from the extracted ZIP
       (`docs/macos-app.md`).
 - [x] Allow release owners to select Developer ID signing for ZIP builds (#923).
+- [x] Check that the launcher and engine target the same Mac architecture before signing a ZIP build (#929).
 - [ ] Sign, notarise and verify a downloadable macOS build in Finder (#685).
       Publish it with the game-data setup steps and corresponding source.
 - [x] Preserve occupied files when remembering the game-data folder (#362,

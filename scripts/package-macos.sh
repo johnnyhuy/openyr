@@ -37,6 +37,7 @@ package_id=$("$cargo_bin" pkgid --locked -p yr-app)
 version=${package_id##*#}
 version=${version##*@}
 binary="$target_dir/release/openyr"
+launcher="$target_dir/release/launch-openyr"
 app=${1:-"$target_dir/OpenYR.app"}
 if [ -n "$archive_dir" ]; then
     arch=$(lipo -archs "$binary")
@@ -44,6 +45,11 @@ if [ -n "$archive_dir" ]; then
         arm64|x86_64) ;;
         *) printf 'Expected one Mac architecture, found %s.\n' "$arch" >&2; exit 1 ;;
     esac
+    launcher_arch=$(lipo -archs "$launcher")
+    if [ "$launcher_arch" != "$arch" ]; then
+        printf 'Expected %s for launch-openyr, found %s.\n' "$arch" "$launcher_arch" >&2
+        exit 1
+    fi
     mkdir -p -- "$archive_dir"
     archive_dir=$(CDPATH= cd -- "$archive_dir" && pwd)
     archive="$archive_dir/OpenYR-$version-macos-$arch.zip"
@@ -59,7 +65,7 @@ fi
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/openyr"
-cp "$target_dir/release/launch-openyr" "$app/Contents/MacOS/launch-openyr"
+cp "$launcher" "$app/Contents/MacOS/launch-openyr"
 chmod 755 "$app/Contents/MacOS/launch-openyr" "$app/Contents/MacOS/openyr"
 cp packaging/macos/Info.plist "$app/Contents/Info.plist"
 cp LICENSE "$app/Contents/Resources/LICENSE"
