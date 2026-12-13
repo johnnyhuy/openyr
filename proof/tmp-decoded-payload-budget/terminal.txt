@@ -1,0 +1,38 @@
+Script started on 2026-12-13 04:26:33+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+7a2b09638236191680d3241874b2206f98844341
+32df3d9cea282c3a8a538f5c5c9f59335726c647
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261213-042306/crates/yr-render)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261213-042306/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261213-042306/tools/mix-dump)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261213-042306/tools/sim-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 08s
++ cargo test -p yr-formats --lib --locked tmp::tests -- --nocapture
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261213-042306/crates/yr-formats)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.56s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-formats/03cc69ef90f861a1/out/yr_formats-03cc69ef90f861a1)
+
+running 6 tests
+Two shared cells fit an exact 72-byte decoded budget. A 71-byte budget rejects the second cell, and a truncated range remains a malformed-cell error.
+test tmp::tests::diamond_rows_cover_half_the_box ... ok
+test tmp::tests::decoded_budget_counts_every_layer_even_when_cells_share_offsets ... ok
+test tmp::tests::manually_invalid_diamonds_have_no_rows ... ok
+test tmp::tests::rejects_garbage ... ok
+test tmp::tests::parses_tile_with_extra_and_depth ... ok
+test tmp::tests::rejects_incompatible_diamond_dimensions ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 111 filtered out; finished in 0.01s
+
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1066 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-13 04:37:41+00:00 [COMMAND_EXIT_CODE="0"]
