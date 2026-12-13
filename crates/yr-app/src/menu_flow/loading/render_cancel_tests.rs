@@ -1118,6 +1118,110 @@ fn saved_match_load_passes_cancellation_into_snapshot_decoding() {
 }
 
 #[test]
+fn menu_worker_cancels_initial_session_placement_and_retries() {
+    use std::fmt::Write;
+
+    let fixture = install();
+    std::fs::write(
+        fixture.0.join("ARTMD.INI"),
+        "[GACNST]\nFoundation=1x1\n[GAPOWR]\nFoundation=1x1\n[GAREFN]\nFoundation=1x1\n[GAWEAP]\nFoundation=1x1\n[GAPILE]\nFoundation=1x1\n",
+    )
+    .unwrap();
+    let directory = fixture.0.to_str().unwrap();
+    let map = "FIXTURE.MAP";
+    let path = fixture.0.join(map);
+    let mut source = std::fs::read_to_string(&path).unwrap();
+    source.push_str("\n[Waypoints]\n0=9009\n1=12012\n[Structures]\n");
+    for index in 0..130 {
+        writeln!(source, "{index}=Neutral,UNKNOWN,256,30,30,0").unwrap();
+    }
+    source.push_str("[Units]\n");
+    for index in 0..130 {
+        writeln!(source, "{index}=Neutral,UNKNOWN,256,30,30,0").unwrap();
+    }
+    std::fs::write(path, source).unwrap();
+    let request = || LoadRequest {
+        kind: LoadKind::Match(None),
+        directory: directory.into(),
+        map: map.into(),
+        scale: 1,
+        seed: 42,
+        rules: MatchRules::Current,
+        prepare_audio: false,
+        options: yr_app::session::StartOptions {
+            shared_forces: true,
+            units: Some(1),
+            ..Default::default()
+        },
+        config: Default::default(),
+        back: Page::Skirmish,
+        status: LoadStatus {
+            battle: true,
+            reuse_front_preview: true,
+            ..Default::default()
+        },
+    };
+    let (tx, rx) = mpsc::channel();
+    let checks = Cell::new(0);
+    let terrain_started = Cell::new(false);
+    let Prepared::Match { session, .. } = request()
+        .prepare(&tx, &|| {
+            for progress in rx.try_iter() {
+                if matches!(progress, LoadProgress::Status(status) if status.stage == LoadStage::Terrain) {
+                    terrain_started.set(true);
+                }
+            }
+            if !terrain_started.get() {
+                checks.set(checks.get() + 1);
+            }
+            false
+        })
+        .unwrap()
+    else {
+        panic!("expected a match");
+    };
+    for owner in [yr_sim::OWNER_PLAYER, yr_sim::OWNER_ENEMY] {
+        assert_eq!(
+            session
+                .sim
+                .units()
+                .iter()
+                .filter(|unit| unit.owner == owner)
+                .count(),
+            1
+        );
+    }
+    let expected = yr_app::snapshot::encode(&session).unwrap();
+    let mut placement_stops = 0;
+    for cancel_at in 1..=checks.get() {
+        let (tx, rx) = mpsc::channel();
+        let step = Cell::new(0);
+        let result = request().prepare(&tx, &|| {
+            step.set(step.get() + 1);
+            step.get() >= cancel_at
+        });
+        let Err(error) = result else {
+            panic!("expected cancellation before terrain rendering");
+        };
+        if error == "Initial match placement cancelled" {
+            placement_stops += 1;
+            assert!(rx.try_iter().all(|progress| matches!(
+                progress,
+                LoadProgress::Status(status) if status.stage == LoadStage::Session
+            )));
+        }
+    }
+    // Three batches per record list, two bases, two units and the commit check.
+    assert_eq!(placement_stops, 11);
+    let (tx, _rx) = mpsc::channel();
+    let Prepared::Match { session, .. } = request().prepare(&tx, &|| false).unwrap() else {
+        panic!("retry did not prepare a match");
+    };
+    assert_eq!(yr_app::snapshot::encode(&session).unwrap(), expected);
+    println!("Eleven initial placement checkpoints stop before Terrain progress. The retry preserves both starting forces and all save bytes.");
+}
+
+#[test]
 fn menu_worker_cancels_simulation_terrain_before_rendering() {
     let fixture = install();
     let map = "FIXTURE.MAP";

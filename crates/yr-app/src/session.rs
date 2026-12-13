@@ -1124,8 +1124,15 @@ fn setup_profile(
     let mut cmds: Vec<Command> = Vec::new();
     let mut next_id = sim.next_id_peek();
     let mut taken_cells: Vec<(u16, u16)> = Vec::new();
+    let check_placement = |checkpoint: bool| {
+        if checkpoint && cancelled() {
+            return Err("Initial match placement cancelled");
+        }
+        Ok(())
+    };
     // Map's own pre-placed objects (neutral unless owned otherwise).
-    for obj in &map.structures {
+    for (index, obj) in map.structures.iter().enumerate() {
+        check_placement(index.is_multiple_of(64))?;
         let Some(t) = rules.techno(&obj.kind) else {
             continue;
         };
@@ -1162,7 +1169,14 @@ fn setup_profile(
         });
     }
     let mut map_unit_houses = std::collections::BTreeMap::new();
-    for obj in map.units.iter().chain(&map.infantry).chain(&map.aircraft) {
+    for (index, obj) in map
+        .units
+        .iter()
+        .chain(&map.infantry)
+        .chain(&map.aircraft)
+        .enumerate()
+    {
+        check_placement(index.is_multiple_of(64))?;
         let mut extra = Vec::new();
         if let Some(id) = place_unit(
             &mut kinds,
@@ -1189,6 +1203,7 @@ fn setup_profile(
     // Neutral spawns queued above use predicted ids; owner assignment is
     // inside place_unit via next_id_peek. Starting forces:
     {
+        check_placement(true)?;
         let mut ctx = PlaceCtx {
             next_id: &mut next_id,
             taken_cells: &mut taken_cells,
@@ -1211,6 +1226,7 @@ fn setup_profile(
         );
     }
     for index in 0..target_count {
+        check_placement(true)?;
         let id = starting_kind_for(player_side, index);
         let loco = rules
             .techno(id)
@@ -1244,6 +1260,7 @@ fn setup_profile(
     }
     for (owner, enemy_side, enemy_at, _) in &computers {
         let Some(enemy_at) = *enemy_at else { continue };
+        check_placement(true)?;
         let enemy_side = *enemy_side;
         let enemy_base = enemy_side.buildings();
         {
@@ -1271,6 +1288,7 @@ fn setup_profile(
         {
             let count = if shared_forces { target_count } else { 3 };
             for index in 0..count {
+                check_placement(true)?;
                 let id = if shared_forces {
                     starting_kind_for(enemy_side, index)
                 } else {
@@ -1310,6 +1328,7 @@ fn setup_profile(
             }
         }
     }
+    check_placement(true)?;
     sim.step(&cmds);
     if free_for_all
         && config.participants().any(|(owner, _)| {
