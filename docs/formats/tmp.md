@@ -45,6 +45,21 @@ The diamond is packed scanline by scanline: rows widen by 4 px per row from
 60x30 that is 900 bytes, and the last row has width 0. `TmpFile::diamond_rows`
 returns the `(row, x_start, width)` table.
 
+## Decoded payload budget
+
+Each template can own up to 128 MiB of decoded colour, depth and extra
+pixel data (#911). The decoder validates each range with checked
+offset arithmetic and charges every layer before copying that cell.
+Shared offsets remain valid within the budget. Each copy counts toward
+the limit. The budget covers colour and depth diamonds for a full 64x64
+template at the largest supported diamond size. Extra layers count
+against the same limit.
+
+Authored checks cover a two-cell template with shared offsets, all four
+layers, the exact budget, one byte over, and the malformed-cell error for
+a truncated layer. The budget applies before map, radar or inspector
+rasterization. The full retail corpus was unavailable for this run.
+
 ## Empirical notes (retail corpus)
 
 - 5,536 TMP files, all with 60x30 diamonds, parse without error.

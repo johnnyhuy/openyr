@@ -1567,6 +1567,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       malformed metadata without truncating tile numbering. Synthetic parser,
       terrain/radar/map-loader and CLI proof cover recovery
       (`docs/formats/map.md`); retail scans remain unavailable.
+- [x] Bound decoded TMP terrain payloads (#911, #96).
+      The reader counts colour, depth and extra layers before copying.
+      Authored checks cover exact limits with shared offsets and retain
+      malformed-cell diagnostics (`docs/formats/tmp.md`).
 - [x] Replace missing/malformed TMP panics in terrain setup with contextual
       loader errors (#293), preserving ordinary sparse-grid behavior. In-memory
       fixtures verify valid metadata, clear-sentinel/cache reuse and complete
