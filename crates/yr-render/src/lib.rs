@@ -10,6 +10,11 @@
 //! this rasteriser is the correctness reference.
 
 mod anim_clock;
+mod boundary;
+pub use boundary::{
+    boundary_edge, boundary_mask_pixel, load_boundary_masks, shade_toward_black, BoundaryEdge,
+    BoundaryMasks, BoundarySheet,
+};
 mod buildings;
 pub mod depth;
 mod effects;
@@ -63,6 +68,8 @@ pub struct TerrainCoverage {
     /// Terrain colour sampled before overlays and scenery. An unexplored
     /// object reveals this colour, with any later partial voxel coverage.
     ground: Vec<u8>,
+    /// Height of each cell, in the same order as `cells`.
+    levels: Vec<u8>,
 }
 
 impl TerrainCoverage {
@@ -80,6 +87,10 @@ impl TerrainCoverage {
 
     pub fn ground(&self) -> &[u8] {
         &self.ground
+    }
+
+    pub fn levels(&self) -> &[u8] {
+        &self.levels
     }
 }
 
@@ -343,6 +354,7 @@ pub fn render_parsed_map_with_cancel(
             cells: Vec::with_capacity(map.tiles.len()),
             scenery,
             ground,
+            levels: Vec::with_capacity(map.tiles.len()),
         })
     } else {
         None
@@ -370,6 +382,7 @@ pub fn render_parsed_map_with_cancel(
         let (dx, dy) = (cx - HALF_W - x0, cy - y0);
         let slot = terrain_coverage.as_mut().map_or(0, |coverage| {
             coverage.cells.push((t.x, t.y));
+            coverage.levels.push(t.level);
             let slot = coverage.cells.len() as u32;
             cell_slots.insert((t.x, t.y), slot);
             slot

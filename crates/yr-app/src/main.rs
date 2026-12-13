@@ -125,6 +125,8 @@ struct App {
     window: Option<std::sync::Arc<Window>>,
     pixels: Option<Pixels<'static>>,
     map: Option<yr_render::RenderedMap>,
+    /// Installed shroud and fog diamonds. Missing files keep the hard edge.
+    boundary_masks: Option<yr_render::BoundaryMasks>,
     /// Retail art for live units/buildings (decoded lazily while drawing).
     sprites: Option<std::cell::RefCell<yr_render::sprites::SpriteBank>>,
     session: Option<Session>,
@@ -859,6 +861,61 @@ impl App {
         self.view.dirty = false;
     }
 
+    fn prepared_boundaries(
+        &self,
+        map: &yr_render::RenderedMap,
+        fog: bool,
+    ) -> Vec<Option<PreparedBoundary>> {
+        let (Some(_), Some(session), Some(coverage)) = (
+            self.boundary_masks.as_ref(),
+            self.session.as_ref(),
+            map.terrain_coverage.as_ref(),
+        ) else {
+            return Vec::new();
+        };
+        if session.sim.exploration_sight().is_none() {
+            return Vec::new();
+        }
+        let mut edges = vec![None; coverage.cells().len() + 1];
+        for (index, (&(x, y), &level)) in coverage.cells().iter().zip(coverage.levels()).enumerate()
+        {
+            let self_rank = knowledge_rank(
+                session
+                    .sim
+                    .cell_knowledge(OWNER_PLAYER, x, y)
+                    .unwrap_or(CellKnowledge::Unexplored),
+                fog,
+            );
+            let at = |dx: i32, dy: i32| {
+                let nx = i32::from(x) + dx;
+                let ny = i32::from(y) + dy;
+                let (Ok(nx), Ok(ny)) = (u16::try_from(nx), u16::try_from(ny)) else {
+                    return 2;
+                };
+                knowledge_rank(
+                    session
+                        .sim
+                        .cell_knowledge(OWNER_PLAYER, nx, ny)
+                        .unwrap_or(CellKnowledge::Unexplored),
+                    fog,
+                )
+            };
+            let Some(edge) = yr_render::boundary_edge(
+                self_rank,
+                [at(0, -1), at(1, 0), at(0, 1), at(-1, 0)],
+                [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)],
+            ) else {
+                continue;
+            };
+            edges[index + 1] = Some(PreparedBoundary {
+                edge,
+                cell: (x, y),
+                level,
+            });
+        }
+        edges
+    }
+
     /// Draw the full window frame (map, markers, sidebar, rubber band)
     /// into an RGBA buffer; shared by the window and `--frame` dumps.
     fn compose(&self, frame: &mut [u8], fw: u32, fh: u32) {
@@ -1227,6 +1284,7 @@ impl App {
             .session
             .as_ref()
             .is_some_and(|session| session.explored_terrain_fog);
+        let boundary_edges = self.prepared_boundaries(map, explored_terrain_fog);
         for sy in 0..fh as i32 {
             let my = self.view.cam_y + sy as f32 / self.view.zoom;
             for sx in 0..fw as i32 {
@@ -1237,10 +1295,12 @@ impl App {
                     let src = pixel * 4;
                     let color = &map.rgba[src..src + 4];
                     let mut sample = [color[0], color[1], color[2], color[3]];
+                    let mut geometric = 0u32;
                     let knowledge =
                         if let Some((owners, shades, scenery, ground)) = terrain_shading.as_ref() {
+                            geometric = owners[pixel];
                             let mut knowledge = shades
-                                .get(owners[pixel] as usize)
+                                .get(geometric as usize)
                                 .copied()
                                 .unwrap_or(CellKnowledge::Unexplored);
                             let scene = scenery[pixel];
@@ -1259,21 +1319,38 @@ impl App {
                         } else {
                             CellKnowledge::Visible
                         };
-                    let target = &mut frame[dst..dst + 4];
-                    match knowledge {
+                    let mut painted = match knowledge {
                         CellKnowledge::Explored if explored_terrain_fog => {
-                            target.copy_from_slice(&[
-                                sample[0] / 2,
-                                sample[1] / 2,
-                                sample[2] / 2,
-                                255,
-                            ]);
+                            [sample[0] / 2, sample[1] / 2, sample[2] / 2, 255]
                         }
-                        CellKnowledge::Visible | CellKnowledge::Explored => {
-                            target.copy_from_slice(&sample);
+                        CellKnowledge::Visible | CellKnowledge::Explored => sample,
+                        CellKnowledge::Unexplored => [0, 0, 0, 255],
+                    };
+                    if knowledge != CellKnowledge::Unexplored {
+                        if let Some(prepared) = boundary_edges
+                            .get(geometric as usize)
+                            .and_then(|edge| edge.as_ref())
+                        {
+                            if let Some(masks) = &self.boundary_masks {
+                                let (lx, ly) = yr_render::boundary_mask_pixel(
+                                    (map.origin_x, map.origin_y),
+                                    map.scale,
+                                    prepared.cell,
+                                    prepared.level,
+                                    (mx as i32, my as i32),
+                                );
+                                let sheet = if prepared.edge.shroud {
+                                    &masks.shroud
+                                } else {
+                                    &masks.fog
+                                };
+                                if let Some(index) = sheet.sample(prepared.edge.frame, lx, ly) {
+                                    painted = yr_render::shade_toward_black(painted, index);
+                                }
+                            }
                         }
-                        CellKnowledge::Unexplored => target.copy_from_slice(&[0, 0, 0, 255]),
                     }
+                    frame[dst..dst + 4].copy_from_slice(&painted);
                 } else {
                     frame[dst..dst + 4].copy_from_slice(&[16, 16, 20, 255]);
                 }
@@ -1525,6 +1602,21 @@ impl App {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PreparedBoundary {
+    edge: yr_render::BoundaryEdge,
+    cell: (u16, u16),
+    level: u8,
+}
+
+fn knowledge_rank(knowledge: CellKnowledge, fog: bool) -> u8 {
+    match knowledge {
+        CellKnowledge::Unexplored => 2,
+        CellKnowledge::Explored if fog => 1,
+        CellKnowledge::Visible | CellKnowledge::Explored => 0,
+    }
+}
+
 fn selected_owner_col(session: Option<&Session>, owner: u8) -> [u8; 4] {
     session
         .and_then(|s| s.owner_colors.get(usize::from(owner)))
@@ -1773,6 +1865,7 @@ impl ApplicationHandler for App {
                 self.view
                     .center_map(&map, (frame.0.saturating_sub(SIDEBAR_W), frame.1));
                 self.map = Some(map);
+                self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
                 self.sprites = load_sprites(&self.gamedir, &self.map_name);
             }
             Err(e) => {
@@ -1935,6 +2028,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         window: None,
         pixels: None,
         map: None,
+        boundary_masks: None,
         sprites: None,
         session: None,
         audio: None,
@@ -2062,6 +2156,7 @@ fn headless_frames(
             &app.map_name,
             app.scale,
         )?);
+        app.boundary_masks = yr_render::load_boundary_masks(&app.gamedir);
         app.sprites = load_sprites(&app.gamedir, &app.map_name);
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let timing = PathBuf::from(dir).join(FRAME_TIMING_FILE);
