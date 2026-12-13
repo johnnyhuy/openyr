@@ -12,6 +12,9 @@ The application reads through the VFS, preferring `MOUSE.SHA` and using
 frame counts before decoding, bounding the RGBA cache to 4,890,820 bytes.
 It reuses the hostile-header SHP parser. A malformed/missing optional
 sheet or palette retains the system pointer rather than hiding it.
+Match setup checks Cancel before reading the cursor art, between batches of
+16 frames and before handing off the finished cache (#913). Cancelling
+discards the partial cache. A retry produces the same RGBA canvases.
 
 ## Native state mapping
 

@@ -5,6 +5,7 @@ use yr_formats::{Palette, ShpFile};
 
 const WIDTH: usize = 55;
 const HEIGHT: usize = 43;
+const LOAD_CANCELLED: &str = "Loading cancelled";
 
 /// Screen directions in the clockwise order of retail scroll canvases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,50 +142,82 @@ pub struct Art {
     frames: Vec<Vec<u8>>,
 }
 
+enum DecodeError {
+    Invalid,
+    Cancelled,
+}
+
 impl Art {
     pub fn load(fs: &AssetFs) -> Self {
+        Self::load_with_cancel(fs, &|| false).expect("cursor loading without cancellation")
+    }
+
+    pub(crate) fn load_with_cancel(
+        fs: &AssetFs,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
+        if cancelled() {
+            return Err(LOAD_CANCELLED);
+        }
         // Yuri's Revenge extends RA2's sheet under a different extension.
         let data = fs.read("MOUSE.SHA").or_else(|| fs.read("MOUSE.SHP"));
         let palette = fs.read("MOUSEPAL.PAL");
-        match data
+        let decoded = data
             .zip(palette)
-            .and_then(|(data, pal)| Self::decode(data, pal))
-        {
-            Some(art) => art,
-            None => {
+            .map_or(Err(DecodeError::Invalid), |(data, pal)| {
+                Self::decode(data, pal, cancelled)
+            });
+        match decoded {
+            Ok(art) => Ok(art),
+            Err(DecodeError::Cancelled) => Err(LOAD_CANCELLED),
+            Err(DecodeError::Invalid) => {
+                if cancelled() {
+                    return Err(LOAD_CANCELLED);
+                }
                 eprintln!("OpenYR: cursor art unavailable; keeping the system pointer");
-                Self::default()
+                Ok(Self::default())
             }
         }
     }
 
-    fn decode(data: &[u8], palette: &[u8]) -> Option<Self> {
-        let shp = ShpFile::parse(data).ok()?;
+    fn decode(
+        data: &[u8],
+        palette: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, DecodeError> {
+        let shp = ShpFile::parse(data).map_err(|_| DecodeError::Invalid)?;
         // Bound total decoded UI memory before allocating any canvases.
         if (usize::from(shp.width), usize::from(shp.height)) != (WIDTH, HEIGHT)
             || !matches!(shp.frames.len(), 450 | 517)
         {
-            return None;
+            return Err(DecodeError::Invalid);
         }
-        let palette = Palette::parse(palette)?;
-        let frames = (0..shp.frames.len())
-            .map(|i| {
-                Some(
-                    shp.decode_frame_canvas(i)
-                        .ok()?
-                        .into_iter()
-                        .flat_map(|index| {
-                            if index == 0 {
-                                [0; 4]
-                            } else {
-                                palette.rgba(index)
-                            }
-                        })
-                        .collect(),
-                )
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some(Self { frames })
+        let palette = Palette::parse(palette).ok_or(DecodeError::Invalid)?;
+        let mut frames = Vec::with_capacity(shp.frames.len());
+        for i in 0..shp.frames.len() {
+            if i % 16 == 0 && cancelled() {
+                return Err(DecodeError::Cancelled);
+            }
+            let indices = shp
+                .decode_frame_canvas(i)
+                .map_err(|_| DecodeError::Invalid)?;
+            frames.push(
+                indices
+                    .into_iter()
+                    .flat_map(|index| {
+                        if index == 0 {
+                            [0; 4]
+                        } else {
+                            palette.rgba(index)
+                        }
+                    })
+                    .collect(),
+            );
+        }
+        if cancelled() {
+            return Err(DecodeError::Cancelled);
+        }
+        Ok(Self { frames })
     }
 
     pub fn available(&self) -> bool {
