@@ -898,6 +898,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       live battlefield (#892). Authored fixtures compare terrain, building
       pixels, the unchanged sidebar and save bytes. Elevation and retail
       calibration remain open (`docs/formats/map.md`).
+- [x] Keep live contacts on scouted ground when fog is off, including
+      radar, orders and sound after reloading (#946).
+- [x] Stagger destruction effects across building foundations (#947).
+- [x] Mask buildings and blasts at the shroud edge and restrict direct
+      orders to exposed foundation cells (#948).
 - [x] Gate weapon reports on local battlefield sight (#724, #694).
       Authored cue and waveform checks cover scouting, lost sight, owned
       fire, untracked matches and a visible shooter removed on its firing tick.

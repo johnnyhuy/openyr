@@ -345,14 +345,7 @@ impl Radar {
         );
         let tracks_sight = session.sim.exploration_sight().is_some();
         let knowledge = |(x, y)| session.sim.cell_knowledge(OWNER_PLAYER, x, y);
-        let in_sight = |x, y| {
-            !tracks_sight
-                || u16::try_from(x)
-                    .ok()
-                    .zip(u16::try_from(y).ok())
-                    .and_then(knowledge)
-                    == Some(CellKnowledge::Visible)
-        };
+        let sight = session.sight();
         for y in 0..rect.h {
             for x in 0..rect.w {
                 let sx = x as usize * self.terrain.width / rect.w as usize;
@@ -387,7 +380,7 @@ impl Radar {
         // metadata stays cached and never captures building/unit artwork.
         if let Some(grid) = session.sim.terrain() {
             for (x, y) in self.terrain.cells.iter().flatten() {
-                if !in_sight(i32::from(*x), i32::from(*y)) {
+                if !sight.cell(i32::from(*x), i32::from(*y)) {
                     continue;
                 }
                 if let Some(cell) = grid.cell(*x, *y).filter(|c| c.resource > 0) {
@@ -410,7 +403,7 @@ impl Radar {
                 for x in 0..b.size.0 {
                     let x = i32::from(b.cell.0) + i32::from(x);
                     let y = i32::from(b.cell.1) + i32::from(y);
-                    if in_sight(x, y) {
+                    if sight.cell(x, y) {
                         plot(
                             canvas,
                             (x as f32 + 0.5, y as f32 + 0.5),
@@ -421,7 +414,7 @@ impl Radar {
             }
         }
         for u in session.sim.units().iter().filter(|u| {
-            self.shows_kind(session, u.kind) && in_sight(u.x.to_int_floor(), u.y.to_int_floor())
+            self.shows_kind(session, u.kind) && sight.cell(u.x.to_int_floor(), u.y.to_int_floor())
         }) {
             plot(
                 canvas,

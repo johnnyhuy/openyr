@@ -119,7 +119,7 @@ impl EffectScene {
         let tick = session.sim.tick();
         self.trails.retain(|t| t.color(tick).is_some());
         self.active
-            .retain(|e| tick >= e.born && bank.effect_alive(&e.name, tick - e.born));
+            .retain(|e| tick < e.born || bank.effect_alive(&e.name, tick - e.born));
         self.deaths.retain(|d| {
             tick >= d.born && bank.infantry_death_alive(&d.kind, d.sequence, tick - d.born)
         });
@@ -250,6 +250,11 @@ impl EffectScene {
             let Some(entity) = entities.get(&id) else {
                 continue;
             };
+            if let (false, Some(foundation)) = (firing, entity.foundation) {
+                let clips = bank.building_explosions(&entity.kind);
+                self.building_blasts(id, tick, foundation, &clips, bank);
+                continue;
+            }
             let name = if firing {
                 bank.muzzle_effect(&entity.kind, entity.facing)
             } else {
@@ -267,6 +272,45 @@ impl EffectScene {
                     },
                 );
             }
+        }
+    }
+
+    /// Stagger the blasts over the lost footprint. A private stream keeps
+    /// presentation choices independent of simulation draws and frame rate.
+    fn building_blasts(
+        &mut self,
+        id: u32,
+        tick: u64,
+        foundation: Foundation,
+        clips: &[String],
+        bank: &mut SpriteBank,
+    ) {
+        if clips.is_empty() {
+            return;
+        }
+        let mut rng = yr_sim::Rng::new(tick ^ (u64::from(id) << 32));
+        let width = u64::from(foundation.size.0);
+        let area = width * u64::from(foundation.size.1);
+        // Sample large custom foundations evenly without exhausting the scene.
+        let count = area.min(64);
+        for i in 0..count {
+            let cell = i * area / count;
+            let mut coordinate = |origin: u16, offset: u64| {
+                let centre = (i32::from(origin) + offset as i32) * 256 + 128;
+                Fix::from_raw(centre + rng.below(129) as i32 - 64)
+            };
+            let x = coordinate(foundation.cell.0, cell % width);
+            let y = coordinate(foundation.cell.1, cell / width);
+            self.push(
+                bank,
+                Effect {
+                    name: clips[rng.below(clips.len() as u64) as usize].clone(),
+                    x,
+                    y,
+                    born: tick.saturating_add(rng.below(4)),
+                    foundation: Some(foundation),
+                },
+            );
         }
     }
 

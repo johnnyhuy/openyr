@@ -51,13 +51,28 @@ dimensions must be at most 512x512 and frame counts at most 256 before any
 canvas decoding. The SHP parser separately validates headers against actual
 bytes. Invalid/missing effects are skipped without hiding world objects.
 
+## Building destruction
+
+The installed `GAPOWR` has a 2x2 foundation and six `Explosion` choices.
+All 30 [VERA20k power plant observations](https://github.com/YuriPlanet/vera20k/blob/e1837693bd8b1004bc469e581bc44a6e13fe1454/tools/spatial_oracle/building_death_anims.json)
+record four blasts. Starts span ticks 0 to 3 after destruction. Positions
+fall within a quarter cell of each cell centre on each axis.
+
+OpenYR applies this pattern to other buildings as an approximation (#947).
+A 4x4 `GACNST` gets 16 blasts. The app samples up to 64 cells per building
+and chooses from up to 32 valid explosion names. A separate stream seeded
+by the tick and entity ID keeps the result repeatable without changing
+simulation randomness. The clips retain the lost building's drawing depth.
+Impact effects are separate. Exact random choices, debris and secondary
+damage remain unverified.
+
 ## Presentation policy
 
 `Event::Fired` selects muzzle art from the shooter's actual type/Primary.
 `Event::Died` selects destruction art from the destroyed type. Before each
 tick the app remembers entity types and positions, preserving effects from
 an entity that fires and dies during that same tick. Surviving entities use
-their current poses. Effects are centered on the entity's ground position
+their current poses. Single effects use the entity's ground position
 with the map's actual terrain-height lift. Barrel/infantry muzzle offsets
 and art-specific layer overrides still need original-game observation.
 Ground-position effects and cannon bodies now join units, buildings and

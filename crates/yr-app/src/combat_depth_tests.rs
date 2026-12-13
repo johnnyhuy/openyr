@@ -13,22 +13,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     app.sprites = load_sprites(dir, "EB1.MMX");
     let mut session = app.load_session().unwrap();
     let grid = session.sim.terrain().unwrap().clone();
-    let (cx, cy) = (8..grid.height().saturating_sub(8))
-        .find_map(|ly| {
-            (8..grid.width().saturating_sub(8))
-                .map(|lx| grid.cell_at_local(lx, ly))
-                .find(|&(x, y)| {
-                    (-5..=7).all(|dy| {
-                        (-5..=7).all(|dx| {
-                            let (x2, y2) = ((i32::from(x) + dx) as u16, (i32::from(y) + dy) as u16);
-                            grid.passable(yr_sim::terrain::Loco::Track, x2, y2)
-                                && grid.cell(x2, y2).unwrap().height
-                                    == grid.cell(x, y).unwrap().height
-                        })
-                    })
-                })
-        })
-        .expect("retail flat patch");
+    let (cx, cy) = flat_patch(&grid);
     let kind = |id: &str| session.kinds.iter().position(|k| k == id).unwrap() as u16;
     let (yard, tank) = (kind("GACNST"), kind("MTNK"));
     let weapon = session
@@ -431,4 +416,163 @@ fn building_mask(app: &App) -> Vec<u8> {
         }
     }
     mask
+}
+
+fn flat_patch(grid: &yr_sim::TerrainGrid) -> (u16, u16) {
+    (8..grid.height().saturating_sub(8))
+        .find_map(|ly| {
+            (8..grid.width().saturating_sub(8))
+                .map(|lx| grid.cell_at_local(lx, ly))
+                .find(|&(x, y)| {
+                    (-5..=7).all(|dy| {
+                        (-5..=7).all(|dx| {
+                            let (x2, y2) = ((i32::from(x) + dx) as u16, (i32::from(y) + dy) as u16);
+                            grid.passable(yr_sim::terrain::Loco::Track, x2, y2)
+                                && grid.cell(x2, y2).unwrap().height
+                                    == grid.cell(x, y).unwrap().height
+                        })
+                    })
+                })
+        })
+        .expect("retail flat patch")
+}
+
+#[test]
+fn retail_building_and_blast_stop_at_the_shroud() {
+    let dir = crate::menu_flow::retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let dir = dir.to_str().unwrap();
+    let mut app = new_app(dir.into(), "EB1.MMX".into(), 1);
+    app.map = Some(yr_render::render_map_background(dir, "EB1.MMX", 1).unwrap());
+    app.sprites = load_sprites(dir, "EB1.MMX");
+    app.boundary_masks = Some(yr_render::load_boundary_masks(dir).unwrap());
+    let mut session = app.load_session().unwrap();
+    assert!(!session.explored_terrain_fog);
+    let grid = session.sim.terrain().unwrap().clone();
+    let (cx, cy) = flat_patch(&grid);
+    let kind = |id: &str| session.kinds.iter().position(|k| k == id).unwrap() as u16;
+    let (plant, scout) = (kind("GAPOWR"), kind("MTNK"));
+    session.sim = yr_sim::Sim::new(42);
+    session.sim.set_terrain(grid);
+    let mut sight = vec![0; session.kinds.len()];
+    sight[usize::from(scout)] = 6;
+    session.sim.enable_exploration(sight);
+    let reveal = |sim: &mut yr_sim::Sim, x: i32| {
+        let id = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: scout,
+                x: Fix::from_int(x),
+                y: Fix::from_int(i32::from(cy)),
+                loco: yr_sim::terrain::Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id,
+                owner: OWNER_PLAYER,
+            },
+        ]);
+        sim.step(&[Command::Remove { id }]);
+    };
+    reveal(&mut session.sim, i32::from(cx) - 6);
+    assert!(session.sight().cell(cx.into(), cy.into()));
+    assert!(!session.sight().cell(i32::from(cx) + 1, cy.into()));
+    app.session = Some(session);
+    app.view.zoom = 2.0;
+    app.center_world_at(
+        (f32::from(cx) + 1., f32::from(cy) + 1.),
+        (WIN_W - SIDEBAR_W, WIN_H),
+    );
+    let out = std::env::var_os("OPENYR_STRUCTURE_PROOF").map(PathBuf::from);
+    let capture = |app: &App, name: &str| {
+        let frame = compose(app);
+        if let Some(dir) = &out {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(
+                dir.join(format!("{name}.png")),
+                yr_render::png::encode_rgba(WIN_W, WIN_H, &frame),
+            )
+            .unwrap();
+        }
+        frame
+    };
+    let blank = compose(&app);
+    let sim = &mut app.session.as_mut().unwrap().sim;
+    let id = sim.next_id_peek();
+    sim.step(&[Command::PlaceBuilding {
+        kind: plant,
+        x: cx,
+        y: cy,
+        w: 2,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power: 100,
+        owner: yr_sim::OWNER_ENEMY,
+        role: yr_sim::Role::Combat,
+    }]);
+    sim.drain_events();
+    let partial = capture(&app, "partial");
+    let check_mask = |frame: &[u8]| {
+        let mut changed = 0;
+        for y in 240..540 {
+            for x in 380..730 {
+                let i = (y * WIN_W as usize + x) * 4;
+                if blank[i..i + 3] == [0, 0, 0] {
+                    assert_eq!(frame[i..i + 3], [0, 0, 0], "art escaped shroud at {x},{y}");
+                } else if blank[i..i + 3] != frame[i..i + 3] {
+                    changed += 1;
+                }
+            }
+        }
+        assert!(changed > 0, "the visible part must draw");
+        changed
+    };
+    let visible = check_mask(&partial);
+    let before = app.session.as_ref().unwrap().sim.clone();
+    let step = |app: &mut App, commands: &[Command]| {
+        let session = app.session.as_mut().unwrap();
+        app.effects.remember(session);
+        session.sim.step(commands);
+        let events = session.sim.drain_events();
+        app.effects.update(
+            session,
+            &events,
+            &mut app.sprites.as_ref().unwrap().borrow_mut(),
+        );
+    };
+    step(&mut app, &[Command::Destroy { id }]);
+    for _ in 0..5 {
+        step(&mut app, &[]);
+    }
+    let blast = check_mask(&capture(&app, "partial-blast"));
+    println!("Scouted pixels changed on the building {visible}, on the blast {blast}. No change behind black shroud.");
+
+    app.effects = Default::default();
+    app.session.as_mut().unwrap().sim = before;
+    reveal(&mut app.session.as_mut().unwrap().sim, cx.into());
+    let full = capture(&app, "scouted");
+    assert_ne!(full, partial);
+    step(&mut app, &[Command::Destroy { id }]);
+    assert_eq!(app.effects.active.len(), 4);
+    let mut frame = compose(&app);
+    let delayed = std::mem::take(&mut app.effects.active);
+    let tick = app.session.as_ref().unwrap().sim.tick();
+    app.effects.active = delayed.iter().filter(|e| e.born == tick).cloned().collect();
+    assert!(delayed.len() > app.effects.active.len());
+    assert_eq!(frame, compose(&app), "future clips drew on the first tick");
+    app.effects.active = delayed;
+    if out.is_some() {
+        for n in 0..40 {
+            capture(&app, &format!("blast-{n:02}"));
+            step(&mut app, &[]);
+        }
+        frame = compose(&app);
+        assert_ne!(frame, full);
+    }
 }

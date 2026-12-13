@@ -256,13 +256,19 @@ fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
     );
     let saved = snapshot::encode(&session).unwrap();
     session.explored_terrain_fog = false;
+    // Restore rebuilds the radar colours from the session palette.
+    let restored_enemy = session.radar.object_color(OWNER_ENEMY);
+    assert_ne!(restored_enemy, GROUND);
     let without_fog = frame(&session, "power-restored-fog-off");
-    for (x, y) in [(3, 6), (6, 7), (7, 6), (8, 6), (6, 13)] {
+    for (x, y) in [(3, 6), (6, 13)] {
         assert_eq!(pixel(&session, &without_fog, x, y), GROUND);
     }
+    assert_eq!(pixel(&session, &without_fog, 6, 7), restored_enemy);
+    assert_eq!(pixel(&session, &without_fog, 7, 6), [220, 200, 32, 255]);
+    assert_eq!(pixel(&session, &without_fog, 8, 6), restored_enemy);
     assert_eq!(pixel(&session, &without_fog, 9, 6), BLACK);
     assert_eq!(snapshot::encode(&session).unwrap(), saved);
-    println!("Radar preserves both players' exploration and hides stale resource and enemy markers with explored fog on or off.");
+    println!("Radar shows live contacts on explored cells only when fog is off.");
 }
 
 fn capture(session: &Session, name: &str) {

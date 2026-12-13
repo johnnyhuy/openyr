@@ -461,6 +461,22 @@ impl SpriteBank {
             .map(str::to_string)
     }
 
+    /// Keep each playable entry, including repeated names used as weights.
+    pub fn building_explosions(&mut self, kind: &str) -> Vec<String> {
+        let Some(list) = self.rules_ini.value(kind, "Explosion") else {
+            return Vec::new();
+        };
+        let mut clips: Vec<_> = list
+            .split(',')
+            .take(32)
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.len() <= 64)
+            .map(str::to_owned)
+            .collect();
+        clips.retain(|name| self.effect_alive(name, 0));
+        clips
+    }
+
     /// Resolve the actual fired weapon, never the victim's type or current owner.
     pub fn impact_effect(&self, source: u64, damage: i64) -> Option<String> {
         crate::effects::impact_name(self.fired_warhead(source)?, damage)

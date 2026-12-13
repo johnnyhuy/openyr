@@ -127,9 +127,7 @@ impl App {
             .sim
             .units()
             .iter()
-            .find(|u| {
-                u.id == target.id && u.hp > 0 && yr_app::visibility::unit_visible(&session.sim, u)
-            })
+            .find(|u| u.id == target.id && u.hp > 0 && session.sight().unit(u))
             .map(|u| {
                 (
                     (u.x, u.y),
@@ -143,11 +141,7 @@ impl App {
                     .sim
                     .buildings()
                     .iter()
-                    .find(|b| {
-                        b.id == target.id
-                            && b.hp > 0
-                            && yr_app::visibility::building_visible(&session.sim, b)
-                    })
+                    .find(|b| b.id == target.id && b.hp > 0 && session.sight().building(b))
                     .map(|b| {
                         (
                             b.centre(),

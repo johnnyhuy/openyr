@@ -439,7 +439,9 @@ impl App {
         };
         let cell = match target {
             Target::Ground(x, y) => Some((x, y)),
-            Target::Entity(id) => yr_app::visibility::target_position(&session.sim, id)
+            Target::Entity(id) => session
+                .sight()
+                .target_position(id)
                 .map(|(x, y)| (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)),
         };
         let Some(cell) = cell else { return };
