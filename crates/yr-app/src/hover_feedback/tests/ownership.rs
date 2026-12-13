@@ -1,4 +1,5 @@
 use super::*;
+use crate::menu_flow::Scratch as PreferenceDirectory;
 use yr_app::menu::Page;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
@@ -666,26 +667,6 @@ fn world_feedback_ownership_keeps_committed_targets_and_clears_on_focus_loss() {
     );
 }
 
-struct PreferenceDirectory(PathBuf);
-impl PreferenceDirectory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "openyr-preferences-modal-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for PreferenceDirectory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn press_key(app: &mut App, code: KeyCode) {
     key(app, code, ElementState::Pressed);
     key(app, code, ElementState::Released);
