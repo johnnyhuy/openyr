@@ -316,19 +316,23 @@ pub struct SoundData {
 
 impl SoundData {
     pub fn load(sound: &IniFile) -> SoundData {
-        let mut out = SoundData::default();
-        let mut ids = type_list(sound, "SoundList", &mut out.issues);
-        // Sections the list never names still resolve by ID, as with
-        // weapons that exist when referenced.
-        for sec in &sound.sections {
-            if !sec.name.eq_ignore_ascii_case("SoundList")
-                && !sec.name.eq_ignore_ascii_case("Defaults")
-                && !ids.iter().any(|id| id.eq_ignore_ascii_case(&sec.name))
-            {
-                ids.push(sec.name.clone());
-            }
+        Self::load_with_cancel(sound, &|| false)
+            .expect("sound rule loading without cancellation cannot be cancelled")
+    }
+
+    pub fn load_with_cancel(
+        sound: &IniFile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
+        if cancelled() {
+            return Err(LOAD_CANCELLED);
         }
+        let mut out = SoundData::default();
+        let ids = type_list_with_cancel(sound, "SoundList", &mut out.issues, cancelled)?;
+        // Listed duplicates still occupy their original registration indices.
+        let mut next_index = ids.len();
         for (index, id) in ids.into_iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
             let event = load_sound_event(sound, &id, index, &mut out.issues);
             if !out.events.insert(&id, event) {
                 out.issues.push(issue(
@@ -338,8 +342,24 @@ impl SoundData {
                 ));
             }
         }
+        // Unlisted sections follow the explicit list in source order.
+        for (index, sec) in sound.sections.iter().enumerate() {
+            check_rule_batch(index, cancelled)?;
+            if sec.name.eq_ignore_ascii_case("SoundList")
+                || sec.name.eq_ignore_ascii_case("Defaults")
+                || out.events.contains(&sec.name)
+            {
+                continue;
+            }
+            let event = load_sound_event(sound, &sec.name, next_index, &mut out.issues);
+            out.events.insert(&sec.name, event);
+            next_index += 1;
+        }
         out.defaults = load_sound_defaults(sound);
-        out
+        if cancelled() {
+            return Err(LOAD_CANCELLED);
+        }
+        Ok(out)
     }
 
     /// Effective `Volume=` percentage for a sound event. The event's own
@@ -691,17 +711,28 @@ pub(crate) fn issue(severity: Severity, section: &str, message: String) -> Issue
 /// Values of a type-list section in engine order. A reused index keeps its
 /// first position but takes the last value (later lines overwrite).
 pub(crate) fn type_list(rules: &IniFile, section: &str, issues: &mut Vec<Issue>) -> Vec<String> {
+    type_list_with_cancel(rules, section, issues, &|| false)
+        .expect("type list loading without cancellation cannot be cancelled")
+}
+
+fn type_list_with_cancel(
+    rules: &IniFile,
+    section: &str,
+    issues: &mut Vec<Issue>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<String>, &'static str> {
     let Some(sec) = rules.section(section) else {
         issues.push(issue(
             Severity::Warning,
             section,
             "type list missing".into(),
         ));
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let mut keys: Vec<String> = Vec::new();
     let mut values: HashMap<String, String> = HashMap::new();
-    for (k, v) in &sec.entries {
+    for (index, (k, v)) in sec.entries.iter().enumerate() {
+        check_rule_batch(index, cancelled)?;
         let key = k.to_ascii_uppercase();
         if values.insert(key.clone(), v.trim().to_string()).is_some() {
             issues.push(issue(
@@ -713,7 +744,12 @@ pub(crate) fn type_list(rules: &IniFile, section: &str, issues: &mut Vec<Issue>)
             keys.push(key);
         }
     }
-    keys.iter().filter_map(|k| parse_ref(&values[k])).collect()
+    let mut ids = Vec::new();
+    for (index, key) in keys.iter().enumerate() {
+        check_rule_batch(index, cancelled)?;
+        ids.extend(parse_ref(&values[key]));
+    }
+    Ok(ids)
 }
 
 fn int(sec: Option<&IniSection>, key: &str) -> Option<i64> {

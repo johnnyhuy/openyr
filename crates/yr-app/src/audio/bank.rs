@@ -70,10 +70,16 @@ impl SoundBank {
         if let Ok(bytes) = fs.read_map(map) {
             rules.merge_from(&IniFile::parse(&String::from_utf8_lossy(&bytes)));
         }
-        Self::with_rules(fs, rules, side)
+        Self::with_rules_and_cancel(fs, rules, side, &|| false)
+            .expect("sound bank preparation without cancellation")
     }
 
-    pub(super) fn with_rules(fs: AssetFs, rules: IniFile, side: Side) -> Self {
+    pub(super) fn with_rules_and_cancel(
+        fs: AssetFs,
+        rules: IniFile,
+        side: Side,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, String> {
         let mut banks = Vec::new();
         // The VFS winner covers loose overrides and expansion archives.
         // Only pair files from the same source, never an IDX with another BAG.
@@ -113,14 +119,20 @@ impl SoundBank {
                 entries,
             });
         }
-        let sounds = read_ini(&fs, "SOUNDMD.INI");
-        let sound_data = yr_rules::SoundData::load(&sounds);
-        Self {
+        let read = |name| {
+            fs.read_ini_with_cancel(name, cancelled)
+                .map(Option::unwrap_or_default)
+        };
+        let sounds = read("SOUNDMD.INI")?;
+        let sound_data = yr_rules::SoundData::load_with_cancel(&sounds, cancelled)?;
+        let eva = read("EVAMD.INI")?;
+        let themes = read("THEMEMD.INI")?;
+        Ok(Self {
             sounds,
             sound_data,
-            eva: read_ini(&fs, "EVAMD.INI"),
+            eva,
             eva_side: side,
-            themes: read_ini(&fs, "THEMEMD.INI"),
+            themes,
             csf: fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok()),
             fs,
             rules,
@@ -129,7 +141,7 @@ impl SoundBank {
             choices: BTreeMap::new(),
             pitch_rng: yr_sim::Rng::new(0),
             sample_rng: yr_sim::Rng::new(1),
-        }
+        })
     }
 
     /// File WAV/AUD first, then YR and RA2 sound banks. Failed lookups are
@@ -452,6 +464,81 @@ impl SoundBank {
 mod tests {
     use super::*;
     use yr_formats::audio::encode_wav;
+
+    #[test]
+    fn match_sound_metadata_cancels_and_retry_preserves_registry_and_cues() {
+        use std::{cell::Cell, fmt::Write};
+
+        let mut sounds = String::from("[SoundList]\n0=Obsolete\n0=Select\n1=select\n2=Missing\n");
+        for index in 3..131 {
+            writeln!(sounds, "{index}=Effect{index}").unwrap();
+        }
+        sounds.push_str(
+            "[Defaults]\nVolume=80\n[select]\nSounds=click\nVolume=71\n[Extra]\nSounds=click\n",
+        );
+        let pcm = Pcm {
+            sample_rate: 22_050,
+            channels: 1,
+            samples: vec![100, -100],
+        };
+        let wave = encode_wav(&pcm).unwrap();
+        let assets = || {
+            AssetFs::from_files(vec![
+                ("SOUNDMD.INI".into(), sounds.as_bytes().to_vec()),
+                ("EVAMD.INI".into(), b"[Ready]\nAllied=click\n".to_vec()),
+                (
+                    "THEMEMD.INI".into(),
+                    b"[Themes]\n0=First\n[First]\nSound=click\n".to_vec(),
+                ),
+                ("click.wav".into(), wave.clone()),
+            ])
+        };
+        for (stop, expected) in [(1, "INI parsing cancelled"), (8, yr_rules::LOAD_CANCELLED)] {
+            let checks = Cell::new(0);
+            let result = SoundBank::with_rules_and_cancel(
+                assets(),
+                IniFile::default(),
+                Side::Allied,
+                &|| {
+                    checks.set(checks.get() + 1);
+                    // The eighth check is in typed event registration.
+                    checks.get() == stop
+                },
+            );
+            assert_eq!(result.err().as_deref(), Some(expected));
+            assert_eq!(checks.get(), stop);
+        }
+
+        let mut retry =
+            SoundBank::with_rules_and_cancel(assets(), IniFile::default(), Side::Allied, &|| false)
+                .unwrap();
+        let events = &retry.sound_data.events;
+        assert_eq!(events.len(), 131);
+        assert_eq!(events.get("Select").unwrap().index, 0);
+        assert_eq!(events.get("Missing").unwrap().index, 2);
+        assert_eq!(events.get("Effect130").unwrap().index, 130);
+        assert_eq!(events.iter().last().unwrap().id, "Extra");
+        assert_eq!(events.get("Extra").unwrap().index, 131);
+        assert!(events.get("Obsolete").is_none());
+        assert!(!events.get("Missing").unwrap().defined);
+        assert!(retry
+            .sound_data
+            .issues
+            .iter()
+            .any(|i| i.message == "index 0 reused; last value wins"));
+        assert!(retry
+            .sound_data
+            .issues
+            .iter()
+            .any(|i| i.message == "select listed twice; first kept"));
+        let select = retry.cue("Select", Bus::Effect).unwrap();
+        assert_eq!(select.playback.gain, 0.71);
+        assert_eq!(*select.playback.pcm, pcm);
+        assert_eq!(retry.cue("Extra", Bus::Effect).unwrap().playback.gain, 0.8);
+        assert_eq!(*retry.cue("Ready", Bus::Eva).unwrap().playback.pcm, pcm);
+        assert_eq!(*retry.theme().unwrap().playback.pcm, pcm);
+        println!("Cancelled sound INI parsing and typed registration. Retry preserved all 131 event IDs, index gaps, cue defaults and opening PCM.");
+    }
 
     #[test]
     fn opening_aud_decode_cancels_between_chunks_and_retries_with_exact_pcm() {

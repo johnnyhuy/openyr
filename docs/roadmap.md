@@ -1409,6 +1409,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Cancel WAV and bank audio decoding during match loading (#919, #96).
       The worker checks RIFF chunks, PCM batches and IMA blocks. Authored
       tracks verify exact retry PCM and lookup order (`docs/formats/audio.md`).
+- [x] Cancel sound metadata preparation during match loading (#921, #96).
+      Authored checks interrupt INI parsing and typed registration, then
+      verify retry event indices, cue defaults and PCM (`docs/formats/audio.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

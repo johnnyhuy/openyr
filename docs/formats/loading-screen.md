@@ -94,7 +94,9 @@ two playable music tracks after Artwork (#849). Audio keeps the map's parsed
 INI overrides even if the map disappears after session setup. It opens its
 base asset namespace with cancellation checks and checks again between
 music candidates, between AUD chunks (#917), and during WAV and bank
-decoding (#919). Cancel discards unfinished music and ends the load.
+decoding (#919). Sound, EVA and theme INIs also check Cancel during
+parsing, and typed sound registration checks between batches (#921).
+Cancel discards unfinished audio preparation and ends the load.
 The window starts playback after accepting the worker's result, using
 the current mute and volume settings. An audio error still allows the
 match to start silently. Headless loading skips this preparation.
