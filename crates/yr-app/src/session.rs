@@ -72,6 +72,7 @@ pub struct Session {
     pub explored_terrain_fog: bool,
     /// Blend the edges of unexplored and fogged cells when masks are present.
     pub blended_fog: bool,
+    selection: Option<crate::selection::SelectionArt>,
     pub cursor_art: crate::cursor::Art,
     pub(crate) services: crate::service::Services,
     /// Rules ids by sim `kind` tag (units and buildings); the first
@@ -1446,6 +1447,7 @@ fn setup_profile(
         buildables,
         deployments,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
+        selection: crate::selection::SelectionArt::load(fs),
         cursor_art: crate::cursor::Art::load(fs),
         kind_classes: kinds
             .iter()
@@ -1973,6 +1975,15 @@ fn decode_cameo(
 }
 
 impl Session {
+    pub fn unit_indicator(&self, kind: u16) -> Option<&crate::selection::Indicator> {
+        let class = self
+            .kind_classes
+            .get(usize::from(kind))
+            .copied()
+            .flatten()?;
+        self.selection.as_ref()?.for_class(class)
+    }
+
     fn deployment_for_kind(&self, kind: u16) -> Option<&Deployment> {
         self.deployments
             .iter()
@@ -2547,6 +2558,7 @@ pub(crate) mod save_tests {
             radar: Default::default(),
             explored_terrain_fog: true,
             blended_fog: true,
+            selection: None,
             cursor_art: Default::default(),
             services: Default::default(),
             kind_classes: vec![None; kinds.len()],

@@ -876,6 +876,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#893). Authored checks cover merged rules, raised terrain, overhanging
       scenery, hidden contacts and byte-identical saves. Known cells feather
       with the installed shroud and fog masks (`docs/formats/radar.md`).
+- [x] Load the installed mobile selection outlines and health pips for
+      selection, damage and hover (#907). See `docs/formats/shp.md` for
+      the palette checks and remaining placement assumptions.
 - [x] Align the shroud with all 900 terrain samples (#903), retain the
       47 installed edge and corner patterns (#904), blend fog and shroud
       independently (#905) and respect the general fog defaults (#906).

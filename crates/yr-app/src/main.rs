@@ -992,7 +992,8 @@ impl App {
         // Copy the terrain frame through the viewport, then collect
         // entity markers (needs `map` borrowed while frame is mutably
         // borrowed, so gather screen positions first).
-        struct Marker {
+        struct Marker<'a> {
+            indicator: Option<&'a yr_app::selection::Indicator>,
             footprint: yr_render::depth::Footprint,
             /// Window position of the sprite anchor.
             ax: f32,
@@ -1058,6 +1059,7 @@ impl App {
                     * zoom)
                     .max(8.0);
                 markers.push(Marker {
+                    indicator: None,
                     footprint: yr_render::depth::Footprint {
                         x: f32::from(b.cell.0),
                         y: f32::from(b.cell.1),
@@ -1114,6 +1116,7 @@ impl App {
                     wy,
                     half_w: (14.0 * zoom).max(5.0),
                     col: selected_owner_col(self.session.as_ref(), u.owner),
+                    indicator: session.unit_indicator(u.kind),
                     selected: self.selected.contains(&u.id),
                     hp: hp_frac(u.hp, u.max_hp),
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
@@ -1150,6 +1153,7 @@ impl App {
                     ay: wy,
                     wx,
                     wy,
+                    indicator: None,
                     half_w: 0.0,
                     col: [0; 4],
                     selected: false,
@@ -1531,6 +1535,10 @@ impl App {
         for m in &markers {
             // Preserve the existing selected-or-damaged visibility policy.
             if m.selected || m.hp < 1.0 {
+                if let Some(indicator) = m.indicator {
+                    indicator.draw(frame, (fw, fh), (m.wx, m.wy), k, m.hp, m.selected);
+                    continue;
+                }
                 unit_status::draw_health(
                     frame,
                     (fw, fh),
