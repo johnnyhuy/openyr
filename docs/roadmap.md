@@ -934,6 +934,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Sidebar placements use the building placement sound (#707).
 - [x] Play configured movement effects separately from order responses.
       Keep sustained sounds tied to visible trips (#932).
+- [x] Preserve the spoken line between radio clicks (#938). Play the
+      opening and closing groups of visible movement loops (#939).
+      See [audio evidence](formats/audio.md).
 - [x] Play the EVA warning for blocked vehicle deployment (#832).
       Authored cue logs cover mute, cooldown and clear retries. The vehicle
       remains selected and its save bytes are preserved

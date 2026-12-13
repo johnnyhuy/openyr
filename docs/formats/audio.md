@@ -553,8 +553,41 @@ releases its loop. Restoring an active trip skips the start effect.
 Both mixers count the delay in output frames. Invalid ranges and delays
 above ten seconds fall back to immediate playback.
 
-For loop events, only the sustain group repeats. Separate attack and decay
-clips and positional attenuation are still open. The installed-bank test
+The installed-bank test
 mutes music and speech, verifies silence before travel and checks for
 non-zero stereo output afterwards. Its cue log records submission ticks
 before the sample delay.
+
+## Movement and radio sequences (#938, #939)
+
+[VERA20K's public audio checklist](https://github.com/YuriPlanet/vera20k/issues/2717)
+suggested testing sample selection, unit responses and loops separately.
+The observations below come from OpenYR reading a local installation.
+No VERA20K code or executable was used. These tests check our interpretation
+of the data. They do not establish exact timing in another engine.
+
+The installed aircraft movement response has 18 entries. Seven opening
+radio clips precede four voice samples and seven closing clips. The event
+declares both groups as seven. Treating all entries as alternatives let
+an order play a click without a voice. The associated movement loop has
+seven clips with three openings, three sustained sounds and one ending.
+A ground vehicle with a plain three-sample start event still draws one
+sample for each departure.
+
+For a response or movement loop, a control token enables its corresponding
+group. A missing count defaults to one. OpenYR checks both counts against
+the list before splitting it. An empty or unplayable middle group silences
+the event. Missing edge clips leave a playable middle intact. Each group
+selects independently. The cue log names the middle sample.
+
+The mixer keeps all phases in one voice. A replacement response interrupts
+the whole sequence. Only the middle clip repeats during travel. A visible
+stop plays the ending once if playback began. A trip already in progress
+skips the opening on load or entry into sight. Removal and loss of sight
+cancel the voice without playing the ending. The mixer scales playback
+rate when neighbouring clips have different sample rates.
+
+The authored tests use distinct constant levels at 1, 2 and 4 kHz to
+check the mixed frames. A separate test routes a move through the installed
+sound bank, mutes speech before stopping, and checks the output returns
+to silence. Spatial attenuation and exact audible comparisons remain open.
