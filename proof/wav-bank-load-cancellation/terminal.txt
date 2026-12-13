@@ -1,0 +1,38 @@
+Script started on 2026-12-13 12:27:01+00:00 [COMMAND="bash .tmp/validate.sh" <not executed on terminal>]
++ git rev-parse HEAD 'HEAD^{tree}'
+6f93701a164e433bed96185b8dd0ea6d4b575946
+ac5f373666514857a2e22645d5f73e2194cdd0d5
+++ git status --porcelain
++ test -z ''
++ cargo fmt --all --check
++ cargo clippy --workspace --all-targets --locked -- -D warnings
++ tail -n 5 .tmp/clippy.log
+    Checking yr-render v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-render)
+    Checking yr-app v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-app)
+    Checking mix-dump v0.1.0 (/workspace/openyr-core-20261213-122406/tools/mix-dump)
+    Checking sim-bench v0.1.0 (/workspace/openyr-core-20261213-122406/tools/sim-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 45.86s
++ cargo test -p yr-app --lib --locked opening_wav_and_bank_decodes_cancel_and_retry_with_exact_pcm -- --nocapture
+   Compiling yr-formats v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-formats)
+   Compiling yr-rules v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-rules)
+   Compiling yr-assets v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-assets)
+   Compiling yr-sim v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-sim)
+   Compiling yr-render v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-render)
+   Compiling yr-app v0.1.0 (/workspace/openyr-core-20261213-122406/crates/yr-app)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.31s
+     Running unittests src/lib.rs (/workspace/openyr-target/debug/build/yr-app/003b614c9596b7ce/out/yr_app-003b614c9596b7ce)
+
+running 1 test
+Cancelled during WAV PCM conversion and bank IMA decoding. Both retries reproduced every sample in theme order.
+test audio::bank::tests::opening_wav_and_bank_decodes_cancel_and_retry_with_exact_pcm ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 201 filtered out; finished in 0.01s
+
++ cargo test --workspace --locked
++ awk '/^test result: / {s++; pass+=$4; fail+=$6; ignore+=$8} END {if (!s || fail) exit 1; printf "%d suites, %d passed, %d failed, %d ignored\n",s,pass,fail,ignore}' .tmp/test.log
+33 suites, 1069 passed, 0 failed, 4 ignored
++ git diff --check 'HEAD^' HEAD
+++ git status --porcelain
++ test -z ''
+
+Script done on 2026-12-13 12:30:47+00:00 [COMMAND_EXIT_CODE="0"]
