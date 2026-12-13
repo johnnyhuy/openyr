@@ -1406,6 +1406,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Cancel AUD music decoding during match loading (#917, #96).
       The worker stops between AUD chunks. Authored tracks verify
       exact retry PCM and theme order (`docs/formats/audio.md`).
+- [x] Cancel WAV and bank audio decoding during match loading (#919, #96).
+      The worker checks RIFF chunks, PCM batches and IMA blocks. Authored
+      tracks verify exact retry PCM and lookup order (`docs/formats/audio.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

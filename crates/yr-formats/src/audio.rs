@@ -50,6 +50,14 @@ impl std::fmt::Display for AudioError {
 
 impl std::error::Error for AudioError {}
 
+fn check_cancelled(cancelled: &dyn Fn() -> bool) -> Result<(), AudioError> {
+    if cancelled() {
+        Err(AudioError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
 /// Decoded audio: interleaved signed 16-bit samples.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pcm {
@@ -142,9 +150,7 @@ impl AudFile {
         data: &[u8],
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Pcm, AudioError> {
-        if cancelled() {
-            return Err(AudioError::Cancelled);
-        }
+        check_cancelled(cancelled)?;
         let hdr = Self::parse_header(data)?;
         if hdr.codec != AUD_CODEC_IMA || hdr.flags & AUD_FLAG_STEREO != 0 {
             return Err(AudioError::Unsupported(format!(
@@ -179,9 +185,7 @@ impl AudFile {
                     }
                 }
             }
-            if cancelled() {
-                return Err(AudioError::Cancelled);
-            }
+            check_cancelled(cancelled)?;
         }
         Ok(Pcm {
             sample_rate: hdr.sample_rate.into(),
@@ -199,6 +203,15 @@ pub fn decode_ms_ima(
     data: &[u8],
     channels: u16,
     block_align: usize,
+) -> Result<Vec<i16>, AudioError> {
+    decode_ms_ima_with_cancel(data, channels, block_align, &|| false)
+}
+
+fn decode_ms_ima_with_cancel(
+    data: &[u8],
+    channels: u16,
+    block_align: usize,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<i16>, AudioError> {
     let ch = channels as usize;
     if ch == 0 || ch > 2 || block_align <= 4 * ch || !(block_align - 4 * ch).is_multiple_of(4 * ch)
@@ -235,12 +248,46 @@ pub fn decode_ms_ima(
                 out.push(chan.get(i).copied().unwrap_or(0));
             }
         }
+        check_cancelled(cancelled)?;
     }
     Ok(out)
 }
 
+fn decode_pcm(
+    data: &[u8],
+    sixteen_bit: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<i16>, AudioError> {
+    let bytes_per_sample = if sixteen_bit { 2 } else { 1 };
+    let mut samples = Vec::with_capacity(data.len() / bytes_per_sample);
+    for batch in data.chunks(64 * 1024) {
+        if sixteen_bit {
+            samples.extend(
+                batch
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&b| i16::from_le_bytes(b)),
+            );
+        } else {
+            samples.extend(batch.iter().map(|&b| (i16::from(b) - 128) << 8));
+        }
+        check_cancelled(cancelled)?;
+    }
+    Ok(samples)
+}
+
 /// Minimal RIFF/WAVE reader for PCM and IMA ADPCM retail WAVs.
 pub fn decode_wav(data: &[u8]) -> Result<Pcm, AudioError> {
+    decode_wav_with_cancel(data, &|| false)
+}
+
+/// Check cancellation between RIFF chunks and between batches of samples.
+pub fn decode_wav_with_cancel(
+    data: &[u8],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Pcm, AudioError> {
+    check_cancelled(cancelled)?;
     if data.len() < 12 || &data[..4] != b"RIFF" || &data[8..12] != b"WAVE" {
         return Err(AudioError::BadHeader);
     }
@@ -267,6 +314,7 @@ pub fn decode_wav(data: &[u8]) -> Result<Pcm, AudioError> {
         if len % 2 == 1 {
             c.skip(1).ok_or(AudioError::Truncated)?;
         }
+        check_cancelled(cancelled)?;
     }
     let (fmt, body) = (
         fmt.ok_or(AudioError::BadHeader)?,
@@ -298,14 +346,8 @@ pub fn decode_wav(data: &[u8]) -> Result<Pcm, AudioError> {
         }
     }
     let mut samples = match (tag, bits) {
-        (1, 16) => body
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|b| i16::from_le_bytes([b[0], b[1]]))
-            .collect(),
-        (1, 8) => body.iter().map(|&b| (i16::from(b) - 128) << 8).collect(),
-        (0x11, 4) => decode_ms_ima(body, channels, block_align)?,
+        (1, 8 | 16) => decode_pcm(body, bits == 16, cancelled)?,
+        (0x11, 4) => decode_ms_ima_with_cancel(body, channels, block_align, cancelled)?,
         _ => {
             return Err(AudioError::Unsupported(format!(
                 "WAV tag {tag:#x}, {bits} bits"
@@ -350,21 +392,25 @@ impl BagEntry {
 
     /// Decode this entry from the full `AUDIO.BAG` bytes.
     pub fn decode(&self, bag: &[u8]) -> Result<Pcm, AudioError> {
+        self.decode_with_cancel(bag, &|| false)
+    }
+
+    pub fn decode_with_cancel(
+        &self,
+        bag: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Pcm, AudioError> {
+        check_cancelled(cancelled)?;
         let start = self.offset as usize;
-        let data = bag
-            .get(start..start + self.size as usize)
+        let end = start
+            .checked_add(self.size as usize)
             .ok_or(AudioError::Truncated)?;
+        let data = bag.get(start..end).ok_or(AudioError::Truncated)?;
         let channels = self.channels();
         let samples = if self.flags & BAG_FLAG_IMA != 0 {
-            decode_ms_ima(data, channels, self.chunk_size as usize)?
-        } else if self.flags & BAG_FLAG_PCM != 0 && self.flags & BAG_FLAG_16BIT != 0 {
-            data.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| i16::from_le_bytes([b[0], b[1]]))
-                .collect()
+            decode_ms_ima_with_cancel(data, channels, self.chunk_size as usize, cancelled)?
         } else if self.flags & BAG_FLAG_PCM != 0 {
-            data.iter().map(|&b| (i16::from(b) - 128) << 8).collect()
+            decode_pcm(data, self.flags & BAG_FLAG_16BIT != 0, cancelled)?
         } else {
             return Err(AudioError::Unsupported(format!(
                 "bag flags {:#x}",

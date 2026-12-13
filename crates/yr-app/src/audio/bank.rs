@@ -5,7 +5,9 @@ use crate::match_config::Side;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use yr_assets::AssetFs;
-use yr_formats::audio::{decode_wav, parse_bag_index, AudFile, AudioError, BagEntry, Pcm};
+use yr_formats::audio::{
+    decode_wav_with_cancel, parse_bag_index, AudFile, AudioError, BagEntry, Pcm,
+};
 use yr_formats::{CsfFile, IniFile, MixArchive};
 
 struct Bank {
@@ -161,7 +163,7 @@ impl SoundBank {
         } {
             if let Some(data) = self.fs.read(&file) {
                 let decoded = if data.starts_with(b"RIFF") {
-                    decode_wav(data)
+                    decode_wav_with_cancel(data, cancelled)
                 } else {
                     AudFile::decode_with_cancel(data, cancelled)
                 };
@@ -190,8 +192,10 @@ impl SoundBank {
             let Some(bag) = data.get(bank.bag_range.clone()) else {
                 continue;
             };
-            if let Some(pcm) = entry.decode(bag).ok().filter(playable) {
-                return Ok(Some(pcm));
+            match entry.decode_with_cancel(bag, cancelled) {
+                Ok(pcm) if playable(&pcm) => return Ok(Some(pcm)),
+                Err(error @ AudioError::Cancelled) => return Err(error),
+                _ => {}
             }
         }
         Ok(None)
@@ -508,6 +512,76 @@ mod tests {
         assert_eq!(next.sample, "next.wav");
         assert_eq!(*cue.playback.pcm, upcoming);
         println!("Cancelled after the first AUD chunk. Retry skipped the malformed track and reproduced the AUD and WAV PCM in theme order.");
+    }
+
+    #[test]
+    fn opening_wav_and_bank_decodes_cancel_and_retry_with_exact_pcm() {
+        use std::cell::Cell;
+
+        let wav_pcm = Pcm {
+            sample_rate: 22_050,
+            channels: 2,
+            samples: (0..=i16::MAX)
+                .flat_map(|sample| [sample, -sample])
+                .collect(),
+        };
+        let mut bag = Vec::new();
+        for predictor in [101i16, -201] {
+            bag.extend(predictor.to_le_bytes());
+            bag.extend([0; 6]);
+        }
+        let mut index = b"GABA".to_vec();
+        index.extend([2u32, 1].into_iter().flat_map(u32::to_le_bytes));
+        let mut name = [0; 16];
+        name[..4].copy_from_slice(b"NEXT");
+        index.extend(name);
+        index.extend(
+            [0u32, bag.len() as u32, 22_050, 12, 8]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        let bank = SoundBank::new(
+            AssetFs::from_files(vec![
+                (
+                    "THEMEMD.INI".into(),
+                    b"[Themes]\n0=First\n1=Next\n[First]\nSound=first.wav\n[Next]\nSound=next\n"
+                        .to_vec(),
+                ),
+                ("first.wav".into(), encode_wav(&wav_pcm).unwrap()),
+                ("AUDIO.IDX".into(), index),
+                ("AUDIO.BAG".into(), bag),
+            ]),
+            "",
+            Side::Allied,
+        );
+        let cancel_after = |track, expected_checks| {
+            let checks = Cell::new(0);
+            let result = bank.theme_after_with_cancel(track, &|| {
+                checks.set(checks.get() + 1);
+                checks.get() == expected_checks
+            });
+            assert!(matches!(result, Err(AudioError::Cancelled)));
+            assert_eq!(checks.get(), expected_checks);
+        };
+        // Theme lookup, WAV entry and both RIFF chunks precede the first PCM batch.
+        cancel_after(None, 5);
+        let (first, cue) = bank.theme_after(None).unwrap();
+        assert_eq!((first.index, first.sample.as_str()), (0, "first.wav"));
+        assert_eq!(*cue.playback.pcm, wav_pcm);
+
+        // Theme lookup and BAG entry precede the first IMA block.
+        cancel_after(Some(&first), 3);
+        let (next, cue) = bank.theme_after(Some(&first)).unwrap();
+        assert_eq!((next.index, next.sample.as_str()), (1, "next"));
+        assert_eq!(
+            *cue.playback.pcm,
+            Pcm {
+                sample_rate: 22_050,
+                channels: 1,
+                samples: [[101; 9], [-201; 9]].concat(),
+            }
+        );
+        println!("Cancelled during WAV PCM conversion and bank IMA decoding. Both retries reproduced every sample in theme order.");
     }
 
     #[test]

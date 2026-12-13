@@ -79,6 +79,11 @@ The header is followed by 4-byte groups alternating between channels, each
 holding 8 low-first nibbles. Mono 512-byte blocks hold 1,017 samples. The
 WAV `fact` chunk gives the true frame count, and the final block is padded.
 
+Match loading checks Cancel between IMA blocks and after each 64 KiB of
+PCM input in WAV and bank entries (#919). Cancel drops partial samples
+and exits theme selection. Authored PCM and IMA fixtures preserve
+decoded samples and track order on retry.
+
 ### WAV container validation
 
 The decoder bounds chunk reads by the declared RIFF size (#387). It rejects
@@ -86,6 +91,7 @@ an incomplete chunk header, a chunk payload beyond that boundary, or missing
 odd-length chunk padding. Bytes after the RIFF container are ignored and
 cannot supply a missing format or data chunk. Unknown complete chunks and
 data-before-format ordering remain supported.
+The match worker also checks Cancel between RIFF chunks (#919).
 
 Supported WAV output is mono or stereo with a nonzero sample rate. PCM 8-bit
 and 16-bit headers must declare exactly `channels * bytes_per_sample` block
