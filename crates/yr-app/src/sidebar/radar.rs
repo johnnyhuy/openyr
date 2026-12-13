@@ -4,13 +4,21 @@ use super::{Canvas, WIDTH};
 use crate::session::Session;
 use std::collections::{BTreeMap, BTreeSet};
 use yr_assets::{AssetFs, Theater};
-use yr_formats::{IniFile, MapFile, TileSetIndex, TmpFile};
+use yr_formats::{IniFile, MapFile, TileSetError, TileSetIndex, TmpFile};
 use yr_rules::Rules;
 use yr_sim::{CellKnowledge, Sim, OWNER_PLAYER};
 
 const LAST_FRAME: u8 = 32;
 const FRAME_TICKS: u64 = 2;
 const INTERIOR: (i32, i32, i32, i32) = (14, 50, 140, 104);
+const LOAD_CANCELLED: &str = "Loading cancelled";
+
+fn check_load_cancelled(cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    if cancelled() {
+        return Err(LOAD_CANCELLED.into());
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 struct Clock {
@@ -67,7 +75,8 @@ struct Terrain {
 }
 
 impl Terrain {
-    fn load(fs: &AssetFs, map: &MapFile) -> Result<Self, String> {
+    fn load(fs: &AssetFs, map: &MapFile, cancelled: &dyn Fn() -> bool) -> Result<Self, String> {
+        check_load_cancelled(cancelled)?;
         map.terrain_dimensions().map_err(|e| e.to_string())?;
         let (lx, ly, w, h) = map.local_size;
         if !(1..=512).contains(&w)
@@ -78,6 +87,19 @@ impl Terrain {
         {
             return Err("radar rectangle is outside the supported map bounds".into());
         }
+        let theater = Theater::from_map_name(&map.theater).ok_or("radar theater missing")?;
+        let ini = theater
+            .tileset_inis()
+            .iter()
+            .find_map(|name| fs.read(name))
+            .ok_or("radar tileset missing")?;
+        let ini = IniFile::parse_with_cancel(&String::from_utf8_lossy(ini), cancelled)
+            .map_err(|_| LOAD_CANCELLED)?;
+        let index = TileSetIndex::parse_with_cancel(&ini, theater.tile_extension(), cancelled)
+            .map_err(|error| match error {
+                TileSetError::Cancelled => LOAD_CANCELLED.to_owned(),
+                _ => format!("radar tileset: {error}"),
+            })?;
         let width = w as usize * 2;
         let height = h as usize;
         let mut out = Self {
@@ -88,17 +110,11 @@ impl Terrain {
             colors: vec![[0; 3]; width * height],
             cells: vec![None; width * height],
         };
-        let theater = Theater::from_map_name(&map.theater).ok_or("radar theater missing")?;
-        let ini = theater
-            .tileset_inis()
-            .iter()
-            .find_map(|name| fs.read(name))
-            .ok_or("radar tileset missing")?;
-        let ini = IniFile::parse(&String::from_utf8_lossy(ini));
-        let index = TileSetIndex::parse(&ini, theater.tile_extension())
-            .map_err(|e| format!("radar tileset: {e}"))?;
         let mut cache = BTreeMap::<u32, Option<TmpFile>>::new();
-        for tile in &map.tiles {
+        for (position, tile) in map.tiles.iter().enumerate() {
+            if position.is_multiple_of(256) {
+                check_load_cancelled(cancelled)?;
+            }
             let id = tile.tile.unwrap_or(0);
             let tmp = cache
                 .entry(id)
@@ -123,6 +139,7 @@ impl Terrain {
             });
             out.cells[p] = Some((tile.x, tile.y));
         }
+        check_load_cancelled(cancelled)?;
         Ok(out)
     }
 
@@ -181,12 +198,23 @@ pub struct Radar {
 }
 
 impl Radar {
-    pub(crate) fn load(fs: &AssetFs, map: &MapFile, rules: &Rules, colors: [[u8; 3]; 4]) -> Self {
-        let terrain = Terrain::load(fs, map).unwrap_or_else(|e| {
-            eprintln!("OpenYR: radar unavailable ({e})");
-            Terrain::default()
-        });
-        Self {
+    pub(crate) fn load(
+        fs: &AssetFs,
+        map: &MapFile,
+        rules: &Rules,
+        colors: [[u8; 3]; 4],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, String> {
+        let terrain = match Terrain::load(fs, map, cancelled) {
+            Ok(terrain) => terrain,
+            Err(error) if error == LOAD_CANCELLED => return Err(error),
+            Err(error) => {
+                check_load_cancelled(cancelled)?;
+                eprintln!("OpenYR: radar unavailable ({error})");
+                Terrain::default()
+            }
+        };
+        Ok(Self {
             terrain,
             providers: rules
                 .buildings
@@ -201,7 +229,7 @@ impl Radar {
                 .collect(),
             colors,
             clock: Clock::default(),
-        }
+        })
     }
 
     pub(crate) fn set_colors(&mut self, colors: [[u8; 3]; 4]) {
