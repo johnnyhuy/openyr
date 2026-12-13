@@ -55,16 +55,14 @@ impl Bounds {
         map: &'a RenderedMap,
         sim: &'a Sim,
         view: &'a View,
+        animations: &'a yr_app::animation::UnitAnimations,
     ) -> impl Iterator<Item = u32> + 'a {
         sim.units().iter().filter_map(move |u| {
             if u.owner != OWNER_PLAYER {
                 return None;
             }
-            let (mx, my) = yr_app::interaction::ground_point(
-                map,
-                sim.terrain(),
-                (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0),
-            );
+            let (mx, my) =
+                yr_app::interaction::ground_point(map, sim.terrain(), animations.pose(u).0);
             self.contains((
                 f64::from((mx - view.cam_x) * view.zoom),
                 f64::from((my - view.cam_y) * view.zoom),

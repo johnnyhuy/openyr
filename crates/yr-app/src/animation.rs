@@ -101,6 +101,9 @@ impl BuildingAnimations {
 }
 
 struct Observation {
+    from: ((Fix, Fix), u8),
+    facing: u8,
+    visible: bool,
     position: (Fix, Fix),
     shots: u32,
     moving: bool,
@@ -112,6 +115,8 @@ struct Observation {
 #[derive(Default)]
 pub struct UnitAnimations {
     units: BTreeMap<u32, Observation>,
+    phase: Option<f32>,
+    has_motion: bool,
     tick: Option<u64>,
 }
 
@@ -123,10 +128,17 @@ impl UnitAnimations {
         if self.tick == Some(tick) {
             return;
         }
+        let consecutive = self.tick.is_some_and(|t| t.checked_add(1) == Some(tick));
         self.tick = Some(tick);
+        self.phase = None;
+        self.has_motion = false;
         for u in sim.units() {
             let position = (u.x, u.y);
+            let visible = crate::visibility::unit_visible(sim, u);
             let previous = self.units.entry(u.id).or_insert(Observation {
+                from: (position, u.facing),
+                facing: u.facing,
+                visible,
                 position,
                 shots: u.shots,
                 moving: false,
@@ -134,6 +146,20 @@ impl UnitAnimations {
                 fired_at: None,
                 seen_at: tick,
             });
+            // Never draw a trail from a hidden cell or across a discontinuity.
+            previous.from = if consecutive
+                && visible
+                && previous.visible
+                && previous.position.0.raw().abs_diff(u.x.raw()) <= 512
+                && previous.position.1.raw().abs_diff(u.y.raw()) <= 512
+            {
+                (previous.position, previous.facing)
+            } else {
+                (position, u.facing)
+            };
+            self.has_motion |= previous.from != (position, u.facing);
+            previous.facing = u.facing;
+            previous.visible = visible;
             previous.seen_at = tick;
             let moving = position != previous.position;
             if moving != previous.moving {
@@ -149,6 +175,33 @@ impl UnitAnimations {
         // Prune once after observing live IDs, without rescanning the army
         // for every retained clock. Survivors keep their action phases.
         self.units.retain(|_, state| state.seen_at == tick);
+    }
+
+    /// Live redraws share the same fractional tick for art, picking and follow.
+    /// Headless snapshots use the exact simulation pose until this is called.
+    pub fn present(&mut self, fraction: f32) -> bool {
+        let phase = fraction.clamp(0.0, 1.0);
+        self.has_motion && self.phase.replace(phase) != Some(phase)
+    }
+
+    pub fn pose(&self, u: &yr_sim::Unit) -> ((f32, f32), u8) {
+        let current = (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0);
+        let Some((phase, state)) = self.phase.zip(self.units.get(&u.id)) else {
+            return (current, u.facing);
+        };
+        let ((x, y), facing) = state.from;
+        let blend = |before: Fix, after: f32| {
+            let start = before.raw() as f32 / 256.0;
+            start + (after - start) * phase
+        };
+        let arc = u.facing.wrapping_sub(facing) as i8;
+        let heading = facing.wrapping_add_signed((f32::from(arc) * phase).round() as i8);
+        ((blend(x, current.0), blend(y, current.1)), heading)
+    }
+
+    pub fn cell(&self, u: &yr_sim::Unit) -> (i32, i32) {
+        let ((x, y), _) = self.pose(u);
+        (x.floor() as i32, y.floor() as i32)
     }
 
     pub fn get(&self, id: u32) -> InfantryAnimation {
@@ -264,6 +317,29 @@ mod tests {
             armor: 0,
             weapon,
         }
+    }
+
+    #[test]
+    fn live_turn_crosses_zero_on_the_short_arc_and_skipped_ticks_snap() {
+        let mut sim = Sim::new(1);
+        let mut animation = UnitAnimations::default();
+        sim.step(&[
+            spawn(0, None),
+            Command::SetMapUnitFacing { id: 1, facing: 248 },
+        ]);
+        animation.update(&sim);
+        sim.step(&[Command::SetMapUnitFacing { id: 1, facing: 8 }]);
+        animation.update(&sim);
+        assert_eq!(animation.pose(&sim.units()[0]).1, 8);
+        for (fraction, facing) in [(0.25, 252), (0.5, 0), (0.75, 4)] {
+            assert!(animation.present(fraction));
+            assert_eq!(animation.pose(&sim.units()[0]).1, facing);
+        }
+        sim.step(&[]);
+        sim.step(&[Command::SetMapUnitFacing { id: 1, facing: 64 }]);
+        animation.update(&sim);
+        assert!(!animation.present(0.25));
+        assert_eq!(animation.pose(&sim.units()[0]).1, 64);
     }
 
     #[test]

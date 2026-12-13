@@ -173,7 +173,7 @@ impl App {
                 yr_app::interaction::ground_point(
                     map,
                     session.sim.terrain(),
-                    (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0),
+                    self.animations.pose(u).0,
                 )
             });
         let bounds = points.fold(None, |bounds, (x, y)| {

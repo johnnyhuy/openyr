@@ -111,6 +111,8 @@ impl App {
                     MatchRules::SplitMix
                 } else if session.sim.vehicle_turn_rates().is_none() {
                     MatchRules::InstantTurns
+                } else if !session.sim.calibrated_vehicle_timing() {
+                    MatchRules::UnscaledTurns
                 } else {
                     MatchRules::Current
                 }

@@ -430,6 +430,7 @@ fn restart_keeps_the_saved_match_simulation_rules() {
     for (label, rules) in [
         ("SplitMix", MatchRules::SplitMix),
         ("Random2 without turn rates", MatchRules::InstantTurns),
+        ("Unscaled turns", MatchRules::UnscaledTurns),
         ("Random2", MatchRules::Current),
     ] {
         let legacy = rules == MatchRules::SplitMix;
@@ -446,6 +447,10 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         .session;
         assert_eq!(
             initial.sim.vehicle_turn_rates().is_some(),
+            matches!(rules, MatchRules::Current | MatchRules::UnscaledTurns)
+        );
+        assert_eq!(
+            initial.sim.calibrated_vehicle_timing(),
             rules == MatchRules::Current
         );
         let start_bytes = yr_app::snapshot::encode(&initial).unwrap();

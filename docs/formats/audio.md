@@ -538,3 +538,23 @@ cargo test -p yr-app --lib native_output_recovers_and_preserves_mute -- --ignore
 This test plays audio and requires the retail install and an output device.
 The injected disconnect verifies native reopen and callback delivery; it
 does not establish physical unplug or Bluetooth behaviour.
+
+## Unit movement (#932)
+
+The installed rules give MTNK separate VoiceMove and MoveSound events.
+In SOUNDMD.INI, GrizzlyTankMoveStart has three samples, random selection,
+a 0 to 400 ms pre-delay and volume 40. AMCV has a single start clip. E1
+has no MoveSound on this install. OpenYR uses the map-merged definitions.
+
+A group order submits one voice response. Visible units start effects
+when their positions first change. Turning before a trip is silent.
+A bend keeps the trip active. Stopping, losing sight or removing the unit
+releases its loop. Restoring an active trip skips the start effect.
+Both mixers count the delay in output frames. Invalid ranges and delays
+above ten seconds fall back to immediate playback.
+
+For loop events, only the sustain group repeats. Separate attack and decay
+clips and positional attenuation are still open. The installed-bank test
+mutes music and speech, verifies silence before travel and checks for
+non-zero stereo output afterwards. Its cue log records submission ticks
+before the sample delay.

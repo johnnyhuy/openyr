@@ -624,6 +624,7 @@ fn only_buildings_inherit_the_configured_death_sound() {
             owner: OWNER_PLAYER,
             is_building,
             in_sight: true,
+            motion: None,
         }
         .death_sound(&rules)
     };
@@ -973,4 +974,213 @@ fn retail_factory_rollout_plays_the_configured_creation_sound() {
         .collect();
     assert_eq!(ready, [format!("{local}\tEva\tEVA_UnitReady\tceva062")]);
     println!("Factory rollouts {rollouts:?}, creation cues {creation:?}, local EVA {ready:?}");
+}
+
+fn drive_session(kind: &str) -> Session {
+    use yr_sim::{terrain::Loco, Fix};
+    let mut session = crate::session::save_tests::fresh("Driver", 100, None);
+    session.kinds[0] = kind.into();
+    session.sim.set_calibrated_vehicle_timing(vec![5]);
+    session.sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::ZERO,
+            y: Fix::ZERO,
+            loco: Loco::Track,
+            speed: Fix::from_raw(179),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+        Command::SetMapUnitFacing { id: 1, facing: 192 },
+    ]);
+    session
+}
+
+fn record_drive(bank: SoundBank, kind: &str, dir: &Path) -> String {
+    use yr_sim::Fix;
+    let mut session = drive_session(kind);
+    let mut scene =
+        AudioScene::for_match(bank, &session, Output::Capture(Recorder::new(dir).unwrap()));
+    // Silence speech so non-zero PCM must come from the engine.
+    scene.set_volumes([0, 10, 0]);
+    let drive = Command::Move {
+        id: 1,
+        x: Fix::from_int(20),
+        y: Fix::ZERO,
+    };
+    for step in 1..=25 {
+        let cmds = match step {
+            1 | 10 | 17 => std::slice::from_ref(&drive),
+            15 => &[Command::Stop { id: 1 }],
+            _ => &[][..],
+        };
+        scene.commands(&session, cmds);
+        session.sim.step(cmds);
+        scene.update(&session, &[]);
+    }
+    scene.finish().unwrap();
+    let cues = std::fs::read_to_string(dir.join("audio-cues.tsv")).unwrap();
+    println!("{cues}");
+    let starts: Vec<_> = cues
+        .lines()
+        .filter(|l| l.contains("\tEffect\t"))
+        .map(|l| l.split_once('\t').unwrap().0)
+        .collect();
+    assert_eq!(starts, ["9", "18"]);
+    let wav = std::fs::read(dir.join("audio.wav")).unwrap();
+    let samples = &wav[44..];
+    let split = 7 * (CAPTURE_RATE as usize / 15) * 4;
+    assert!(samples[..split].iter().all(|&b| b == 0));
+    assert!(samples[split..].iter().any(|&b| b != 0));
+    cues
+}
+
+#[test]
+fn movement_audio_separates_the_order_from_two_actual_departures() {
+    use yr_formats::audio::{encode_wav, Pcm};
+    let wav = encode_wav(&Pcm {
+        sample_rate: 22050,
+        channels: 1,
+        samples: vec![1200; 128],
+    })
+    .unwrap();
+    let fs = AssetFs::from_files(vec![
+        (
+            "RULESMD.INI".into(),
+            b"[Truck]\nVoiceMove=Reply\nMoveSound=Start".to_vec(),
+        ),
+        (
+            "SOUNDMD.INI".into(),
+            b"[Reply]\nSounds=voice\n[Start]\nSounds=engine".to_vec(),
+        ),
+        ("voice.wav".into(), wav.clone()),
+        ("engine.wav".into(), wav),
+    ]);
+    let dir = CaptureDir::new();
+    let cues = record_drive(SoundBank::new(fs, "", Side::Allied), "Truck", &dir.0);
+    assert!(cues.contains("1\tResponse\tReply\tvoice\n"));
+    assert_eq!(cues.matches("Effect\tStart\tengine").count(), 2);
+}
+
+#[test]
+fn retail_movement_audio_mixes_the_configured_engine_with_speech_muted() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let dir = CaptureDir::new();
+    let bank = SoundBank::new(
+        AssetFs::open(&install).unwrap(),
+        "XMP29U2.MAP",
+        Side::Allied,
+    );
+    let cues = record_drive(bank, "MTNK", &dir.0);
+    assert!(cues.contains("1\tResponse\tGenAllVehicleMove\t"));
+    assert_eq!(cues.matches("Effect\tGrizzlyTankMoveStart\t").count(), 2);
+}
+
+#[test]
+fn movement_audio_holds_only_the_sustain_clip_until_contact_is_lost() {
+    use yr_formats::audio::{encode_wav, Pcm};
+    let tone = |value| {
+        encode_wav(&Pcm {
+            sample_rate: 1000,
+            channels: 1,
+            samples: vec![value; 2],
+        })
+        .unwrap()
+    };
+    let fs = AssetFs::from_files(vec![
+        ("RULESMD.INI".into(), b"[Rotor]\nMoveSound=Flight".to_vec()),
+        (
+            "SOUNDMD.INI".into(),
+            b"[Flight]\nControl=loop random attack decay predelay\nDelay=3 3\nSounds=begin hum end"
+                .to_vec(),
+        ),
+        ("begin.wav".into(), tone(-1000)),
+        ("hum.wav".into(), tone(1000)),
+        ("end.wav".into(), tone(-1000)),
+    ]);
+    let mut bank = SoundBank::new(fs, "", Side::Allied);
+    let mut motion = Motion {
+        position: (yr_sim::Fix::ZERO, yr_sim::Fix::ZERO),
+        facing: 192,
+        travelling: false,
+        resuming: false,
+        sound: None,
+    };
+    let mut u = drive_session("Rotor").sim.units()[0].clone();
+    u.target = Some((yr_sim::Fix::ONE, yr_sim::Fix::ZERO));
+    assert_eq!(motion.observe(&u, true, true), None);
+    u.x = yr_sim::Fix::from_raw(32);
+    assert_eq!(motion.observe(&u, false, true), None);
+    u.x = yr_sim::Fix::from_raw(64);
+    let resume = motion.observe(&u, true, false).unwrap();
+    assert_eq!(resume, MovementCue::Resume);
+    let mut mixer = Mixer::new(1000);
+    let cue = bank.movement("Rotor", &mut motion.sound, resume).unwrap();
+    assert_eq!(cue.sample, "hum");
+    mixer.play(cue.playback);
+    for _ in 0..3 {
+        assert_eq!(mixer.next_frame(), [0.0; 2]);
+    }
+    for _ in 0..12 {
+        assert!(mixer.next_frame()[0] > 0.0);
+    }
+    u.x = yr_sim::Fix::from_raw(96);
+    assert_eq!(motion.observe(&u, false, true), None);
+    assert_eq!(mixer.next_frame(), [0.0; 2]);
+}
+
+#[test]
+fn movement_audio_does_not_restart_after_loading_an_active_route() {
+    let mut session = drive_session("Car");
+    session.sim.step(&[Command::Move {
+        id: 1,
+        x: yr_sim::Fix::from_int(6),
+        y: yr_sim::Fix::ZERO,
+    }]);
+    for _ in 0..9 {
+        session.sim.step(&[]);
+    }
+    let bank = SoundBank::new(
+        AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), b"[Car]\nMoveSound=Start".to_vec()),
+            ("SOUNDMD.INI".into(), b"[Start]\nSounds=start".to_vec()),
+            (
+                "start.wav".into(),
+                yr_formats::audio::encode_wav(&yr_formats::audio::Pcm {
+                    sample_rate: 22050,
+                    channels: 1,
+                    samples: vec![400; 100],
+                })
+                .unwrap(),
+            ),
+        ]),
+        "",
+        Side::Allied,
+    );
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        bank,
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    let before = session.sim.units()[0].x;
+    session.sim.step(&[]);
+    assert_ne!(session.sim.units()[0].x, before);
+    scene.update(&session, &[]);
+    scene.finish().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.0.join("audio-cues.tsv"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
 }

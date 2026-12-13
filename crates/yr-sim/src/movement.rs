@@ -2,6 +2,14 @@
 
 use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 
+// Older matches store just the rates array and keep their original timing.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum VehicleTiming {
+    Unscaled(Vec<u8>),
+    Calibrated { rates: Vec<u8> },
+}
+
 impl Unit {
     /// Turn once along the shorter arc. Break an exact half turn clockwise.
     pub(super) fn align_for_move(&mut self, x: Fix, y: Fix, rate: u8) -> bool {
@@ -26,22 +34,44 @@ impl Sim {
     /// Indexed by the same kind tags as spawned and produced units. A zero
     /// rate turns instantly. None preserves the route rules of older saves.
     pub fn set_vehicle_turn_rates(&mut self, rates: Option<Vec<u8>>) {
-        self.vehicle_turn_rates = rates;
+        self.vehicle_turn_rates = rates.map(VehicleTiming::Unscaled);
+    }
+
+    pub fn set_calibrated_vehicle_timing(&mut self, rates: Vec<u8>) {
+        self.vehicle_turn_rates = Some(VehicleTiming::Calibrated { rates });
+    }
+
+    pub fn calibrated_vehicle_timing(&self) -> bool {
+        matches!(
+            self.vehicle_turn_rates,
+            Some(VehicleTiming::Calibrated { .. })
+        )
     }
 
     pub fn vehicle_turn_rates(&self) -> Option<&[u8]> {
-        self.vehicle_turn_rates.as_deref()
+        match self.vehicle_turn_rates.as_ref()? {
+            VehicleTiming::Unscaled(rates) | VehicleTiming::Calibrated { rates } => Some(rates),
+        }
     }
 
-    pub(super) fn turn_rate(&self, i: usize) -> u8 {
-        let unit = &self.units[i];
-        if unit.loco != Loco::Track {
-            return 0;
-        }
-        self.vehicle_turn_rates()
-            .and_then(|rates| rates.get(usize::from(unit.kind)))
+    pub(super) fn drive_step(&self, i: usize) -> (u8, Fix) {
+        let u = &self.units[i];
+        let rate = self
+            .vehicle_turn_rates()
+            .filter(|_| u.loco == Loco::Track)
+            .and_then(|rates| rates.get(usize::from(u.kind)))
             .copied()
-            .unwrap_or(0)
+            .unwrap_or(0);
+        if rate == 0 || !self.calibrated_vehicle_timing() {
+            return (rate, u.speed);
+        }
+
+        // At 15 Hz the measured half turn takes eight steps at ROT 5.
+        // A Speed 7 vehicle covers five diagonal cells in about 16 steps.
+        // Keep the stored Speed/10 budget for old saves and production.
+        let turn = ((u16::from(rate) * 16 + 2) / 5).min(128) as u8;
+        let distance = (i64::from(u.speed.raw()) * 5 + 4) / 8;
+        (turn, Fix::from_raw(distance as i32))
     }
 
     pub(super) fn follow_route(
@@ -51,9 +81,8 @@ impl Sim {
         goal: (u16, u16),
         target: (Fix, Fix),
     ) {
-        let rate = self.turn_rate(i);
+        let (rate, mut remaining) = self.drive_step(i);
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
-        let mut remaining = self.units[i].speed;
         let mut factor = Fix::ONE;
         let mut moved = false;
         loop {

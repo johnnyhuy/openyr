@@ -29,6 +29,50 @@ struct Entity {
     owner: u8,
     is_building: bool,
     in_sight: bool,
+    motion: Option<Motion>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum MovementCue {
+    Depart,
+    Resume,
+}
+
+struct Motion {
+    position: (yr_sim::Fix, yr_sim::Fix),
+    facing: u8,
+    travelling: bool,
+    resuming: bool,
+    sound: Option<std::sync::Arc<()>>,
+}
+
+impl Motion {
+    fn observe(
+        &mut self,
+        u: &yr_sim::Unit,
+        visible: bool,
+        was_visible: bool,
+    ) -> Option<MovementCue> {
+        let position = (u.x, u.y);
+        let resuming = std::mem::take(&mut self.resuming);
+        let moved = self.position != position;
+        // Keep a trip through a bend, but release it when blocked or stopped.
+        let turning = u.target.is_some() && self.facing != u.facing;
+        let start = moved && !self.travelling;
+        self.travelling = moved || (self.travelling && turning);
+        self.position = position;
+        self.facing = u.facing;
+        if !visible || !self.travelling {
+            self.sound = None;
+            return None;
+        }
+        // A vehicle entering sight can resume a loop without replaying its start.
+        if !was_visible || resuming {
+            Some(MovementCue::Resume)
+        } else {
+            start.then_some(MovementCue::Depart)
+        }
+    }
 }
 
 impl Entity {
@@ -321,33 +365,53 @@ impl AudioScene {
 
     fn remember(&mut self, session: &Session) {
         let sim = &session.sim;
-        let units = sim.units().iter().map(|u| {
-            (
-                u.id,
-                u.kind,
-                u.owner,
-                false,
-                visibility::unit_visible(sim, u),
-            )
-        });
-        let buildings = sim.buildings().iter().map(|b| {
-            (
-                b.id,
-                b.kind,
-                b.owner,
-                true,
-                visibility::building_visible(sim, b),
-            )
-        });
-        for (id, kind, owner, is_building, in_sight) in units.chain(buildings) {
-            if let Some(kind) = session.kinds.get(usize::from(kind)) {
+        for u in sim.units() {
+            let Some(kind) = session.kinds.get(usize::from(u.kind)) else {
+                continue;
+            };
+            let visible = visibility::unit_visible(sim, u);
+            let entry = self.entities.entry(u.id);
+            let entity = match entry {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    // A load can begin mid-route. Seed the position without
+                    // replaying a departure when travel continues.
+                    e.insert(Entity {
+                        kind: kind.clone(),
+                        owner: u.owner,
+                        is_building: false,
+                        in_sight: visible,
+                        motion: Some(Motion {
+                            position: (u.x, u.y),
+                            facing: u.facing,
+                            travelling: u.target.is_some(),
+                            resuming: u.target.is_some(),
+                            sound: None,
+                        }),
+                    });
+                    continue;
+                }
+            };
+            entity.owner = u.owner;
+            let was_visible = std::mem::replace(&mut entity.in_sight, visible);
+            if let Some(motion) = &mut entity.motion {
+                if let Some(action) = motion.observe(u, visible, was_visible) {
+                    if let Some(cue) = self.bank.movement(kind, &mut motion.sound, action) {
+                        self.emit(sim.tick(), cue);
+                    }
+                }
+            }
+        }
+        for b in sim.buildings() {
+            if let Some(kind) = session.kinds.get(usize::from(b.kind)) {
                 self.entities.insert(
-                    id,
+                    b.id,
                     Entity {
                         kind: kind.clone(),
-                        owner,
-                        is_building,
-                        in_sight,
+                        owner: b.owner,
+                        is_building: true,
+                        in_sight: visibility::building_visible(sim, b),
+                        motion: None,
                     },
                 );
             }

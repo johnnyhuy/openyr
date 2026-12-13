@@ -34,13 +34,29 @@ as a turn rate. `mix-dump rules <gamedir> MTNK HTNK CMIN E1` reports
 are 7, 6, 4 and 4 respectively. The data alone does not establish turn
 duration or when translation begins.
 
-OpenYR treats a vehicle's positive byte-sized `ROT` as the maximum change
-in its 256-step heading per simulation tick. It chooses the shorter arc,
-breaks ties clockwise and starts moving on the tick it lines up. A half
-turn at rate 5 therefore takes 26 ticks. This timing is an approximation
-pending a frame count from the original game. Missing, zero or out-of-range
-rates and other unit classes retain instant heading changes. The movement
-rule covers the body during travel. Stationary aiming is unchanged.
+An offline skirmish on The Alamo at the installed speed setting 5 gave
+a reference for one Speed 7, ROT 5 vehicle (#933). In a fixed-camera
+window recording, the return order line appeared at 7.50 s. The selected
+health bar first moved at 8.00 s and stopped at 9.05 s. Its centre went
+from x=590 to x=290 at constant y. The outbound leg took about 1.07 s.
+Both legs crossed the same flat field. The measurement uses visible
+feedback, with about one frame of uncertainty at each boundary. It
+does not establish a universal formula or a mapping for every game speed.
+
+At Normal (15 ticks/s) new matches use 16 heading steps per tick for ROT 5
+and 112 leptons per tick for Speed 7. OpenYR scales positive tracked
+vehicle rates by 16/5, rounding to the nearest step and capping at a half
+turn. It scales the stored movement budget by 5/8 before terrain modifiers.
+The shorter arc wins, with ties clockwise. Travel begins on alignment.
+In the five-diagonal-cell fixture, first motion and arrival occur on steps
+8 and 24. The older timing gives 26 and 36. Other rates are estimates.
+Zero or missing rates, other locomotors and stationary aiming are unchanged.
+
+The live window blends positions and short heading arcs between consecutive
+visible poses (#934). Point selection, box selection and camera follow use
+the displayed position. A skipped tick, a jump over two cells on either
+axis or a newly seen unit starts at the current pose. Headless output uses
+the exact tick. Rendering does not advance the simulation.
 
 New sessions carry unused movement through straight waypoints, checking
 occupancy and rescaling the remainder at each new centre for terrain speed.

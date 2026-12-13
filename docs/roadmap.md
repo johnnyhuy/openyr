@@ -399,6 +399,8 @@ Johnny on 2026-10-31.
       Presentation clocks observe movement and shots at sim ticks;
       malformed sequences fall back to standing art. Playback cadence
       is provisional pending the Wine comparison (`docs/formats/shp.md`).
+- [x] Interpolate visible unit motion between live ticks and align selection
+      and follow with the displayed pose (#934).
 - [x] Honour configured retail installs in renderer integration checks (#455).
       `OPENYR_GAMEDIR` selects the data for infantry action/death, building
       layers, standing sprites and terrain; invalid explicit directories fail
@@ -768,8 +770,9 @@ Johnny on 2026-10-31.
       cancelled restart and fresh Random2 setup (`docs/formats/save.md`).
 - [x] Unit movement on the grid (A*, occupancy)
 - [x] Turn moving vehicles using each type's configured rate (#885).
-      The rate scale and turn-before-travel timing are provisional.
-      Resume and restart preserve the movement rules of earlier matches.
+- [x] Calibrate vehicle reversal and travel on a measured flat route
+      (#933). Resume and restart preserve the timing of older matches.
+      Other vehicle speeds still need independent comparisons.
 - [x] Replan changed destinations (#886), finish sub-cell moves within
       budget (#887) and carry spare distance along straight routes (#888).
 - [x] Reject absent map tiles inside the terrain bounding rectangle (#105).
@@ -840,6 +843,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Gate Skirmish Free For All on three distinct, passable start cells
       (#752). Setup shares the match loader's terrain check and omits missing
       or impassable cells from three-player start fields.
+- [ ] Verify mobile-only opening forces and computer base setup before
+      changing the default skirmish start (#935).
 - [x] Reserve two-player Skirmish starts across waypoint aliases (#754, #96).
       Pointer and keyboard choices share the cell check. If two retained
       choices refer to one cell after a map change, the computer returns
@@ -927,6 +932,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (`docs/formats/audio.md`).
 - [x] Play the MCV's configured deployment sound once when its yard is placed.
       Sidebar placements use the building placement sound (#707).
+- [x] Play configured movement effects separately from order responses.
+      Keep sustained sounds tied to visible trips (#932).
 - [x] Play the EVA warning for blocked vehicle deployment (#832).
       Authored cue logs cover mute, cooldown and clear retries. The vehicle
       remains selected and its save bytes are preserved
