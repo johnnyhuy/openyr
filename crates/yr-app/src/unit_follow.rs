@@ -53,7 +53,7 @@ impl App {
         true
     }
 
-    /// Redraw follows authoritative positions without advancing simulation.
+    /// Redraw follows displayed positions without advancing simulation.
     pub(super) fn follow_camera(&mut self, size: (u32, u32)) {
         let Some(id) = self.camera.follow else { return };
         let cell = self
@@ -68,7 +68,7 @@ impl App {
                         && self.selected.contains(&id)
                 })
             })
-            .map(|u| (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0));
+            .map(|u| self.animations.pose(u).0);
         let (Some(cell), Some(map)) = (cell, &self.map) else {
             self.camera.follow = None;
             return;

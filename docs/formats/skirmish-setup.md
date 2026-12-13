@@ -199,10 +199,11 @@ Versions 1/2 reconstruct their old three-guard setup; details and limits are in
 [save.md](save.md). The actual-handler test
 `retail_skirmish_settings_start_save_restore_and_restart_both_participants`
 checks 5000 credits and six units per owner through Start, saved loading,
-malformed-option recovery, restart and front-menu return. With vehicle turn
-rates enabled, the custom match retains tick-1 hash `6e7e5dcbd4d283ea` through
-save/load and restart. A fresh three-guard EB1 match with seed 42 has
-tick-1 hash `b4b2fe2ce34ce347`. Removing just the turn rates reproduces
+malformed-option recovery, restart and front-menu return. With calibrated
+vehicle timing (#933), the custom match retains tick-1 hash `9db0295ad8f0ab22`
+through save/load and restart. A fresh three-guard EB1 match with seed 42
+has tick-1 hash `8b8f2f7caffd94b3`. Restoring unscaled rates gives
+`b4b2fe2ce34ce347`. Removing just the turn rates reproduces
 the earlier hash `ad0139528708af48` (#885). The test checks exact save bytes across
 loading that profile, along with participant and state-hash checks. Before
 #703 added exploration, the respective hashes were `b3b7b060c10d0b7d` and

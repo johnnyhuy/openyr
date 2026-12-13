@@ -470,7 +470,7 @@ pub struct Sim {
     exploration: Option<exploration::Exploration>,
     /// Saves without this table keep the earlier waypoint and turning rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    vehicle_turn_rates: Option<Vec<u8>>,
+    vehicle_turn_rates: Option<movement::VehicleTiming>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -831,7 +831,7 @@ impl Sim {
             match &terrain {
                 Some(grid) => self.move_on_grid(i, grid, tx, ty),
                 None => {
-                    let rate = self.turn_rate(i);
+                    let (rate, speed) = self.drive_step(i);
                     let u = &mut self.units[i];
                     if !legacy && !u.align_for_move(tx, ty, rate) {
                         continue;
@@ -841,7 +841,7 @@ impl Sim {
                     } else {
                         native::approach
                     };
-                    let (nx, ny) = approach(u.x, u.y, tx, ty, u.speed);
+                    let (nx, ny) = approach(u.x, u.y, tx, ty, speed);
                     u.x = nx;
                     u.y = ny;
                     if u.x == tx && u.y == ty {

@@ -114,6 +114,26 @@ pub fn at(
     selection_only: bool,
     service: ServiceMode,
 ) -> Action {
+    at_frame(
+        session,
+        &Default::default(),
+        selected,
+        cell,
+        attack_move,
+        selection_only,
+        service,
+    )
+}
+
+pub fn at_frame(
+    session: &Session,
+    frame: &crate::animation::UnitAnimations,
+    selected: &std::collections::BTreeSet<u32>,
+    cell: (i32, i32),
+    attack_move: bool,
+    selection_only: bool,
+    service: ServiceMode,
+) -> Action {
     if service != ServiceMode::None {
         let command = service.command(session, cell);
         let kind = match (service, command.is_some()) {
@@ -127,11 +147,37 @@ pub fn at(
         action.commands.extend(command);
         return action;
     }
-    orders(&session.sim, selected, cell, attack_move, selection_only)
+    frame_orders(
+        &session.sim,
+        frame,
+        selected,
+        cell,
+        attack_move,
+        selection_only,
+    )
 }
 
+#[cfg(test)]
 fn orders(
     sim: &yr_sim::Sim,
+    selected: &std::collections::BTreeSet<u32>,
+    cell: (i32, i32),
+    attack_move: bool,
+    selection_only: bool,
+) -> Action {
+    frame_orders(
+        sim,
+        &Default::default(),
+        selected,
+        cell,
+        attack_move,
+        selection_only,
+    )
+}
+
+fn frame_orders(
+    sim: &yr_sim::Sim,
+    frame: &crate::animation::UnitAnimations,
     selected: &std::collections::BTreeSet<u32>,
     cell: (i32, i32),
     attack_move: bool,
@@ -150,8 +196,7 @@ fn orders(
     let own = sim.units().iter().find(|u| {
         u.owner == OWNER_PLAYER
             && u.hp > 0
-            && u.x.to_int_floor() == i32::from(cell.0)
-            && u.y.to_int_floor() == i32::from(cell.1)
+            && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
     });
     if selection_only || !attack_move {
         if let Some(unit) = own {
@@ -178,8 +223,7 @@ fn orders(
             .find(|u| {
                 u.owner != OWNER_PLAYER
                     && u.hp > 0
-                    && u.x.to_int_floor() == i32::from(cell.0)
-                    && u.y.to_int_floor() == i32::from(cell.1)
+                    && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
                     && crate::visibility::unit_visible(sim, u)
             })
             .map(|u| u.id)
@@ -293,6 +337,44 @@ mod tests {
             ]);
         }
         sim
+    }
+
+    #[test]
+    fn moving_unit_is_selectable_at_the_displayed_cell() {
+        let mut sim = scene();
+        sim.set_vehicle_turn_rates(Some(vec![0]));
+        let mut frame = crate::animation::UnitAnimations::default();
+        frame.update(&sim);
+        sim.step(&[Command::Move {
+            id: 2,
+            x: Fix::from_int(3),
+            y: Fix::from_int(2),
+        }]);
+        frame.update(&sim);
+        let u = &sim.units()[1];
+        let saved = sim.save_bytes().unwrap();
+        assert_eq!(frame.cell(u), (3, 2));
+        for (phase, x) in [
+            (0.0, 2.0),
+            (0.25, 2.25),
+            (0.5, 2.5),
+            (0.75, 2.75),
+            (1.0, 3.0),
+        ] {
+            assert!(frame.present(phase));
+            assert_eq!(frame.pose(u).0, (x, 2.0));
+            let picked = frame_orders(
+                &sim,
+                &frame,
+                &Default::default(),
+                (x as i32, 2),
+                false,
+                false,
+            );
+            assert_eq!(picked.select, Some(2));
+            println!("POSE phase={phase} x={x} picked=2");
+        }
+        assert_eq!(sim.save_bytes().unwrap(), saved);
     }
 
     #[test]

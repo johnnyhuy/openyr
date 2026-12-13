@@ -42,12 +42,16 @@ pub struct Playback {
     pub music_end: Option<u64>,
     pub effect_priority: EffectPriority,
     pub effect_limit: Option<EffectLimit>,
+    pub delay_ms: u16,
+    /// Only the scene owns the strong handle, for the visible part of a trip.
+    pub repeat_while: Option<std::sync::Weak<()>>,
 }
 
 struct Voice {
     sound: Playback,
     /// Source frame position multiplied by the output sample rate.
     phase: u64,
+    delay_frames: u64,
 }
 
 pub struct Mixer {
@@ -129,7 +133,12 @@ impl Mixer {
             }
             self.voices.remove(i);
         }
-        self.voices.push(Voice { sound, phase: 0 });
+        let delay_frames = u64::from(sound.delay_ms) * u64::from(self.rate) / 1000;
+        self.voices.push(Voice {
+            sound,
+            phase: 0,
+            delay_frames,
+        });
     }
 
     /// One stereo output frame, with linear sample-rate conversion. A mono
@@ -144,7 +153,20 @@ impl Mixer {
             if v.phase >= end {
                 continue;
             }
-            let looping = v.sound.bus == Bus::Music && v.sound.music_end.is_none();
+            if v.sound
+                .repeat_while
+                .as_ref()
+                .is_some_and(|handle| handle.strong_count() == 0)
+            {
+                v.phase = end;
+                continue;
+            }
+            if v.delay_frames > 0 {
+                v.delay_frames -= 1;
+                continue;
+            }
+            let looping = v.sound.repeat_while.is_some()
+                || (v.sound.bus == Bus::Music && v.sound.music_end.is_none());
             let at = (v.phase / u64::from(self.rate)) as usize;
             let next = if at + 1 < frames {
                 at + 1
@@ -175,6 +197,7 @@ impl Mixer {
                     *v = Voice {
                         sound: queued,
                         phase: 0,
+                        delay_frames: 0,
                     };
                 }
             }
@@ -209,6 +232,8 @@ mod tests {
             music_end: None,
             effect_priority: EffectPriority::Normal,
             effect_limit: None,
+            delay_ms: 0,
+            repeat_while: None,
         }
     }
 

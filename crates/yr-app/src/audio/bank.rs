@@ -284,11 +284,31 @@ impl SoundBank {
         sample_rate
     }
 
-    fn sound_sample(&mut self, event: &str) -> Option<(String, Arc<Pcm>)> {
+    fn sound_sample(&mut self, event: &str, sustain: bool) -> Option<(String, Arc<Pcm>)> {
         let section = self.sounds.section(event)?;
         let mut samples: Vec<String> = tokens(section.get("Sounds")?)
             .map(|s| s.trim_start_matches('$').to_owned())
             .collect();
+        if sustain {
+            // Attack and decay name separate clips. Only repeat the middle group.
+            let definition = self.sound_data.events.get(event)?;
+            let count = |token: &str, size: Option<i64>| {
+                if definition
+                    .control
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case(token))
+                {
+                    usize::try_from(size.unwrap_or(1)).ok()
+                } else {
+                    Some(0)
+                }
+            };
+            let start = count("attack", definition.attack)?;
+            let end = samples
+                .len()
+                .checked_sub(count("decay", definition.decay)?)?;
+            samples = samples.get(start..end)?.to_vec();
+        }
         let random = section
             .get("Control")
             .or_else(|| self.sounds.value("Defaults", "Control"))
@@ -323,7 +343,43 @@ impl SoundBank {
         None
     }
 
+    pub(super) fn movement(
+        &mut self,
+        kind: &str,
+        handle: &mut Option<Arc<()>>,
+        action: super::MovementCue,
+    ) -> Option<Cue> {
+        let name = self.rules.value(kind, "MoveSound")?.to_owned();
+        let definition = self.sound_data.events.get(&name)?;
+        let has = |token: &str| {
+            definition
+                .control
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(token))
+        };
+        let repeat = has("loop");
+        if action == super::MovementCue::Resume && !repeat {
+            return None;
+        }
+        let delay = definition
+            .delay_ms
+            .filter(|&(lo, hi)| has("predelay") && lo >= 0 && lo <= hi && hi <= 10000);
+        let mut cue = self.make_cue(&name, Bus::Effect, repeat)?;
+        if let Some((low, high)) = delay {
+            cue.playback.delay_ms =
+                low as u16 + self.sample_rng.below((high - low + 1) as u64) as u16;
+        }
+        if repeat {
+            cue.playback.repeat_while = Some(Arc::downgrade(handle.insert(Arc::new(()))));
+        }
+        Some(cue)
+    }
+
     pub fn cue(&mut self, event: &str, bus: Bus) -> Option<Cue> {
+        self.make_cue(event, bus, false)
+    }
+
+    fn make_cue(&mut self, event: &str, bus: Bus, sustain: bool) -> Option<Cue> {
         let (sample, pcm, gain) = if bus == Bus::Eva {
             let name = self
                 .eva
@@ -348,7 +404,7 @@ impl SoundBank {
             let pcm = self.sample(&name)?;
             (name, pcm, 1.0)
         } else {
-            let (sample, pcm) = self.sound_sample(event)?;
+            let (sample, pcm) = self.sound_sample(event, sustain)?;
             // Retail `Volume=` is a percentage in the range 0..100.
             // `[Defaults]` supplies the value for every event that does
             // not declare its own.
@@ -372,6 +428,8 @@ impl SoundBank {
                 gain,
                 music_end: None,
                 effect_priority: self.effect_priority(event),
+                delay_ms: 0,
+                repeat_while: None,
                 effect_limit: if bus == Bus::Effect {
                     self.effect_limit(event)
                 } else {
@@ -447,6 +505,8 @@ impl SoundBank {
                     music_end: None,
                     effect_priority: EffectPriority::Normal,
                     effect_limit: None,
+                    delay_ms: 0,
+                    repeat_while: None,
                 },
             };
             return Ok(Some((selection, cue)));
@@ -468,6 +528,8 @@ impl SoundBank {
                 music_end: None,
                 effect_priority: EffectPriority::Normal,
                 effect_limit: None,
+                delay_ms: 0,
+                repeat_while: None,
             },
         })
     }

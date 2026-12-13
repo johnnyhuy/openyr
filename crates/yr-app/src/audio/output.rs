@@ -381,6 +381,8 @@ mod tests {
             music_end: None,
             effect_priority: Default::default(),
             effect_limit: None,
+            delay_ms: 0,
+            repeat_while: None,
         }
     }
 

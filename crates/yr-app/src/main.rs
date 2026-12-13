@@ -242,11 +242,11 @@ impl App {
         }
         if let Some(session) = &self.session {
             let (cx, cy) = (cell.0.floor() as i32, cell.1.floor() as i32);
-            if let Some(u) = session.sim.units().iter().find(|u| {
-                u.owner == yr_sim::OWNER_PLAYER
-                    && u.x.to_int_floor() == cx
-                    && u.y.to_int_floor() == cy
-            }) {
+            if let Some(u) =
+                session.sim.units().iter().find(|u| {
+                    u.owner == yr_sim::OWNER_PLAYER && self.animations.cell(u) == (cx, cy)
+                })
+            {
                 if additive && self.selected.contains(&u.id) {
                     self.selected.remove(&u.id);
                 } else {
@@ -272,7 +272,7 @@ impl App {
             return;
         };
         self.selected
-            .extend(bounds.ids(map, &session.sim, &self.view));
+            .extend(bounds.ids(map, &session.sim, &self.view, &self.animations));
         self.selection_audio();
         self.view.dirty = true;
     }
@@ -293,8 +293,9 @@ impl App {
         if !cell.0.is_finite() || !cell.1.is_finite() {
             return None;
         }
-        Some(yr_app::interaction::at(
+        Some(yr_app::interaction::at_frame(
             session,
+            &self.animations,
             &self.selected,
             (cell.0.floor() as i32, cell.1.floor() as i32),
             self.attack_move_requested(),
@@ -1101,7 +1102,7 @@ impl App {
                 {
                     continue;
                 }
-                let (fx, fy) = (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0);
+                let ((fx, fy), facing) = self.animations.pose(u);
                 let (wx, wy) = to_win(fx, fy);
                 markers.push(Marker {
                     footprint: yr_render::depth::Footprint {
@@ -1120,7 +1121,7 @@ impl App {
                     selected: self.selected.contains(&u.id),
                     hp: hp_frac(u.hp, u.max_hp),
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
-                        .then(|| kind_id(u.kind).map(|k| (k, u.facing, u.owner)))
+                        .then(|| kind_id(u.kind).map(|k| (k, facing, u.owner)))
                         .flatten(),
                     animation: self.animations.get(u.id),
                     building: None,
@@ -1981,6 +1982,9 @@ impl ApplicationHandler for App {
                 self.poll_front_audio();
                 self.poll_match_music();
                 let stepped = self.advance_clock(Instant::now());
+                if !self.menu.visible() {
+                    self.view.dirty |= self.animations.present(self.accum.as_secs_f32());
+                }
                 self.update_camera(Instant::now(), self.camera_size());
                 if self.view.dirty || stepped {
                     self.blit();

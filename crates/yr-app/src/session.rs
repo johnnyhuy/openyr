@@ -793,6 +793,7 @@ pub fn load_with_map_and_rules(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MatchRules {
     Current,
+    UnscaledTurns,
     InstantTurns,
     SplitMix,
 }
@@ -1225,7 +1226,7 @@ fn setup_profile(
                 refinery,
                 extra: &[war_factory, barracks],
             },
-            match_rules == MatchRules::Current,
+            matches!(match_rules, MatchRules::Current | MatchRules::UnscaledTurns),
             &mut cmds,
         );
     }
@@ -1285,7 +1286,7 @@ fn setup_profile(
                     refinery: enemy_base[2],
                     extra: &enemy_base[3..],
                 },
-                match_rules == MatchRules::Current,
+                matches!(match_rules, MatchRules::Current | MatchRules::UnscaledTurns),
                 &mut cmds,
             );
         }
@@ -1383,12 +1384,16 @@ fn setup_profile(
         }
     }
     // Resolve the complete kind table once, including deploys and AI production.
-    if match_rules == MatchRules::Current {
+    if matches!(match_rules, MatchRules::Current | MatchRules::UnscaledTurns) {
         let rates = kinds
             .iter()
             .map(|id| vehicle_turn_rate(rules, id))
             .collect();
-        sim.set_vehicle_turn_rates(Some(rates));
+        if match_rules == MatchRules::Current {
+            sim.set_calibrated_vehicle_timing(rates);
+        } else {
+            sim.set_vehicle_turn_rates(Some(rates));
+        }
     }
     let sight: Vec<_> = kinds
         .iter()

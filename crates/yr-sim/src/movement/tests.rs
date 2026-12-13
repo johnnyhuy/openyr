@@ -206,7 +206,54 @@ fn rates_affect_hashes_and_malformed_tables_are_rejected() {
         .unwrap_err()
         .to_string()
         .contains("invalid vehicle turn rates"));
+    json["vehicle_turn_rates"] = serde_json::json!({"rates": vec![1; usize::from(u16::MAX) + 2]});
+    let mut oversized = bytes[..12].to_vec();
+    oversized.extend(serde_json::to_vec(&json).unwrap());
+    assert!(Sim::from_save_bytes(&oversized).is_err());
     let mut legacy = Sim::new_with_legacy_kernels(42);
     legacy.set_vehicle_turn_rates(Some(vec![5]));
     assert!(legacy.save_bytes().is_err());
+}
+
+#[test]
+fn field_reversal_separates_turn_time_from_straight_travel() {
+    // Five diagonal grid steps project to 300 horizontal pixels.
+    for calibrated in [false, true] {
+        let mut sim = setup(true, 160, 179);
+        if calibrated {
+            sim.set_calibrated_vehicle_timing(vec![0, 5]);
+        }
+        let mut first = None;
+        let mut arrival = None;
+        let order = [drive(8, 0)];
+        for tick in 1..=40 {
+            sim.step(if tick == 1 { &order } else { &[] });
+            let u = &sim.units()[0];
+            if u.x != centre(3) {
+                first.get_or_insert(tick);
+            }
+            println!(
+                "DRIVE calibrated={calibrated} tick={tick} heading={} x={} y={}",
+                u.facing,
+                u.x.raw(),
+                u.y.raw()
+            );
+            if u.target.is_none() {
+                assert_eq!((u.x, u.y), (centre(8), centre(0)));
+                arrival = Some(tick);
+                break;
+            }
+            if tick == 4 {
+                let saved = sim.save_bytes().unwrap();
+                sim = Sim::from_save_bytes(&saved).unwrap();
+                assert_eq!(sim.calibrated_vehicle_timing(), calibrated);
+            }
+        }
+        let timings = (first.unwrap(), arrival.unwrap());
+        println!(
+            "FIELD calibrated={calibrated} first={} arrival={}",
+            timings.0, timings.1
+        );
+        assert_eq!(timings, if calibrated { (8, 24) } else { (26, 36) });
+    }
 }

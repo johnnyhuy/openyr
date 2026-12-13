@@ -104,7 +104,7 @@ is intentionally incompatible after the initial map health/heading corrections
 below. The optional `OPENYR_LEGACY_SETUP_PROOF` fixture now verifies both old
 files reject with a setup mismatch and that the source files are left
 untouched (#370). A fresh three-guard EB1 save now round-trips
-at hash `b4b2fe2ce34ce347` with vehicle turn rates enabled (#885).
+at hash `8b8f2f7caffd94b3` with calibrated vehicle timing (#933).
 The historical-state comparison is described in [skirmish-setup.md](skirmish-setup.md).
 Save files remain outside Git and are not distributed proof assets.
 
@@ -121,7 +121,10 @@ keeps the previous movement and projectile steps, SplitMix state and save
 encoding. Current Random2 matches keep their existing encoding. Mismatched
 setup keys, incompatible RNG formats and corrupted state hashes still fail.
 
-New sessions store `vehicle_turn_rates` in unit-kind order (#885). The
+New sessions store `vehicle_turn_rates` as an object whose `rates` array
+follows unit-kind order (#933). The earlier bare array (#885) keeps its
+original turn and travel budgets through load and restart. A distinct hash
+tag separates the two profiles without changing older state hashes. The
 simulation accepts at most 65,536 byte entries, one per possible kind tag.
 The rates enter the state hash and stay out of the initial setup key.
 The loader checks the table length against the session and compares the
