@@ -104,7 +104,10 @@ Loading label in the same position. Generated previews and match backgrounds
 check Cancel while loading tile templates, painting the raster and resampling
 it (#718). Fresh starts, restarts and saved-match reconstruction also
 check Cancel between tile and overlay batches while building the simulation
-terrain (#756). The battlefield renderer and live sprite bank also check
+terrain (#756). Initial placement planning checks Cancel between batches of
+placed map records, before each base and starting unit, and before the first
+simulation step (#901). A cancelled load discards the unfinished session.
+The battlefield renderer and live sprite bank also check
 Cancel between infantry sequence and map-unit art checks (#758). The sprite
 bank checks it between structures. The worker drops partial output and
 releases the slot for the next request. Saved-match reads check Cancel before

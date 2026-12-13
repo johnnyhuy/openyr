@@ -1500,6 +1500,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored checks interrupt INI parsing, tile index expansion and terrain
       painting. Retries produce identical radar cells and colors. Missing
       optional art still uses an empty minimap (`docs/formats/loading-screen.md`).
+- [x] Cancel initial placement planning during match setup (#901, #96).
+      Authored battle loads stop during map-object and starting-force
+      planning before Terrain progress. A retry produces identical save
+      bytes (`docs/formats/loading-screen.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
