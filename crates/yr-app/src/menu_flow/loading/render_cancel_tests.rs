@@ -70,13 +70,31 @@ fn explored_fog_uses_merged_rules_and_map_flags_after_save_reload() {
     let save = fixture.0.join("explored-fog.oyrsave");
     std::fs::write(&save, &baseline).unwrap();
 
-    for (rules_flag, map_override, expected) in [
-        ("invalid", "", true),
-        ("no", "", false),
-        ("no", "[MultiplayerDialogSettings]\nFogOfWar=YES", true),
-        ("yes", "[MultiplayerDialogSettings]\nFogOfWar=0", false),
-        ("yes", "[SpecialFlags]\nFogOfWar=FaLsE", false),
-        ("no", "[SpecialFlags]\nFogOfWar=invalid", false),
+    for (rules_flag, map_override, expected, blend) in [
+        ("invalid", "", true, true),
+        ("no", "", false, true),
+        (
+            "no",
+            "[MultiplayerDialogSettings]\nFogOfWar=YES",
+            true,
+            true,
+        ),
+        (
+            "yes",
+            "[MultiplayerDialogSettings]\nFogOfWar=0",
+            false,
+            true,
+        ),
+        ("yes", "[SpecialFlags]\nFogOfWar=FaLsE", false, true),
+        ("no", "[SpecialFlags]\nFogOfWar=invalid", false, true),
+        (
+            "invalid",
+            "[General]\nFogOfWar=no\nBlendedFog=no",
+            false,
+            false,
+        ),
+        ("yes", "[General]\nFogOfWar=no\nBlendedFog=0", true, false),
+        ("no", "[General]\nBlendedFog=invalid", false, true),
     ] {
         std::fs::write(
             &rules_path,
@@ -94,10 +112,11 @@ fn explored_fog_uses_merged_rules_and_map_flags_after_save_reload() {
                 session.explored_terrain_fog, expected,
                 "{rules_flag}, {map_override:?}"
             );
+            assert_eq!(session.blended_fog, blend);
             assert_eq!(yr_app::snapshot::encode(&session).unwrap(), baseline);
         }
     }
-    println!("Six merged fog configurations match on fresh and loaded sessions with identical save bytes.");
+    println!("Nine merged fog configurations match on fresh and loaded sessions with identical save bytes.");
 }
 
 #[test]

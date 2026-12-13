@@ -662,9 +662,9 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
         let shroud = mask_sheet(
             45,
             &[
-                (2, flat_edge.local.0, flat_edge.local.1, 0),
+                (17, flat_edge.local.0, flat_edge.local.1, 0),
                 (2, raised_edge.local.0, raised_edge.local.1, 0),
-                (2, overhang.local.0, overhang.local.1, 0),
+                (25, overhang.local.0, overhang.local.1, 0),
                 (34, flat_bottom.local.0, flat_bottom.local.1, 0),
             ],
         );
@@ -703,7 +703,7 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
             );
             paint(&frame, size, cam, app.view.zoom, pixel)
         };
-        // (9,4) visible, only its +X neighbour dark. The enemy stands on a far cell.
+        // +X and the far left corner of (9,4) are dark, so the sheet uses frame 17.
         place_scouts(
             app.session.as_mut().unwrap(),
             &[(9, 3), (9, 6), (7, 4)],
@@ -711,6 +711,7 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
         );
         assert_eq!(knowledge(&app, 9, 4), Some(CellKnowledge::Visible));
         assert_eq!(knowledge(&app, 10, 4), Some(CellKnowledge::Unexplored));
+        assert_eq!(knowledge(&app, 8, 5), Some(CellKnowledge::Unexplored));
         assert_eq!(knowledge(&app, 6, 2), Some(CellKnowledge::Unexplored));
         assert_eq!(
             show(&app, flat_edge.buffer),
@@ -731,6 +732,14 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
         };
         assert_ne!(contact, ENEMY_COL, "scale {scale} hidden contact");
         app.boundary_masks = Some(masks);
+        app.session.as_mut().unwrap().blended_fog = false;
+        assert_eq!(
+            show(&app, flat_edge.buffer),
+            flat,
+            "scale {scale} blending off"
+        );
+        assert_eq!(show(&app, unknown.buffer), shroud_black);
+        app.session.as_mut().unwrap().blended_fog = true;
         assert_eq!(
             show(&app, flat_edge.buffer),
             shroud_black,
@@ -805,8 +814,11 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
             // The raised cell is still visible and its +X neighbour is now explored,
             // so put the unexplored neighbour back by reseeding sight around (9,5) only.
             let session = app.session.as_mut().unwrap();
+            wipe_units(session);
             session.sim.enable_exploration(vec![1; session.kinds.len()]);
             place_scouts(session, &[(9, 3), (8, 6), (9, 6)], None);
+            // The tree cell is the unseen top corner, in addition to +X.
+            assert_eq!(knowledge(&app, 8, 4), Some(CellKnowledge::Unexplored));
             let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
             app.compose(&mut frame, size.0, size.1);
             let shown = paint(&frame, size, (app.view.cam_x, app.view.cam_y), 1.0, pixel);

@@ -510,3 +510,31 @@ offscreen sprites return immediately, and work per pass is bounded by viewport
 area. Nonfinite transforms draw nothing. This changes native raster cost, not
 SHP acceptance, playback timing or layer depth. Authored oracle checks and
 isolated probe results are in `../sprite-raster-performance.md`.
+
+## Mobile selection and health (#907)
+
+The installed `SELECT.SHP` has eight frames on a 75 by 64 canvas.
+Frames 2 and 3 each have a four-row outline in index 12, a transparent
+middle and two lower corners in index 15. The small bounding box starts at
+(29, 5) and measures 18 by 35. The wide box starts at (18, 4) and measures
+36 by 40. This leaves 16 or 34 pixels inside the upper outline.
+
+On the 16 by 16 `PIPS.SHP` canvas, frames 16 through 19 each have a
+2 by 2 box at (7, 6). The four boxes read as green, yellow, red and black
+through `PALETTE.PAL`. Eight or seventeen boxes fill the corresponding
+outline exactly. The installed `[AudioVisual]` condition values agree
+with the existing 50 and 25 percent thresholds. The retail selection test
+checks the outline and corners against the full source canvases and all
+four pixels of each pip against the palette.
+
+OpenYR uses the small frame for infantry and the wide one for vehicles
+and aircraft. Only selection shows the lower corners. A missing sheet,
+incompatible outline or incomplete pip falls back to native drawing.
+Buildings still use the separate footprint-based bar.
+
+The alignment is an estimate. The first standing GI frame starts 26 pixels
+above the foot anchor. To clear the head, OpenYR places the bottom edge
+of the bar 27 pixels above that anchor at native scale, or 28 for the
+wide frame. Zoom moves the bar with the body while the pips and corners
+keep their pixel dimensions. The original executable's exact offsets,
+class mapping and rounding have not been measured.

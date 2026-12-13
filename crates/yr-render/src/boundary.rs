@@ -3,11 +3,9 @@
 //! `SHROUD.SHP` and `FOG.SHP` are 60 by 30 cell diamonds. Palette index 127
 //! leaves the cell colour, a lower index darkens toward black, and 254 sits
 //! outside the diamond. Frames 0-15 are the four orthogonal neighbours as
-//! bits: bit 0 is -Y, bit 1 is +X, bit 2 is +Y, bit 3 is -X. Frames 32-35
-//! are one diagonal (top, right, bottom, left). Adjacent diagonal pairs are
-//! 36-39. Any other diagonal mix is frame 44. Frames 16-31 and 40-43 are
-//! unused. Orthogonal neighbours win over diagonals because those frames
-//! already cover the corners.
+//! bits in the order -Y, +X, +Y, -X. Frames 16-31 add exposed corners.
+//! Frames 32-46 cover all non-empty combinations of diagonal neighbours.
+//! See docs/formats/radar.md for the installed sheet measurements.
 
 use yr_assets::AssetFs;
 use yr_formats::ShpFile;
@@ -64,6 +62,22 @@ impl BoundaryMasks {
     pub fn new(shroud: BoundarySheet, fog: BoundarySheet) -> Self {
         Self { shroud, fog }
     }
+
+    /// Lower indices are darker. Keep each transition independent, including
+    /// when one of the frames is absent in an authored sheet.
+    pub fn sample(&self, edge: BoundaryEdge, x: i32, y: i32) -> Option<u8> {
+        let read = |sheet: &BoundarySheet, frame: u8| {
+            if frame == 0 {
+                None
+            } else {
+                sheet.sample(usize::from(frame), x, y)
+            }
+        };
+        match (read(&self.shroud, edge.shroud), read(&self.fog, edge.fog)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 /// Both files must be present and the right size. Otherwise the battlefield
@@ -75,60 +89,74 @@ pub fn load_boundary_masks(gamedir: &str) -> Option<BoundaryMasks> {
     Some(BoundaryMasks::new(shroud, fog))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoundaryEdge {
-    /// Use `SHROUD.SHP` when any worse neighbour is unexplored. Otherwise the
-    /// worse neighbour is only explored fog and the sheet is `FOG.SHP`.
-    pub shroud: bool,
-    pub frame: usize,
+    // Zero means no transition on this sheet.
+    shroud: u8,
+    fog: u8,
 }
 
-/// Ranks are 0 for visible or fog-off explored, 1 for fogged explored, and
-/// 2 for unexplored. A neighbour matters only when its rank is higher.
-/// Orthogonal bits follow `-Y, +X, +Y, -X`. Diagonal bits follow top, right,
-/// bottom, left.
+/// Ranks are 0 for clear, 1 for remembered fog, and 2 for unexplored.
+/// Edges run clockwise from -Y. Corners run clockwise from screen north.
 pub fn boundary_edge(self_rank: u8, ortho: [u8; 4], diag: [u8; 4]) -> Option<BoundaryEdge> {
-    let mut orthogonal = 0u8;
-    let mut diagonal = 0u8;
-    let mut shroud = false;
-    for (bit, rank) in ortho.iter().enumerate() {
-        if *rank > self_rank {
-            orthogonal |= 1 << bit;
-            shroud |= *rank >= 2;
+    if self_rank >= 2 {
+        return None;
+    }
+    let mut shroud = 0u8;
+    let mut fog = 0u8;
+    for (bit, rank) in ortho.into_iter().chain(diag).enumerate() {
+        match rank {
+            2 => shroud |= 1 << bit,
+            1 if self_rank == 0 => fog |= 1 << bit,
+            _ => {}
         }
     }
-    for (bit, rank) in diag.iter().enumerate() {
-        if *rank > self_rank {
-            if orthogonal == 0 {
-                diagonal |= 1 << bit;
-            }
-            shroud |= *rank >= 2;
-        }
-    }
-    if orthogonal == 0 && diagonal == 0 {
+    if shroud | fog == 0 {
         return None;
     }
     Some(BoundaryEdge {
-        shroud,
-        frame: frame_for(orthogonal, diagonal),
+        shroud: frame_for(shroud & 15, shroud >> 4),
+        fog: frame_for(fog & 15, fog >> 4),
     })
 }
 
-pub fn frame_for(orthogonal: u8, diagonal: u8) -> usize {
-    if orthogonal != 0 {
-        return usize::from(orthogonal & 0x0f);
-    }
-    match diagonal & 0x0f {
-        0b0001 => 32,
-        0b0010 => 33,
-        0b0100 => 34,
-        0b1000 => 35,
-        0b0011 => 36,
-        0b0110 => 37,
-        0b1100 => 38,
-        0b1001 => 39,
-        0 => 0,
-        _ => 44,
+fn frame_for(edges: u8, diagonal: u8) -> u8 {
+    // An edge already reaches both its corners.
+    let corners = diagonal & !(edges | (edges << 1) | (edges >> 3));
+    match (edges, corners) {
+        (edges, 0) => edges,
+        (1, 4) => 16,
+        (2, 8) => 17,
+        (3, 8) => 18,
+        (4, 1) => 19,
+        (6, 1) => 20,
+        (8, 2) => 21,
+        (9, 4) => 22,
+        (12, 2) => 23,
+        (1, 8) => 24,
+        (2, 1) => 25,
+        (4, 2) => 26,
+        (8, 4) => 27,
+        (1, 12) => 28,
+        (2, 9) => 29,
+        (4, 3) => 30,
+        (8, 6) => 31,
+        (0, 1) => 32,
+        (0, 2) => 33,
+        (0, 4) => 34,
+        (0, 8) => 35,
+        (0, 3) => 36,
+        (0, 6) => 37,
+        (0, 12) => 38,
+        (0, 9) => 39,
+        (0, 7) => 40,
+        (0, 14) => 41,
+        (0, 13) => 42,
+        (0, 11) => 43,
+        (0, 5) => 44,
+        (0, 10) => 45,
+        (0, 15) => 46,
+        _ => unreachable!("all possible edge and corner combinations are covered"),
     }
 }
 
@@ -145,8 +173,8 @@ pub fn shade_toward_black(color: [u8; 4], index: u8) -> [u8; 4] {
     ]
 }
 
-/// Local mask coordinate of a background-buffer pixel. The mask origin is the
-/// top-left of that cell's diamond, including its height level.
+/// The first four TMP pixels are on row 0. Both boundary sheets have a
+/// padding row above those same four pixels. Shift after undoing downscaling.
 pub fn boundary_mask_pixel(
     origin: (i32, i32),
     scale: u32,
@@ -158,7 +186,15 @@ pub fn boundary_mask_pixel(
     let full_x = origin.0.saturating_add(buffer.0.saturating_mul(scale));
     let full_y = origin.1.saturating_add(buffer.1.saturating_mul(scale));
     let (cx, cy) = super::cell_screen(cell.0, cell.1, level);
-    (full_x - (cx - super::HALF_W), full_y - cy)
+    let x = full_x.saturating_sub(cx - super::HALF_W);
+    let y = full_y.saturating_sub(cy - 1);
+    if !(0..MASK_W).contains(&x) {
+        return (x, y);
+    }
+    // A TMP extra can rise above its cell. Its depth continues the nearest
+    // edge of the same column. The diamond widens by two pixels per side.
+    let top = MASK_H / 2 - x.min(MASK_W - 1 - x) / 2;
+    (x, y.clamp(top, MASK_H - top))
 }
 
 #[cfg(test)]
@@ -189,46 +225,61 @@ mod tests {
     }
 
     #[test]
-    fn frame_bits_prefer_orthogonals_and_collapse_diagonal_mixes() {
-        assert_eq!(frame_for(0, 0), 0);
-        assert_eq!(frame_for(0b0001, 0b1111), 1);
-        assert_eq!(frame_for(0b0010, 0), 2);
-        assert_eq!(frame_for(0b0100, 0), 4);
-        assert_eq!(frame_for(0b1000, 0), 8);
-        assert_eq!(frame_for(0b1111, 0), 15);
-        assert_eq!(frame_for(0, 0b0001), 32);
-        assert_eq!(frame_for(0, 0b0010), 33);
-        assert_eq!(frame_for(0, 0b0100), 34);
-        assert_eq!(frame_for(0, 0b1000), 35);
-        assert_eq!(frame_for(0, 0b0011), 36);
-        assert_eq!(frame_for(0, 0b0110), 37);
-        assert_eq!(frame_for(0, 0b1100), 38);
-        assert_eq!(frame_for(0, 0b1001), 39);
-        assert_eq!(frame_for(0, 0b0101), 44);
-        assert_eq!(frame_for(0, 0b1111), 44);
+    fn all_neighbourhoods_keep_the_corners_not_covered_by_edges() {
+        let mut patterns = [None; 47];
+        for bits in 0..=255u8 {
+            let mut exposed = bits;
+            for (side, corners) in [(1, 0x30), (2, 0x60), (4, 0xc0), (8, 0x90)] {
+                if bits & side != 0 {
+                    exposed &= !corners;
+                }
+            }
+            let ranks = |offset: usize| {
+                std::array::from_fn(|i| {
+                    if (bits >> (offset + i)) & 1 != 0 {
+                        2
+                    } else {
+                        0
+                    }
+                })
+            };
+            let edge = boundary_edge(0, ranks(0), ranks(4));
+            assert_eq!(edge.is_none(), bits == 0);
+            let frame = edge.map_or(0, |e| usize::from(e.shroud));
+            assert_eq!(*patterns[frame].get_or_insert(exposed), exposed);
+        }
+        assert!(patterns.iter().all(Option::is_some));
+        assert_eq!(frame_for(1, 15), 28);
+        assert_eq!(frame_for(1, 4), 16);
+        assert_eq!(frame_for(0, 10), 45);
+        assert_eq!(frame_for(0, 15), 46);
     }
 
     #[test]
-    fn edge_selection_uses_shroud_when_any_worse_neighbour_is_unexplored() {
-        let shroud_side = boundary_edge(0, [0, 2, 0, 0], [0, 0, 0, 0]).unwrap();
-        assert!(shroud_side.shroud);
-        assert_eq!(shroud_side.frame, 2);
-        let fog_side = boundary_edge(0, [0, 1, 0, 0], [0, 0, 0, 0]).unwrap();
-        assert!(!fog_side.shroud);
-        assert_eq!(fog_side.frame, 2);
-        let mixed = boundary_edge(0, [0, 1, 0, 0], [0, 0, 2, 0]).unwrap();
-        assert!(mixed.shroud);
-        assert_eq!(mixed.frame, 2);
-        let diagonal = boundary_edge(0, [0, 0, 0, 0], [0, 0, 2, 0]).unwrap();
-        assert!(diagonal.shroud);
-        assert_eq!(diagonal.frame, 34);
-        let fog_corner = boundary_edge(0, [0, 0, 0, 0], [0, 0, 1, 0]).unwrap();
-        assert!(!fog_corner.shroud);
-        assert_eq!(fog_corner.frame, 34);
-        assert!(boundary_edge(0, [0, 0, 0, 0], [0, 0, 0, 0]).is_none());
-        assert!(boundary_edge(2, [2, 2, 2, 2], [2, 2, 2, 2]).is_none());
-        let opposite = boundary_edge(0, [0, 0, 0, 0], [2, 0, 2, 0]).unwrap();
-        assert_eq!(opposite.frame, 44);
+    fn mixed_fog_and_shroud_darken_their_own_sides_and_overlap_once() {
+        let mut black = vec![vec![127; 1800]; 35];
+        let mut fog = vec![vec![127; 1800]; 3];
+        let p = 15 * 60 + 27;
+        black[34][p..p + 3].copy_from_slice(&[127, 4, 16]);
+        fog[2][p..p + 3].copy_from_slice(&[64, 127, 80]);
+        let sheet = |f: &[Vec<u8>]| BoundarySheet::parse(&raw_sheet(f)).unwrap();
+        let masks = BoundaryMasks::new(sheet(&black), sheet(&fog));
+        let side = [0, 1, 0, 0];
+        let corner = [0, 0, 2, 0];
+        let edge = boundary_edge(0, side, corner).unwrap();
+        assert_eq!(edge, BoundaryEdge { shroud: 34, fog: 2 });
+        assert_eq!(masks.sample(edge, 27, 15), Some(64));
+        assert_eq!(masks.sample(edge, 28, 15), Some(4));
+        assert_eq!(masks.sample(edge, 29, 15), Some(16));
+        assert_eq!(
+            boundary_edge(1, side, corner),
+            boundary_edge(0, [0; 4], corner)
+        );
+        assert_eq!(boundary_edge(1, side, corner).unwrap().fog, 0);
+        assert_eq!(boundary_edge(2, side, corner), None);
+        assert_eq!(boundary_edge(0, [0; 4], [0; 4]), None);
+        let short = BoundaryMasks::new(sheet(&black[..1]), sheet(&fog));
+        assert_eq!(short.sample(edge, 29, 15), Some(80));
     }
 
     #[test]
@@ -281,5 +332,138 @@ mod tests {
         println!(
             "Retail SHROUD.SHP and FOG.SHP are 60 by 30. Frame 2 darkens +X, frame 34 darkens the bottom, and fog stays lighter than shroud at the same edge."
         );
+    }
+
+    fn diamond() -> yr_formats::TmpFile {
+        yr_formats::TmpFile {
+            cells_x: 1,
+            cells_y: 1,
+            tile_width: 60,
+            tile_height: 30,
+            tiles: vec![None],
+        }
+    }
+
+    #[test]
+    fn boundary_coverage_matches_every_sample_of_a_raised_tmp_diamond() {
+        let (cx, cy) = super::super::cell_screen(12, 14, 3);
+        let origin = (cx - 30, cy);
+        let mut sheet = vec![254; 1800];
+        for (y, x, w) in diamond().diamond_rows() {
+            if w == 0 {
+                continue;
+            }
+            let start = ((y + 1) * 60 + x) as usize;
+            sheet[start..start + w as usize].fill(55);
+        }
+        let sheet = BoundarySheet::parse(&raw_sheet(&[sheet])).unwrap();
+        for scale in [1, 2, 4] {
+            let mut missed = 0;
+            let mut count = 0;
+            for (y, x, w) in diamond().diamond_rows() {
+                for col in x..x + w {
+                    if y % scale != 0 || col % scale != 0 {
+                        continue;
+                    }
+                    let pos = ((col / scale) as i32, (y / scale) as i32);
+                    let (u, v) = boundary_mask_pixel(origin, scale, (12, 14), 3, pos);
+                    missed += usize::from(sheet.sample(0, u, v) != Some(55));
+                    count += 1;
+                }
+            }
+            assert_eq!(missed, 0, "scale {scale}, {count} terrain pixels");
+        }
+    }
+
+    #[test]
+    fn raised_extras_follow_the_first_and_last_pixel_in_each_diamond_column() {
+        let (cx, cy) = super::super::cell_screen(116, 154, 9);
+        let rows = diamond().diamond_rows();
+        for scale in [1, 2, 4] {
+            for x in (0..60u32).step_by(scale as usize) {
+                let mut column = rows
+                    .iter()
+                    .filter(|&&(_, left, w)| (left..left + w).contains(&x));
+                let first = column.next().unwrap().0 as i32 + 1;
+                let last = column.next_back().map_or(first, |r| r.0 as i32 + 1);
+                for (dy, expected) in [(-16, first), (32, last)] {
+                    let projected = boundary_mask_pixel(
+                        (cx - 30, cy + dy),
+                        scale,
+                        (116, 154),
+                        9,
+                        ((x / scale) as i32, 0),
+                    );
+                    assert_eq!(projected, (x as i32, expected));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn retail_eb2_slope_projects_opaque_extras_to_their_tmp_depth() {
+        let Some(dir) = crate::retail_support::install_dir() else {
+            return;
+        };
+        let mut fs = AssetFs::open(&dir).unwrap();
+        fs.set_theater(yr_assets::Theater::Temperate);
+        let slope = yr_formats::TmpFile::parse(fs.read("SLOPE12.TEM").unwrap()).unwrap();
+        let cell = slope.tiles[0].as_ref().unwrap();
+        let extra = cell.extra.as_ref().unwrap();
+        let depth = extra.depth.as_ref().unwrap();
+        let (cx, cy) = super::super::cell_screen(116, 154, 9);
+        let origin = (cx - 30 + extra.x - cell.x, cy + extra.y - cell.y);
+        let mut checked = 0;
+        for (off, &colour) in extra.pixels.iter().enumerate() {
+            if colour == 0 {
+                continue;
+            }
+            let xy = (
+                (off % extra.width as usize) as i32,
+                (off / extra.width as usize) as i32,
+            );
+            let (_, y) = boundary_mask_pixel(origin, 1, (116, 154), 9, xy);
+            assert_eq!(y, 30 - i32::from(depth[off]), "extra pixel {xy:?}");
+            checked += 1;
+        }
+        assert!(checked > 0);
+    }
+
+    #[test]
+    fn boundary_retail_edges_and_corners_agree_for_all_256_neighbourhoods() {
+        let Some(dir) = crate::retail_support::install_dir() else {
+            return;
+        };
+        let masks = load_boundary_masks(dir.to_str().unwrap()).unwrap();
+        // An edge midpoint belongs to that neighbour alone. A corner can
+        // be covered by the diagonal or by either edge that meets there.
+        let probes = [
+            (44, 8, 1),
+            (44, 21, 2),
+            (15, 21, 4),
+            (15, 8, 8),
+            (30, 1, 0x19),
+            (56, 14, 0x23),
+            (30, 27, 0x46),
+            (3, 14, 0x8c),
+        ];
+        let mut bad = 0;
+        let mut patterns = std::collections::BTreeSet::new();
+        for bits in 0..=255u8 {
+            let frame = usize::from(frame_for(bits & 15, bits >> 4));
+            patterns.insert(frame);
+            for (sheet, cut) in [(&masks.shroud, 35), (&masks.fog, 82)] {
+                for (x, y, mask) in probes {
+                    let value = sheet.sample(frame, x, y).unwrap();
+                    bad += usize::from((value < cut) != (bits & mask != 0));
+                }
+            }
+        }
+        println!(
+            "{} distinct frames, {bad} mismatches across 4096 probes.",
+            patterns.len()
+        );
+        assert_eq!(bad, 0);
+        assert_eq!(patterns.len(), 47);
     }
 }

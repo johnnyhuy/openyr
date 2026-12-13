@@ -70,6 +70,9 @@ pub struct Session {
     pub radar: crate::sidebar::radar::Radar,
     /// Whether remembered terrain is dimmed in the battlefield and radar.
     pub explored_terrain_fog: bool,
+    /// Blend the edges of unexplored and fogged cells when masks are present.
+    pub blended_fog: bool,
+    selection: Option<crate::selection::SelectionArt>,
     pub cursor_art: crate::cursor::Art,
     pub(crate) services: crate::service::Services,
     /// Rules ids by sim `kind` tag (units and buildings); the first
@@ -1403,7 +1406,7 @@ fn setup_profile(
         );
     }
     let fallback_rules;
-    let color_rules = match rules_ini {
+    let merged_rules = match rules_ini {
         Some(ini) => ini,
         None => {
             fallback_rules = fs
@@ -1415,8 +1418,9 @@ fn setup_profile(
         }
     };
     let color_palette =
-        std::array::from_fn(|i| yr_render::named_color(color_rules, COLOR_NAMES[i]));
+        std::array::from_fn(|i| yr_render::named_color(merged_rules, COLOR_NAMES[i]));
     let owner_colors = participant_colors(config, &color_palette);
+    let general = merged_rules.section("General");
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
     Ok(Session {
@@ -1431,6 +1435,10 @@ fn setup_profile(
             .section("SpecialFlags")
             .and_then(|section| section.get_bool("FogOfWar"))
             .or(rules.skirmish.fog_of_war)
+            .or_else(|| general.and_then(|section| section.get_bool("FogOfWar")))
+            .unwrap_or(true),
+        blended_fog: general
+            .and_then(|section| section.get_bool("BlendedFog"))
             .unwrap_or(true),
         services: crate::service::Services::load(rules),
         sim,
@@ -1439,6 +1447,7 @@ fn setup_profile(
         buildables,
         deployments,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
+        selection: crate::selection::SelectionArt::load(fs),
         cursor_art: crate::cursor::Art::load(fs),
         kind_classes: kinds
             .iter()
@@ -1966,6 +1975,15 @@ fn decode_cameo(
 }
 
 impl Session {
+    pub fn unit_indicator(&self, kind: u16) -> Option<&crate::selection::Indicator> {
+        let class = self
+            .kind_classes
+            .get(usize::from(kind))
+            .copied()
+            .flatten()?;
+        self.selection.as_ref()?.for_class(class)
+    }
+
     fn deployment_for_kind(&self, kind: u16) -> Option<&Deployment> {
         self.deployments
             .iter()
@@ -2539,6 +2557,8 @@ pub(crate) mod save_tests {
             sidebar_art: Default::default(),
             radar: Default::default(),
             explored_terrain_fog: true,
+            blended_fog: true,
+            selection: None,
             cursor_art: Default::default(),
             services: Default::default(),
             kind_classes: vec![None; kinds.len()],

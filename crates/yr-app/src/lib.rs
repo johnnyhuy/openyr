@@ -10,6 +10,7 @@ pub mod loading;
 mod localization;
 pub mod match_config;
 pub mod menu;
+pub mod selection;
 mod service;
 pub mod session;
 pub mod sidebar;

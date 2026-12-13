@@ -135,6 +135,7 @@ impl App {
                     (u.x, u.y),
                     (14.0 * self.view.zoom).max(5.0),
                     hp_frac(u.hp, u.max_hp),
+                    session.unit_indicator(u.kind),
                 )
             })
             .or_else(|| {
@@ -155,10 +156,11 @@ impl App {
                                 * self.view.zoom)
                                 .max(8.0),
                             hp_frac(b.hp, b.max_hp),
+                            None,
                         )
                     })
             });
-        let Some(((x, y), half, health)) = object else {
+        let Some(((x, y), half, health, indicator)) = object else {
             return;
         };
         let (x, y) = yr_app::interaction::ground_point(
@@ -172,7 +174,11 @@ impl App {
         );
         draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);
         if show_health {
-            // Hover uses the existing status geometry without changing selection.
+            if let Some(indicator) = indicator {
+                let scale = self.view.zoom / map.scale.max(1) as f32;
+                indicator.draw(frame, size, center, scale, health, false);
+                return;
+            }
             unit_status::draw_health(
                 frame,
                 size,
