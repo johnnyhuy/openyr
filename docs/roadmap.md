@@ -1403,6 +1403,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the opening tracks before playback, and keep optional audio failures
       silent. Authored checks cover cancellation, map removal, exact PCM and
       identical save bytes (`docs/formats/loading-screen.md`).
+- [x] Cancel AUD music decoding during match loading (#917, #96).
+      The worker stops between AUD chunks. Authored tracks verify
+      exact retry PCM and theme order (`docs/formats/audio.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.
