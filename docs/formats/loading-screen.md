@@ -141,6 +141,10 @@ Map overrides and add-on patches check Cancel while merging their INIs
 the same merged INI for participant and radar colors.
 Terrain setup and map rendering also check Cancel while expanding the
 theater tile index (#787). Partially generated filenames are discarded.
+Radar setup checks the same signal during its tileset INI parse, filename
+expansion and terrain painting (#898). Cancel discards the partial minimap
+and stops session setup. Optional radar data errors still allow the match
+to start with an empty minimap.
 The current compressed chunk or 64-line INI block can finish before the
 next check.
 Missing art uses the ordinary marker fallback. Mapped assets, individual

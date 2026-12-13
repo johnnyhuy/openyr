@@ -1398,7 +1398,7 @@ fn setup_profile(
     let color_palette =
         std::array::from_fn(|i| yr_render::named_color(color_rules, COLOR_NAMES[i]));
     let owner_colors = participant_colors(config, &color_palette);
-    let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors);
+    let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
     Ok(Session {
         map_unit_houses,

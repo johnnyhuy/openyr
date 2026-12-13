@@ -1496,6 +1496,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored high-count archives preserve lookups, duplicate precedence
       and mount order. The same input exercises the loader before and after
       the optimization (`docs/formats/vfs.md`).
+- [x] Cancel radar terrain preparation during match setup (#898, #96, #86).
+      Authored checks interrupt INI parsing, tile index expansion and terrain
+      painting. Retries produce identical radar cells and colors. Missing
+      optional art still uses an empty minimap (`docs/formats/loading-screen.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

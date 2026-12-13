@@ -316,7 +316,7 @@ fn retail_radar_frames_rules_power_live_map_and_save_roundtrip() {
     let raw_map = MapFile::parse(&String::from_utf8_lossy(fs.read("EB1.MMX").unwrap())).unwrap();
     let mut bad_map = raw_map.clone();
     bad_map.local_size.2 = i32::MAX;
-    assert!(Terrain::load(&fs, &bad_map).is_err());
+    assert!(Terrain::load(&fs, &bad_map, &|| false).is_err());
     assert_eq!(
         (session.radar.terrain.width, session.radar.terrain.height),
         (112, 52)
@@ -603,17 +603,77 @@ fn retail_radar_frames_rules_power_live_map_and_save_roundtrip() {
 }
 
 #[test]
+fn radar_load_cancels_during_ini_index_and_painting_and_retries_cleanly() {
+    use std::cell::Cell;
+
+    let mut tmp = Vec::new();
+    for value in [1u32, 1, 8, 4, 20] {
+        tmp.extend(value.to_le_bytes());
+    }
+    tmp.extend([0; 52]);
+    tmp[63..69].copy_from_slice(&[60, 100, 140, 100, 140, 180]);
+    tmp.extend([1; 16]);
+    let ini = format!(
+        "[TileSet0000]\nFileName=Clear\nTilesInSet=512\n{}",
+        "; padding\n".repeat(61)
+    );
+    let fs = AssetFs::from_files(vec![
+        ("TEMPERATMD.INI".into(), ini.into_bytes()),
+        ("CLEAR01.TEM".into(), tmp),
+    ]);
+    let mut map = MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,16,16\nLocalSize=0,0,16,16\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
+    map.tiles = (0..32)
+        .flat_map(|y| {
+            (0..32).map(move |x| yr_formats::map::IsoTile {
+                x,
+                y,
+                tile: Some(0),
+                subtile: 0,
+                level: 0,
+            })
+        })
+        .collect();
+    let rules = Rules::default();
+    let colors = [[127; 3]; 4];
+    let open = |cancelled: &dyn Fn() -> bool| Radar::load(&fs, &map, &rules, colors, cancelled);
+    let expected = open(&|| false).unwrap();
+    assert!(expected.terrain.colors.contains(&[80, 120, 160]));
+    assert!(expected.terrain.cells.iter().any(Option::is_some));
+
+    // Entry check, one INI block, two filename batches, then tile batches.
+    for (stage, abort_at) in [("INI", 2), ("index", 3), ("tile painting", 6)] {
+        let checks = Cell::new(0);
+        let cancelled = open(&|| {
+            checks.set(checks.get() + 1);
+            checks.get() == abort_at
+        });
+        assert_eq!(cancelled.err().as_deref(), Some("Loading cancelled"));
+        assert_eq!(checks.get(), abort_at);
+        let retry = open(&|| false).unwrap();
+        assert_eq!(retry.terrain.colors, expected.terrain.colors);
+        assert_eq!(retry.terrain.cells, expected.terrain.cells);
+        println!("Cancelled radar {stage} at check {abort_at}. Retry reproduced identical terrain colours and cells.");
+    }
+
+    let absent = AssetFs::from_files(Vec::new());
+    let fallback = Radar::load(&absent, &map, &rules, colors, &|| false).unwrap();
+    assert!(fallback.terrain.cells.is_empty());
+}
+
+#[test]
 fn tileset_budget_error_reaches_radar_terrain_loading() {
     let fs = AssetFs::from_files(vec![(
         "TEMPERATMD.INI".into(),
         b"[TileSet0000]\nFileName=Clear\nTilesInSet=4294967295\n".to_vec(),
     )]);
     let map = MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
-    let error = Terrain::load(&fs, &map).err().unwrap();
+    let error = Terrain::load(&fs, &map, &|| false).err().unwrap();
     assert_eq!(
         error,
         "radar tileset: theater tile index exceeds 65536 filenames"
     );
+    let radar = Radar::load(&fs, &map, &Rules::default(), [[127; 3]; 4], &|| false).unwrap();
+    assert!(radar.terrain.cells.is_empty());
     println!("Radar terrain loader returned: {error}");
 }
 
@@ -629,7 +689,7 @@ fn map_extent_budget_revalidates_programmatic_radar_maps_before_loading() {
     });
     let fs = AssetFs::from_files(Vec::new());
     assert_eq!(
-        Terrain::load(&fs, &map).err().unwrap(),
+        Terrain::load(&fs, &map, &|| false).err().unwrap(),
         "map terrain coordinate extent exceeds 262144 cells"
     );
     println!("Programmatic radar input rejects excessive declared terrain extents before loading assets or coordinate-sized buffers.");
