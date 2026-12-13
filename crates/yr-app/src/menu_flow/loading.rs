@@ -298,7 +298,11 @@ impl LoadRequest {
                         session.match_config.players[0].country.side(),
                         cancelled,
                     ) {
-                        Err(error) if error == "Loading cancelled" => return Err(error),
+                        Err(error)
+                            if error == "Loading cancelled" || error_is_cancelled(&error) =>
+                        {
+                            return Err(error);
+                        }
                         result => result.map(|audio| Some(Box::new(audio))),
                     }
                 } else {

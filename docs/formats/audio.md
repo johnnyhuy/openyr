@@ -152,6 +152,11 @@ Observed in the retail INIs and archives:
   install for the map name first, then read the supplied file path (#508).
   Menu loading prepares the bank and opening tracks on its worker using the
   map INI already parsed for the match (#849).
+  Audio preparation checks Cancel between INI line batches in
+  `SOUNDMD.INI`, `EVAMD.INI` and `THEMEMD.INI`, and while building the
+  typed sound registry (#921). Unlisted sections use the registry's
+  case-insensitive index. Retries preserve registration order, duplicate
+  diagnostics and cue defaults.
 - For harvest orders, `CMIN` sets `VoiceHarvest=ChronoMinerHarvest` and
   `HARV` sets `VoiceHarvest=WarMinerHarvest`. OpenYR uses `VoiceMove`
   for ordinary movement and as a fallback when a miner omits `VoiceHarvest`.
