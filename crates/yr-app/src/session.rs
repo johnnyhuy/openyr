@@ -1448,7 +1448,7 @@ fn setup_profile(
         deployments,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
         selection: crate::selection::SelectionArt::load(fs),
-        cursor_art: crate::cursor::Art::load(fs),
+        cursor_art: crate::cursor::Art::load_with_cancel(fs, cancelled)?,
         kind_classes: kinds
             .iter()
             .map(|id| rules.techno(id).map(|t| t.kind))

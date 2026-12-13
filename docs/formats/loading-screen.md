@@ -148,6 +148,9 @@ Radar setup checks the same signal during its tileset INI parse, filename
 expansion and terrain painting (#898). Cancel discards the partial minimap
 and stops session setup. Optional radar data errors still allow the match
 to start with an empty minimap.
+Match setup checks Cancel before and after decoding cursor art and between
+batches of 16 frames (#913). Cancelling drops the partial cursor cache and
+stops session setup.
 The current compressed chunk or 64-line INI block can finish before the
 next check.
 Missing art uses the ordinary marker fallback. Mapped assets, individual

@@ -1512,6 +1512,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored battle loads stop during map-object and starting-force
       planning before Terrain progress. A retry produces identical save
       bytes (`docs/formats/loading-screen.md`).
+- [x] Cancel cursor art decoding during match setup (#913, #96, #98).
+      An authored sheet verifies cancellation between frame batches and
+      identical RGBA canvases on retry (`docs/formats/cursors.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery

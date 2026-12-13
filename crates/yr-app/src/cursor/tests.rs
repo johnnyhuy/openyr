@@ -8,10 +8,55 @@ fn bounded_cursor_decode_rejects_hostile_sheets() {
         bytes[2..4].copy_from_slice(&w.to_le_bytes());
         bytes[4..6].copy_from_slice(&h.to_le_bytes());
         bytes[6..8].copy_from_slice(&count.to_le_bytes());
-        assert!(Art::decode(&bytes, &palette).is_none());
+        assert!(Art::decode(&bytes, &palette, &|| false).is_err());
     }
-    assert!(Art::decode(&[0; 7], &palette).is_none());
-    assert!(Art::decode(&[], &palette[..767]).is_none());
+    assert!(Art::decode(&[0; 7], &palette, &|| false).is_err());
+    assert!(Art::decode(&[], &palette[..767], &|| false).is_err());
+}
+
+#[test]
+fn cursor_load_cancels_during_frame_decode_and_retry_preserves_pixels() {
+    use std::cell::Cell;
+
+    for (filename, frame_count) in [("MOUSE.SHA", 517u16), ("MOUSE.SHP", 450)] {
+        let pixel_start = 8 + 24 * u32::from(frame_count);
+        let mut sheet = Vec::new();
+        for value in [0, WIDTH as u16, HEIGHT as u16, frame_count] {
+            sheet.extend_from_slice(&value.to_le_bytes());
+        }
+        for i in 0..u32::from(frame_count) {
+            // Each frame has a raw 1x1 rectangle at the canvas origin.
+            for value in [0u16, 0, 1, 1] {
+                sheet.extend_from_slice(&value.to_le_bytes());
+            }
+            sheet.extend_from_slice(&1u32.to_le_bytes());
+            sheet.extend_from_slice(&[0; 8]);
+            sheet.extend_from_slice(&(pixel_start + i).to_le_bytes());
+        }
+        sheet.resize(pixel_start as usize + usize::from(frame_count), 1);
+        *sheet.last_mut().unwrap() = 2;
+
+        let mut palette = vec![0; 768];
+        palette[3..9].copy_from_slice(&[63, 0, 0, 0, 63, 0]);
+        let fs = AssetFs::from_files(vec![
+            (filename.into(), sheet),
+            ("MOUSEPAL.PAL".into(), palette),
+        ]);
+        let checks = Cell::new(0);
+        let stopped = Art::load_with_cancel(&fs, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() == 19
+        });
+        assert_eq!(stopped.err(), Some("Loading cancelled"));
+        assert_eq!(checks.get(), 19);
+
+        let retry = Art::load_with_cancel(&fs, &|| false).unwrap();
+        assert_eq!(retry.frames.len(), usize::from(frame_count));
+        assert_eq!(&retry.frames[0][..8], &[255, 0, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(&retry.frames.last().unwrap()[..4], &[0, 255, 0, 255]);
+        assert_eq!(retry.frames, Art::load(&fs).frames);
+        println!("{filename}: cancelled during frame decoding and verified all {frame_count} canvases on retry.");
+    }
 }
 
 #[test]
@@ -131,10 +176,11 @@ fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
     }
     assert!(Art::decode(
         &yr[..source.frames.last().unwrap().offset as usize],
-        fs.read("MOUSEPAL.PAL").unwrap()
+        fs.read("MOUSEPAL.PAL").unwrap(),
+        &|| false,
     )
-    .is_none());
-    assert!(Art::decode(yr, &[0; 767]).is_none());
+    .is_err());
+    assert!(Art::decode(yr, &[0; 767], &|| false).is_err());
     println!(
         "Checked {} cursor frames, {} RA2 prefix frames and all supported hotspot-relative phases.",
         source.frames.len(),
