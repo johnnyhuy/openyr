@@ -32,7 +32,25 @@ impl SidebarArt {
     pub fn load(fs: &AssetFs) -> Self {
         Self::load_for_side(fs, Side::Allied)
     }
+
     pub fn load_for_side(fs: &AssetFs, side: Side) -> Self {
+        Self::load_for_side_with_cancel(fs, side, &|| false)
+            .expect("sidebar loading without cancellation")
+    }
+
+    pub(crate) fn load_for_side_with_cancel(
+        fs: &AssetFs,
+        side: Side,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, &'static str> {
+        let check_cancel = || -> Result<(), &'static str> {
+            if cancelled() {
+                Err("Loading cancelled")
+            } else {
+                Ok(())
+            }
+        };
+        check_cancel()?;
         let (control_w, control_h, pip_w, tab_w, tab_h) = match side {
             Side::Allied => (64, 31, 12, 28, 27),
             Side::Soviet => (52, 32, 16, 32, 28),
@@ -66,69 +84,84 @@ impl SidebarArt {
             fs.read_loose(name)
                 .or_else(|| archive.as_ref()?.get_by_id(mix_id(name)))
         };
-        let decode_frames =
-            |name: &str, w: u16, h: u16, count: usize, palette: &Palette| -> Vec<Image> {
-                let Some(shp) = read(name).and_then(|data| ShpFile::parse(data).ok()) else {
-                    return Vec::new();
-                };
-                // Bound decoded UI memory by the observed retail canvas/count.
-                // A malformed optional sheet must not hide the remaining panel.
-                if (shp.width, shp.height, shp.frames.len()) != (w, h, count) {
-                    eprintln!("OpenYR: unexpected sidebar sheet {name}");
-                    return Vec::new();
-                }
-                (0..count)
-                    .map(|frame| {
-                        let indices = shp.decode_frame_canvas(frame).ok()?;
-                        let pixels = indices
-                            .into_iter()
-                            .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
-                            .collect();
-                        Some(Image {
-                            width: u32::from(w),
-                            height: u32::from(h),
-                            pixels,
-                        })
-                    })
-                    .collect::<Option<Vec<_>>>()
-                    .unwrap_or_default()
+        let decode_frames = |name: &str,
+                             w: u16,
+                             h: u16,
+                             count: usize,
+                             palette: &Palette|
+         -> Result<Vec<Image>, &'static str> {
+            check_cancel()?;
+            let Some(shp) = read(name).and_then(|data| ShpFile::parse(data).ok()) else {
+                return Ok(Vec::new());
             };
+            // Bound decoded UI memory by the observed retail canvas/count.
+            // A malformed optional sheet must not hide the remaining panel.
+            if (shp.width, shp.height, shp.frames.len()) != (w, h, count) {
+                eprintln!("OpenYR: unexpected sidebar sheet {name}");
+                return Ok(Vec::new());
+            }
+            let mut images = Vec::with_capacity(count);
+            for frame in 0..count {
+                if frame != 0 && frame.is_multiple_of(4) {
+                    check_cancel()?;
+                }
+                let Ok(indices) = shp.decode_frame_canvas(frame) else {
+                    return Ok(Vec::new());
+                };
+                let pixels = indices
+                    .into_iter()
+                    .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
+                    .collect();
+                images.push(Image {
+                    width: u32::from(w),
+                    height: u32::from(h),
+                    pixels,
+                });
+            }
+            Ok(images)
+        };
         let palette = read("SIDEBAR.PAL").and_then(Palette::parse);
         let radar = if side == Side::Yuri {
-            read("RADARYURI.PAL")
-                .and_then(Palette::parse)
-                .map_or_else(Vec::new, |pal| {
-                    decode_frames("RADARY.SHP", 168, 110, 33, &pal)
-                })
+            if let Some(pal) = read("RADARYURI.PAL").and_then(Palette::parse) {
+                decode_frames("RADARY.SHP", 168, 110, 33, &pal)?
+            } else {
+                Vec::new()
+            }
+        } else if let Some(pal) = &palette {
+            decode_frames("RADAR.SHP", 168, 110, 33, pal)?
         } else {
-            palette.as_ref().map_or_else(Vec::new, |pal| {
-                decode_frames("RADAR.SHP", 168, 110, 33, pal)
-            })
+            Vec::new()
         };
         let Some(palette) = palette else {
-            return Self {
+            check_cancel()?;
+            return Ok(Self {
                 font,
                 radar,
                 tab_size: Some((tab_w, tab_h)),
                 ..Self::default()
-            };
+            });
         };
         let frames = |name: &str, w, h, count| decode_frames(name, w, h, count, &palette);
-        let one = |name, w, h| frames(name, w, h, 1).pop();
-        Self {
+        let one = |name, w, h| frames(name, w, h, 1).map(|mut images| images.pop());
+        let art = Self {
             font,
             tab_size: Some((tab_w, tab_h)),
-            credits: one("CREDITS.SHP", 168, 16),
-            top: one("TOP.SHP", 168, 32),
+            credits: one("CREDITS.SHP", 168, 16)?,
+            top: one("TOP.SHP", 168, 32)?,
             radar,
-            header: one("SIDE1.SHP", 168, 69),
-            row: one("SIDE2.SHP", 168, 50),
-            bottom: one("SIDE3.SHP", 168, 26),
-            repair: frames("REPAIR.SHP", control_w, control_h, 2),
-            sell: frames("SELL.SHP", control_w, control_h, 2),
-            power: frames("POWERP.SHP", pip_w, 2, 5),
-            tabs: std::array::from_fn(|i| frames(&format!("TAB{i:02}.SHP"), tab_w, tab_h, 5)),
-            clock: frames("GCLOCK2.SHP", 60, 48, 55)
+            header: one("SIDE1.SHP", 168, 69)?,
+            row: one("SIDE2.SHP", 168, 50)?,
+            bottom: one("SIDE3.SHP", 168, 26)?,
+            repair: frames("REPAIR.SHP", control_w, control_h, 2)?,
+            sell: frames("SELL.SHP", control_w, control_h, 2)?,
+            power: frames("POWERP.SHP", pip_w, 2, 5)?,
+            tabs: [
+                frames("TAB00.SHP", tab_w, tab_h, 5)?,
+                frames("TAB01.SHP", tab_w, tab_h, 5)?,
+                frames("TAB02.SHP", tab_w, tab_h, 5)?,
+                frames("TAB03.SHP", tab_w, tab_h, 5)?,
+            ],
+            clock: frames("GCLOCK2.SHP", 60, 48, 55)?
                 .into_iter()
                 .map(|image| {
                     image
@@ -140,7 +173,9 @@ impl SidebarArt {
                         .collect()
                 })
                 .collect(),
-        }
+        };
+        check_cancel()?;
+        Ok(art)
     }
     pub(crate) fn radar_frame(&self, index: usize) -> Option<&Image> {
         self.radar.get(index)
@@ -154,7 +189,9 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn yuri_radar_uses_its_side_archive_and_own_palette() {
+    fn sidebar_art_cancels_mid_sheet_and_retries_with_yuri_palette() {
+        use std::cell::Cell;
+
         let mut sheet: Vec<u8> = [0u16, 168, 110, 33]
             .into_iter()
             .flat_map(u16::to_le_bytes)
@@ -184,14 +221,30 @@ mod tests {
             archive.extend(bytes);
         }
         let fs = AssetFs::from_files(vec![("SIDEC02MD.MIX".into(), archive)]);
-        let yuri = SidebarArt::load_for_side(&fs, Side::Yuri);
+        let checks = Cell::new(0);
+        let cancelled = SidebarArt::load_for_side_with_cancel(&fs, Side::Yuri, &|| {
+            checks.set(checks.get() + 1);
+            // Entry, sheet lookup and three frame-batch checkpoints.
+            checks.get() == 5
+        });
+        assert!(matches!(cancelled, Err("Loading cancelled")));
+        assert_eq!(checks.get(), 5);
+
+        let yuri = SidebarArt::load_for_side_with_cancel(&fs, Side::Yuri, &|| false).unwrap();
         assert_eq!(yuri.radar.len(), 33);
         for frame in &yuri.radar {
-            assert_eq!(&frame.pixels[..4], &[85, 125, 166, 255]);
+            assert_eq!((frame.width, frame.height), (168, 110));
+            assert_eq!(frame.pixels.len(), 168 * 110 * 4);
+            assert!(frame
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| *pixel == [85, 125, 166, 255]));
         }
         assert!(yuri.tabs.iter().all(Vec::is_empty));
         assert!(SidebarArt::load(&fs).radar.is_empty());
-        println!("All 33 Yuri radar frames use RADARYURI.PAL with no SIDEBAR.PAL. Allied stays independent.");
+        println!("Cancelled during Yuri radar decoding. The retry verified every pixel in all 33 frames against RADARYURI.PAL.");
     }
 
     #[test]

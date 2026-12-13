@@ -21,6 +21,11 @@ or the entire palette is unavailable (#358). Valid neighboring sheets cannot
 move because a different optional sheet failed. As before, physical empty files are ignored
 when the VFS opens the install; overrides are read at load, not hot reloaded.
 
+Match setup checks Cancel before sidebar loading, between sheets, after
+each batch of four SHP frames and before returning the finished sidebar
+(#915). A cancelled load discards partial art. The Yuri radar keeps its
+independent palette and archive lookup on retry.
+
 Authored MIX/SHP/PAL fixtures check Allied and Soviet source-color crops at
 two layouts, misleading shared-archive names, independent overrides, absent/
 malformed side archives, and invalid/oversized optional sheets. Replacing

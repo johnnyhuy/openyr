@@ -1446,7 +1446,11 @@ fn setup_profile(
         had_enemy,
         buildables,
         deployments,
-        sidebar_art: crate::sidebar::SidebarArt::load_for_side(fs, player_side),
+        sidebar_art: crate::sidebar::SidebarArt::load_for_side_with_cancel(
+            fs,
+            player_side,
+            cancelled,
+        )?,
         selection: crate::selection::SelectionArt::load(fs),
         cursor_art: crate::cursor::Art::load_with_cancel(fs, cancelled)?,
         kind_classes: kinds
