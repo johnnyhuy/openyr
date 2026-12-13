@@ -71,6 +71,11 @@ IMA entries are Microsoft IMA blocks with `chunk_size` as the block size
 (below). Entries tile the bag exactly (`language.mix` bank: 1,153 entries,
 17,643,176 bytes).
 
+Match setup checks Cancel between batches of 64 index entries (#925).
+The decoder checks the declared table length against its input before
+allocating. Cancel discards the unfinished bank. Retries preserve source
+precedence, the first duplicate sample and exact PCM.
+
 ### Microsoft IMA (WAV `0x11`, bag IMA entries)
 
 Each block restarts the decoder from a per-channel header

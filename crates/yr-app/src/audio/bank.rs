@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use yr_assets::AssetFs;
 use yr_formats::audio::{
-    decode_wav_with_cancel, parse_bag_index, AudFile, AudioError, BagEntry, Pcm,
+    decode_wav_with_cancel, parse_bag_index_with_cancel, AudFile, AudioError, BagEntry, Pcm,
 };
 use yr_formats::{CsfFile, IniFile, MixArchive};
 
@@ -81,6 +81,11 @@ impl SoundBank {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, String> {
         let mut banks = Vec::new();
+        let read_index = |idx| match parse_bag_index_with_cancel(idx, cancelled) {
+            Ok(entries) => Ok(Some(entries)),
+            Err(AudioError::Cancelled) => Err("Loading cancelled"),
+            Err(_) => Ok(None),
+        };
         // The VFS winner covers loose overrides and expansion archives.
         // Only pair files from the same source, never an IDX with another BAG.
         if fs
@@ -89,7 +94,7 @@ impl SoundBank {
             .is_some_and(|(a, b)| a.source == b.source)
         {
             if let (Some(idx), Some(bag)) = (fs.read("AUDIO.IDX"), fs.read("AUDIO.BAG")) {
-                if let Ok(entries) = parse_bag_index(idx) {
+                if let Some(entries) = read_index(idx)? {
                     banks.push(Bank {
                         container: None,
                         bag_range: 0..bag.len(),
@@ -109,7 +114,7 @@ impl SoundBank {
             let (Some(idx), Some(bag)) = (mix.get("AUDIO.IDX"), mix.get("AUDIO.BAG")) else {
                 continue;
             };
-            let Ok(entries) = parse_bag_index(idx) else {
+            let Some(entries) = read_index(idx)? else {
                 continue;
             };
             let start = bag.as_ptr() as usize - bytes.as_ptr() as usize;
@@ -1011,6 +1016,71 @@ mod tests {
             ("AUDIO.IDX", idx),
             ("AUDIO.BAG", sample.to_le_bytes().to_vec()),
         ])
+    }
+
+    #[test]
+    fn sound_bank_index_cancels_between_batches_and_preserves_retry_pcm() {
+        use std::cell::Cell;
+
+        let mut index = b"GABA".to_vec();
+        index.extend(2u32.to_le_bytes());
+        index.extend(130u32.to_le_bytes());
+        let mut bag = Vec::new();
+        for i in 0..130u32 {
+            let sample_name = format!("effect{}", if i == 129 { 0 } else { i });
+            let mut name = [0; 16];
+            name[..sample_name.len()].copy_from_slice(sample_name.as_bytes());
+            index.extend(name);
+            for field in [i * 2, 2, 22_050, 6, 0] {
+                index.extend(field.to_le_bytes());
+            }
+            bag.extend((i as i16 + 1).to_le_bytes());
+        }
+        for loose in [true, false] {
+            let assets = || {
+                let mut files = vec![(
+                    "LANGUAGE.MIX".into(),
+                    mix(&[("AUDIO.MIX", bank_archive("legacy", -1, 22_050))]),
+                )];
+                if loose {
+                    files.push(("AUDIO.IDX".into(), index.clone()));
+                    files.push(("AUDIO.BAG".into(), bag.clone()));
+                } else {
+                    let archive = mix(&[("AUDIO.IDX", index.clone()), ("AUDIO.BAG", bag.clone())]);
+                    files.push(("LANGMD.MIX".into(), mix(&[("AUDIOMD.MIX", archive)])));
+                    files.push(("AUDIO.IDX".into(), b"GABA".to_vec()));
+                    files.push(("AUDIO.BAG".into(), vec![0, 0]));
+                }
+                AssetFs::from_files(files)
+            };
+            let checks = Cell::new(0);
+            let stop = if loose { 2 } else { 3 };
+            let result = SoundBank::with_rules_and_cancel(
+                assets(),
+                IniFile::default(),
+                Side::Allied,
+                &|| {
+                    checks.set(checks.get() + 1);
+                    // The archived route first rejects the malformed loose index.
+                    checks.get() == stop
+                },
+            );
+            assert_eq!(result.err().as_deref(), Some("Loading cancelled"));
+            assert_eq!(checks.get(), stop);
+
+            let mut retry = SoundBank::with_rules_and_cancel(
+                assets(),
+                IniFile::default(),
+                Side::Allied,
+                &|| false,
+            )
+            .unwrap();
+            assert_eq!(retry.banks[0].entries.len(), 130);
+            assert_eq!(retry.sample("EFFECT0").unwrap().samples, [1]);
+            assert_eq!(retry.sample("effect128").unwrap().samples, [129]);
+            assert_eq!(retry.sample("legacy").unwrap().samples, [-1]);
+        }
+        println!("Cancelled loose and archived sound indexes after 64 entries. Retries preserved 130 entries, first duplicate lookup and exact PCM.");
     }
 
     #[test]
