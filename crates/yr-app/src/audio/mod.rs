@@ -12,7 +12,6 @@ pub use output::LiveOutput;
 
 use crate::match_config::{GameSpeed, Side};
 use crate::session::{Outcome, Session};
-use crate::visibility;
 use bank::{Cue, MatchTheme};
 use mixer::{Bus, Mixer};
 use std::collections::BTreeMap;
@@ -373,7 +372,7 @@ impl AudioScene {
             let Some(kind) = session.kinds.get(usize::from(u.kind)) else {
                 continue;
             };
-            let visible = visibility::unit_visible(sim, u);
+            let visible = session.sight().unit(u);
             let entry = self.entities.entry(u.id);
             let entity = match entry {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
@@ -414,7 +413,7 @@ impl AudioScene {
                         kind: kind.clone(),
                         owner: b.owner,
                         is_building: true,
-                        in_sight: visibility::building_visible(sim, b),
+                        in_sight: session.sight().building(b),
                         motion: None,
                     },
                 );
@@ -612,6 +611,7 @@ impl AudioScene {
                     let sound = self
                         .entities
                         .get(&id)
+                        .filter(|e| e.in_sight)
                         .and_then(|e| e.death_sound(&self.bank.rules))
                         .map(str::to_string);
                     if let Some(name) = sound {

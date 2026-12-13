@@ -134,16 +134,19 @@ fn retail_building_impacts_and_destruction_retain_their_foundation() {
     let events = session.sim.drain_events();
     scene.update(&session, &events, &mut bank);
     assert!(session.sim.buildings().is_empty());
-    let destruction = scene
+    let blasts: Vec<_> = scene
         .active
         .iter()
-        .find(|e| e.born == session.sim.tick())
-        .unwrap();
-    assert_eq!(destruction.foundation, foundation);
-    assert_eq!(
-        (destruction.x, destruction.y),
-        (Fix::from_int(4), Fix::from_int(4))
-    );
+        .filter(|e| e.born >= session.sim.tick())
+        .collect();
+    assert_eq!(blasts.len(), 16);
+    let mut cells = std::collections::BTreeSet::new();
+    for effect in &blasts {
+        assert_eq!(effect.foundation, foundation);
+        let cell = (effect.x.to_int_floor(), effect.y.to_int_floor());
+        assert!((2..6).contains(&cell.0) && (2..6).contains(&cell.1));
+        assert!(cells.insert(cell));
+    }
     // Unknown targets keep the authoritative impact point without inventing
     // the foundation of another building at the same coordinates.
     scene.update(
@@ -682,4 +685,78 @@ fn retail_projectile_trailer_history_is_bounded_and_ignores_missing_provenance()
     }
     scene.update(&session, &[], &mut bank);
     assert!(scene.active.is_empty(), "clips expire without redraws");
+}
+
+#[test]
+fn retail_power_plant_blasts_are_staggered_and_follow_the_foundation() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let dir = dir.to_str().unwrap();
+    let mut session = crate::session::load(dir, "XMP29U2.MAP", 42).unwrap();
+    let kind = session.kinds.iter().position(|id| id == "GAPOWR").unwrap() as u16;
+    session.sim = yr_sim::Sim::new(42);
+    session
+        .sim
+        .set_terrain(yr_sim::TerrainGrid::new(0, 0, 12, 12));
+    session.sim.step(&[Command::PlaceBuilding {
+        kind,
+        x: 4,
+        y: 5,
+        w: 2,
+        h: 2,
+        hp: 100,
+        armor: 0,
+        power: 100,
+        owner: OWNER_PLAYER,
+        role: yr_sim::Role::Combat,
+    }]);
+    session.sim.drain_events();
+    let mut scene = EffectScene::default();
+    let mut bank = SpriteBank::open(dir, "XMP29U2.MAP").unwrap();
+    scene.remember(&session);
+    session.sim.step(&[Command::Destroy { id: 1 }]);
+    let events = session.sim.drain_events();
+    let saved = session.sim.save_bytes().unwrap();
+    let tick = session.sim.tick();
+    scene.update(&session, &events, &mut bank);
+    assert_eq!(scene.active.len(), 4);
+    let mut cells = std::collections::BTreeSet::new();
+    let mut delays = std::collections::BTreeSet::new();
+    let mut names = std::collections::BTreeSet::new();
+    for e in &scene.active {
+        assert_eq!(
+            e.foundation,
+            Some(Foundation {
+                cell: (4, 5),
+                size: (2, 2)
+            })
+        );
+        assert!(e.born >= tick && e.born - tick <= 3);
+        delays.insert(e.born - tick);
+        cells.insert((e.x.to_int_floor(), e.y.to_int_floor()));
+        names.insert(e.name.to_ascii_uppercase());
+    }
+    assert_eq!(cells, [(4, 5), (5, 5), (4, 6), (5, 6)].into());
+    assert!(delays.len() > 1 && names.len() > 1);
+    assert!(names.iter().all(|name| [
+        "TWLT070", "S_BANG48", "S_BRNL58", "S_CLSN58", "S_TUMU60", "GTPOWEXP"
+    ]
+    .contains(&name.as_str())));
+    println!(
+        "Power plant at tick {tick}: {} cells, delays {delays:?}, {} distinct clips",
+        cells.len(),
+        names.len()
+    );
+    assert_eq!(session.sim.save_bytes().unwrap(), saved);
+    for i in 1..=180 {
+        session.sim.step(&[]);
+        scene.update(&session, &[], &mut bank);
+        if i <= 3 {
+            assert_eq!(scene.active.len(), 4);
+        }
+    }
+    assert!(scene.active.is_empty());
 }

@@ -803,12 +803,12 @@ impl App {
         };
         let cmds = std::mem::take(&mut self.pending);
         self.effects.remember(session);
-        self.animations.update(&session.sim);
+        self.animations.update_with_sight(session.sight());
         if let Some(audio) = &mut self.audio {
             audio.commands(session, &cmds);
         }
         session.step(&cmds);
-        self.animations.update(&session.sim);
+        self.animations.update_with_sight(session.sight());
         let events = session.sim.drain_events();
         if let Some(bank) = &self.sprites {
             self.effects
@@ -1039,7 +1039,7 @@ impl App {
             }
             let building_animations = yr_app::animation::BuildingAnimations::new(sim);
             for b in sim.buildings() {
-                if !yr_app::visibility::building_visible(sim, b) {
+                if !session.sight().building(b) {
                     continue;
                 }
                 // Only reconstructable neutral buildings were omitted from
@@ -1083,7 +1083,7 @@ impl App {
                 });
             }
             for u in sim.units() {
-                if !yr_app::visibility::unit_visible(sim, u) {
+                if !session.sight().unit(u) {
                     continue;
                 }
                 let map_house = session.map_unit_house(u);
@@ -1136,9 +1136,7 @@ impl App {
                 });
             }
             for death in &self.effects.deaths {
-                if death.owner != yr_sim::OWNER_PLAYER
-                    && !yr_app::visibility::point_in_sight(sim, death.x, death.y)
-                {
+                if death.owner != yr_sim::OWNER_PLAYER && !session.sight().point(death.x, death.y) {
                     continue;
                 }
                 let (fx, fy) = (death.x.raw() as f32 / 256.0, death.y.raw() as f32 / 256.0);
@@ -1192,7 +1190,7 @@ impl App {
         let in_sight = |x, y| {
             self.session
                 .as_ref()
-                .is_none_or(|session| yr_app::visibility::point_in_sight(&session.sim, x, y))
+                .is_none_or(|session| session.sight().point(x, y))
         };
         world.extend(
             self.effects
@@ -1238,7 +1236,7 @@ impl App {
             self.effects
                 .active
                 .iter()
-                .filter(|effect| in_sight(effect.x, effect.y))
+                .filter(|effect| tick >= effect.born && in_sight(effect.x, effect.y))
                 .map(|effect| {
                     (
                         effect.foundation.map_or_else(
@@ -1293,6 +1291,11 @@ impl App {
             .as_ref()
             .is_some_and(|session| session.explored_terrain_fog);
         let boundary_edges = self.prepared_boundaries(map, explored_terrain_fog);
+        // Apply the same screen-space edge to terrain, overhanging buildings
+        // and transient art. UI and selection feedback stay above this pass.
+        let mut shroud = terrain_shading
+            .as_ref()
+            .map(|_| vec![127u8; frame.len() / 4]);
         for sy in 0..fh as i32 {
             let my = self.view.cam_y + sy as f32 / self.view.zoom;
             for sx in 0..fw as i32 {
@@ -1327,30 +1330,34 @@ impl App {
                         } else {
                             CellKnowledge::Visible
                         };
-                    let mut painted = match knowledge {
+                    let painted = match knowledge {
                         CellKnowledge::Explored if explored_terrain_fog => {
                             [sample[0] / 2, sample[1] / 2, sample[2] / 2, 255]
                         }
                         CellKnowledge::Visible | CellKnowledge::Explored => sample,
                         CellKnowledge::Unexplored => [0, 0, 0, 255],
                     };
-                    if knowledge != CellKnowledge::Unexplored {
-                        if let Some(prepared) = boundary_edges
+                    if knowledge == CellKnowledge::Unexplored {
+                        if let Some(mask) = &mut shroud {
+                            mask[dst / 4] = 0;
+                        }
+                    } else if let (Some(prepared), Some(masks)) = (
+                        boundary_edges
                             .get(geometric as usize)
-                            .and_then(|edge| edge.as_ref())
+                            .and_then(|edge| edge.as_ref()),
+                        &self.boundary_masks,
+                    ) {
+                        let (lx, ly) = yr_render::boundary_mask_pixel(
+                            (map.origin_x, map.origin_y),
+                            map.scale,
+                            prepared.cell,
+                            prepared.level,
+                            (mx as i32, my as i32),
+                        );
+                        if let (Some(mask), Some(index)) =
+                            (&mut shroud, masks.sample(prepared.edge, lx, ly))
                         {
-                            if let Some(masks) = &self.boundary_masks {
-                                let (lx, ly) = yr_render::boundary_mask_pixel(
-                                    (map.origin_x, map.origin_y),
-                                    map.scale,
-                                    prepared.cell,
-                                    prepared.level,
-                                    (mx as i32, my as i32),
-                                );
-                                if let Some(index) = masks.sample(prepared.edge, lx, ly) {
-                                    painted = yr_render::shade_toward_black(painted, index);
-                                }
-                            }
+                            mask[dst / 4] = index;
                         }
                     }
                     frame[dst..dst + 4].copy_from_slice(&painted);
@@ -1528,6 +1535,13 @@ impl App {
                     light.apply(&mut col);
                 }
                 draw_diamond(frame, fw, fh, m.wx, m.wy, m.half_w, col);
+            }
+        }
+        if let Some(mask) = shroud {
+            for (pixel, level) in frame.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
+                if level < 127 {
+                    *pixel = yr_render::shade_toward_black(*pixel, level);
+                }
             }
         }
         drop(bank);

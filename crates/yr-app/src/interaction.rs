@@ -148,7 +148,7 @@ pub fn at_frame(
         return action;
     }
     frame_orders(
-        &session.sim,
+        session.sight(),
         frame,
         selected,
         cell,
@@ -166,7 +166,7 @@ fn orders(
     selection_only: bool,
 ) -> Action {
     frame_orders(
-        sim,
+        crate::visibility::Sight::new(sim, true),
         &Default::default(),
         selected,
         cell,
@@ -176,13 +176,14 @@ fn orders(
 }
 
 fn frame_orders(
-    sim: &yr_sim::Sim,
+    sight: crate::visibility::Sight<'_>,
     frame: &crate::animation::UnitAnimations,
     selected: &std::collections::BTreeSet<u32>,
     cell: (i32, i32),
     attack_move: bool,
     selection_only: bool,
 ) -> Action {
+    let sim = sight.sim;
     let coordinate = u16::try_from(cell.0).ok().zip(u16::try_from(cell.1).ok());
     let Some(cell) =
         coordinate.filter(|&(x, y)| sim.terrain().is_some_and(|g| g.cell(x, y).is_some()))
@@ -215,7 +216,7 @@ fn frame_orders(
             && cell.1 >= b.cell.1
             && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
             && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
-            && crate::visibility::building_visible(sim, b)
+            && sight.cell(i32::from(cell.0), i32::from(cell.1))
     });
     let enemy = building.map(|b| b.id).or_else(|| {
         sim.units()
@@ -224,7 +225,7 @@ fn frame_orders(
                 u.owner != OWNER_PLAYER
                     && u.hp > 0
                     && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
-                    && crate::visibility::unit_visible(sim, u)
+                    && sight.unit(u)
             })
             .map(|u| u.id)
     });
@@ -252,7 +253,7 @@ fn frame_orders(
             Fix::from_int(i32::from(cell.0)) + Fix::from_raw(128),
             Fix::from_int(i32::from(cell.1)) + Fix::from_raw(128),
         );
-        let resource = crate::visibility::cell_in_sight(sim, i32::from(cell.0), i32::from(cell.1))
+        let resource = sight.cell(i32::from(cell.0), i32::from(cell.1))
             && sim
                 .terrain()
                 .and_then(|g| g.cell(cell.0, cell.1))
@@ -364,7 +365,7 @@ mod tests {
             assert!(frame.present(phase));
             assert_eq!(frame.pose(u).0, (x, 2.0));
             let picked = frame_orders(
-                &sim,
+                crate::visibility::Sight::new(&sim, true),
                 &frame,
                 &Default::default(),
                 (x as i32, 2),

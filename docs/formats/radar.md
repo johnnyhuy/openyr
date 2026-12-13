@@ -77,9 +77,11 @@ stale art. Powered radar reads the local player's exploration state (#694).
 Visible cells keep their normal terrain colors, explored cells outside
 current sight use half brightness when explored-terrain fog is enabled,
 and unexplored cells draw black.
-Live resources and unit markers require current sight. Building footprints
-paint only their currently visible cells. Matches without sight tracking use
-the full map. Powered radar navigation still samples the underlying terrain.
+With `FogOfWar=no`, radar keeps showing live resources, units and building
+cells on explored ground after a scout leaves (#946). With fog enabled they
+require current sight. Each building cell is tested separately. Matches
+without sight tracking use the full map. Powered radar navigation still
+samples the underlying terrain.
 
 The simulation tracks each participant's visible and previously explored
 cells independently (#694). Sessions with authored `Sight=` rules use
@@ -96,19 +98,20 @@ rules (#695). Each configured owner has independent terrain knowledge.
 Neutral and unregistered owners have no viewpoint. Save and reload preserve
 all three layers. The current radar still renders the human viewpoint.
 
-The battlefield uses the same current sight for live non-owned units and
-structures. Any visible foundation cell exposes a structure on the battlefield.
-Harvest previews require current sight of the resource cell. Hover, direct
-attacks and entity markers use current contacts. Projectiles, smoke and
-impacts use the sight at their positions, and trails require sight at both
-endpoints. Issued orders and simulation targeting continue to run as before.
+The battlefield applies the same rule to live contacts, harvest previews,
+projectiles, smoke and impacts. Trails require both endpoints to be visible.
+A building can enter the draw list as soon as one foundation cell is visible.
+Hover and direct orders check the individual cell under the cursor (#948).
+Issued orders and simulation targeting continue to run as before. With fog
+enabled, the app has no saved image of a building last seen by a scout.
 
 The battlefield background uses the same three knowledge states as radar.
 Unexplored terrain is black. Remembered terrain uses half RGB brightness
 when explored-terrain fog is enabled and full color when it is disabled.
-Currently visible terrain uses its full color. A known cell then feathers
-that color toward black where a neighbour is darker, using the installed
-60 by 30 shroud and fog masks. Radar cells stay solid. The background records the
+Currently visible terrain uses its full colour. After drawing world objects
+and before drawing the interface, the app blacks out unexplored pixels and
+feathers the edges with the installed 60 by 30 shroud and fog masks. This
+also clips overhanging structures and explosions. Radar cells stay solid. The background records the
 last opaque TMP tile at each sampled pixel, including its extras. This
 keeps shading aligned with raised terrain and transparent pixels at every
 render scale. Baked overlays and terrain objects record their own cell

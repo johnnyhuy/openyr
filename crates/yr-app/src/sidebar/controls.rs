@@ -26,7 +26,7 @@ impl ServiceMode {
                     && cell.1 >= i32::from(b.cell.1)
                     && cell.0 < i32::from(b.cell.0) + i32::from(b.size.0)
                     && cell.1 < i32::from(b.cell.1) + i32::from(b.size.1)
-                    && crate::visibility::building_visible(&session.sim, b)
+                    && (b.owner == yr_sim::OWNER_PLAYER || session.sight().cell(cell.0, cell.1))
             })
             .map(|b| b.id)
     }

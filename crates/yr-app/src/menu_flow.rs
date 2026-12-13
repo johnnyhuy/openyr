@@ -818,7 +818,7 @@ impl App {
                 self.cancel_pointer_action();
                 self.announced = false;
                 if let Some(session) = &self.session {
-                    self.animations.update(&session.sim);
+                    self.animations.update_with_sight(session.sight());
                     match audio.and_then(|audio| {
                         audio
                             .map(|audio| {

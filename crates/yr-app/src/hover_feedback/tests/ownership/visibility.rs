@@ -31,6 +31,7 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
         ("01-scouting", CellKnowledge::Visible),
         ("02-explored", CellKnowledge::Explored),
         ("03-restored", CellKnowledge::Explored),
+        ("04-fog-enabled", CellKnowledge::Explored),
     ] {
         let session = app.session.as_mut().unwrap();
         match phase {
@@ -59,9 +60,11 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
                 assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), saved);
                 *session = restored;
             }
+            "04-fog-enabled" => session.explored_terrain_fog = true,
             _ => (),
         }
-        let visible = knowledge == CellKnowledge::Visible;
+        let visible = matches!(phase, "01-scouting" | "03-restored");
+        assert_eq!(session.explored_terrain_fog, phase != "03-restored");
         assert_eq!(
             session.sim.cell_knowledge(OWNER_PLAYER, 8, 4),
             Some(knowledge)
@@ -74,8 +77,9 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
             session.sim.cell_knowledge(OWNER_PLAYER, 9, 5),
             Some(CellKnowledge::Unexplored)
         );
+        assert_eq!(ServiceMode::Repair.target(session, (9, 5)), None);
         assert_eq!(
-            ServiceMode::Repair.target(session, (9, 5)),
+            ServiceMode::Repair.target(session, (8, 5)),
             visible.then_some(building),
         );
         let saved = yr_app::snapshot::encode(session).unwrap();
@@ -135,6 +139,9 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
         app.pending.clear();
 
         point_cell(&mut app, (9.5, 5.5), size);
+        assert!(app.hover_target(size).is_none());
+        assert_ne!(app.cursor_kind(size), Kind::Attack);
+        point_cell(&mut app, (8.5, 5.5), size);
         assert_eq!(
             app.hover_target(size).map(|target| target.id),
             visible.then_some(building)

@@ -124,6 +124,11 @@ impl UnitAnimations {
     /// Sample once per tick, including once before the first step to
     /// establish starting positions. Dead units release their clocks.
     pub fn update(&mut self, sim: &Sim) {
+        self.update_with_sight(crate::visibility::Sight::new(sim, true));
+    }
+
+    pub fn update_with_sight(&mut self, sight: crate::visibility::Sight<'_>) {
+        let sim = sight.sim;
         let tick = sim.tick();
         if self.tick == Some(tick) {
             return;
@@ -134,7 +139,7 @@ impl UnitAnimations {
         self.has_motion = false;
         for u in sim.units() {
             let position = (u.x, u.y);
-            let visible = crate::visibility::unit_visible(sim, u);
+            let visible = sight.unit(u);
             let previous = self.units.entry(u.id).or_insert(Observation {
                 from: (position, u.facing),
                 facing: u.facing,

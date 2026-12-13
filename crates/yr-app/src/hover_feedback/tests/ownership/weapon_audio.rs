@@ -55,12 +55,17 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
     session.sim.drain_events();
     let initial = snapshot::encode(&session).unwrap();
 
-    for tracked in [false, true] {
+    for (mode, tracked, fog) in [
+        ("legacy", false, true),
+        ("sight", true, true),
+        ("scouted", true, false),
+    ] {
+        session.explored_terrain_fog = fog;
         snapshot::restore(&mut session, &initial).unwrap();
         if tracked {
             session.sim.enable_exploration(vec![2; session.kinds.len()]);
         }
-        let capture = root.0.join(if tracked { "sight" } else { "legacy" });
+        let capture = root.0.join(mode);
         std::fs::create_dir(&capture).unwrap();
         let mut audio = AudioScene::capture(
             root.0.to_str().unwrap(),
@@ -118,7 +123,9 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
             let tick = session.sim.tick();
             audio.update(&session, &events);
             assert_eq!(snapshot::encode(&session).unwrap(), before);
-            let audible = !tracked || matches!(phase, "scouted" | "scouted-again" | "reaped");
+            let audible = !tracked
+                || (!fog && phase == "lost-sight")
+                || matches!(phase, "scouted" | "scouted-again" | "reaped");
             if audible {
                 armed_ticks.push(tick);
             }
@@ -154,7 +161,7 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
             .map(|tick| tick.iter().any(|&sample| sample != 0))
             .collect();
         let expected = if tracked {
-            [false, true, false, true, true, true]
+            [false, true, !fog, true, true, true]
         } else {
             [true; 6]
         };
@@ -163,7 +170,6 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
         if let Some(out) = std::env::var_os("OPENYR_WEAPON_SIGHT_PROOF") {
             let out = PathBuf::from(out);
             std::fs::create_dir_all(&out).unwrap();
-            let mode = if tracked { "sight" } else { "legacy" };
             std::fs::write(out.join(format!("{mode}.wav")), wav).unwrap();
             std::fs::write(out.join(format!("{mode}-cues.tsv")), cues).unwrap();
         }

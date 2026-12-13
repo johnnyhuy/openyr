@@ -68,7 +68,7 @@ pub struct Session {
     pub buildables: Vec<Buildable>,
     pub sidebar_art: crate::sidebar::SidebarArt,
     pub radar: crate::sidebar::radar::Radar,
-    /// Whether remembered terrain is dimmed in the battlefield and radar.
+    /// Whether explored ground outside current sight is dimmed and hides live contacts.
     pub explored_terrain_fog: bool,
     /// Blend the edges of unexplored and fogged cells when masks are present.
     pub blended_fog: bool,
