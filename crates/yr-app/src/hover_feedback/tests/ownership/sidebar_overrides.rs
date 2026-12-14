@@ -66,6 +66,7 @@ fn files() -> Vec<(String, Vec<u8>)> {
                 shp(w, h, 5, if side == Side::Allied { 1 } else { 3 }),
             ),
             ("TAB01.SHP", shp(w, h, 5, 2)),
+            ("TAB02.SHP", shp(w, h, 5, 3)),
             ("CREDITS.SHP", shp(168, 16, 1, 2)),
         ])
     };
@@ -98,11 +99,18 @@ fn frame(app: &App) -> Vec<u8> {
     app.compose(&mut p, size.0, size.1);
     p
 }
+fn origins(side: Side) -> [u32; 4] {
+    match side {
+        Side::Allied => [26, 55, 84, 113],
+        Side::Soviet | Side::Yuri => [20, 52, 84, 116],
+    }
+}
 fn assert_hits(app: &App, side: Side) {
     let session = app.session.as_ref().unwrap();
     let (w, h) = dimensions(side);
+    let left = app.camera_size().0 - 168;
     for (i, category) in sidebar::Category::ALL.into_iter().enumerate() {
-        let x = app.camera_size().0 - 168 + 26 + i as u32 * u32::from(w);
+        let x = left + origins(side)[i];
         for (dx, dy) in [(0, 0), (w - 1, h - 1)] {
             assert_eq!(
                 sidebar::session_tab_at(
@@ -129,7 +137,7 @@ fn assert_tab(app: &App, side: Side, tab: u32, color: [u8; 4]) {
     let size = app.camera_size();
     let (w, h) = dimensions(side);
     let p = frame(app);
-    let left = size.0 - 168 + 26 + tab * u32::from(w);
+    let left = size.0 - 168 + origins(side)[tab as usize];
     for y in 200..197 + u32::from(h) - 4 {
         for x in left + 4..left + u32::from(w) - 4 {
             let at = ((y * size.0 + x) * 4) as usize;
@@ -148,7 +156,7 @@ fn assert_fallback(app: &App, side: Side) {
 #[test]
 fn sidebar_loose_overrides_preserve_selected_archive_isolation_and_session_bytes() {
     for size in [(640, 480), (1280, 800)] {
-        for side in [Side::Allied, Side::Soviet] {
+        for side in [Side::Allied, Side::Soviet, Side::Yuri] {
             let mut app = canvas(size);
             let mut f = files();
             let fs = AssetFs::from_files(f.clone());
@@ -195,7 +203,7 @@ fn sidebar_loose_overrides_preserve_selected_archive_isolation_and_session_bytes
             );
         }
     }
-    println!("Four side/layout cases resolve selected-archive art before shared mounts, then case-insensitive loose sheet/palette overrides; exact compositor crops and complete Session bytes agree.");
+    println!("Six side/layout cases resolve selected-archive art before shared mounts, then case-insensitive loose sheet/palette overrides; exact compositor crops and complete Session bytes agree.");
 }
 #[test]
 fn sidebar_loose_overrides_work_without_a_valid_side_archive() {
@@ -216,7 +224,7 @@ fn sidebar_loose_overrides_work_without_a_valid_side_archive() {
 }
 #[test]
 fn sidebar_loose_overrides_bound_bad_art_without_falling_through_to_other_archives() {
-    for side in [Side::Allied, Side::Soviet] {
+    for side in [Side::Allied, Side::Soviet, Side::Yuri] {
         for bad in 0..4 {
             let mut app = canvas((640, 480));
             let (w, h) = dimensions(side);
@@ -240,7 +248,7 @@ fn sidebar_loose_overrides_bound_bad_art_without_falling_through_to_other_archiv
             capture(&app, side, "invalid");
         }
     }
-    for side in [Side::Allied, Side::Soviet] {
+    for side in [Side::Allied, Side::Soviet, Side::Yuri] {
         let mut app = canvas((640, 480));
         for mut f in [files(), Vec::new()] {
             f.push(("SIDEBAR.PAL".into(), b"bad palette".to_vec()));
@@ -249,7 +257,7 @@ fn sidebar_loose_overrides_bound_bad_art_without_falling_through_to_other_archiv
             assert_fallback(&app, side);
         }
     }
-    println!("Eight malformed/dimension/count/hostile-canvas overrides suppress only the affected sheet; invalid palette retains safe fallback without cross-side/shared-archive recovery.");
+    println!("Twelve malformed/dimension/count/hostile-canvas overrides suppress only the affected sheet; invalid palette retains safe fallback without cross-side/shared-archive recovery.");
 }
 fn capture(app: &App, side: Side, phase: &str) {
     if app.camera_size().0 != 640 {
@@ -266,4 +274,161 @@ fn capture(app: &App, side: Side, phase: &str) {
         yr_render::png::encode_rgba(size.0, size.1, &frame(app)),
     )
     .unwrap();
+}
+
+#[test]
+fn sidebar_yuri_resolves_each_sheet_without_replacing_the_radar_palette() {
+    let mut app = canvas((640, 480));
+    let mut base = files();
+    let mut radar_pal = palette();
+    radar_pal[3..6].copy_from_slice(&[40, 0, 56]);
+    let extra = mix(vec![
+        ("RADARYURI.PAL", radar_pal),
+        ("RADARY.SHP", shp(168, 110, 33, 1)),
+        ("TAB01.SHP", shp(32, 28, 5, 4)),
+        ("TAB02.SHP", b"bad sheet".to_vec()),
+    ]);
+    // The expansion deliberately lacks the control palette and first tab.
+    base.push(("SIDEC02MD.MIX".into(), extra));
+    let load = |app: &mut App, files| {
+        app.session.as_mut().unwrap().sidebar_art =
+            sidebar::SidebarArt::load_for_side(&AssetFs::from_files(files), Side::Yuri);
+    };
+    let radar = |app: &App| {
+        let p = frame(app);
+        let at = (100 * 640 + 556) * 4;
+        assert_eq!(&p[at..at + 4], &[162, 0, 227, 255]);
+    };
+    load(&mut app, base.clone());
+    radar(&app);
+    assert_tab(&app, Side::Yuri, 0, [0, 0, 243, 255]);
+    assert_tab(&app, Side::Yuri, 1, [255, 0, 255, 255]);
+    // The corrupt expansion sheet must not expose the lower-priority tab.
+    let at = (201 * 640 + 472 + 84 + 4) * 4;
+    assert_eq!(&frame(&app)[at..at + 4], &[24, 26, 32, 255]);
+    capture(&app, Side::Yuri, "combined");
+    let mut invalid = base.clone();
+    invalid.push(("sidebar.pal".into(), vec![0]));
+    load(&mut app, invalid);
+    radar(&app);
+    assert_fallback(&app, Side::Yuri);
+    let mut loose = base.clone();
+    loose.push(("Tab01.shp".into(), shp(32, 28, 5, 1)));
+    load(&mut app, loose);
+    radar(&app);
+    assert_tab(&app, Side::Yuri, 1, [162, 0, 0, 255]);
+    capture(&app, Side::Yuri, "combined-loose");
+    for broken in ["SIDEC02.MIX", "SIDEC02MD.MIX"] {
+        let mut data = base.clone();
+        data.iter_mut().find(|(name, _)| name == broken).unwrap().1 = vec![1];
+        load(&mut app, data);
+        if broken == "SIDEC02.MIX" {
+            radar(&app);
+            assert_fallback(&app, Side::Yuri);
+            capture(&app, Side::Yuri, "radar-only");
+        } else {
+            assert_tab(&app, Side::Yuri, 0, [0, 0, 243, 255]);
+            assert_tab(&app, Side::Yuri, 1, [0, 203, 0, 255]);
+        }
+    }
+}
+
+#[test]
+fn sidebar_yuri_clock_keeps_its_mask_on_hold_and_clears_when_ready() {
+    let mut app = canvas((640, 480));
+    let mut pal = palette();
+    pal[3..6].copy_from_slice(&[60, 48, 20]);
+    // An authored horizontal wipe makes the tinted edge easy to check.
+    let mut clock = shp(60, 48, 55, 0);
+    for (i, mask) in clock[8 + 24 * 55..]
+        .as_chunks_mut::<{ 60 * 48 }>()
+        .0
+        .iter_mut()
+        .enumerate()
+        .skip(1)
+    {
+        for row in mask.as_chunks_mut::<60>().0 {
+            row[i..].fill(1);
+        }
+    }
+    let base = mix(vec![("SIDEBAR.PAL", pal), ("GCLOCK2.SHP", clock)]);
+    let s = app.session.as_mut().unwrap();
+    s.sidebar_art = sidebar::SidebarArt::load_for_side(
+        &AssetFs::from_files(vec![("SIDEC02.MIX".into(), base)]),
+        Side::Yuri,
+    );
+    let slots: Vec<_> = sidebar::slots(s, sidebar::Category::Structures)
+        .take(2)
+        .collect();
+    let slot = slots[0];
+    s.buildables[slot].ticks = 120;
+    for &id in &slots {
+        let pixels = (0..60 * 48)
+            .flat_map(|i| {
+                if (i % 60 / 6 + i / 360) % 2 == 0 {
+                    [32, 80, 112, 255]
+                } else {
+                    [64, 192, 176, 255]
+                }
+            })
+            .collect();
+        s.buildables[id].cameo = Some((60, 48, pixels));
+    }
+    let check = |app: &App, name: &str, tinted: bool, label: bool| {
+        let s = app.session.as_ref().unwrap();
+        let before = yr_app::snapshot::encode(s).unwrap();
+        let p = frame(app);
+        let pixel = |x: usize, y: usize| {
+            let at = ((228 + y) * 640 + 472 + 22 + x) * 4;
+            &p[at..at + 4]
+        };
+        assert_eq!(
+            pixel(59, 42),
+            if tinted {
+                &[136, 136, 96, 255]
+            } else {
+                &[32, 80, 112, 255]
+            },
+            "{name}"
+        );
+        if s.slot_head(slot).is_some() {
+            assert_eq!(
+                pixel(63 + 59, 42),
+                &[16, 40, 56, 255],
+                "other building dims"
+            );
+        }
+        assert_eq!(
+            (0..14).any(|y| (0..60).any(|x| pixel(x, y) == [248, 252, 0, 255])),
+            label,
+            "{name}"
+        );
+        capture(app, Side::Yuri, name);
+        assert!(before == yr_app::snapshot::encode(s).unwrap());
+        println!("Authored sidebar {name} at tick {}", s.sim.tick());
+    };
+    check(&app, "idle", false, false);
+    app.sidebar_click(slot);
+    app.tick_session();
+    for _ in 0..36 {
+        app.tick_session();
+    }
+    check(&app, "paid", true, false);
+    app.sidebar_right_click(slot);
+    app.tick_session();
+    check(&app, "held", true, true);
+    app.sidebar_click(slot);
+    app.tick_session();
+    for _ in 0..40 {
+        app.tick_session();
+    }
+    check(&app, "resumed", true, false);
+    for _ in 0..500 {
+        if app.session.as_ref().unwrap().ready_structure() == Some(slot) {
+            break;
+        }
+        app.tick_session();
+    }
+    assert_eq!(app.session.as_ref().unwrap().ready_structure(), Some(slot));
+    check(&app, "ready", false, true);
 }

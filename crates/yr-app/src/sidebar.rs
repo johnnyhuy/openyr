@@ -16,9 +16,8 @@ use crate::{match_config::GameSpeed, session::Session};
 use font8x8::{UnicodeFonts, BASIC_FONTS, GREEK_FONTS, HIRAGANA_FONTS, LATIN_FONTS};
 
 pub const WIDTH: u32 = 168;
-const PAD: i32 = 23;
+const COLUMNS: [i32; 2] = [22, 85];
 const TAB_TOP: i32 = 197;
-const TAB_H: i32 = 27;
 const TOP: i32 = 228;
 pub(crate) const SLOT_W: i32 = 60;
 pub(crate) const SLOT_H: i32 = 48;
@@ -27,6 +26,65 @@ const NAME_COLS: usize = text::MAX_CHARS;
 const PANEL: [u8; 4] = [24, 26, 32, 255];
 const TEXT: [u8; 4] = [232, 236, 240, 255];
 const GOLD: [u8; 4] = [255, 220, 96, 255];
+
+// Button spacing belongs to the panel. A missing optional sheet must not
+// move the remaining controls or change which clicks they accept.
+#[derive(Clone, Copy)]
+struct Layout {
+    tab_x: i32,
+    tab_size: (u16, u16),
+    tab_gap: i32,
+    repair: (i32, i32),
+    service_size: (u16, u16),
+    pip_width: u16,
+    text: [u8; 4],
+}
+
+impl Layout {
+    const ALLIED: Self = Self {
+        tab_x: 26,
+        tab_size: (28, 27),
+        tab_gap: 1,
+        repair: (20, 166),
+        service_size: (64, 31),
+        pip_width: 12,
+        text: [160, 208, 248, 255],
+    };
+    const SOVIET: Self = Self {
+        tab_x: 20,
+        tab_size: (32, 28),
+        tab_gap: 0,
+        repair: (33, 165),
+        service_size: (52, 32),
+        pip_width: 16,
+        text: [248, 252, 0, 255],
+    };
+
+    fn tab(self, width: u32, category: Category) -> (i32, i32, i32, i32) {
+        let (w, h) = self.tab_size;
+        let index = Category::ALL.iter().position(|&c| c == category).unwrap() as i32;
+        let x = width.saturating_sub(WIDTH) as i32 + self.tab_x;
+        (
+            x + index * (i32::from(w) + self.tab_gap),
+            TAB_TOP,
+            i32::from(w),
+            i32::from(h),
+        )
+    }
+
+    fn tab_at(self, width: u32, pos: (f64, f64)) -> Option<Category> {
+        Category::ALL.into_iter().find(|&category| {
+            let (x, y, w, h) = self.tab(width, category);
+            contains((x, y), (w, h), pos)
+        })
+    }
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self::ALLIED
+    }
+}
 
 /// Use configured retail test data, or an optional standard home install.
 #[cfg(test)]
@@ -88,17 +146,14 @@ pub fn slots(session: &Session, category: Category) -> impl Iterator<Item = usiz
 /// Native-pixel geometry, also used by window input and proof tests.
 pub fn slot_origin(width: u32, index: usize) -> (i32, i32) {
     (
-        width.saturating_sub(WIDTH) as i32 + PAD + (index % 2) as i32 * (SLOT_W + GAP),
+        width.saturating_sub(WIDTH) as i32 + COLUMNS[index % 2],
         TOP + (index / 2) as i32 * (SLOT_H + GAP),
     )
 }
 
 pub fn tab_origin(width: u32, category: Category) -> (i32, i32) {
-    let index = Category::ALL.iter().position(|&c| c == category).unwrap();
-    (
-        width.saturating_sub(WIDTH) as i32 + 26 + index as i32 * 28,
-        TAB_TOP,
-    )
+    let (x, y, _, _) = Layout::ALLIED.tab(width, category);
+    (x, y)
 }
 
 fn contains((x, y): (i32, i32), (w, h): (i32, i32), pos: (f64, f64)) -> bool {
@@ -109,28 +164,21 @@ fn contains((x, y): (i32, i32), (w, h): (i32, i32), pos: (f64, f64)) -> bool {
 }
 
 pub fn tab_at(width: u32, pos: (f64, f64)) -> Option<Category> {
-    Category::ALL
-        .into_iter()
-        .find(|&category| contains(tab_origin(width, category), (28, TAB_H), pos))
+    Layout::ALLIED.tab_at(width, pos)
 }
 
-fn tab_rect(width: u32, session: &Session, category: Category) -> (i32, i32, i32, i32) {
-    let (w, h) = session.sidebar_art.tab_size.unwrap_or((28, TAB_H as u16));
-    let (w, h) = (i32::from(w), i32::from(h));
-    let index = Category::ALL.iter().position(|&c| c == category).unwrap() as i32;
-    (
-        width.saturating_sub(WIDTH) as i32 + 26 + index * w,
-        TAB_TOP,
-        w,
-        h,
-    )
+/// Mobile openings unlock tabs with the first visible order in each category.
+/// Queued orders remain reachable even after losing their factory.
+pub fn tab_enabled(session: &Session, category: Category) -> bool {
+    !session.match_config.mobile_start || slots(session, category).next().is_some()
 }
 
 pub fn session_tab_at(width: u32, session: &Session, pos: (f64, f64)) -> Option<Category> {
-    Category::ALL.into_iter().find(|&category| {
-        let (x, y, w, h) = tab_rect(width, session, category);
-        contains((x, y), (w, h), pos)
-    })
+    session
+        .sidebar_art
+        .layout
+        .tab_at(width, pos)
+        .filter(|&tab| tab_enabled(session, tab))
 }
 
 pub fn slot_at(
@@ -211,10 +259,10 @@ pub fn draw(
     session.radar.draw(&mut canvas, session);
     let credits = session.sim.credits().to_string();
     let cx = x0 + (WIDTH as i32 - canvas.face.width(&credits)) / 2;
-    let credit_y = if canvas.face.0.is_some() { 0 } else { 4 };
-    canvas.text((cx, credit_y), &credits, TEXT, 18);
+    let credit_y = if canvas.face.0.is_some() { 2 } else { 4 };
+    canvas.text((cx, credit_y), &credits, art.layout.text, 18);
 
-    // SIDE2 includes the native two-pixel gutters and the left power channel.
+    // SIDE2 includes the row gap and the left power channel.
     for y in (TOP - 1..height as i32).step_by((SLOT_H + GAP) as usize) {
         if let Some(image) = &art.row {
             canvas.image((x0, y), image);
@@ -227,10 +275,11 @@ pub fn draw(
     let ready = session.ready_structure();
     let ready_tab = ready_category(session);
     for (i, tab) in Category::ALL.into_iter().enumerate() {
-        let (x, y, w, h) = tab_rect(width, session, tab);
+        let (x, y, w, h) = art.layout.tab(width, tab);
         // Retail sheet order: up, selected, disabled, pressed-up, pressed-selected.
-        let selected = tab == view.category;
-        let phase = view.tab_frame(tab);
+        let enabled = tab_enabled(session, tab);
+        let selected = enabled && tab == view.category;
+        let phase = if enabled { view.tab_frame(tab) } else { 2 };
         if let Some(image) = art.tabs[i]
             .get(phase)
             .or_else(|| art.tabs[i].get(usize::from(selected)))
@@ -238,16 +287,23 @@ pub fn draw(
             canvas.image((x, y), image);
         } else {
             canvas.rect((x, y), (w, h), if selected { GOLD } else { PANEL });
-            canvas.text((x + 10, y + 10), &i.to_string(), TEXT, 1);
+            if enabled {
+                canvas.text((x + 10, y + 10), &i.to_string(), TEXT, 1);
+            }
             if phase >= 3 {
                 canvas.rect((x, y), (w, 2), [0, 0, 0, 255]);
                 canvas.rect((x, y), (2, h), [0, 0, 0, 255]);
             }
         }
-        if ready_tab == Some(tab) {
+        if !selected && ready_tab == Some(tab) {
             canvas.rect((x + 3, y + h - 3), (w - 6, 2), [96, 255, 96, 255]);
         }
     }
+    let building_busy = session
+        .sim
+        .production()
+        .iter()
+        .any(|o| o.factory == yr_sim::Factory::Building);
     for (i, slot) in view.visible_slots(session, height) {
         let buildable = &session.buildables[slot];
         let (sx, sy) = slot_origin(width, i);
@@ -266,20 +322,29 @@ pub fn draw(
             }
         }
         let (count, head) = session.slot_status(slot);
-        // Paid work remains bright even when the remaining balance is below
-        // the full price. The authored clock alone covers unfinished work.
-        if !session.slot_available(slot) && head.is_none() {
-            canvas.shade((sx, sy), (SLOT_W, SLOT_H));
-        }
+        // The yard can work on only one building at a time. Its paid head
+        // stays visible even when the player runs out of credits.
         if let Some((done, total)) = head.filter(|(_, total)| *total > 0) {
             let phase = clock_phase(done, total, art.clock.len());
-            if let Some(mask) = art.clock.get(phase) {
-                for (p, &coverage) in mask.iter().enumerate() {
-                    if coverage != 0 {
-                        canvas.shade((sx + p as i32 % SLOT_W, sy + p as i32 / SLOT_W), (1, 1));
+            if let (Some(indices), Some(palette)) = (art.clock.get(phase), &art.clock_palette) {
+                for (p, &index) in indices.iter().enumerate() {
+                    if index != 0 {
+                        canvas.blend(
+                            sx + p as i32 % SLOT_W,
+                            sy + p as i32 / SLOT_W,
+                            palette.rgba(index),
+                        );
                     }
                 }
             }
+        } else if building_busy && buildable.factory == yr_sim::Factory::Building {
+            for y in sy..sy + SLOT_H {
+                for x in sx..sx + SLOT_W {
+                    canvas.blend(x, y, [0; 4]);
+                }
+            }
+        } else if !session.slot_available(slot) {
+            canvas.shade((sx, sy), (SLOT_W, SLOT_H));
         }
         if count > 0 && buildable.footprint().is_none() {
             let y = if canvas.face.0.is_some() {
@@ -289,26 +354,25 @@ pub fn draw(
             };
             canvas.text((sx + 2, y), &count.to_string(), TEXT, 6);
         }
-        if session.slot_head(slot).is_some_and(|o| o.held) {
-            canvas.rect((sx + 2, sy + 17), (56, 15), [0, 0, 0, 255]);
-            let label = "ON HOLD";
-            let x = sx + (SLOT_W - canvas.face.width(label)) / 2;
-            let y = if canvas.face.0.is_some() {
-                sy + 16
-            } else {
-                sy + 20
-            };
-            canvas.text((x, y), label, GOLD, 7);
-        }
-        if ready == Some(slot) {
-            canvas.rect((sx + 6, sy + 17), (48, 13), [0, 0, 0, 255]);
-            let x = sx + (SLOT_W - canvas.face.width("READY")) / 2;
-            let y = if canvas.face.0.is_some() {
-                sy + 16
-            } else {
-                sy + 20
-            };
-            canvas.text((x, y), "READY", GOLD, 5);
+        let status = if ready == Some(slot) {
+            Some("Ready")
+        } else if session.slot_head(slot).is_some_and(|o| o.held) {
+            Some("On Hold")
+        } else {
+            None
+        };
+        if let Some(label) = status {
+            let w = canvas.face.width(label);
+            let x = sx + (SLOT_W - w) / 2;
+            let h = canvas.face.line_height() + 2;
+            let y = sy
+                + if count > 0 && buildable.footprint().is_none() {
+                    h
+                } else {
+                    0
+                };
+            canvas.label_background((x - 2).max(sx), y, (w + 5).min(SLOT_W), h);
+            canvas.text((x, y + 1), label, art.layout.text, 7);
         }
         if placing == Some(slot) {
             canvas.rect((sx, sy), (SLOT_W, 1), TEXT);
@@ -398,6 +462,31 @@ impl Canvas<'_> {
         }
     }
 
+    // The observed 16-bit panel rounds each half down in RGB565 before
+    // adding it to the other half. Zero indices never reach this blend.
+    fn blend(&mut self, x: i32, y: i32, tint: [u8; 4]) {
+        if x < 0 || y < 0 || x as u32 >= self.width || y as u32 >= self.height {
+            return;
+        }
+        let at = ((y as u32 * self.width + x as u32) * 4) as usize;
+        for (c, mask) in [0xf0, 0xf8, 0xf0].into_iter().enumerate() {
+            let dst = &mut self.frame[at + c];
+            *dst = ((*dst & mask) >> 1) + ((tint[c] & mask) >> 1);
+        }
+    }
+
+    fn label_background(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        for py in y.max(0)..(y + h).min(self.height as i32) {
+            for px in x.max(0)..(x + w).min(self.width as i32) {
+                let at = ((py as u32 * self.width + px as u32) * 4) as usize;
+                for (c, mask) in [0xf8, 0xfc, 0xf8].into_iter().enumerate() {
+                    let dst = &mut self.frame[at + c];
+                    *dst = ((u16::from(*dst & mask) * 5 / 16) as u8) & mask;
+                }
+            }
+        }
+    }
+
     pub(crate) fn image(&mut self, (x, y): (i32, i32), image: &art::Image) {
         for (p, color) in image
             .pixels
@@ -477,18 +566,26 @@ mod tests {
             let x = f64::from(width - WIDTH);
             for (i, category) in Category::ALL.into_iter().enumerate() {
                 for pos in [
-                    (26.0 + i as f64 * 28.0, 197.0),
-                    (53.0 + i as f64 * 28.0, 223.0),
+                    (26.0 + i as f64 * 29.0, 197.0),
+                    (53.0 + i as f64 * 29.0, 223.0),
                 ] {
                     assert_eq!(tab_at(width, (x + pos.0, pos.1)), Some(category));
                 }
             }
-            for pos in [(25.0, 197.0), (138.0, 197.0), (26.0, 196.0), (26.0, 224.0)] {
+            for pos in [
+                (25.0, 197.0),
+                (54.0, 197.0),
+                (83.0, 197.0),
+                (112.0, 197.0),
+                (141.0, 197.0),
+                (26.0, 196.0),
+                (26.0, 224.0),
+            ] {
                 assert_eq!(tab_at(width, (x + pos.0, pos.1)), None);
             }
-            assert_eq!(slot_origin(width, 0), (x as i32 + 23, 228));
+            assert_eq!(slot_origin(width, 0), (x as i32 + 22, 228));
             assert_eq!(slot_origin(width, 1), (x as i32 + 85, 228));
-            assert_eq!(slot_origin(width, 2), (x as i32 + 23, 278));
+            assert_eq!(slot_origin(width, 2), (x as i32 + 22, 278));
         }
     }
 

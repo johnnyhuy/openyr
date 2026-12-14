@@ -42,11 +42,15 @@ impl ServiceMode {
     }
 }
 
-fn origin(width: u32, mode: ServiceMode) -> (i32, i32) {
-    (
-        width.saturating_sub(WIDTH) as i32 + if mode == ServiceMode::Sell { 84 } else { 20 },
-        166,
-    )
+fn origin(width: u32, session: &Session, mode: ServiceMode) -> (i32, i32) {
+    let layout = session.sidebar_art.layout;
+    let (left, top) = layout.repair;
+    let offset = if mode == ServiceMode::Sell {
+        i32::from(layout.service_size.0)
+    } else {
+        0
+    };
+    (width.saturating_sub(WIDTH) as i32 + left + offset, top)
 }
 
 /// The transparent corners do not steal clicks from the sidebar surround.
@@ -54,7 +58,7 @@ pub fn control_at(width: u32, session: &Session, pos: (f64, f64)) -> Option<Serv
     [ServiceMode::Repair, ServiceMode::Sell]
         .into_iter()
         .find(|&mode| {
-            let (x, y) = origin(width, mode);
+            let (x, y) = origin(width, session, mode);
             let images = if mode == ServiceMode::Repair {
                 &session.sidebar_art.repair
             } else {
@@ -77,7 +81,7 @@ pub(super) fn paint(canvas: &mut Canvas<'_>, session: &Session, mode: ServiceMod
         (ServiceMode::Sell, &session.sidebar_art.sell),
     ] {
         if let Some(image) = images.get(usize::from(mode == button)) {
-            canvas.image(origin(canvas.width, button), image);
+            canvas.image(origin(canvas.width, session, button), image);
         }
     }
 }
