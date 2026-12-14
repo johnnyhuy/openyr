@@ -321,10 +321,10 @@ difference, the second catches up and waits. A save on tick 14 replays
 to one occupant on tick 18 and two on tick 22. These are controlled
 test speeds. Offline group timing remains open under #963.
 
-With no units selected, click the building once to inspect it. A second
-click on the folding arrows orders evacuation. D works on the selected
-building too. Ordinary selection respects `Selectable=no`. An occupied
-host stays accessible for [evacuation](#voluntary-evacuation).
+With no units selected, click the building once to inspect it. A selected
+unit can also inspect a full friendly site. Where the player has control,
+a second click on the folding arrows or D orders [evacuation](#voluntary-evacuation).
+Ordinary selection respects `Selectable=no`. Occupied sites stay inspectable.
 
 The installed infantry use `OccupyPip=PersonBlue` (E1), `PersonRed` (E2)
 and `PersonPurple` (INIT). See [building status](shp.md#building-status-957)
@@ -365,30 +365,42 @@ corners and filled places. D and a second click left those places filled.
 The comparison used a private map with closer starts and longer sight.
 The second run raised health to keep the observers alive.
 
-Two more runs used a neutral `NABNKR` in the same area. The occupied
-bunker showed filled places and the inspection pointer. One hover with
-a GI selected showed entry chevrons near a vehicle overlapping the bunker.
-A second run without that overlap showed the attack cursor. The first
-hover target is uncertain. OpenYR uses the attack cursor on an opposing
-garrison. Allied access and the ambiguous hover remain open under #963.
+A neutral map bunker (`NABNKR`) showed different cursors in two early
+runs. Later tests moved nearby vehicles away and changed capacity on
+the map (#1089). With one place filled out of two, a second GI saw
+entry chevrons and walked in. A third saw a target over the roof and
+lower wall. A click sent that unit towards the site and the health bar
+shortened. Inspection showed a plain pointer. Neither a second click
+nor D emptied the bunker. A one-place bunker also showed a target
+when full.
+
+In another match the computer filled three of eight places before any
+local order. Three local infantry received entry orders in succession.
+The indicator grew from three to four, then six. D left all six inside.
+The occupied exterior kept its neutral trim. Capacity, starting positions,
+sight and strength were adjusted for these comparisons. The captures
+stay private.
 
 OpenYR resolves competition as follows. These are implementation choices.
 The recordings do not establish the tie break or computer decision rate.
 
-- Each side can reserve up to the remaining capacity of an empty neutral
-  site. The first arrival takes control. Unit ID breaks same-tick ties.
-  Other sides stop their approaches. An owned bunker admits its owner only.
+- Each side can reserve up to the remaining capacity. The first arrival
+  controls a civilian site and other sides stop their approaches.
+  A player-built bunker admits its owner only.
+- A neutral bunker stays neutral. Occupants share its capacity. Each side
+  inside sees the foundation. After arrivals, walkers keep reservations
+  in unit ID order while places remain. Unit ID also breaks same-tick ties.
 - Once every 30 ticks a computer with a base can send one idle guard
   to a reachable site whose centre is in sight. Scouts and attack teams
   keep their assignments. Nearby opponents can acquire a visible hostile
   site, then release it when the last occupant leaves a neutral building.
-- Only local occupants accept a local evacuation order. Sale and repair
+- Only a locally controlled site accepts an evacuation order. Sale and repair
   still check property ownership. The map, pointer and radar follow the
   session's fog setting. A reservation never changes the exterior.
 
 The `retail_garrison_computer` test stages two observers and an idle
 opponent near the office at (70, 37) on The Alamo. The computer issues
-the entry order. With seed 42 the office changed hands on tick 52.
+the entry order. With seed 42 the office changed hands on tick 55.
 Run `cargo test --release --workspace garrison` to include competing
 orders, forced exits, fog, radar and save restoration.
 
@@ -514,8 +526,8 @@ rotation in entry order are implementation choices. Each eligible
 occupant advances a shared reload clock by one per tick. The building
 can fire once per tick and retains fractional progress between turns.
 The staged matches did not establish the original priority, range
-boundary or timing for mixed groups. Allied access and the neutral
-bunker hover remain open under #963.
+boundary or timing for mixed groups. Allied access and timing with
+multiple occupants remain open under #963.
 
 ## Voluntary evacuation
 

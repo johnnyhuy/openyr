@@ -905,8 +905,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep the last place available for a new walker on a repeated
       group order. Wait for a friendly unit to finish entering through
       [the same door](formats/rules.md#infantry-and-building-entry) (#1064, #1065).
-- [ ] Check allied access, the neutral bunker cursor and timing with
-      multiple occupants (#963).
+- [x] Select a full friendly site with infantry or inspect a partly filled
+      office with a vehicle (#1088). See [building cursors](formats/cursors.md#observed-building-actions-957).
+- [x] Share places in neutral bunkers without granting either side control
+      or evacuation (#1089). See [competing orders](formats/rules.md#competing-orders).
+- [ ] Check allied access and timing with multiple occupants (#963).
 - [x] Train each side's engineer and distinguish capture from repair
       (#993). Preserve damage on capture, apply oil income and restore
       orders in progress. See [engineer orders](formats/rules.md#engineer-orders).

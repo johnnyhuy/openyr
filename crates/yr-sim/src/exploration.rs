@@ -421,16 +421,24 @@ impl Sim {
                     (x + i32::from(b.size.0) - 1, y + i32::from(b.size.1) - 1),
                 ];
                 if exploration.geometry == SightGeometry::BuildingOrigin {
-                    // Occupation changes the viewpoint of a civilian site.
-                    // The map still owns it and a reservation gives no sight.
-                    let controller = self.garrisons.controller(b);
-                    let radius = if b.owner == OWNER_NEUTRAL && self.garrisons.is_bunker(b) {
-                        // Retain access to the occupied foundation only.
-                        0
+                    if self.garrisons.neutral_bunker(b) {
+                        // Each side inside can see the foundation. Neither gains
+                        // the sight range of a bunker it built.
+                        if let Some(group) = self.garrisons.inside.get(&b.id) {
+                            for u in group {
+                                exploration.reveal(grid, u.owner, 0, bounds, exploration.geometry);
+                            }
+                        }
                     } else {
-                        exploration.sight(b.kind)
-                    };
-                    exploration.reveal(grid, controller, radius, bounds, exploration.geometry);
+                        let controller = self.garrisons.controller(b);
+                        exploration.reveal(
+                            grid,
+                            controller,
+                            exploration.sight(b.kind),
+                            bounds,
+                            exploration.geometry,
+                        );
+                    }
                     continue;
                 }
 

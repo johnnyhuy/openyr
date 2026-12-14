@@ -43,17 +43,21 @@ pub(crate) struct Garrisons {
 
 impl Garrisons {
     pub(crate) fn controller(&self, b: &Building) -> u8 {
+        if b.owner != OWNER_NEUTRAL || self.neutral_bunker(b) {
+            return b.owner;
+        }
         self.inside
             .get(&b.id)
             .and_then(|group| group.first())
             .map_or(b.owner, |u| u.owner)
     }
 
-    pub(crate) fn is_bunker(&self, b: &Building) -> bool {
-        matches!(
-            self.types.get(usize::from(b.kind)),
-            Some(GarrisonType::Bunker(_))
-        )
+    pub(crate) fn neutral_bunker(&self, b: &Building) -> bool {
+        b.owner == OWNER_NEUTRAL
+            && matches!(
+                self.types.get(usize::from(b.kind)),
+                Some(GarrisonType::Bunker(_))
+            )
     }
 
     /// Movement clears the leading unit's target when it reaches the
@@ -249,7 +253,8 @@ impl Sim {
         }
     }
 
-    /// Occupants control entry and hostility. Property and services still use the map owner.
+    /// Civilian sites follow their occupants. Neutral bunkers can house both sides.
+    /// Property and services still use the map owner.
     pub fn building_controller(&self, b: &Building) -> u8 {
         self.garrisons.controller(b)
     }
@@ -456,13 +461,13 @@ impl Sim {
                 || (!u.path.is_empty() && self.walk_to_entrance(u, b))
             {
                 if u.target.is_some() {
-                    walking.push((id, building, u.owner));
+                    walking.push((id, b, u.owner));
                 }
                 continue;
             }
             let mut guest = self.units.remove(i);
             if let (Some(grid), Some(sight)) = (&self.terrain, &mut self.exploration) {
-                let bunker = b.owner == OWNER_NEUTRAL && self.garrisons.is_bunker(b);
+                let bunker = self.garrisons.neutral_bunker(b);
                 sight.remember_entry(grid, &guest, bunker.then_some(b));
             }
             stop_entry(&mut guest);
@@ -482,17 +487,18 @@ impl Sim {
                 }
             }
         }
-        for (id, building, owner) in walking {
-            if self
-                .occupants(building)
-                .first()
-                .is_some_and(|u| u.owner != owner)
-            {
-                if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
-                    stop_entry(&mut self.units[i]);
-                }
+        // A rival arrival can take a place without taking control. Rebuild
+        // reservations in ID order against the number of places still open.
+        for (id, b, owner) in walking {
+            let keep = if self.garrisons.neutral_bunker(b) && !self.occupants(b.id).is_empty() {
+                self.slots_for(b, owner) > 0
             } else {
-                self.garrisons.orders.insert(id, building);
+                self.allows_garrison(b, owner)
+            };
+            if keep {
+                self.garrisons.orders.insert(id, b.id);
+            } else if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
+                stop_entry(&mut self.units[i]);
             }
         }
     }
@@ -519,11 +525,10 @@ impl Sim {
             .find(|&p| beside_footprint(b.cell, b.size, p) && self.free_exit(p))
     }
 
-    /// An occupied host accepts the order even when nobody can get out.
+    /// Only the controlling player can order a voluntary exit.
     pub fn can_evacuate(&self, b: &Building) -> bool {
-        self.occupants(b.id)
-            .first()
-            .is_some_and(|u| u.owner == OWNER_PLAYER)
+        self.building_controller(b) == OWNER_PLAYER
+            && !self.occupants(b.id).is_empty()
             && self.garrison_capacity(b).is_some()
     }
 
@@ -615,13 +620,25 @@ impl Sim {
             )?;
             *counts.entry((b, u.owner)).or_default() += 1;
         }
-        for (&b, group) in &state.inside {
+        let host = |id| {
+            self.buildings
+                .binary_search_by_key(&id, |b| b.id)
+                .ok()
+                .map(|i| &self.buildings[i])
+        };
+        for (&id, group) in &state.inside {
+            let b = host(id)
+                .ok_or_else(|| crate::save::SaveError("invalid save: missing garrison".into()))?;
             require(
-                !group.is_empty()
+                self.terrain.is_some()
+                    && !group.is_empty()
+                    && self
+                        .garrison_capacity(b)
+                        .is_some_and(|cap| group.len() <= cap)
                     && group.iter().all(|u| {
                         self.can_occupy(u)
                             && !u.leaving_barracks()
-                            && u.owner == group[0].owner
+                            && self.allows_garrison(b, u.owner)
                             && u.target.is_none()
                             && u.guard.is_none()
                             && u.attack.is_none()
@@ -630,20 +647,16 @@ impl Sim {
                     }),
                 "invalid garrison occupants",
             )?;
-            *counts.entry((b, group[0].owner)).or_default() += group.len();
         }
         for ((id, owner), n) in counts {
-            let cap = self
-                .buildings
-                .binary_search_by_key(&id, |b| b.id)
-                .ok()
-                .map(|i| &self.buildings[i])
-                .filter(|b| {
-                    (b.owner == OWNER_NEUTRAL || b.owner == owner) && self.allows_garrison(b, owner)
-                })
+            // Every reservation competes with all admitted occupants, including
+            // those from other sides in a neutral bunker.
+            let cap = host(id)
+                .filter(|b| self.allows_garrison(b, owner))
                 .and_then(|b| self.garrison_capacity(b));
             require(
-                self.terrain.is_some() && cap.is_some_and(|max| n <= max),
+                self.terrain.is_some()
+                    && cap.is_some_and(|max| self.occupants(id).len() + n <= max),
                 "missing or overfull garrison",
             )?;
         }

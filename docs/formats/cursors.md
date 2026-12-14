@@ -78,9 +78,20 @@ Other speeds, the slashed variants and the separate harvest assignment
 still need direct comparison. Captures stay private.
 
 At red health, an armed GI over a neutral office or bunker saw the target
-cursor. Above the boundary the same GI saw entry chevrons. A full or
-unreachable host above the boundary still uses the blocked entry cursor.
-See [damage and garrisons](rules.md#damage-and-garrisons).
+cursor. Above the boundary the same GI saw entry chevrons while a place
+was available. See [damage and garrisons](rules.md#damage-and-garrisons).
+
+In private matches with one and two places in an office (#1088), a GI
+saw entry chevrons until the last arrival. A vehicle saw a selection
+ring as soon as the first person entered. With both places filled, the
+GI also saw the ring. At the same point on the building, the cursor
+matched frame 98 with a place free, 19 when full and 113 after a click.
+That click selected the office. A second click emptied it. OpenYR keeps
+blocked entry for a missing route or a place reserved by a walker.
+
+A [neutral bunker](rules.md#competing-orders) showed entry chevrons
+while there was room, a target when full and a pointer when selected.
+A second click and D left the occupants inside (#1089).
 
 An occupied neutral office and a player-built bunker both showed folding
 arrows when a vehicle blocked the only exit (#985). After either a second
