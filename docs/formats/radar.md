@@ -302,12 +302,31 @@ On the first route the door explains (67, 27). The recruit crossed
 (63, 26) and (63, 27) before reaching (64, 28). A first step to
 (62, 26) would uncover (57, 27), which stayed hidden. The rough strip
 on row 26 has [full foot speed](map.md#terrain-classes-for-the-sim).
-The first route reached the perimeter on tick 187 and entered on tick
-194. The other two took seven and five outdoor ticks at the perimeter.
 
-OpenYR picks a free front cell with the saved scenario random stream
-and remembers the door on the production tick. A blocked queue grants
-no sight. For civilian buildings an open approach favours the middle
+In new matches a recruit reserves a free front cell and appears at
+the door on the production tick. The normal walking clock advances
+towards the reserved centre at the outdoor cell's terrain rate.
+Sight follows the recruit. A queued move or entry starts from the
+landing cell. Stop clears the order and the recruit finishes the step.
+A blocked production queue grants no sight. If all three front cells
+are unavailable, the perimeter search still places the recruit directly
+on a free cell. Earlier saves retain their original exit behaviour.
+
+The OpenYR trial starts at the door on tick 154. The three routes
+expose 160 sampled cells there, with 159 currently visible. At tick
+159 the middle recruit has crossed the cell boundary and the other two
+are still in the doorway. Restoring at that tick preserves both the
+animation and the walk. A second simulation fixture moves the barracks
+from (10, 8) to (3, 4) and repeats all three exit durations.
+
+| OpenYR route | Outdoor centre | Perimeter cell | Inside the office |
+| --- | ---: | ---: | ---: |
+| Left | 169 | 202 | 209 |
+| Middle | 164 | 192 | 199 |
+| Right | 169 | 199 | 204 |
+
+The simulation uses the saved random stream to choose a free front
+cell. For civilian buildings an open approach favours the middle
 of the facing wall or a diagonal final step to a corner. Obstacles,
 different ground speeds or extra steps keep the search result.
 The walk finishes at the last cell centre before the office grants sight.

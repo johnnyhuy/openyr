@@ -1132,8 +1132,7 @@ fn held_by_other(sim: &Sim, x: u16, y: u16, ids: &[u32]) -> bool {
         unit.hp > 0
             && unit.loco != crate::terrain::Loco::Fly
             && !ids.contains(&unit.id)
-            && unit.x.to_int_floor() == i32::from(x)
-            && unit.y.to_int_floor() == i32::from(y)
+            && unit.held_cell() == (i32::from(x), i32::from(y))
     })
 }
 

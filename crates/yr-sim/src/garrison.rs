@@ -68,10 +68,11 @@ pub(crate) fn stop_entry(u: &mut Unit) {
 }
 
 pub(crate) fn cell(u: &Unit) -> (u16, u16) {
-    (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16)
+    let (x, y) = u.held_cell();
+    (x as u16, y as u16)
 }
 
-fn centre((x, y): (u16, u16)) -> (Fix, Fix) {
+pub(super) fn centre((x, y): (u16, u16)) -> (Fix, Fix) {
     let mid = |v| Fix::from_int(i32::from(v)) + Fix::from_raw(128);
     (mid(x), mid(y))
 }
@@ -434,7 +435,8 @@ impl Sim {
             }
             // Walking across a cell boundary still leaves part of the
             // final step outdoors. An order given at the door has no path.
-            if !beside_footprint(b.cell, b.size, cell(u))
+            if u.leaving_barracks()
+                || !beside_footprint(b.cell, b.size, cell(u))
                 || (!u.path.is_empty() && self.walk_to_entrance(u, b))
             {
                 if u.target.is_some() {
@@ -602,6 +604,7 @@ impl Sim {
                 !group.is_empty()
                     && group.iter().all(|u| {
                         self.can_occupy(u)
+                            && !u.leaving_barracks()
                             && u.owner == group[0].owner
                             && u.target.is_none()
                             && u.guard.is_none()

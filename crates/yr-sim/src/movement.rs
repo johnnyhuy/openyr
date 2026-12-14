@@ -37,6 +37,25 @@ pub(super) enum VehicleTiming {
 }
 
 impl Unit {
+    /// Project before scaling so slow diagonals keep their fractional motion.
+    /// Return the available distance for a route that crosses a waypoint.
+    fn advance_stride(&mut self, target: (Fix, Fix), speed: Fix, factor: Fix, tick: u64) -> Fix {
+        let (tx, ty) = target;
+        let (x, y) = native::approach(self.x, self.y, tx, ty, speed);
+        if factor == Fix::ONE {
+            (self.x, self.y) = (x, y);
+            return speed;
+        }
+        if (x, y) != target {
+            self.x += scaled_step(x - self.x, factor, tick);
+            self.y += scaled_step(y - self.y, factor, tick);
+            return Fix::ZERO;
+        }
+        let budget = scaled_step(speed, factor, tick);
+        (self.x, self.y) = native::approach(self.x, self.y, tx, ty, budget);
+        budget
+    }
+
     /// Turn once along the shorter arc. Break an exact half turn clockwise.
     pub(super) fn align_for_move(&mut self, x: Fix, y: Fix, rate: u8) -> bool {
         if (self.x, self.y) == (x, y) {
@@ -166,6 +185,23 @@ impl Sim {
         (turn, Fix::from_raw(distance as i32))
     }
 
+    pub(super) fn walk_out(&mut self, i: usize, landing: (u16, u16)) {
+        // The foundation under the door is impassable. Use the rate of
+        // the open cell and the same projected stride as an ordinary walk.
+        let factor = self
+            .terrain
+            .as_ref()
+            .and_then(|grid| grid.speed_factor(Loco::Foot, landing.0, landing.1))
+            .unwrap_or(Fix::ONE);
+        let (_, speed) = self.drive_step(i);
+        let u = &mut self.units[i];
+        let target = crate::garrison::centre(landing);
+        u.advance_stride(target, speed, factor, self.tick);
+        if (u.x, u.y) == target {
+            u.landing = None;
+        }
+    }
+
     pub(super) fn follow_route(
         &mut self,
         i: usize,
@@ -204,24 +240,16 @@ impl Sim {
             let next = grid
                 .speed_factor(u.loco, start.0, start.1)
                 .unwrap_or(Fix::ONE);
-            if !moved && next < Fix::ONE && grid.uses_land_rules() {
-                // Scale the projected stride. Halving the budget before a
-                // diagonal projection loses the same fraction on every tick.
-                let (x, y) = native::approach(u.x, u.y, px, py, remaining);
-                if (x, y) != (px, py) {
-                    u.x += scaled_step(x - u.x, next, self.tick);
-                    u.y += scaled_step(y - u.y, next, self.tick);
-                    return;
-                }
-                remaining = scaled_step(remaining, next, self.tick);
+            if !moved && grid.uses_land_rules() {
+                remaining = u.advance_stride((px, py), remaining, next, self.tick);
             } else {
                 remaining = Fix::from_raw(
                     (i64::from(remaining.raw()) * i64::from(next.raw()) / i64::from(factor.raw()))
                         as i32,
                 );
+                (u.x, u.y) = native::approach(u.x, u.y, px, py, remaining);
             }
             factor = next;
-            (u.x, u.y) = native::approach(u.x, u.y, px, py, remaining);
             if (u.x, u.y) != (px, py) {
                 return;
             }

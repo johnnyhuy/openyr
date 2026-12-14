@@ -476,9 +476,25 @@ pub struct Unit {
     gather_ticks: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_yard: Option<Box<YardOrder>>,
+    /// Reserved outdoor cell. Orders can change while this first step finishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    landing: Option<(u16, u16)>,
 }
 
 impl Unit {
+    /// Occupancy and planning use the reserved destination. Sight and
+    /// presentation always use the current position.
+    fn held_cell(&self) -> (i32, i32) {
+        match self.landing {
+            Some((x, y)) => (i32::from(x), i32::from(y)),
+            None => (self.x.to_int_floor(), self.y.to_int_floor()),
+        }
+    }
+
+    pub fn leaving_barracks(&self) -> bool {
+        self.landing.is_some()
+    }
+
     /// Structure this slave hauls ore back to.
     pub fn master(&self) -> Option<u32> {
         self.enslaver
@@ -716,6 +732,7 @@ impl Sim {
                         capacity: 0,
                         gather_ticks: 0,
                         pending_yard: None,
+                        landing: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -873,6 +890,7 @@ impl Sim {
             self.ai = Some(ai);
         }
         self.advance_yard_turns();
+        let first_new_id = self.next_id;
         self.production_phase();
         self.service_phase();
         self.cash_phase();
@@ -885,6 +903,7 @@ impl Sim {
             let u = &self.units[i];
             if u.role != Role::Combat
                 || u.deploying()
+                || u.leaving_barracks()
                 || u.guard.is_some()
                 || u.attack.is_some()
                 || u.target.is_some()
@@ -898,6 +917,9 @@ impl Sim {
         // Attack-move: engage the nearest hostile in weapon range, else
         // keep (or resume) moving to the guarded destination.
         for i in 0..self.units.len() {
+            if self.units[i].leaving_barracks() {
+                continue;
+            }
             let Some(dest) = self.units[i].guard else {
                 continue;
             };
@@ -924,6 +946,9 @@ impl Sim {
         }
         // Attackers close to range; in-range attackers hold position.
         for i in 0..self.units.len() {
+            if self.units[i].leaving_barracks() {
+                continue;
+            }
             let Some(enemy) = self.units[i].attack else {
                 continue;
             };
@@ -949,6 +974,14 @@ impl Sim {
         // waypoints at terrain-adjusted speed; without, direct steps.
         let terrain = self.terrain.clone();
         for i in 0..self.units.len() {
+            if let Some(landing) = self.units[i].landing {
+                // Show the door for the production tick. New commands take
+                // effect from the first open cell, even when Stop clears the path.
+                if self.units[i].id < first_new_id {
+                    self.walk_out(i, landing);
+                }
+                continue;
+            }
             let Some((tx, ty)) = self.units[i].target else {
                 continue;
             };
@@ -1416,7 +1449,7 @@ impl Sim {
             let (Some(w), Some(enemy_id)) = (u.weapon, u.attack) else {
                 continue;
             };
-            if u.cooldown > 0 {
+            if u.cooldown > 0 || u.leaving_barracks() {
                 continue;
             }
             let Some(((ex, ey), earmor)) =
@@ -1791,12 +1824,10 @@ impl Sim {
                         continue;
                     }
                 };
-                let Some(cell) = self.production_exit(owner, &order, spec.loco, host.0, host.1)
-                else {
+                let Some(id) = self.produce_unit(owner, &order, &spec, host.0, host.1) else {
                     continue;
                 };
                 self.economies.get_mut(&owner).unwrap().production.remove(i);
-                let id = self.spawn_owned(order.kind, &spec, cell, owner);
                 self.events.push(Event::Produced {
                     id,
                     kind: order.kind,
@@ -1845,6 +1876,7 @@ impl Sim {
             capacity: 0,
             gather_ticks: 0,
             pending_yard: None,
+            landing: None,
         });
         id
     }
@@ -1989,8 +2021,7 @@ impl Sim {
         let occupied = self.units.iter().any(|unit| {
             unit.hp > 0
                 && unit.loco != terrain::Loco::Fly
-                && unit.x.to_int_floor() == i32::from(x)
-                && unit.y.to_int_floor() == i32::from(y)
+                && unit.held_cell() == (i32::from(x), i32::from(y))
         });
         (!occupied).then_some((x, y))
     }
@@ -2091,7 +2122,7 @@ impl Sim {
         let (x1, y1) = (x.checked_add(w)?, y.checked_add(h)?);
         grid.supports_foundation(x, y, w, h).then_some(())?;
         let blocked = self.units.iter().any(|u| {
-            let (ux, uy) = (u.x.to_int_floor(), u.y.to_int_floor());
+            let (ux, uy) = u.held_cell();
             Some(u.id) != occupant
                 && u.loco != terrain::Loco::Fly
                 && (i32::from(x)..i32::from(x1)).contains(&ux)
@@ -2109,7 +2140,7 @@ impl Sim {
         let taken = self
             .units
             .iter()
-            .any(|u| u.x.to_int_floor() == i32::from(x) && u.y.to_int_floor() == i32::from(y));
+            .any(|u| u.held_cell() == (i32::from(x), i32::from(y)));
         (standable && !taken).then_some((x, y))
     }
 
@@ -2305,7 +2336,7 @@ impl Sim {
             .iter()
             .enumerate()
             .filter(|(j, o)| *j != i && o.loco != terrain::Loco::Fly)
-            .map(|(_, o)| (o.x.to_int_floor() as u16, o.y.to_int_floor() as u16))
+            .map(|(_, o)| garrison::cell(o))
             .collect()
     }
 
@@ -2322,10 +2353,7 @@ impl Sim {
         if loco != terrain::Loco::Fly {
             let holder = |sim: &Sim, cx: u16, cy: u16| {
                 sim.units.iter().enumerate().any(|(j, o)| {
-                    j != i
-                        && o.loco != terrain::Loco::Fly
-                        && o.x.to_int_floor() as u16 == cx
-                        && o.y.to_int_floor() as u16 == cy
+                    j != i && o.loco != terrain::Loco::Fly && garrison::cell(o) == (cx, cy)
                 })
             };
             if holder(self, wx, wy) {

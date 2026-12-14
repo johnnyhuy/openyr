@@ -9,6 +9,9 @@ pub(super) struct LandMovement {
     clear: Surface,
     rough: Surface,
     road: Surface,
+    // Saves made before the doorway step place recruits outside immediately.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    walk_out: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
@@ -72,6 +75,9 @@ impl LandMovement {
 
     pub(super) fn hash(&self, h: &mut crate::hash::Hasher) {
         h.write_u64(u64::from_be_bytes(*b"LANDMOVE"));
+        if self.walk_out {
+            h.write_u64(u64::from_be_bytes(*b"WALK_OUT"));
+        }
         for s in self.surfaces() {
             h.write_i64(i64::from(s.foot.raw()));
             h.write_i64(i64::from(s.track.raw()));
@@ -88,6 +94,7 @@ impl TerrainGrid {
             clear: Surface::new(rules.clear),
             rough: Surface::new(rules.rough),
             road: Surface::new(rules.road),
+            walk_out: true,
         });
         self.fingerprint.set(None);
     }
@@ -98,6 +105,10 @@ impl TerrainGrid {
         let Some(land) = &self.land else { return false };
         self.cell(x, y)
             .is_some_and(|c| land.surface(c.ground).and_then(|s| s.speed(loco)) == Some(Fix::ZERO))
+    }
+
+    pub(crate) fn walks_from_door(&self) -> bool {
+        self.land.is_some_and(|land| land.walk_out)
     }
 
     pub(crate) fn uses_land_rules(&self) -> bool {

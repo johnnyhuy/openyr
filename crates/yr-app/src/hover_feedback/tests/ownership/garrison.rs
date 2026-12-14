@@ -1350,6 +1350,44 @@ fn check_office_entry(
     let recruit = s.sim.units().iter().find(|u| u.id == id).unwrap();
     assert_eq!((recruit.kind, recruit.owner), (soldier, OWNER_PLAYER));
     let position = |u: &yr_sim::Unit| (u.x.to_int_floor(), u.y.to_int_floor());
+    assert_eq!(position(recruit), (63, 24));
+    assert!(recruit.leaving_barracks());
+    assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 67, 27), Some(Visible));
+    s.sim.drain_events();
+    let save = |session: &Session, stage: &str| {
+        if let Some(folder) = &private {
+            std::fs::create_dir_all(folder).unwrap();
+            snapshot::save(session, &folder.join(format!("{stage}.oyrsave"))).unwrap();
+        }
+    };
+    let produced = s.sim.tick();
+    save(&s, "door");
+    for elapsed in 0..32 {
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        println!(
+            "Exit {exit_x} tick {} at {},{}",
+            s.sim.tick(),
+            u.x.raw(),
+            u.y.raw()
+        );
+        if !u.leaving_barracks() {
+            break;
+        }
+        if elapsed == 5 {
+            assert!(s.animations.get(id).moving);
+            save(&s, "mid");
+            let bytes = snapshot::encode(&s).unwrap();
+            s = start();
+            snapshot::restore(&mut s, &bytes).unwrap();
+            assert_eq!(snapshot::encode(&s).unwrap(), bytes);
+            assert!(s.animations.get(id).moving);
+        }
+        s.step(&[]);
+        s.sim.drain_events();
+    }
+    let recruit = s.sim.units().iter().find(|u| u.id == id).unwrap();
+    assert!(!recruit.leaving_barracks());
+    assert_eq!(s.sim.tick() - produced, if exit_x == 63 { 10 } else { 15 });
     let exit = position(recruit);
     assert_eq!(exit, (exit_x, 25));
     assert_eq!(
@@ -1359,14 +1397,7 @@ fn check_office_entry(
     if exit_x == 62 {
         assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 67, 27), Some(Explored));
     }
-    println!("Recruited on tick {} at {exit:?}", s.sim.tick());
-    s.sim.drain_events();
-    let save = |session: &Session, stage: &str| {
-        if let Some(folder) = &private {
-            std::fs::create_dir_all(folder).unwrap();
-            snapshot::save(session, &folder.join(format!("{stage}.oyrsave"))).unwrap();
-        }
-    };
+    println!("Landed on tick {} at {exit:?}", s.sim.tick());
     save(&s, "recruited");
     let view = |session: &Session| session.sim.cell_knowledge(OWNER_PLAYER, 70, 28).unwrap();
     let action = yr_app::interaction::at(

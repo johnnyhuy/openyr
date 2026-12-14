@@ -1054,8 +1054,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Trace [three routes out of the barracks](formats/radar.md#infantry-leaving-the-barracks),
       remember the doorway and use the configured rough-ground speed
       for infantry (#1046, #1055, #1056).
-- [ ] Measure the duration and subcell offsets of the first step out
-      of the barracks and check a second layout (#1057).
+- [x] Walk recruits to a reserved front cell at the normal terrain rate.
+      Check orders, cancellation and mid-step saves at two barracks sites
+      [in OpenYR](formats/radar.md#infantry-leaving-the-barracks) (#1057).
+- [ ] Measure the first step against a simulation clock in a second
+      offline layout and separate the bar offset from the foot position
+      within the cell (#1057).
 - [x] Check [flat crossings and shoreline access](formats/map.md#land-movement-on-a-flat-course).
       Apply dry terrain rates to route choice and movement, including
       fractional diagonal steps (#1058, #1061).
