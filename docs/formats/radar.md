@@ -102,7 +102,8 @@ all three layers. The current radar still renders the human viewpoint.
 
 The battlefield applies the same rule to live contacts, harvest previews,
 projectiles, smoke and impacts. Trails require both endpoints to be visible.
-A building can enter the draw list as soon as one foundation cell is visible.
+A building becomes a contact when a foundation cell is visible. A neutral
+[roof at the edge](#neutral-roofs-at-the-shroud-edge) can appear earlier.
 Hover and direct orders check the individual cell under the cursor (#948).
 Issued orders and simulation targeting continue to run as before. With fog
 enabled, the app has no saved image of a building last seen by a scout.
@@ -276,6 +277,30 @@ evacuation. A player's own bunker keeps its normal building sight.
 The captures establish changes to explored ground. They leave the
 exact timing of the last step, terrain obstruction and live visibility
 with active fog unverified.
+
+### Neutral roofs at the shroud edge
+
+Three private captures on The Alamo show the top of the oil derrick at
+(71, 31) after infantry entered the office at (64, 29). The office had
+sight six. Its view stopped short of the derrick's foundation. At native
+scale, a 25 by 26 rectangle starting 135 pixels right and 72 down from
+the first office cell's centre contained 196 pixels with all three RGB
+channels at least 160. The three rectangles were identical. The earlier
+renderer showed only ground there (#1045).
+
+Six more offline starts paired the same terrain with and without three
+neutral buildings. An unescorted vehicle had sight five, six or nine.
+At six, parts of the office at (66, 36), the tower at (72, 37) and the
+derrick appeared over explored ground. The tower still projected into
+view at five. A check of just the cells beside a foundation misses this
+case.
+
+With fog off, OpenYR draws the ordinary map exterior through the same
+pixel mask as the ground. This leaves explored terrain, radar contacts
+and input unchanged. The exterior uses the map colour and normal idle
+layers until the foundation is scouted. That choice keeps live damage,
+production and garrison colours private. The captures did not test those
+state changes under shroud or establish a rule for active fog (#949).
 
 ### Boundary sheets
 

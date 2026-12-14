@@ -1047,8 +1047,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Align [ore, gems and drills](formats/map.md#resource-overlays) with
       the measured colours and offsets. Clear exhausted deposits without
       hiding the terrain or drill (#1044, #1048, #1049).
-- [ ] Check the oil derrick roof at the shroud edge against the office
-      captures (#1045).
+- [x] Show [neutral roofs over explored ground](formats/radar.md#neutral-roofs-at-the-shroud-edge)
+      without revealing a hidden foundation to the cursor or radar (#1045).
 - [ ] Trace the infantry route from the barracks to the office and check
       the two remaining differences in explored ground (#1046).
 - [ ] Measure terrain occlusion, radar shades and live sight from occupied

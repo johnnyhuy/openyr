@@ -1037,3 +1037,213 @@ fn resource_overlay_depletion_keeps_ground_and_drill_across_reload() {
         }
     }
 }
+
+fn tower_art(fixture: &Scratch, objects: &str) -> yr_formats::Palette {
+    let packed = iso_pack(
+        &(7..=10)
+            .flat_map(|x| (3..=6).map(move |y| iso_entry(x, y, 0, 0)))
+            .collect::<Vec<_>>(),
+    );
+    let map_text = format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1={packed}\n{objects}");
+    let mut palette = vec![0; 768];
+    palette[3..15].copy_from_slice(&[15, 20, 25, 17, 39, 53, 62, 44, 12, 58, 61, 63]);
+    // A tower with a gold cap one tile above its foundation.
+    let mut tower = Vec::new();
+    for v in [0u16, 32, 64, 2] {
+        tower.extend(v.to_le_bytes());
+    }
+    for frame in 0..2u32 {
+        for v in [0u16, 0, 32, 64] {
+            tower.extend(v.to_le_bytes());
+        }
+        tower.extend(1u32.to_le_bytes());
+        tower.extend([0; 8]);
+        tower.extend((56 + frame * 32 * 64).to_le_bytes());
+    }
+    for y in 0..64 {
+        for x in 0i32..32 {
+            let d = (x - 16).abs();
+            tower.push(match y {
+                0..=6 if d <= 1 => 4,
+                7..=18 if d <= y - 5 => 3,
+                19..=21 if d <= 14 => 4,
+                22..=51 if d <= 11 => 2,
+                _ => 0,
+            });
+        }
+    }
+    tower.extend([0; 32 * 64]);
+    for (name, data) in [
+        ("ROOF.MAP", map_text.into_bytes()),
+        (
+            "TEMPERATMD.INI",
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".to_vec(),
+        ),
+        (
+            "RULESMD.INI",
+            b"[BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\n".to_vec(),
+        ),
+        ("ARTMD.INI", b"[GAPOWR]\nFoundation=1x1\n".to_vec()),
+        ("ISOTEM.PAL", palette.clone()),
+        ("UNITTEM.PAL", palette.clone()),
+        ("CLEAR01.TEM", tile(false)),
+        ("GAPOWR.SHP", tower),
+    ] {
+        std::fs::write(fixture.0.join(name), data).unwrap();
+    }
+    yr_formats::Palette::parse(&palette).unwrap()
+}
+
+#[test]
+fn neutral_roof_crosses_scouted_ground_without_becoming_a_contact() {
+    let fixture = Scratch::new();
+    let dir = fixture.0.to_str().unwrap();
+    let objects = "[Structures]\n0=Neutral,GAPOWR,256,9,5,0\n";
+    let palette = tower_art(&fixture, objects);
+    let size = (640, 480);
+    let (mut app, _, _) = scene(size);
+    app.sprites = load_sprites(dir, "ROOF.MAP");
+    app.selected.clear();
+    let fresh = || session_with_rules(objects, "[MultiplayerDialogSettings]\nFogOfWar=no");
+    let mut s = fresh();
+    let tower = s.sim.buildings().iter().find(|b| b.cell == (9, 5)).unwrap();
+    let (id, kind) = (tower.id, tower.kind);
+    s.sim.set_ai(None);
+    wipe_units(&mut s);
+    s.sim.enable_exploration(vec![2; s.kinds.len()]);
+    app.session = Some(s);
+    app.map = Some(yr_render::render_map_background(dir, "ROOF.MAP", 1).unwrap());
+    let (x, y) = app.map.as_ref().unwrap().cell_to_px(9.5, 5.5);
+    app.view.zoom = 3.;
+    app.view.cam_x = x - 80.;
+    app.view.cam_y = y - 95.;
+    let base = (240., 285.);
+    let roof = (240., 195.);
+    let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut edge = Vec::new();
+    let mut save = Vec::new();
+    for phase in [
+        "unseen", "edge", "enemy", "reloaded", "fog", "scouted", "removed",
+    ] {
+        let session = app.session.as_mut().unwrap();
+        match phase {
+            "edge" | "scouted" => {
+                session.explored_terrain_fog = false;
+                let (x, y) = if phase == "edge" { (7, 3) } else { (10, 6) };
+                place_unit(session, x, y, OWNER_PLAYER);
+                wipe_units(session);
+            }
+            "enemy" => {
+                // Even the same art on the same cell cannot expose an enemy.
+                session.sim.step(&[
+                    Command::Destroy { id },
+                    Command::PlaceBuilding {
+                        kind,
+                        x: 9,
+                        y: 5,
+                        w: 1,
+                        h: 1,
+                        hp: 100,
+                        armor: 0,
+                        power: 0,
+                        owner: yr_sim::OWNER_ENEMY,
+                        role: yr_sim::Role::Combat,
+                    },
+                ]);
+                let replacement = session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .find(|b| b.cell == (9, 5))
+                    .unwrap();
+                assert_eq!(replacement.owner, yr_sim::OWNER_ENEMY);
+                assert!(!session.sight().building(replacement));
+            }
+            "reloaded" => {
+                *session = fresh();
+                yr_app::snapshot::restore(session, &save).unwrap();
+                assert_eq!(yr_app::snapshot::encode(session).unwrap(), save);
+            }
+            "fog" => session.explored_terrain_fog = true,
+            "removed" => session.sim.step(&[Command::Destroy { id }]),
+            _ => (),
+        };
+        let saved = yr_app::snapshot::encode(session).unwrap();
+        let tick = session.sim.tick();
+        let contact = phase == "scouted";
+        assert_eq!(
+            session.sight().target_position(id).is_some(),
+            contact,
+            "{phase}"
+        );
+        let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+        app.pointer.inside = false;
+        app.draw_frame(&mut frame, size.0, size.1, Instant::now(), &mut terrain);
+        let pixel = |(x, y): (f64, f64)| {
+            let i = (y as usize * size.0 as usize + x as usize) * 4;
+            &frame[i..i + 4]
+        };
+        let black = [0, 0, 0, 255];
+        if phase == "unseen" {
+            assert_eq!(pixel(roof), black);
+        }
+        if matches!(phase, "edge" | "reloaded" | "scouted") {
+            assert_eq!(pixel(roof), palette.rgba(3), "{phase} roof");
+        }
+        if phase == "enemy" {
+            assert_eq!(pixel(roof), palette.rgba(1));
+        }
+        if phase == "fog" {
+            assert_eq!(pixel(roof), [30, 40, 50, 255]);
+        }
+        match phase {
+            "scouted" => assert_eq!(pixel(base), palette.rgba(2)),
+            "removed" => {
+                assert_eq!(pixel(base), palette.rgba(1));
+                assert_eq!(pixel(roof), palette.rgba(1));
+            }
+            _ => assert_eq!(pixel(base), black, "{phase} base"),
+        }
+        if phase == "reloaded" {
+            assert!(edge == frame);
+        }
+        for pos in [roof, base] {
+            app.pointer_moved(pos);
+            let action = app.world_action(pos).unwrap();
+            let target = (contact && pos == base).then_some(id);
+            assert_eq!(action.building_target, target, "{phase} at {pos:?}");
+            assert_eq!(action.select, target);
+            assert_eq!(app.hover_target(size).map(|t| t.id), target);
+            assert_eq!(
+                app.cursor_kind(size),
+                if target.is_some() {
+                    Kind::Select
+                } else {
+                    Kind::Pointer
+                }
+            );
+            assert!(action.commands.is_empty());
+        }
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        if let Some(dir) = std::env::var_os("OPENYR_ROOF_PROOF") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                PathBuf::from(dir).join(format!("{phase}.png")),
+                yr_render::png::encode_rgba(size.0, size.1, &frame),
+            )
+            .unwrap();
+        }
+        println!(
+            "{phase} at tick {tick}, contact {contact}, roof {:?}, base {:?}",
+            pixel(roof),
+            pixel(base)
+        );
+        if phase == "edge" {
+            save = saved;
+            edge = frame;
+        }
+    }
+}

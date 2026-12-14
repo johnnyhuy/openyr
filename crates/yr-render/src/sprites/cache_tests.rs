@@ -50,7 +50,7 @@ fn bank() -> SpriteBank {
         voxels: Default::default(),
         buildings: Default::default(),
         building_order: Default::default(),
-        map_structure_colors: Default::default(),
+        map_structures: Default::default(),
         map_unit_kinds: Default::default(),
         layers: Default::default(),
         effects: Default::default(),
