@@ -82,21 +82,32 @@ fn map_health_setup_roundtrip_animation_and_native_feedback() {
             // The 1x1 fixture has one height level. Trace the rising roof
             // edge independently of the renderer, including the dark remainder.
             let left = center.0.round() as u32 - 30;
-            let top = center.1.round() as u32 - 12;
+            let top = center.1.round() as u32 - 15;
             let fill = match hp {
-                100 => 30,
-                50 => 15,
+                100 => 7,
+                50 => 3,
                 _ => 1,
             };
-            for i in 0..30 {
-                let at = (((top - i / 2 + 1) * size.0 + left + i + 2) * 4) as usize;
+            for i in 0..7 {
+                let at = (((top - 2 * i + 2) * size.0 + left + 4 * i + 2) * 4) as usize;
                 assert_eq!(
                     frame[at..at + 4],
-                    if i < fill { color } else { [0, 0, 0, 255] },
-                    "health {health}, column {i}"
+                    if i >= 7 - fill {
+                        color
+                    } else {
+                        [52, 60, 68, 255]
+                    },
+                    "health {health}, slot {i}"
                 );
             }
             capture(&app, &format!("map-health-{health}-{}", size.0));
+            app.pointer_moved((90., 100.));
+            assert!(app.hover_target(size).is_none());
+            app.compose(&mut frame, size.0, size.1);
+            for i in 0..7 {
+                let at = (((top - 2 * i + 2) * size.0 + left + 4 * i + 2) * 4) as usize;
+                assert_eq!(frame[at..at + 4], [30, 40, 30, 255]);
+            }
             assert_eq!(
                 yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
                 before

@@ -186,8 +186,8 @@ impl App {
         if show_health {
             let scale = self.view.zoom / map.scale.max(1) as f32;
             if let Some(b) = building {
-                // The world pass already drew selected and damaged buildings.
-                if !self.selected.contains(&b.id) && b.hp == b.max_hp {
+                // The world pass already drew selected buildings.
+                if !self.selected.contains(&b.id) {
                     session.draw_building_status(frame, size, b, center, scale, false);
                 }
                 if self.menu.settings.tooltips && self.service_mode == ServiceMode::None {

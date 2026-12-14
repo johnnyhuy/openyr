@@ -303,8 +303,8 @@ red indicate the existing above-50%, above-25% and remaining health bands.
 Zero health has no colored pip; positive fractions retain at least one pip.
 Both overlays clip to the world viewport before the sidebar. Corner length,
 bar height and pip pitch stay in UI pixels; footprint width follows map zoom,
-with health width bounded to 127 pixels. Selected and damaged objects retain
-their existing health visibility. Resolved hover previews also show health
+with health width bounded to 127 pixels. Selected and damaged mobile units
+keep their health visible. Resolved hover previews also show health
 (#335), including healthy unselected owned units, hostile attack targets and
 repair/sell structure previews. Hover health uses the same target and guards as
 the existing brackets, including non-actionable service-target previews. It
@@ -316,12 +316,18 @@ The public [Red Alert 2 manual, printed pages 5-6](https://static.wikia.nocookie
 backs left-click selection/orders, right-click deselection/cancellation,
 box selection and green movement/red targeting cursor roles. The existing
 retail cursor sheet remains the source of cursor artwork when data is supplied.
-The new status geometry, pip colors and health placement are a native
-classic-style revision, not a pixel-calibrated original-game reproduction.
-Public Steam store screenshots inspected for this revision hide the interaction
-HUD and cannot establish selection/health geometry. Hotspots, animation cadence,
-original health visibility/thresholds and physical Mac/Retina input remain open
-under #97/#98. No original executable was run.
+The [mobile selection measurements](formats/shp.md#mobile-selection-and-health-907)
+cover the installed art. Physical Mac and Retina input still need checking
+under #97 and #98.
+
+For #1029, the pointer moved between damaged offices and bunkers in an
+offline skirmish. Only the building under it showed a strip. In a second
+capture a damaged power plant lost its strip when the pointer moved away.
+After capture and selection its strip stayed visible with the pointer clear.
+OpenYR shows the [building strip](formats/shp.md#building-health-strips-1028)
+and occupancy icons for the current hover target or a selected building.
+Damage alone leaves the exterior visible without those indicators.
+Repair and sell previews use the same resolved target.
 
 Synthetic shared-compositor checks exercise selected status at three layouts
 and three map zooms, Attack/Select cursor kinds, right-click deselection and
@@ -343,8 +349,9 @@ cases: owned selection, hostile units and structures, sell and full-health
 unavailable repair previews. Thirteen guards cover pointer gestures, keyboard
 pan, placement, menus, focus/leave, edge/sidebar ownership, Shift selection,
 empty selection and ended matches. Exact existing pip raster comparisons,
-hover/away captures and retained selected/damaged visibility preserve camera,
+hover and pointer exit checks preserve camera,
 selection, pending orders and full encoded Session bytes. Set
 `OPENYR_HOVER_HEALTH_PROOF` with `cargo test -p yr-app --bin openyr hover_health
--- --nocapture` for authored fallback frames and state receipts. This native
-visibility extension is not original-game health-policy calibration.
+-- --nocapture` for authored fallback frames and state receipts. The
+`primary_building_health` test covers a damaged yard through pointer
+exit, repair preview, selection, deselection and a restored save.

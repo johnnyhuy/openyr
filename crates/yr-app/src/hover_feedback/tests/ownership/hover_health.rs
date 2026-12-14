@@ -220,7 +220,7 @@ fn hover_health_respects_input_ownership_and_keeps_prior_visibility() {
     app.pointer_moved((app.cursor.0 + 90.0, app.cursor.1 + 90.0));
     assert!(app.hover_target(size).is_none());
     assert_bar(&app, enemy, size, true);
-    println!("Thirteen ownership/modal/focus/selection guards suppress extra healthy bars; selected and damaged bars remain visible without hover.");
+    println!("Thirteen ownership/modal/focus/selection guards suppress extra healthy bars; selected and damaged mobile units keep their bars without hover.");
 }
 
 fn capture(app: &App, size: (u32, u32), phase: &str, target: u32) {

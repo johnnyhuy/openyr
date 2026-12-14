@@ -741,6 +741,10 @@ Johnny on 2026-10-31.
       cursors (#957). Show sloping health bars, selection corners, localised
       names and occupant icons. Selecting an occupied site preserves its
       occupants until a second click or D. See [building actions](formats/cursors.md#observed-building-actions-957).
+- [x] Draw [building health strips](formats/shp.md#building-health-strips-1028)
+      with the installed icons and each building's roof height (#1028).
+      Hide them when the pointer leaves an unselected damaged building
+      (#1029). See [health visibility](order-feedback.md#unit-selection-and-health).
 - [ ] Contextual animated game cursor parity (#98): observed retail frames,
       palettes and hotspots for selection, movement, attack, harvesting,
       placement and other supported commands. Match actual command validation,
@@ -2266,8 +2270,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       existing pip raster for healthy selection/attack/service targets without
       a separate hit test or selection change. Shared compositor tests cover
       45 layout/zoom/target cases, thirteen ownership guards and unchanged
-      selected/damaged visibility, camera, orders and Session bytes. Original
-      visibility policy and physical/retail calibration remain open
+      camera, orders and Session bytes. Building visibility follows #1029.
+      Mobile visibility and physical input calibration remain open
       (`docs/order-feedback.md`).
 - [x] Follow a selected owned unit with F (#337, #97): toggle transient
       tracking from authoritative subcell ground positions through redraw,

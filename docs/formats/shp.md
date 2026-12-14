@@ -660,10 +660,41 @@ green, yellow, white, red, blue and purple people through `PALETTE.PAL`.
 OpenYR maps infantry `OccupyPip` names to those frames and uses a plain
 mark if the sheet is unavailable. Empty places include reservations.
 
-The projection uses the terrain anchor and the 60 by 30 tile footprint.
-The vertical lift of 12 pixels per art `Height` level, the corner lengths
-and the tooltip placement are estimates. The health bar follows the
-roof edge at the current zoom. Person icons keep their screen dimensions.
+### Building health strips (#1028)
+
+An offline comparison used three completed yards on The Alamo, a yard
+under the pointer, a barracks, a war factory and damaged buildings on
+private maps. The 10x7 boxes in `PIPS.SHP` start at (3,5) on the 16x16
+canvas. Frames 0, 1, 2 and 4 are empty, green, yellow and red. After
+applying `PALETTE.PAL` and truncating to RGB565, all 7,945 visible icon
+pixels across 15 captures matched. This count excludes the selection
+corners, background and other overlays.
+
+Start at the [first tile vertex](#building-canvas-position-1021). Raise
+the top corner 15 pixels per art `Height` level. Move 30 pixels left
+and 15 down per tile of foundation depth to find the left corner. The
+first icon box starts two pixels to the right and one pixel above that
+corner. Subsequent boxes move four pixels right and two up. Draw the
+highest icon first. Overlap leaves the lowest icon fully visible.
+
+| Sample | Height | Footprint | Filled / total | Colour |
+| --- | --- | --- | --- | --- |
+| Allied and Yuri yards | 4 | 4x4 | 30 / 30 | Green |
+| Soviet yard | 6 | 4x4 | 30 / 30 | Green |
+| War factory | 4 | 5x3 | 22 / 22 | Green |
+| Barracks | 4 | 3x2 | 15 / 15 | Green |
+| Office at 64/256 | 6 | 3x3 | 5 / 22 | Red |
+| Office at 65/256 | 6 | 3x3 | 5 / 22 | Yellow |
+| Bunker at 128/256 | 3 | 2x2 | 7 / 15 | Yellow |
+
+The filled slots start at the high end. Divide the projected horizontal
+span by four and round down. Multiply by the health fraction and round
+down again. OpenYR keeps one filled slot for a surviving building and
+uses the session's red threshold. The yellow boundary is half health.
+It keeps icons at native resolution and bounds the number of slots
+to 1 through 256. Those bounds, zoom and the plain fallback steps are
+native choices. The 1x selection corners span about a quarter of each
+edge. Tooltip placement remains approximate.
 
 ## Occupied buildings (#961)
 
