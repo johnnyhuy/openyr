@@ -256,7 +256,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         exploration.hash(&mut h);
     }
     if let Some(rates) = sim.vehicle_turn_rates() {
-        h.write_u64(if sim.calibrated_vehicle_timing() {
+        h.write_u64(if sim.uses_field_timing() {
+            0x0046_4945_4c44
+        } else if sim.calibrated_vehicle_timing() {
             0x5041_4345
         } else {
             0x5455_524e

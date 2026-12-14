@@ -431,7 +431,8 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         ("SplitMix", MatchRules::SplitMix),
         ("Random2 without turn rates", MatchRules::InstantTurns),
         ("Unscaled turns", MatchRules::UnscaledTurns),
-        ("Random2", MatchRules::Current),
+        ("Calibrated turns", MatchRules::CalibratedTurns),
+        ("Field timing", MatchRules::Current),
     ] {
         let legacy = rules == MatchRules::SplitMix;
         let mut initial = yr_app::session::load_with_map_and_rules(
@@ -447,10 +448,17 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         .session;
         assert_eq!(
             initial.sim.vehicle_turn_rates().is_some(),
-            matches!(rules, MatchRules::Current | MatchRules::UnscaledTurns)
+            matches!(
+                rules,
+                MatchRules::Current | MatchRules::CalibratedTurns | MatchRules::UnscaledTurns
+            )
         );
         assert_eq!(
             initial.sim.calibrated_vehicle_timing(),
+            rules == MatchRules::CalibratedTurns
+        );
+        assert_eq!(
+            initial.sim.uses_field_timing(),
             rules == MatchRules::Current
         );
         let start_bytes = yr_app::snapshot::encode(&initial).unwrap();
@@ -779,6 +787,7 @@ fn selected_speed_keeps_the_window_clock_exact_and_bounds_long_stalls() {
     for (speed, rate) in [
         (GameSpeed::Normal, 15),
         (GameSpeed::Fast, 30),
+        (GameSpeed::VeryFast, 60),
         (GameSpeed::Slow, 10),
     ] {
         let open = || {
@@ -875,6 +884,7 @@ fn headless_frame_timing_matches_saved_speed_and_wav() {
         (GameSpeed::Slow, 10),
         (GameSpeed::Normal, 15),
         (GameSpeed::Fast, 30),
+        (GameSpeed::VeryFast, 60),
     ] {
         let mut reference = yr_app::session::load_with_config(
             directory,
@@ -971,7 +981,7 @@ fn headless_frame_timing_matches_saved_speed_and_wav() {
         }
         println!("{speed:?} exported ticks 4, 5 and 8 in order at {rate} Hz, with {} WAV stereo frames and the direct-step save.", wav.samples.len() / 2);
     }
-    println!("Equal-tick frames matched at all three speeds.");
+    println!("Equal-tick frames matched at all four speeds.");
 }
 
 #[test]

@@ -184,17 +184,19 @@ impl Side {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameSpeed {
     Slow,
-    #[default]
     Normal,
     Fast,
+    #[default]
+    VeryFast,
 }
 impl GameSpeed {
-    pub const ALL: [Self; 3] = [Self::Slow, Self::Normal, Self::Fast];
+    pub const ALL: [Self; 4] = [Self::Slow, Self::Normal, Self::Fast, Self::VeryFast];
     pub fn label(self) -> &'static str {
         match self {
             Self::Slow => "Slow",
             Self::Normal => "Normal",
             Self::Fast => "Fast",
+            Self::VeryFast => "Very Fast",
         }
     }
     pub fn ticks_per_second(self) -> u32 {
@@ -202,6 +204,7 @@ impl GameSpeed {
             Self::Slow => 10,
             Self::Normal => crate::session::TICKS_PER_SEC as u32,
             Self::Fast => 30,
+            Self::VeryFast => 60,
         }
     }
 
@@ -268,12 +271,20 @@ impl Default for MatchConfig {
                 },
             ],
             short_game: false,
-            speed: GameSpeed::Normal,
+            speed: GameSpeed::default(),
             second_computer: None,
         }
     }
 }
 impl MatchConfig {
+    /// Envelopes 1 to 3 omit the participants and always ran at Normal.
+    pub(crate) fn implicit() -> Self {
+        Self {
+            speed: GameSpeed::Normal,
+            ..Self::default()
+        }
+    }
+
     /// Default participants for a three-player local free-for-all.
     pub fn free_for_all() -> Self {
         Self {

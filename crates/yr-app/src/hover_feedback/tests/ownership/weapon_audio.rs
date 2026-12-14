@@ -153,7 +153,7 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
         assert_eq!(reports, expected, "tracked={tracked}");
         let wav = std::fs::read(capture.join("audio.wav")).unwrap();
         let pcm = decode_wav(&wav).unwrap();
-        let tick_samples = 2 * (44_100 / 15);
+        let tick_samples = 2 * (44_100 / session.match_config.speed.ticks_per_second() as usize);
         assert_eq!(pcm.samples.len(), 6 * tick_samples);
         let actual: Vec<_> = pcm
             .samples

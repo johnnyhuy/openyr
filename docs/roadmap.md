@@ -1184,12 +1184,16 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Short Game and native speed presets. Choices feed side-specific forces,
       production/AI, sidebar art, radar/remaps, country loading and bounded
       version-4 save metadata. Default/legacy save fingerprints stay compatible.
+- [x] Estimate a 60 Hz default from a recorded countdown and preserve
+      measured travel, earlier saves and restart behaviour (#951).
+- [x] Schedule the window at 60 Hz, skip unchanged frames and reuse
+      the visible terrain and shroud until the view or sight changes (#952).
 - [x] Use the selected speed for redraw pacing, capture and estimates (#877).
-      Authored checks cover exact 10/15/30 Hz pacing, bounded redraw stalls,
+      Authored checks cover exact 10/15/30/60 Hz pacing, bounded redraw stalls,
       pause and result handling, saved-speed WAV duration and sidebar tooltips
       (`docs/formats/front-menu.md`, `docs/formats/audio.md`, `docs/formats/sidebar.md`).
 - [x] Record frame playback rates and exact WAV spans in headless exports
-      (#879). Authored saves exercise all three speeds, a loaded still, and
+      (#879). Authored saves exercise all four speeds, a loaded still, and
       sparse and repeated frame requests (`docs/formats/audio.md`).
 - [x] Start a retail skirmish as Yuri (#686). The tenth country uses the
       retail yard, power, refinery, war factory and barracks, with PCV, SMIN,

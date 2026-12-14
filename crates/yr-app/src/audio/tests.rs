@@ -38,6 +38,7 @@ fn selected_speed_sets_capture_duration_from_saved_match() {
         (GameSpeed::Slow, 10),
         (GameSpeed::Normal, 15),
         (GameSpeed::Fast, 30),
+        (GameSpeed::VeryFast, 60),
     ] {
         let fresh = || crate::session::save_tests::fresh("GI", 200, None);
         let mut original = fresh();
@@ -176,7 +177,7 @@ fn retail_eva_uses_player_side_for_fresh_and_disk_restored_matches() {
             scene.commands(&session, std::slice::from_ref(&command));
             assert_eq!(snapshot::encode(&session).unwrap(), before);
             session.sim.drain_events();
-            for tick in 0..180 {
+            for tick in 0..12 * config.speed.ticks_per_second() {
                 session.step(if tick == 0 {
                     std::slice::from_ref(&command)
                 } else {
@@ -980,6 +981,7 @@ fn drive_session(kind: &str) -> Session {
     use yr_sim::{terrain::Loco, Fix};
     let mut session = crate::session::save_tests::fresh("Driver", 100, None);
     session.kinds[0] = kind.into();
+    session.match_config.speed = crate::match_config::GameSpeed::Normal;
     session.sim.set_calibrated_vehicle_timing(vec![5]);
     session.sim.step(&[
         Command::Spawn {

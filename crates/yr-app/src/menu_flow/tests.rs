@@ -1121,7 +1121,7 @@ fn retail_menu_pause_save_overwrite_async_load_cancel_restart_and_results() {
     click(&mut app, Button::Back);
     click(&mut app, Button::Resume);
     assert_eq!(app.accum, Duration::ZERO);
-    app.advance_clock(app.last_tick + yr_app::match_config::GameSpeed::Normal.tick());
+    app.advance_clock(app.last_tick + app.session.as_ref().unwrap().match_config.speed.tick());
     assert_eq!(
         app.session.as_ref().unwrap().sim.tick(),
         2,

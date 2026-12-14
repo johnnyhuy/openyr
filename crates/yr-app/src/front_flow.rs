@@ -29,6 +29,7 @@ impl App {
         self.report_audio();
         self.set_match_audio(None);
         self.session = None;
+        self.terrain_frame = Default::default();
         self.map = None;
         self.sprites = None;
         self.animations = Default::default();

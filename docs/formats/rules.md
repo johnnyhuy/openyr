@@ -43,14 +43,26 @@ Both legs crossed the same flat field. The measurement uses visible
 feedback, with about one frame of uncertainty at each boundary. It
 does not establish a universal formula or a mapping for every game speed.
 
-At Normal (15 ticks/s) new matches use 16 heading steps per tick for ROT 5
-and 112 leptons per tick for Speed 7. OpenYR scales positive tracked
-vehicle rates by 16/5, rounding to the nearest step and capping at a half
-turn. It scales the stored movement budget by 5/8 before terrain modifiers.
-The shorter arc wins, with ties clockwise. Travel begins on alignment.
-In the five-diagonal-cell fixture, first motion and arrival occur on steps
-8 and 24. The older timing gives 26 and 36. Other rates are estimates.
-Zero or missing rates, other locomotors and stationary aiming are unchanged.
+The same recording shows the countdown falling from 05:17 to 04:42 over
+8.5 seconds, sampled every half second (#951). That is approximately four
+game seconds per wall second. With 15 rule ticks per game second, OpenYR
+uses 60 ticks per second as the new Very Fast default. This estimates one
+setting. The recording cannot establish the exact engine tick rate.
+
+New skirmishes use four heading steps per tick at ROT 5 and a 29-lepton
+budget at Speed 7. The latter gives 20 leptons along each diagonal axis.
+Positive tracked rates scale by 4/5, rounded to the nearest step and capped
+at a half turn. Their stored distance scales by 4/25 before terrain
+modifiers. Other locomotors and zero rates use a quarter of the stored
+distance to approximate their previous real-time travel. Those speeds
+still need measurements. The shorter arc wins, with ties clockwise.
+Travel begins on alignment. The same simulation steps apply to every
+preset, so a slower preset stretches the entire match.
+
+In the five-diagonal-cell fixture, the first movement occurs at step 32
+and arrival at step 96. The previous calibration (#933) used 16 heading
+steps and 112 leptons per tick at Normal, giving steps 8 and 24. Older
+saves keep their own turn and travel budgets.
 
 The live window blends positions and short heading arcs between consecutive
 visible poses (#934). Point selection, box selection and camera follow use

@@ -277,8 +277,8 @@ fn techno_loco(kind: TechnoKind) -> Loco {
     }
 }
 
-/// Speed leptons/tick at 15 ticks/sec from rules `Speed=` (approximation
-/// documented in the issue: Speed 6 tank ~= 154 leptons/tick).
+/// Keep the original stored budget for setup fingerprints and old saves.
+/// The simulation applies the movement profile before terrain modifiers.
 fn techno_speed(t: &yr_rules::TechnoType) -> Fix {
     Fix::from_raw((t.speed.unwrap_or(4) * 256 / 10) as i32)
 }
@@ -695,7 +695,12 @@ pub fn load_with_options(
     seed: u64,
     options: StartOptions,
 ) -> Result<Session, String> {
-    load_with_config(gamedir, map_name, seed, options, MatchConfig::default())
+    let config = if options.shared_forces {
+        MatchConfig::default()
+    } else {
+        MatchConfig::implicit()
+    };
+    load_with_config(gamedir, map_name, seed, options, config)
 }
 
 pub fn load_with_config(
@@ -793,6 +798,7 @@ pub fn load_with_map_and_rules(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MatchRules {
     Current,
+    CalibratedTurns,
     UnscaledTurns,
     InstantTurns,
     SplitMix,
@@ -814,7 +820,7 @@ pub(crate) fn load_with_setup(
 ) -> Result<LoadedSession, String> {
     options.validate()?;
     config.validate()?;
-    if !options.shared_forces && config != MatchConfig::default() {
+    if !options.shared_forces && config != MatchConfig::implicit() {
         return Err("Legacy starting forces cannot use participant overrides".into());
     }
     let mut fs = open_assets()?;
@@ -1082,6 +1088,10 @@ fn setup_profile(
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();
     let target_count = starting_count(rules, &grid)?;
+    let use_turn_rates = matches!(
+        match_rules,
+        MatchRules::Current | MatchRules::CalibratedTurns | MatchRules::UnscaledTurns
+    );
     let mut sim = if match_rules == MatchRules::SplitMix {
         Sim::new_with_legacy_kernels(seed)
     } else {
@@ -1226,7 +1236,7 @@ fn setup_profile(
                 refinery,
                 extra: &[war_factory, barracks],
             },
-            matches!(match_rules, MatchRules::Current | MatchRules::UnscaledTurns),
+            use_turn_rates,
             &mut cmds,
         );
     }
@@ -1286,7 +1296,7 @@ fn setup_profile(
                     refinery: enemy_base[2],
                     extra: &enemy_base[3..],
                 },
-                matches!(match_rules, MatchRules::Current | MatchRules::UnscaledTurns),
+                use_turn_rates,
                 &mut cmds,
             );
         }
@@ -1384,15 +1394,17 @@ fn setup_profile(
         }
     }
     // Resolve the complete kind table once, including deploys and AI production.
-    if matches!(match_rules, MatchRules::Current | MatchRules::UnscaledTurns) {
+    if use_turn_rates {
         let rates = kinds
             .iter()
             .map(|id| vehicle_turn_rate(rules, id))
             .collect();
-        if match_rules == MatchRules::Current {
-            sim.set_calibrated_vehicle_timing(rates);
-        } else {
+        if match_rules == MatchRules::UnscaledTurns {
             sim.set_vehicle_turn_rates(Some(rates));
+        } else if shared_forces && match_rules == MatchRules::Current {
+            sim.set_field_timing(rates);
+        } else {
+            sim.set_calibrated_vehicle_timing(rates);
         }
     }
     let sight: Vec<_> = kinds
@@ -2881,6 +2893,7 @@ pub(crate) mod save_tests {
     fn saved_map_metadata_preserves_legacy_payload_and_gameplay_hashes() {
         let mut original = fresh("GI", 200, None);
         original.start_options.shared_forces = false;
+        original.match_config = MatchConfig::implicit();
         let legacy = crate::snapshot::encode(&original).unwrap();
         let state_hash = original.sim.state_hash();
         let setup_hash = original.setup_hash;

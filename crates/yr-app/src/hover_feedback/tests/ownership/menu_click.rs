@@ -305,7 +305,8 @@ fn skirmish_controls_cycle_playable_themes_without_advancing_the_match() {
         ]
     );
     let pcm = decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
-    let frames_per_tick = 44100 / yr_app::session::TICKS_PER_SEC as usize;
+    let speed = app.session.as_ref().unwrap().match_config.speed;
+    let frames_per_tick = 44100 / speed.ticks_per_second() as usize;
     assert_eq!(pcm.samples.len(), frames_per_tick * 2 * 3);
     for (block, sign) in pcm
         .samples
@@ -374,11 +375,13 @@ fn skirmish_music_advances_at_track_end_without_advancing_the_match() {
     let scratch = Scratch::new();
     let out = scratch.0.join("capture");
     std::fs::create_dir(&out).unwrap();
+    let (mut app, _, _) = scene((800, 600));
+    // Use a tick divisible into two equal quarters and one half.
+    app.session.as_mut().unwrap().match_config.speed = yr_app::match_config::GameSpeed::Normal;
     let frames_per_tick = 44100 / yr_app::session::TICKS_PER_SEC as usize;
     let warm_frames = frames_per_tick / 4;
     let cool_frames = frames_per_tick / 2;
     write_soundtrack(&scratch.0, warm_frames, cool_frames);
-    let (mut app, _, _) = scene((800, 600));
     let session = app.session.as_ref().unwrap();
     let tick = session.sim.tick();
     let before = yr_app::snapshot::encode(session).unwrap();

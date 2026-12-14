@@ -52,27 +52,27 @@ fn eb1_vehicle_reverses_at_its_configured_rate_and_resumes_mid_turn() {
         Command::Move { id, x, y },
     ];
     let mut saved = Vec::new();
-    for tick in 1..=8 {
+    for tick in 1..=32 {
         session.step(if tick == 1 { &commands } else { &[] });
         let u = session.sim.units().iter().find(|u| u.id == id).unwrap();
-        if tick < 8 {
-            assert_eq!(u.facing, facing.wrapping_add(tick * 16));
+        if tick < 32 {
+            assert_eq!(u.facing, facing.wrapping_add(tick * 4));
             assert_eq!((u.x, u.y), start);
         } else {
             assert_eq!(u.facing, heading);
             assert_ne!((u.x, u.y), start);
         }
-        if tick == 4 {
+        if tick == 16 {
             saved = yr_app::snapshot::encode(&session).unwrap();
         }
     }
     let arrived = yr_app::snapshot::encode(&session).unwrap();
     yr_app::snapshot::restore(&mut session, &saved).unwrap();
-    for _ in 5..=8 {
+    for _ in 17..=32 {
         session.step(&[]);
     }
     assert_eq!(yr_app::snapshot::encode(&session).unwrap(), arrived);
-    println!("EB1.MMX MTNK turned from {facing} to {heading} at ROT 5. First travel on tick 8. Reload from tick 4 matched every save byte.");
+    println!("EB1.MMX MTNK turned from {facing} to {heading} at ROT 5. First travel on tick 32. Reload from tick 16 matched every save byte.");
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
     let mut delivered = 0;
     let mut bank = yr_render::sprites::SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
     let remap = bank.house_color("Americans");
-    for _ in 0..2000 {
+    for _ in 0..60 * 60 {
         session.step(&[]);
         let state = yr_app::animation::building_animation(&session.sim, &refinery);
         let shared = yr_app::animation::BuildingAnimations::new(&session.sim).get(&refinery);
@@ -781,6 +781,16 @@ fn eb1_sidebar_slots_produce_units() {
     assert!(roles.contains(&yr_sim::Role::WarFactory), "{roles:?}");
     assert!(roles.contains(&yr_sim::Role::Barracks), "{roles:?}");
 
+    // Keep the previous scripted win as a regression for existing saves.
+    let mut legacy = setup(&mut fs, &map, &rules, &overlay_types, 5).unwrap();
+    legacy.match_config.speed = yr_app::match_config::GameSpeed::Normal;
+    let rates = legacy.sim.vehicle_turn_rates().unwrap().to_vec();
+    legacy.sim.set_calibrated_vehicle_timing(rates);
+    play_production(&mut legacy);
+    play_production(&mut session);
+}
+
+fn play_production(session: &mut yr_app::session::Session) {
     let cmds = vec![session.produce(0).unwrap(), session.produce(4).unwrap()];
     session.step(&cmds);
     let mut produced = Vec::new();
@@ -807,9 +817,6 @@ fn eb1_sidebar_slots_produce_units() {
         assert_eq!(u.map(|u| u.owner), Some(yr_sim::OWNER_PLAYER));
     }
 
-    // Extra GIs leave the barracks before the same vehicles. The army
-    // attack-moves at the enemy base every 30 seconds, and those
-    // reinforcements are what turn the match into a win.
     let more: Vec<Command> = [4, 4, 4, 4, 4, 4, 0, 0, 1, 5]
         .iter()
         .filter_map(|&i| session.produce(i))
@@ -824,7 +831,7 @@ fn eb1_sidebar_slots_produce_units() {
             .iter()
             .find(|b| b.owner == yr_sim::OWNER_ENEMY)
             .map(|b| b.centre());
-        let orders: Vec<Command> = match target {
+        let mut orders: Vec<Command> = match target {
             Some((x, y)) if ticks.is_multiple_of(450) => session
                 .sim
                 .units()
@@ -838,11 +845,16 @@ fn eb1_sidebar_slots_produce_units() {
                 .collect(),
             _ => Vec::new(),
         };
+        // At 60 Hz a trip spans more production cycles. Continue
+        // funding both queues while the army crosses the map.
+        if session.sim.uses_field_timing() && ticks.is_multiple_of(450) {
+            orders.extend([0, 4].into_iter().filter_map(|i| session.produce(i)));
+        }
         session.step(&orders);
     }
     println!(
-        "EB1 produced-army playthrough: {:?} after {ticks} ticks",
-        session.outcome
+        "EB1 produced-army playthrough at {:?}. {:?} after {ticks} ticks",
+        session.match_config.speed, session.outcome
     );
     assert_eq!(session.outcome, Outcome::Won);
 }
@@ -1335,7 +1347,7 @@ fn eb1_saved_match_resumes_to_the_same_win() {
     let tank = slot_of(&original, "MTNK");
     let infantry = slot_of(&original, "E1");
     let mut checkpoints = 0;
-    for t in 2..=3000 {
+    for t in 2..=12000 {
         let mut commands = Vec::new();
         if t == 2 {
             commands.extend(
@@ -1398,6 +1410,9 @@ fn eb1_saved_match_resumes_to_the_same_win() {
             "tick {t}"
         );
         assert_eq!(original.outcome, resumed.outcome, "tick {t}");
+        if t >= 3000 && original.outcome != Outcome::Ongoing {
+            break;
+        }
     }
     assert_eq!(checkpoints, 5);
     assert_eq!(
@@ -1418,7 +1433,10 @@ fn eb1_saved_match_resumes_to_the_same_win() {
             .filter(|b| b.owner == yr_sim::OWNER_ENEMY)
             .count()
     );
-    println!("EB1 save/resume: five checkpoints, identical hashes through tick 3000, Won");
+    println!(
+        "EB1 save/resume. Five checkpoints and identical hashes through tick {}. Won.",
+        resumed.sim.tick()
+    );
 
     let bytes = yr_app::snapshot::encode(&original).unwrap();
     let unchanged = resumed.sim.state_hash();

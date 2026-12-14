@@ -43,6 +43,7 @@ mod smoke_tests;
 #[cfg(test)]
 mod sprite_blit_tests;
 mod surface_input;
+mod terrain_frame;
 mod type_selection;
 mod unit_follow;
 #[cfg(test)]
@@ -159,6 +160,8 @@ struct App {
     suppressed_keys: std::collections::HashSet<KeyCode>,
     held_keys: std::collections::HashSet<KeyCode>,
     last_tick: Instant,
+    next_frame: Instant,
+    terrain_frame: terrain_frame::TerrainFrame,
     // Elapsed duration scaled by the selected rate. Each whole second is one tick.
     accum: Duration,
     title: String,
@@ -857,7 +860,9 @@ impl App {
             return;
         };
         let (fw, fh) = (pixels.texture().width(), pixels.texture().height());
-        self.compose(pixels.frame_mut(), fw, fh);
+        let mut terrain = std::mem::take(&mut self.terrain_frame);
+        self.draw_frame(pixels.frame_mut(), fw, fh, Instant::now(), &mut terrain);
+        self.terrain_frame = terrain;
         self.pixels = Some(pixels);
         self.view.dirty = false;
     }
@@ -927,6 +932,23 @@ impl App {
     }
 
     fn compose_at(&self, frame: &mut [u8], fw: u32, fh: u32, now: Instant) {
+        self.draw_frame(
+            frame,
+            fw,
+            fh,
+            now,
+            &mut terrain_frame::TerrainFrame::default(),
+        );
+    }
+
+    fn draw_frame(
+        &self,
+        frame: &mut [u8],
+        fw: u32,
+        fh: u32,
+        now: Instant,
+        terrain: &mut terrain_frame::TerrainFrame,
+    ) {
         let loading = &self.menu.loading;
         if self.menu.page == yr_app::menu::Page::Loading && loading.battle {
             let preview = self.loading_preview.as_deref().or_else(|| {
@@ -989,7 +1011,6 @@ impl App {
         let Some(map) = &self.map else {
             return;
         };
-        let (mw, mh) = (map.width as i32, map.height as i32);
         // Copy the terrain frame through the viewport, then collect
         // entity markers (needs `map` borrowed while frame is mutably
         // borrowed, so gather screen positions first).
@@ -1265,107 +1286,7 @@ impl App {
                 .map(|(footprint, _)| *footprint)
                 .collect::<Vec<_>>(),
         );
-        let terrain_shading = self
-            .session
-            .as_ref()
-            .zip(map.terrain_coverage.as_ref())
-            .filter(|(session, _)| session.sim.exploration_sight().is_some())
-            .map(|(session, coverage)| {
-                let shades: Vec<_> = std::iter::once(CellKnowledge::Unexplored)
-                    .chain(coverage.cells().iter().map(|&(x, y)| {
-                        session
-                            .sim
-                            .cell_knowledge(OWNER_PLAYER, x, y)
-                            .unwrap_or(CellKnowledge::Unexplored)
-                    }))
-                    .collect();
-                (
-                    coverage.owners(),
-                    shades,
-                    coverage.scenery(),
-                    coverage.ground(),
-                )
-            });
-        let explored_terrain_fog = self
-            .session
-            .as_ref()
-            .is_some_and(|session| session.explored_terrain_fog);
-        let boundary_edges = self.prepared_boundaries(map, explored_terrain_fog);
-        // Apply the same screen-space edge to terrain, overhanging buildings
-        // and transient art. UI and selection feedback stay above this pass.
-        let mut shroud = terrain_shading
-            .as_ref()
-            .map(|_| vec![127u8; frame.len() / 4]);
-        for sy in 0..fh as i32 {
-            let my = self.view.cam_y + sy as f32 / self.view.zoom;
-            for sx in 0..fw as i32 {
-                let mx = self.view.cam_x + sx as f32 / self.view.zoom;
-                let dst = ((sy * fw as i32 + sx) * 4) as usize;
-                if mx >= 0.0 && my >= 0.0 && (mx as i32) < mw && (my as i32) < mh {
-                    let pixel = (my as i32 * mw + mx as i32) as usize;
-                    let src = pixel * 4;
-                    let color = &map.rgba[src..src + 4];
-                    let mut sample = [color[0], color[1], color[2], color[3]];
-                    let mut geometric = 0u32;
-                    let knowledge =
-                        if let Some((owners, shades, scenery, ground)) = terrain_shading.as_ref() {
-                            geometric = owners[pixel];
-                            let mut knowledge = shades
-                                .get(geometric as usize)
-                                .copied()
-                                .unwrap_or(CellKnowledge::Unexplored);
-                            let scene = scenery[pixel];
-                            if scene != 0 {
-                                let object_knowledge = shades
-                                    .get(scene as usize)
-                                    .copied()
-                                    .unwrap_or(CellKnowledge::Unexplored);
-                                if object_knowledge == CellKnowledge::Unexplored {
-                                    sample.copy_from_slice(&ground[src..src + 4]);
-                                } else {
-                                    knowledge = object_knowledge;
-                                }
-                            }
-                            knowledge
-                        } else {
-                            CellKnowledge::Visible
-                        };
-                    let painted = match knowledge {
-                        CellKnowledge::Explored if explored_terrain_fog => {
-                            [sample[0] / 2, sample[1] / 2, sample[2] / 2, 255]
-                        }
-                        CellKnowledge::Visible | CellKnowledge::Explored => sample,
-                        CellKnowledge::Unexplored => [0, 0, 0, 255],
-                    };
-                    if knowledge == CellKnowledge::Unexplored {
-                        if let Some(mask) = &mut shroud {
-                            mask[dst / 4] = 0;
-                        }
-                    } else if let (Some(prepared), Some(masks)) = (
-                        boundary_edges
-                            .get(geometric as usize)
-                            .and_then(|edge| edge.as_ref()),
-                        &self.boundary_masks,
-                    ) {
-                        let (lx, ly) = yr_render::boundary_mask_pixel(
-                            (map.origin_x, map.origin_y),
-                            map.scale,
-                            prepared.cell,
-                            prepared.level,
-                            (mx as i32, my as i32),
-                        );
-                        if let (Some(mask), Some(index)) =
-                            (&mut shroud, masks.sample(prepared.edge, lx, ly))
-                        {
-                            mask[dst / 4] = index;
-                        }
-                    }
-                    frame[dst..dst + 4].copy_from_slice(&painted);
-                } else {
-                    frame[dst..dst + 4].copy_from_slice(&[16, 16, 20, 255]);
-                }
-            }
-        }
+        let shroud = terrain.draw(self, map, frame, (fw, fh));
         // Sprites in painter order; types without art fall back to a
         // filled owner-colour diamond.
         let k = self.view.zoom / map.scale.max(1) as f32;
@@ -1538,9 +1459,11 @@ impl App {
             }
         }
         if let Some(mask) = shroud {
-            for (pixel, level) in frame.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
-                if level < 127 {
-                    *pixel = yr_render::shade_toward_black(*pixel, level);
+            for (pixel, &level) in frame.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
+                match level {
+                    0 => pixel[..3].fill(0),
+                    1..127 => *pixel = yr_render::shade_toward_black(*pixel, level),
+                    _ => {}
                 }
             }
         }
@@ -1621,7 +1544,7 @@ impl App {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct PreparedBoundary {
     edge: yr_render::BoundaryEdge,
     cell: (u16, u16),
@@ -1832,6 +1755,35 @@ fn draw_diamond_outline(
     }
 }
 
+// Keep a fixed display phase across late wakes. The simulation clock
+// handles elapsed time separately, including its 250 ms stall limit.
+const FRAME_NS: u64 = 1_000_000_000u64.div_ceil(60);
+
+fn next_frame_deadline(deadline: Instant, now: Instant) -> Option<Instant> {
+    let late = now.checked_duration_since(deadline)?;
+    let phase = (late.as_nanos() % u128::from(FRAME_NS)) as u64;
+    Some(now + Duration::from_nanos(FRAME_NS - phase))
+}
+
+#[test]
+fn redraw_deadlines_keep_phase_and_skip_missed_frames() {
+    let start = Instant::now();
+    let period = Duration::from_nanos(16_666_667);
+    assert_eq!(next_frame_deadline(start, start), Some(start + period));
+    let mut deadline = start;
+    for frame in 0..600 {
+        let jitter = Duration::from_millis(if frame % 2 == 0 { 12 } else { 1 });
+        deadline = next_frame_deadline(deadline, start + frame * period + jitter).unwrap();
+        assert_eq!(deadline, start + (frame + 1) * period);
+    }
+    assert_eq!(next_frame_deadline(start + period, start), None);
+    let late = start + 8 * period + Duration::from_millis(3);
+    assert_eq!(
+        next_frame_deadline(start + period, late),
+        Some(start + 9 * period)
+    );
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -1887,6 +1839,7 @@ impl ApplicationHandler for App {
                 println!("OpenYR: rendered {}", map.summary);
                 self.view
                     .center_map(&map, (frame.0.saturating_sub(SIDEBAR_W), frame.1));
+                self.terrain_frame = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
                 self.sprites = load_sprites(&self.gamedir, &self.map_name);
@@ -1930,6 +1883,36 @@ impl ApplicationHandler for App {
         self.update_pointer_visibility();
         self.view.dirty = true;
         self.last_tick = Instant::now();
+        self.next_frame = self.last_tick;
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_none() {
+            return;
+        }
+        if let Some(next) = next_frame_deadline(self.next_frame, Instant::now()) {
+            self.next_frame = next;
+            self.repeat_sidebar_scroll(Instant::now());
+            self.view.dirty |= self.order_feedback.expire(Instant::now());
+            self.poll_front_presentation();
+            self.poll_menu_load();
+            self.poll_front_audio();
+            self.poll_match_music();
+            // Sample the scheduled instant. A late wake followed by an
+            // on-time one should not produce two ticks then zero.
+            let sample = next - Duration::from_nanos(FRAME_NS);
+            self.advance_clock(sample.max(self.last_tick));
+            if !self.menu.visible() {
+                self.view.dirty |= self.animations.present(self.accum.as_secs_f32());
+            }
+            self.update_camera(Instant::now(), self.camera_size());
+            if self.view.dirty {
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+        }
+        el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(self.next_frame));
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -1991,25 +1974,11 @@ impl ApplicationHandler for App {
                 is_synthetic,
             ),
             WindowEvent::RedrawRequested => {
-                self.repeat_sidebar_scroll(Instant::now());
-                self.view.dirty |= self.order_feedback.expire(Instant::now());
-                self.poll_front_presentation();
-                self.poll_menu_load();
-                self.poll_front_audio();
-                self.poll_match_music();
-                let stepped = self.advance_clock(Instant::now());
-                if !self.menu.visible() {
-                    self.view.dirty |= self.animations.present(self.accum.as_secs_f32());
-                }
-                self.update_camera(Instant::now(), self.camera_size());
-                if self.view.dirty || stepped {
+                if self.view.dirty {
                     self.blit();
                 }
                 if let Some(p) = &mut self.pixels {
                     let _ = p.render();
-                }
-                if let Some(w) = &self.window {
-                    w.request_redraw();
                 }
             }
             _ => {}
@@ -2092,6 +2061,8 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         suppressed_keys: std::collections::HashSet::new(),
         held_keys: std::collections::HashSet::new(),
         last_tick: Instant::now(),
+        next_frame: Instant::now(),
+        terrain_frame: Default::default(),
         accum: Duration::ZERO,
         title: String::new(),
         announced: false,

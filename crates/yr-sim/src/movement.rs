@@ -8,6 +8,7 @@ use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 pub(super) enum VehicleTiming {
     Unscaled(Vec<u8>),
     Calibrated { rates: Vec<u8> },
+    Field { field_rates: Vec<u8> },
 }
 
 impl Unit {
@@ -41,6 +42,14 @@ impl Sim {
         self.vehicle_turn_rates = Some(VehicleTiming::Calibrated { rates });
     }
 
+    pub fn set_field_timing(&mut self, field_rates: Vec<u8>) {
+        self.vehicle_turn_rates = Some(VehicleTiming::Field { field_rates });
+    }
+
+    pub fn uses_field_timing(&self) -> bool {
+        matches!(self.vehicle_turn_rates, Some(VehicleTiming::Field { .. }))
+    }
+
     pub fn calibrated_vehicle_timing(&self) -> bool {
         matches!(
             self.vehicle_turn_rates,
@@ -51,6 +60,7 @@ impl Sim {
     pub fn vehicle_turn_rates(&self) -> Option<&[u8]> {
         match self.vehicle_turn_rates.as_ref()? {
             VehicleTiming::Unscaled(rates) | VehicleTiming::Calibrated { rates } => Some(rates),
+            VehicleTiming::Field { field_rates } => Some(field_rates),
         }
     }
 
@@ -62,6 +72,22 @@ impl Sim {
             .and_then(|rates| rates.get(usize::from(u.kind)))
             .copied()
             .unwrap_or(0);
+        if self.uses_field_timing() {
+            // A half turn at ROT 5 takes about 32 steps. The recorded
+            // diagonal advances 20 leptons on each axis per step.
+            let turn = ((u16::from(rate) * 4 + 2) / 5).min(128) as u8;
+            let stored = i64::from(u.speed.raw());
+            let distance = if rate == 0 {
+                // Keep the earlier real-time pace for unmeasured types.
+                (stored + 2) / 4
+            } else {
+                (stored * 4 + 12) / 25
+            };
+            return (
+                turn,
+                Fix::from_raw(distance.max(i64::from(stored > 0)) as i32),
+            );
+        }
         if rate == 0 || !self.calibrated_vehicle_timing() {
             return (rate, u.speed);
         }
