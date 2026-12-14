@@ -602,8 +602,9 @@ types have `TechLevel=-1`. The bunker has `TechLevel=1`. OpenYR uses body
 2 while occupied, reserving body 3 for damaged buildable hosts with a
 fourth frame and no rubble flag.
 Unreadable occupied frames fall back to the ordinary health frames.
-The bib still follows health. Entry and evacuation thresholds are a
-separate question (#962).
+The empty civilian exterior changes at red health. The bunker switches
+to its damaged artwork at half health and can keep an occupant in the
+red band. See [damage and garrisons](rules.md#damage-and-garrisons).
 
 The art file also names an `ActiveAnimGarrisoned` layer for `CAWASH19`.
 The installed rules exclude that building from ordinary entry. An

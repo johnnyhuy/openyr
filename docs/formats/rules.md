@@ -302,8 +302,8 @@ the limit while units are walking. Occupancy leaves ownership unchanged.
 
 With no units selected, click the building once to inspect it. A second
 click on the folding arrows orders evacuation. D works on the selected
-building too. Each person needs a free, passable adjacent cell. Clear
-blocked exits and click again for anyone left inside. Ordinary selection
+building too. For a voluntary exit OpenYR currently uses one free adjacent
+cell per person. Click again after clearing a blocked exit (#985). Ordinary selection
 respects `Selectable=no`. An occupied host stays accessible for evacuation.
 
 The installed infantry use `OccupyPip=PersonBlue` (E1), `PersonRed` (E2)
@@ -333,8 +333,51 @@ by field. Counts describe this install. Several flags can apply to one type.
 Run `cargo test -p yr-app --test retail retail_garrison -- --nocapture`
 with `OPENYR_GAMEDIR` pointing at the installation to repeat the inventory.
 The native entry and exit checks use the same session and order resolver as
-the window. They establish OpenYR behaviour. Damage thresholds, combat from
-inside and computer-controlled occupants still need separate checks (#955).
+the window. Firing from inside and control of occupied sites remain open (#963).
+
+## Damage and garrisons
+
+For #962 I ran offline skirmishes in a disposable installation. I placed
+neutral offices (`CATEXS07`) and bunkers (`NABNKR`) with strength 256
+and varied their starting health. I selected a GI and checked the cursor,
+orders, people icons and exterior. Each pair below differs by one point.
+
+| `[AudioVisual] ConditionRed` | Target cursor | Entry chevrons |
+| --- | --- | --- |
+| Installed `25%` | 64 | 65 |
+| Map override `0.375` | 96 | 97 |
+
+Both hosts refused entry at the boundary. After an engineer repaired the
+two 96-point hosts, both offered entry again. OpenYR tests the current
+health on every order. Missing or invalid thresholds use one quarter.
+The native test uses the existing repair service to cross the boundary
+one point at a time. Engineer orders remain separate work.
+
+- The empty office showed its damaged exterior at 64 but looked intact
+  at 65 and 128. Its first occupant changed the exterior and trim.
+  Entering the red band cleared both and returned the occupant to the map.
+- The bunker already showed damage at 128. In a separate run I raised
+  its strength to 1,024 and started it at 65/256 of that strength. The
+  selected bunker kept its occupied exterior and one filled place after
+  its bar turned red. A selected GI saw the target cursor.
+- Three infantry already walking to the office finished the approach
+  after its health fell into the red. They stayed outside.
+- With barricades leaving a single opening, all three occupants emerged
+  when the office took damage. With a vehicle on the only open cell,
+  neither of two occupants returned. Moving the vehicle away and selecting
+  infantry across the map found only the three who had stayed outside.
+
+OpenYR uses the negative tech level of the 163 civilian hosts to
+distinguish them from the one buildable bunker. A host without a tech
+level defaults to civilian behaviour. Damage releases reservations but
+leaves the route intact. After all impacts, people leave through open
+perimeter cells in a fixed order. If several share an opening, OpenYR
+assigns distinct free cells connected to it. A sealed perimeter causes
+losses. The exact exit positions and order are native choices.
+
+The captures stay private. Run `cargo test --release --workspace garrison`
+to check the boundary, repairs, exit paths, session restore and artwork.
+Set `OPENYR_GAMEDIR` for the installed data checks.
 
 ## Harvester docking
 

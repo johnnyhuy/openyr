@@ -577,7 +577,7 @@ impl Sim {
                 Command::EnterBuilding { id, building } => self.order_entry(id, building),
                 Command::Evacuate { building } => {
                     if let Some(b) = self.buildings.iter().find(|b| b.id == building).cloned() {
-                        self.evacuate(&b, false);
+                        self.evacuate(&b, garrison::Evacuation::Ordered);
                     }
                 }
                 Command::Spawn {
@@ -878,6 +878,7 @@ impl Sim {
         self.admit_infantry();
         self.fire_phase();
         self.projectile_phase();
+        self.evacuate_damaged_garrisons();
         self.refresh_exploration();
         self.tick += 1;
     }

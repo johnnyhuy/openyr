@@ -38,6 +38,7 @@ pub fn building_animation(
         garrison_owner: garrison_owner(sim, building),
         production,
         unloading: sim.refinery_unloading(building.id).map(u64::from),
+        red_health: sim.red_health(building),
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
         powered: produced >= drained,
     }
@@ -100,6 +101,7 @@ impl<'a> BuildingAnimations<'a> {
             unloading: host
                 .filter(|h| h.0 == yr_sim::Role::Refinery)
                 .and_then(|_| owner?.unloading),
+            red_health: self.sim.red_health(b),
             damaged: i128::from(b.hp) * 2 <= i128::from(b.max_hp),
             powered: owner.is_none_or(|o| o.power.0 >= o.power.1),
         }

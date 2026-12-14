@@ -548,6 +548,7 @@ fn building_layers_match_retail_canvases() {
                         production,
                         unloading: None,
                         damaged,
+                        red_health: damaged,
                         powered: true,
                     };
                     let sprites = bank.get_building(id, remap, state).unwrap();
@@ -767,15 +768,18 @@ fn garrison_uses_the_occupied_body_team_pixels_and_matching_shadow() {
         ("NABNKR", "NGBNKR.SHP", 3),
     ] {
         let sheet = ShpFile::parse(fs.read(file).unwrap()).unwrap();
-        for (occupied, damaged, index) in [
-            (false, false, 0),
-            (true, false, 2),
-            (true, true, damaged_occupied),
-            (false, true, 1),
-            (false, false, 0),
+        let bunker = id == "NABNKR";
+        for (occupied, damaged, red_health, index) in [
+            (false, false, false, 0),
+            (false, true, false, usize::from(bunker)),
+            (true, false, false, 2),
+            (true, true, false, damaged_occupied),
+            (false, true, true, 1),
+            (false, false, false, 0),
         ] {
             let state = BuildingAnimation {
                 damaged,
+                red_health,
                 garrison_owner: if occupied { Some(0) } else { None },
                 ..Default::default()
             };

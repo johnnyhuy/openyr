@@ -89,16 +89,7 @@ fn spawn(session: &mut Session, name: &str, x: i32, y: i32, loco: Loco) -> u32 {
     id
 }
 
-#[test]
-fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
-    let size = (800, 600);
-    let (mut app, _, _) = scene(size);
-    app.selected.clear();
-    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
-    let mut session = fixture("2");
-    session.sim.set_ai(None);
-    let id = spawn(&mut session, "E1", 14, 17, Loco::Foot);
-    let host = 1;
+fn house_bank() -> yr_render::sprites::SpriteBank {
     // Draw a coloured roof edge and replace open windows with shutters.
     let mut pal = vec![0u8; 768];
     for (i, rgb) in [
@@ -122,13 +113,14 @@ fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
         b"133211331",
         b"111111111",
     ];
-    for frame in [0, 2] {
+    for frame in [0, 1, 2] {
         let start = 8 + 24 * 8 + 81 * frame;
         for (dest, &byte) in sheet[start..start + 81]
             .iter_mut()
             .zip(house.into_iter().flatten())
         {
             *dest = match byte {
+                b'1' | b'3' if frame == 1 => 4,
                 b'T' => 16,
                 b'W' if frame == 2 => 4,
                 b'W' => 1,
@@ -137,7 +129,7 @@ fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
         }
     }
     let rules = b"[Colors]\nHouseTint=160,255,200\n[FixtureHouse]\nColor=HouseTint\n\
-                  [BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\nCanBeOccupied=yes\nLeaveRubble=yes\n";
+                  [BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\nTechLevel=-1\nCanBeOccupied=yes\nLeaveRubble=yes\n";
     let fs = AssetFs::from_files(vec![
         ("ISOTEM.PAL".into(), pal.clone()),
         ("UNITTEM.PAL".into(), pal),
@@ -150,8 +142,20 @@ fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
          [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=FixtureHouse,GAPOWR,256,19,18,0\n",
     )
     .unwrap();
-    let bank =
-        yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap();
+    yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap()
+}
+
+#[test]
+fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
+    let size = (800, 600);
+    let (mut app, _, _) = scene(size);
+    app.selected.clear();
+    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+    let mut session = fixture("2");
+    session.sim.set_ai(None);
+    let id = spawn(&mut session, "E1", 14, 17, Loco::Foot);
+    let host = 1;
+    let bank = house_bank();
     // Index 16 is the lightest shade of each house, including on reload.
     assert_eq!(bank.house_color("FixtureHouse"), [0, 47, 200]);
     assert_eq!(session.owner_colors[0], [170; 3]);
@@ -348,6 +352,100 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
         app.order_feedback.message(Instant::now()),
         Some("Evacuation ordered")
     );
+}
+
+#[test]
+fn garrison_red_health_switches_hover_click_and_saved_rules_together() {
+    let size = (800, 600);
+    for (value, limit) in [("25%", 64), ("0.375", 96), ("invalid", 64), ("101%", 64)] {
+        for hp in [limit - 1, limit, limit + 1] {
+            let make = |red: &str| {
+                session_with_rules(
+                &format!("[Structures]\n0=Neutral,GAPOWR,{hp},19,18,0\n"),
+                &format!("[AudioVisual]\nConditionRed={red}\n[E1]\nOccupier=yes\n[GAPOWR]\nStrength=256\nCanBeOccupied=yes\nMaxNumberOccupants=5\n"),
+            )
+            };
+            let (mut app, _, _) = scene(size);
+            app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+            let mut session = make(value);
+            let kind = session.kinds.iter().position(|k| k == "E1").unwrap() as u16;
+            let sim = &mut session.sim;
+            sim.set_ai(None);
+            let id = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind,
+                    x: Fix::from_int(14),
+                    y: Fix::from_int(17),
+                    loco: Loco::Foot,
+                    speed: Fix::ONE,
+                    hp: 100,
+                    armor: 0,
+                    weapon: Some(yr_sim::WeaponSpec {
+                        source: None,
+                        damage: 1,
+                        rof_ticks: 10,
+                        range: Fix::ONE,
+                        projectile_speed: Fix::ZERO,
+                        verses: [yr_rules::Decimal::ONE; 11],
+                    }),
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: OWNER_PLAYER,
+                },
+            ]);
+            let b = &sim.buildings()[0];
+            assert_eq!((b.hp, b.max_hp), (hp, 256));
+            let red = hp <= limit;
+            assert_eq!(sim.free_garrison_slots(b), if red { 0 } else { 5 });
+            assert_eq!(
+                yr_app::animation::building_animation(sim, b).red_health,
+                red
+            );
+            assert_eq!(
+                yr_app::animation::BuildingAnimations::new(sim)
+                    .get(b)
+                    .red_health,
+                red
+            );
+            let saved = snapshot::encode(&session).unwrap();
+            let mut restored = make(value);
+            snapshot::restore(&mut restored, &saved).unwrap();
+            assert!(snapshot::restore(&mut make("10%"), &saved)
+                .unwrap_err()
+                .contains("garrison"));
+            app.sprites = Some(std::cell::RefCell::new(house_bank()));
+            app.selected = [id].into();
+            app.session = Some(restored);
+            point_at(&mut app, 1, size);
+            let (cursor, order, colour) = if red {
+                (
+                    Kind::Attack,
+                    Command::Attack { id, target: 1 },
+                    [255, 60, 24, 255],
+                )
+            } else {
+                (
+                    Kind::Enter,
+                    Command::EnterBuilding { id, building: 1 },
+                    [255, 238, 74, 255],
+                )
+            };
+            assert_eq!(app.cursor_kind(size), cursor);
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            let pixels = frame.as_chunks::<4>().0;
+            let centre = ((size.1 / 2) * size.0 + (size.0 - SIDEBAR_W) / 2) as usize;
+            assert_eq!(pixels[centre - 4][0], if red { 255 } else { 20 });
+            assert!(pixels.contains(&colour));
+            if matches!(value, "25%" | "0.375") {
+                capture(&app, &format!("garrison-limit-{limit}-{hp}"));
+            }
+            click(&mut app);
+            assert_eq!(app.pending, [order]);
+        }
+    }
 }
 
 #[test]

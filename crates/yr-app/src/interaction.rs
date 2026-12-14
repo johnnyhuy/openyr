@@ -273,7 +273,8 @@ fn frame_orders(
             }
             return action;
         }
-        if !attack_move && sim.garrison_capacity(b).is_some() {
+        // Even an occupied neutral bunker showed the target cursor in red health.
+        if !attack_move && !sim.red_health(b) && sim.garrison_capacity(b).is_some() {
             let mut eligible = sim
                 .units()
                 .iter()
@@ -297,7 +298,7 @@ fn frame_orders(
                 return action;
             }
         }
-        if occupied {
+        if occupied && (b.owner == OWNER_PLAYER || !sim.red_health(b)) {
             return Action::new(Kind::Blocked);
         }
     }

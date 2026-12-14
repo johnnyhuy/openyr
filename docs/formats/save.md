@@ -377,6 +377,13 @@ hosts, invalid occupants and overbooked buildings. Evacuation restores the
 same unit IDs in ground-unit order. Earlier saves without the table retain
 their old rules and hashes. Start a new skirmish to use building entry.
 
+The normal red health threshold is implicit. A different `condition_red`
+is stored in millionths and included in the state hash. Restore checks
+that it agrees with the current rules. Earlier tables used `Building`
+for bunkers too. Match restore upgrades those tags only if the saved table
+has no bunker tags and every kind and capacity otherwise agrees. An
+upgraded table changes the state hash.
+
 ## Held production
 
 Simulation version 4 adds optional `held: true` on a suspended build order.

@@ -137,7 +137,7 @@ impl Sim {
                 false,
             );
         }
-        self.evacuate(building, true);
+        self.evacuate(building, crate::garrison::Evacuation::Removal);
         for unit in &mut self.units {
             if unit.attack == Some(building.id) {
                 unit.attack = None;

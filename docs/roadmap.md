@@ -855,7 +855,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show the occupied exterior and team colour on arrival, including
       after reload. Restore the map colour on the last exit (#961).
       See [occupied buildings](formats/shp.md#occupied-buildings-961).
-- [ ] Check when damage blocks entry or forces occupants out (#962).
+- [x] Block entry at red health. Evacuate civilian buildings and keep
+      bunker occupants inside (#962). See [damage and garrisons](formats/rules.md#damage-and-garrisons).
+- [ ] Check voluntary evacuation through a single opening and a blocked
+      perimeter (#985).
 - [ ] Check opposing and allied access to occupied sites and automatic
       responses from inside (#963).
 - [ ] Check specialist infantry, transport boarding and deployment

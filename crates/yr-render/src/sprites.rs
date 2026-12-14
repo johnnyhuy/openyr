@@ -673,7 +673,7 @@ impl SpriteBank {
         &mut self,
         id: &str,
         remap: [u8; 3],
-        animation: BuildingAnimation,
+        mut animation: BuildingAnimation,
     ) -> Option<BuildingSprites<'_>> {
         let id = id.to_ascii_uppercase();
         if !self.buildings.contains_key(&id) {
@@ -690,6 +690,14 @@ impl SpriteBank {
             self.buildings.insert(id.clone(), art);
         }
         let art = self.buildings.get(&id)?.as_ref()?;
+        if self
+            .rules
+            .buildings
+            .get(&id)
+            .is_some_and(|ty| ty.civilian_garrison())
+        {
+            animation.damaged = animation.red_health;
+        }
         let light_level = animation
             .cell
             .and_then(|cell| self.lights.building_level(cell));
