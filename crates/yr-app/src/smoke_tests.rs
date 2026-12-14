@@ -193,7 +193,6 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
     for _ in 0..2 {
         yr_app::snapshot::restore(app.session.as_mut().unwrap(), &checkpoint).unwrap();
         app.effects = Default::default();
-        app.animations = Default::default();
         app.sprites = load_sprites(dir, "EB1.MMX");
         let mut sequence = Vec::new();
         for _ in 0..24 {

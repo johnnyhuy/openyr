@@ -29,7 +29,6 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
         app.session.as_mut().unwrap().sim.set_terrain(grid.clone());
         app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
         app.effects = Default::default();
-        app.animations = Default::default();
         let spawn = |x, y, weapon| Command::Spawn {
             kind,
             x: Fix::from_int(x),
@@ -264,7 +263,6 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
     for pass in 0..2 {
         yr_app::snapshot::restore(app.session.as_mut().unwrap(), &checkpoint).unwrap();
         app.effects = Default::default();
-        app.animations = Default::default();
         app.sprites = load_sprites(&app.gamedir, &app.map_name);
         assert!(
             app.effects.trails.is_empty(),
@@ -400,7 +398,6 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
         app.session.as_mut().unwrap().sim.set_terrain(grid.clone());
         app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
         app.effects = Default::default();
-        app.animations = Default::default();
         app.sprites = load_sprites(&app.gamedir, &app.map_name);
         let spawn = |x, y, weapon| Command::Spawn {
             kind,
@@ -443,7 +440,6 @@ fn retail_projectile_trailers_follow_flight_and_rebuild_after_load() {
         for pass in 0..2 {
             yr_app::snapshot::restore(app.session.as_mut().unwrap(), &checkpoint).unwrap();
             app.effects = Default::default();
-            app.animations = Default::default();
             app.sprites = load_sprites(&app.gamedir, &app.map_name);
             assert!(app.effects.active.is_empty());
             let mut visible_ticks = 0;
@@ -652,7 +648,6 @@ fn retail_animated_projectile_cycles_and_rebuilds_after_load() {
     app.session.as_mut().unwrap().sim.set_terrain(grid);
     app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
     app.effects = Default::default();
-    app.animations = Default::default();
     let spawn = |x, y, weapon| Command::Spawn {
         kind,
         x: Fix::from_int(x),

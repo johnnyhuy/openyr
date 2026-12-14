@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 5 |
+| 8 | 4 | Match format version, 1 through 6 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -56,13 +56,13 @@ and a simulation that has both computer controllers. The second computer uses
 owner 3. The app checks these owners before restoring. Both computers and the
 human must use independent teams, colours and starting cells.
 
-Two-player matches at the new Very Fast default write version 4 (#951).
+Two-player matches at the Very Fast default use profile 4 (#951).
 Versions 1 through 3 imply Normal (15 Hz) and the original participants.
-They retain their prior envelope versions and setup fingerprints. Menu
+Their setup fingerprints and starting options are unchanged. Menu
 loads report validated map/configuration before expensive reconstruction, so
 the loading screen uses the saved country's artwork and player labels.
-Save/load and restart retain all settings. No additional simulation fields,
-floating-point state or presentation clocks enter the snapshot.
+Save/load and restart retain all settings. Infantry activity can extend
+the match envelope. The simulation payload and state hash stay unchanged.
 
 The map reference is a bounded ASCII filename with letters, digits, spaces,
 underscores, hyphens and dots. Leading dots, path separators, drive prefixes,
@@ -395,6 +395,40 @@ clock. Match restore rejects a different firing table. For saves with
 entry but no firing table, restore checks the earlier hash before
 installing the current rules. This upgrade changes the next state hash.
 One-shot sounds and window effects resume on the next shot.
+
+## Infantry history
+
+A soldier that stops on tick 5 reaches the first idle gesture on tick 95.
+Starting the wait again on reload shifts the gesture. The session samples
+positions and shot counts at simulation ticks. It retains only the last
+change between moving and standing, the current movement flag and the
+last observed shot. It rebuilds visibility and interpolation from the
+loaded positions, so the first redraw does not blend from an old match.
+
+When these facts cannot be recovered from the starting roster, the match
+writer uses version 6. The common 37 bytes are followed by these fields.
+All integers are little endian.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 37 | 1 | Profile 1 through 5 for the original map, options and participant layout |
+| 38 | 4 | Nonzero byte length N of the infantry records |
+| 42 | N | Records ordered by increasing unit ID |
+| 42+N | Remainder | Profile-specific fields normally at offset 37, then the unchanged simulation |
+
+Each record is 21 bytes. The unit ID is a u32, movement is one byte
+(0 or 1), and the last transition and last shot are u64 match ticks.
+Shot zero means no observed shot. Length must be a multiple of 21 and
+fit inside the input. Restore rejects invalid flags, unknown or duplicate
+IDs, non-foot units, impossible timestamps and shots from units with no
+shots recorded. It checks the history before replacing the current match.
+
+When there are no records the writer keeps the older layout. Older
+readers cannot load version 6. For saves without history the initial
+infantry use setup tick 1. Later arrivals start at the load tick.
+An old save cannot recover a prior stop or shot that it never recorded.
+The simulation never reads these records. Interpolation fractions,
+previous positions and visibility are absent from the file.
 
 ## Engineer orders
 

@@ -27,7 +27,7 @@ impl App {
             .units()
             .iter()
             .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.hp > 0)
-            .map(|u| (u.id, self.animations.pose(u).0))
+            .map(|u| (u.id, session.animations.pose(u).0))
             .collect();
         units.sort_unstable_by_key(|&(id, _)| id);
         let current = units

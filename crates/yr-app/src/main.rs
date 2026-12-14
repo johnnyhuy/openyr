@@ -132,7 +132,6 @@ struct App {
     sprites: Option<std::cell::RefCell<yr_render::sprites::SpriteBank>>,
     session: Option<Session>,
     audio: Option<yr_app::audio::AudioScene>,
-    animations: yr_app::animation::UnitAnimations,
     effects: yr_app::effects::EffectScene,
     view: View,
     camera: camera::Input,
@@ -269,7 +268,7 @@ impl App {
             return;
         };
         self.selected
-            .extend(bounds.ids(map, &session.sim, &self.view, &self.animations));
+            .extend(bounds.ids(map, &session.sim, &self.view, &session.animations));
         self.selection_audio();
         self.view.dirty = true;
     }
@@ -292,7 +291,7 @@ impl App {
         }
         Some(yr_app::interaction::at_frame(
             session,
-            &self.animations,
+            &session.animations,
             &self.selected,
             (cell.0.floor() as i32, cell.1.floor() as i32),
             self.attack_move_requested(),
@@ -802,12 +801,10 @@ impl App {
         };
         let cmds = std::mem::take(&mut self.pending);
         self.effects.remember(session);
-        self.animations.update_with_sight(session.sight());
         if let Some(audio) = &mut self.audio {
             audio.commands(session, &cmds);
         }
         session.step(&cmds);
-        self.animations.update_with_sight(session.sight());
         let events = session.sim.drain_events();
         if let Some(bank) = &self.sprites {
             self.effects
@@ -1152,7 +1149,7 @@ impl App {
                 {
                     continue;
                 }
-                let ((fx, fy), facing) = self.animations.pose(u);
+                let ((fx, fy), facing) = session.animations.pose(u);
                 let (wx, wy) = to_win(fx, fy);
                 markers.push(Marker {
                     footprint: yr_render::depth::Footprint {
@@ -1173,7 +1170,7 @@ impl App {
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
                         .then(|| kind_id(u.kind).map(|k| (k, facing, u.owner)))
                         .flatten(),
-                    animation: self.animations.get(u.id),
+                    animation: session.animations.get(u.id),
                     building: None,
                     death: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
@@ -1940,8 +1937,8 @@ impl ApplicationHandler for App {
             // on-time one should not produce two ticks then zero.
             let sample = next - Duration::from_nanos(FRAME_NS);
             self.advance_clock(sample.max(self.last_tick));
-            if !self.menu.visible() {
-                self.view.dirty |= self.animations.present(self.accum.as_secs_f32());
+            if let Some(session) = self.session.as_mut().filter(|_| !self.menu.visible()) {
+                self.view.dirty |= session.animations.present(self.accum.as_secs_f32());
             }
             self.update_camera(Instant::now(), self.camera_size());
             if self.view.dirty {
@@ -2065,7 +2062,6 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         sprites: None,
         session: None,
         audio: None,
-        animations: Default::default(),
         effects: Default::default(),
         view: View {
             cam_x: 0.0,

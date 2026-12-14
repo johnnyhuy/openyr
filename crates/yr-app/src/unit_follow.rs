@@ -61,14 +61,17 @@ impl App {
             .as_ref()
             .filter(|s| s.outcome == Outcome::Ongoing)
             .and_then(|s| {
-                s.sim.units().iter().find(|u| {
-                    u.id == id
-                        && u.owner == yr_sim::OWNER_PLAYER
-                        && u.hp > 0
-                        && self.selected.contains(&id)
-                })
-            })
-            .map(|u| self.animations.pose(u).0);
+                s.sim
+                    .units()
+                    .iter()
+                    .find(|u| {
+                        u.id == id
+                            && u.owner == yr_sim::OWNER_PLAYER
+                            && u.hp > 0
+                            && self.selected.contains(&id)
+                    })
+                    .map(|u| s.animations.pose(u).0)
+            });
         let (Some(cell), Some(map)) = (cell, &self.map) else {
             self.camera.follow = None;
             return;
