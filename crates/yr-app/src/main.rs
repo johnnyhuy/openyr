@@ -935,7 +935,7 @@ impl App {
         if !session.blended_fog || session.sim.exploration_sight().is_none() {
             return Vec::new();
         }
-        let mut edges = vec![None; coverage.cells().len() + 1];
+        let mut edges: Vec<Option<PreparedBoundary>> = vec![None; coverage.cells().len() + 1];
         for (index, (&(x, y), &level)) in coverage.cells().iter().zip(coverage.levels()).enumerate()
         {
             let self_rank = knowledge_rank(
@@ -962,15 +962,38 @@ impl App {
                     fog,
                 )
             };
-            let Some(edge) = yr_render::boundary_edge(
+            let ortho = [at(0, -1), at(1, 0), at(0, 1), at(-1, 0)];
+            let edge = yr_render::boundary_edge(
                 self_rank,
-                [at(0, -1), at(1, 0), at(0, 1), at(-1, 0)],
+                ortho,
                 [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)],
-            ) else {
+            );
+            // A clear tile can still meet the last row of a shroud mask.
+            // Resolve both upper neighbours once, before sampling the viewport.
+            let mut upper = [UpperMask::Own; 2];
+            if self_rank == 0 && edge.is_none_or(|e| e.is_shroud_only()) {
+                let slots = coverage.upper_ground_slots(index + 1);
+                for side in 0..2 {
+                    let slot = slots[side] as usize;
+                    if slot == 0 {
+                        continue;
+                    }
+                    let rank = [ortho[3], ortho[0]][side];
+                    let neighbour = edges[slot].and_then(|p| p.edge);
+                    upper[side] = match (rank, neighbour) {
+                        (2, _) => UpperMask::Hidden,
+                        (0, Some(e)) if e.is_shroud_only() => UpperMask::Edge(e),
+                        (0, None) if edge.is_some() => UpperMask::Clear,
+                        _ => UpperMask::Own,
+                    };
+                }
+            }
+            if edge.is_none() && upper == [UpperMask::Own; 2] {
                 continue;
-            };
+            }
             edges[index + 1] = Some(PreparedBoundary {
                 edge,
+                upper,
                 cell: (x, y),
                 level,
             });
@@ -1662,8 +1685,17 @@ impl App {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum UpperMask {
+    Own,
+    Clear,
+    Hidden,
+    Edge(yr_render::BoundaryEdge),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct PreparedBoundary {
-    edge: yr_render::BoundaryEdge,
+    edge: Option<yr_render::BoundaryEdge>,
+    upper: [UpperMask; 2],
     cell: (u16, u16),
     level: u8,
 }

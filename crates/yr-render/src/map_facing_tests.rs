@@ -1206,3 +1206,54 @@ fn ground_choices_survive_reordering_preview_and_background_scales() {
         assert_eq!(&samples, first.get_or_insert_with(|| samples.clone()));
     }
 }
+
+#[test]
+fn flat_shroud_skips_ramps_missing_tiles_and_other_heights() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let mut ramp = fs::read(dir.0.join("CLEAR01.TEM")).unwrap();
+    ramp[62] = 1;
+    fs::write(dir.0.join("CLEAR02.TEM"), ramp).unwrap();
+    fs::write(
+        dir.0.join("TEMPERATMD.INI"),
+        "[TileSet0000]\nFileName=Clear\nTilesInSet=2\n",
+    )
+    .unwrap();
+    fs::write(dir.0.join("GRID.MAP"), map("")).unwrap();
+    let (mut vfs, mut grid) = load_map_with_cancel(root, "GRID.MAP", &|| false).unwrap();
+    let tile = |x, y, level, id| yr_formats::IsoTile {
+        x,
+        y,
+        level,
+        tile: Some(id),
+        subtile: 0,
+    };
+    grid.tiles = vec![
+        tile(20, 20, 2, 0),
+        tile(20, 19, 2, 1),
+        tile(19, 20, 2, 0),
+        tile(19, 19, 2, 0),
+        tile(18, 20, 1, 0),
+    ];
+    let live = render_parsed_map_with_cancel(
+        &mut vfs,
+        &grid,
+        "GRID.MAP",
+        1,
+        MapLayers::MatchBackground,
+        &|| false,
+    )
+    .unwrap();
+    let c = live.terrain_coverage.unwrap();
+    let slot = |cell| c.cells().iter().position(|&xy| xy == cell).unwrap() + 1;
+    assert_eq!(
+        c.upper_ground_slots(slot((20, 20))),
+        [slot((19, 20)) as u32, 0]
+    );
+    assert_eq!(
+        c.upper_ground_slots(slot((19, 20))),
+        [0, slot((19, 19)) as u32]
+    );
+    assert_eq!(c.upper_ground_slots(slot((20, 19))), [0, 0]);
+    assert_eq!(c.upper_ground_slots(slot((19, 19))), [0, 0]);
+}

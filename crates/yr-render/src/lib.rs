@@ -12,8 +12,8 @@
 mod anim_clock;
 mod boundary;
 pub use boundary::{
-    boundary_edge, boundary_mask_pixel, load_boundary_masks, shade_toward_black, BoundaryEdge,
-    BoundaryMasks, BoundarySheet,
+    boundary_edge, boundary_mask_pixel, boundary_sample, load_boundary_masks, shade_toward_black,
+    BoundaryEdge, BoundaryMasks, BoundarySample, BoundarySheet,
 };
 mod buildings;
 pub mod depth;
@@ -77,6 +77,8 @@ pub struct TerrainCoverage {
     ground_indices: Vec<u8>,
     ground_palette: Box<Palette>,
     tile_lights: Vec<lighting::GroundLight>,
+    // Same-level flat neighbours in painter order. Ramps have no shared row.
+    upper_slots: Vec<Option<[u32; 2]>>,
     /// Height of each cell, in the same order as `cells`.
     levels: Vec<u8>,
     /// Deposit-only scenery slots, separate from the ground and any drill.
@@ -98,6 +100,25 @@ impl TerrainCoverage {
 
     pub fn ground(&self) -> &[u8] {
         &self.ground
+    }
+
+    /// The upper left and right ground slots for a tile. Zero means there
+    /// is no flat neighbour at the same height on that side.
+    pub fn upper_ground_slots(&self, slot: usize) -> [u32; 2] {
+        slot.checked_sub(1)
+            .and_then(|i| self.upper_slots.get(i))
+            .copied()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    /// Projecting pixels and baked scenery have their own coverage.
+    pub fn is_bare_ground(&self, pixel: usize, colour: [u8; 4]) -> bool {
+        self.ground_indices
+            .get(pixel)
+            .is_some_and(|&entry| entry != 0)
+            && self.scenery[pixel] == 0
+            && self.ground.as_chunks::<4>().0[pixel] == colour
     }
 
     /// Apply a partial shroud to the source palette on untouched terrain.
@@ -400,6 +421,7 @@ pub fn render_parsed_map_with_cancel(
             ground_indices,
             ground_palette: Box::new(pal.clone()),
             tile_lights: Vec::with_capacity(map.tiles.len()),
+            upper_slots: Vec::with_capacity(map.tiles.len()),
             owners,
             cells: Vec::with_capacity(map.tiles.len()),
             scenery,
@@ -430,6 +452,22 @@ pub fn render_parsed_map_with_cancel(
         let (dx, dy) = (cx - HALF_W - x0, cy - y0);
         let (ground_palette, tile_light) = ground.for_tile(*t, cancelled)?;
         let slot = terrain_coverage.as_mut().map_or(0, |coverage| {
+            // Both upper cells precede this one in painter order.
+            let upper = (tile.ramp_type == 0).then(|| {
+                [
+                    t.x.checked_sub(1).map(|x| (x, t.y)),
+                    t.y.checked_sub(1).map(|y| (t.x, y)),
+                ]
+                .map(|cell| {
+                    cell.and_then(|cell| cell_slots.get(&cell).copied())
+                        .filter(|&slot| {
+                            let i = slot as usize - 1;
+                            coverage.levels[i] == t.level && coverage.upper_slots[i].is_some()
+                        })
+                        .unwrap_or(0)
+                })
+            });
+            coverage.upper_slots.push(upper);
             coverage.tile_lights.push(tile_light);
             coverage.cells.push((t.x, t.y));
             coverage.levels.push(t.level);

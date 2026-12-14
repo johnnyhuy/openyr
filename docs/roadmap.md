@@ -1068,8 +1068,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Fade the light before rounding it on flat ground. Check the
       [partial shroud](formats/radar.md#partial-shroud-on-ground) on
       The Alamo and EB1 without moving the mask (#1038).
-- [ ] Check shading at the ends of flat tile rows just inside the
-      visible area when a neighbouring tile has a shroud edge (#1082).
+- [x] Shade [shared rows on flat ground](formats/radar.md#shared-rows-on-flat-ground)
+      from the upper neighbour and keep sprite coverage separate (#1082).
 - [x] Measure sight from barracks, a power plant and an occupied office.
       Preserve the final approach and check whether a neutral bunker was
       already scouted on entry (#1041, #1042, #1043). See

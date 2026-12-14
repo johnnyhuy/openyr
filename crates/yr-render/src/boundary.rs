@@ -192,6 +192,23 @@ pub fn boundary_mask_pixel(
     level: u8,
     buffer: (i32, i32),
 ) -> (i32, i32) {
+    boundary_sample(origin, scale, cell, level, buffer).owner
+}
+
+pub struct BoundarySample {
+    pub owner: (i32, i32),
+    /// The adjacent mask covers the first ground sample in each column.
+    /// The side is 0 for upper left and 1 for upper right.
+    pub upper: Option<(usize, i32, i32)>,
+}
+
+pub fn boundary_sample(
+    origin: (i32, i32),
+    scale: u32,
+    cell: (u16, u16),
+    level: u8,
+    buffer: (i32, i32),
+) -> BoundarySample {
     let scale = i32::from(u16::try_from(scale.max(1)).unwrap_or(u16::MAX));
     let full_x = origin.0.saturating_add(buffer.0.saturating_mul(scale));
     let full_y = origin.1.saturating_add(buffer.1.saturating_mul(scale));
@@ -199,12 +216,22 @@ pub fn boundary_mask_pixel(
     let x = full_x.saturating_sub(cx - super::HALF_W);
     let y = full_y.saturating_sub(cy);
     if !(0..MASK_W).contains(&x) {
-        return (x, y);
+        return BoundarySample {
+            owner: (x, y),
+            upper: None,
+        };
     }
     // A TMP extra can rise above its cell. Its depth continues the nearest
     // edge of the same column. The diamond widens by two pixels per side.
     let top = MASK_H / 2 - x.min(MASK_W - 1 - x) / 2;
-    (x, y.clamp(top, MASK_H - top))
+    let upper = (y == top - 1).then(|| {
+        let side = usize::from(x >= MASK_W / 2);
+        (side, (x + MASK_W / 2) % MASK_W, y + MASK_H / 2)
+    });
+    BoundarySample {
+        owner: (x, y.clamp(top, MASK_H - top)),
+        upper,
+    }
 }
 
 #[cfg(test)]
@@ -388,6 +415,28 @@ mod tests {
             }
             assert_eq!(missed, 0, "scale {scale}, {count} terrain pixels");
         }
+    }
+
+    #[test]
+    fn flat_top_samples_reach_the_last_row_in_both_neighbouring_masks() {
+        let (cx, cy) = super::super::cell_screen(9, 5, 2);
+        let origin = (cx - 30, cy);
+        let mut count = [0; 2];
+        for (row, x, width) in diamond().diamond_rows() {
+            for col in x..x + width {
+                let pos = (col as i32, row as i32);
+                let sample = boundary_sample(origin, 1, (9, 5), 2, pos);
+                let shared = row < 15 && (col < x + 2 || col + 2 >= x + width);
+                assert_eq!(sample.upper.is_some(), shared);
+                if let Some((side, u, v)) = sample.upper {
+                    let cell = [(8, 5), (9, 4)][side];
+                    assert_eq!((u, v), boundary_mask_pixel(origin, 1, cell, 2, pos));
+                    assert_eq!(v, 15 + u.min(59 - u) / 2);
+                    count[side] += 1;
+                }
+            }
+        }
+        assert_eq!(count, [30, 30]);
     }
 
     #[test]

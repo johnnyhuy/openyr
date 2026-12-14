@@ -1279,3 +1279,191 @@ fn neutral_roof_crosses_scouted_ground_without_becoming_a_contact() {
         }
     }
 }
+fn flat_shroud_fixture() -> Scratch {
+    let fixture = Scratch::new();
+    let mut palette = vec![0; 768];
+    palette[3..6].copy_from_slice(&[15, 20, 25]);
+    let packed = iso_pack(&[
+        iso_entry(8, 4, 0, 0),
+        iso_entry(8, 5, 0, 0),
+        iso_entry(9, 4, 0, 0),
+        iso_entry(9, 5, 0, 0),
+    ]);
+    let text = format!(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1={packed}\n"
+    );
+    for (name, content) in [
+        ("FLAT.MAP", text.into_bytes()),
+        (
+            "TEMPERATMD.INI",
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".to_vec(),
+        ),
+        ("RULESMD.INI", b"[General]\n".to_vec()),
+        ("ARTMD.INI", b"[General]\n".to_vec()),
+        ("ISOTEM.PAL", palette),
+        ("CLEAR01.TEM", tile(false)),
+    ] {
+        std::fs::write(fixture.0.join(name), content).unwrap();
+    }
+    fixture
+}
+
+fn flat_scout(app: &mut App, cell: (i32, i32)) {
+    let session = app.session.as_mut().unwrap();
+    session.sim.set_ai(None);
+    wipe_units(session);
+    session.sim.enable_exploration_with_geometry(
+        vec![1; session.kinds.len()],
+        yr_sim::exploration::SightGeometry::Octagonal,
+    );
+    session.blended_fog = true;
+    place_scouts(session, &[cell], None);
+}
+
+#[test]
+fn flat_shroud_uses_the_upper_tile_only_on_the_shared_ground_row() {
+    let fixture = flat_shroud_fixture();
+    let mut samples = Vec::new();
+    for x in 0..30 {
+        samples.push((8, x + 30, 29 - x / 2, 68));
+        samples.push((1, x, 29 - (29 - x) / 2, 100));
+    }
+    let size = (320, 240);
+    let dir = fixture.0.to_str().unwrap();
+    for scale in [1, 2, 4] {
+        let (mut app, _, _) = scene(size);
+        app.map = Some(yr_render::render_map_background(dir, "FLAT.MAP", scale).unwrap());
+        app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+            mask_sheet(10, &samples),
+            mask_sheet(10, &[]),
+        ));
+        flat_scout(&mut app, (9, 5));
+        let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let mut terrain = crate::terrain_frame::TerrainFrame::default();
+        for zoom in [1., 2.] {
+            app.view.zoom = zoom;
+            let map = app.map.as_ref().unwrap();
+            let cam_x = (90 - map.origin_x) / scale as i32 - 3;
+            let cam_y = (210 - map.origin_y) / scale as i32 - 5;
+            app.view.cam_x = cam_x as f32;
+            app.view.cam_y = cam_y as f32;
+            let coverage = map.terrain_coverage.as_ref().unwrap();
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            let mut ids = vec![0; frame.len() / 4];
+            let mask = terrain.draw(&app, map, &mut frame, size).unwrap();
+            let mut probes = Vec::new();
+            for (pixel, &slot) in coverage.owners().iter().enumerate() {
+                if slot == 0 || coverage.cells()[slot as usize - 1] != (9, 5) {
+                    continue;
+                }
+                let x = (pixel % map.width as usize) as i32;
+                let y = (pixel / map.width as usize) as i32;
+                let col = map.origin_x + x * scale as i32 - 90;
+                let row = map.origin_y + y * scale as i32 - 210;
+                let top = row == 14 - col.min(59 - col) / 2;
+                let at = ((y - cam_y) * zoom as i32 * size.0 as i32 + (x - cam_x) * zoom as i32)
+                    as usize;
+                assert_eq!(mask[at], 127);
+                let expected = match (top, col < 30) {
+                    (false, _) => [60, 81, 101, 255],
+                    (true, true) => [24, 36, 48, 255],
+                    (true, false) => [40, 60, 72, 255],
+                };
+                probes.push((at, top, expected));
+            }
+            if scale == 1 {
+                assert_eq!(probes.len(), 900);
+                assert_eq!(probes.iter().filter(|(_, top, _)| *top).count(), 60);
+            }
+            let &first = probes.iter().find(|(_, top, _)| *top).unwrap();
+            terrain.apply_shroud(&mut frame, &mut ids);
+            if let Some(path) =
+                std::env::var_os("OPENYR_FLAT_SHROUD_PROOF").filter(|_| scale == 1 && zoom == 1.)
+            {
+                // Export only the authored centre diamond.
+                let mut tile = vec![0; 60 * 30 * 4];
+                for &(at, _, _) in &probes {
+                    let x = at % size.0 as usize - 3;
+                    let y = at / size.0 as usize - 5;
+                    tile.as_chunks_mut::<4>().0[y * 60 + x] = frame.as_chunks::<4>().0[at];
+                }
+                std::fs::write(path, yr_render::png::encode_rgba(60, 30, &tile)).unwrap();
+            }
+            for &(at, _, expected) in &probes {
+                assert_eq!(
+                    frame.as_chunks::<4>().0[at],
+                    expected,
+                    "scale {scale}, zoom {zoom}"
+                );
+            }
+            terrain.draw(&app, map, &mut frame, size);
+            ids[first.0] = 8;
+            terrain.apply_shroud(&mut frame, &mut ids);
+            assert_eq!(frame.as_chunks::<4>().0[first.0], [60, 81, 101, 255]);
+            assert_eq!(ids[first.0], 8);
+        }
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+    }
+}
+
+#[test]
+fn flat_shroud_keeps_the_sprite_mask_when_ground_across_the_edge_is_clear_or_hidden() {
+    let fixture = flat_shroud_fixture();
+    let dir = fixture.0.to_str().unwrap();
+    let size = (60, 30);
+    let (mut app, _, _) = scene(size);
+    let map = yr_render::render_map_background(dir, "FLAT.MAP", 1).unwrap();
+    app.view.zoom = 1.;
+    app.view.cam_x = (90 - map.origin_x) as f32;
+    app.view.cam_y = (210 - map.origin_y) as f32;
+    // The upper left sample is shared. The next row belongs to the same
+    // tile and uses the same local mask pixel in both views.
+    let at = 28;
+    let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut frame = vec![0; 60 * 30 * 4];
+    let mut ids = vec![0; 60 * 30];
+    let partial = [24, 36, 48, 255];
+    let clear = [60, 81, 101, 255];
+    for (cell, expected) in [((8, 5), clear), ((10, 5), [0, 0, 0, 255])] {
+        flat_scout(&mut app, cell);
+        app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+            mask_sheet(10, &[(2, 28, 1, 68), (8, 28, 1, 68)]),
+            mask_sheet(10, &[]),
+        ));
+        let mask = terrain.draw(&app, &map, &mut frame, size).unwrap();
+        assert_eq!(mask[at], 68);
+        ids.fill(0);
+        terrain.apply_shroud(&mut frame, &mut ids);
+        assert_eq!(frame.as_chunks::<4>().0[at], expected);
+        assert_eq!(frame.as_chunks::<4>().0[at + 60], partial);
+        terrain.draw(&app, &map, &mut frame, size);
+        ids[at] = 12;
+        terrain.apply_shroud(&mut frame, &mut ids);
+        assert_eq!(ids[at], 12);
+        assert_eq!(
+            frame.as_chunks::<4>().0[at],
+            yr_render::shade_toward_black(clear, 68)
+        );
+    }
+    // The scout has seen the left neighbour but now only remembers it.
+    flat_scout(&mut app, (9, 5));
+    let session = app.session.as_mut().unwrap();
+    session.explored_terrain_fog = true;
+    place_scouts(session, &[(10, 5)], None);
+    assert_eq!(knowledge(&app, 8, 5), Some(CellKnowledge::Explored));
+    app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+        mask_sheet(10, &[]),
+        mask_sheet(10, &[(8, 28, 1, 68)]),
+    ));
+    ids.fill(0);
+    let mask = terrain.draw(&app, &map, &mut frame, size).unwrap();
+    assert_eq!(mask[at], 68);
+    terrain.apply_shroud(&mut frame, &mut ids);
+    assert_eq!(
+        frame.as_chunks::<4>().0[at],
+        yr_render::shade_toward_black(clear, 68)
+    );
+}

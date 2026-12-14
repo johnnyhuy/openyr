@@ -428,6 +428,37 @@ the base file and 13 matched six lettered alternatives over all 900
 samples. See [repeated ground tiles](map.md#repeated-ground-tiles)
 for the selection rules and remaining differences.
 
+### Shared rows on flat ground
+
+Each terrain column starts one pixel above the first covered row in
+the shroud mask. The two masks above it end on that terrain pixel.
+Columns 0 through 29 meet the tile at (x - 1, y), columns 30 through
+59 the tile at (x, y - 1). Sample the upper mask at column
+`(column + 30) % 60` and row `row + 15`, in full resolution coordinates.
+Keep the light and palette of the ground underneath (#1082).
+
+On 64 interior tiles, changing sight from six to ten changed 68 pixels
+on EB1 and 62 in the neutral Alamo control. All were the first sample
+of their column. The dim control showed no interior changes because
+the two mask values can fall in the same [light band](map.md#uniform-neutral-ground).
+
+For another check, include the 48 outer tiles and compare the first
+sample of each column with the sight-six captures. Each scene contributes
+6,720 samples. These are estimates from applying the two mask positions
+to the same selected terrain, including mismatched textures.
+
+| Scene | Ambient | Exact RGB with clamping | Exact RGB with upper mask |
+| --- | ---: | ---: | ---: |
+| EB1 | 1 | 4,456 | 5,427 |
+| The Alamo without posts or tint | 1 | 5,146 | 6,187 |
+| The Alamo without posts or tint | .75 | 5,429 | 6,192 |
+
+The adjustment applies only to bare diamonds at equal height. A clear
+neighbour leaves the shared sample bright and an unexplored one darkens
+it to black. Missing cells, ramps, projecting art and fog retain the
+owner's mask. Foreground pixels and hits always use the original mask,
+including when a sprite has the same colour as the ground.
+
 ## Validation and proof
 
 Synthetic tests check presentation-clock timing, repeated observations,

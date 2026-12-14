@@ -1,6 +1,6 @@
 //! Keep the static background separate from moving objects and UI.
 //! Each live map owns one viewport. Headless frames use the same draw path.
-use super::{App, CellKnowledge, PreparedBoundary, OWNER_PLAYER};
+use super::{App, CellKnowledge, PreparedBoundary, UpperMask, OWNER_PLAYER};
 
 // The boundary sampler reserves 254 outside its diamond.
 pub(super) const OFF_MAP: u8 = 254;
@@ -40,6 +40,8 @@ pub(super) struct TerrainFrame {
     shroud: Option<Vec<u8>>,
     /// One background colour per partial mask sample, in screen order.
     faded: Vec<[u8; 4]>,
+    /// Ground under a neighbouring shroud where the sprite mask is clear.
+    ground_only: Vec<(usize, [u8; 4])>,
 }
 
 #[derive(PartialEq)]
@@ -118,6 +120,7 @@ impl TerrainFrame {
                     )
                 });
         self.faded.clear();
+        self.ground_only.clear();
         let boundary_edges = &key.edges;
         // The same edge covers the ground and overhanging sprites. Apply it
         // after drawing the world, before selection feedback and the sidebar.
@@ -199,30 +202,50 @@ impl TerrainFrame {
                             .and_then(|edge| edge.as_ref()),
                         &app.boundary_masks,
                     ) {
-                        let (lx, ly) = yr_render::boundary_mask_pixel(
+                        let sample = yr_render::boundary_sample(
                             (map.origin_x, map.origin_y),
                             map.scale,
                             prepared.cell,
                             prepared.level,
                             (mx, my as i32),
                         );
-                        if let (Some(mask), Some(index)) =
-                            (&mut shroud, masks.sample(prepared.edge, lx, ly))
-                        {
-                            mask[dst] = index;
-                            if (1..127).contains(&index) {
-                                let ground = map.terrain_coverage.as_ref().filter(|_| {
-                                    knowledge == CellKnowledge::Visible
-                                        && prepared.edge.is_shroud_only()
-                                });
-                                self.faded.push(
-                                    ground
-                                        .and_then(|c| c.shrouded_ground(pixel, *out, index))
-                                        .unwrap_or_else(|| {
-                                            yr_render::shade_toward_black(*out, index)
-                                        }),
-                                );
+                        let (lx, ly) = sample.owner;
+                        let index = match prepared.edge {
+                            Some(edge) => {
+                                let Some(value) = masks.sample(edge, lx, ly) else {
+                                    continue;
+                                };
+                                value
                             }
+                            None => 127,
+                        };
+                        if let Some(mask) = &mut shroud {
+                            mask[dst] = index;
+                        }
+                        let ground = map.terrain_coverage.as_ref().filter(|_| {
+                            knowledge == CellKnowledge::Visible
+                                && prepared.edge.is_none_or(|edge| edge.is_shroud_only())
+                        });
+                        let mut shade = index;
+                        if let (Some((side, x, y)), Some(coverage)) = (sample.upper, ground) {
+                            if coverage.is_bare_ground(pixel, *out) {
+                                shade = match prepared.upper[side] {
+                                    UpperMask::Own => index,
+                                    UpperMask::Clear => 127,
+                                    UpperMask::Hidden => 0,
+                                    UpperMask::Edge(e) => masks.sample(e, x, y).unwrap_or(index),
+                                };
+                            }
+                        }
+                        let faded = || {
+                            ground
+                                .and_then(|c| c.shrouded_ground(pixel, *out, shade))
+                                .unwrap_or_else(|| yr_render::shade_toward_black(*out, shade))
+                        };
+                        if (1..127).contains(&index) {
+                            self.faded.push(faded());
+                        } else if index == 127 && shade < 127 {
+                            self.ground_only.push((dst, faded()));
                         }
                     }
                 } else {
@@ -251,7 +274,7 @@ impl TerrainFrame {
             .0
             .iter_mut()
             .zip(mask)
-            .zip(ids)
+            .zip(ids.iter_mut())
             .enumerate()
         {
             if matches!(level, 0 | OFF_MAP) {
@@ -272,6 +295,12 @@ impl TerrainFrame {
             }
         }
         debug_assert!(faded.next().is_none());
+        let pixels = frame.as_chunks_mut::<4>().0;
+        for &(at, colour) in &self.ground_only {
+            if ids[at] == 0 && pixels[at] == background[at] {
+                pixels[at] = colour;
+            }
+        }
     }
 }
 
