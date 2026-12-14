@@ -1571,6 +1571,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The player catalog keeps up to 60x48 pixels per cameo. Authored
       offset and oversized canvases preserve sidebar pixels and complete
       save bytes (`docs/formats/sidebar.md`).
+- [x] Decode cameo crops directly into the sidebar canvas (#1024, #96, #86).
+      Raw and compressed frames retain their pixels and validate the full
+      source, including offscreen rows (`docs/formats/shp.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.
