@@ -1577,20 +1577,7 @@ impl App {
                 draw_diamond(frame, (fw, fh), (m.wx, m.wy), m.half_w, col, Some(ids));
             }
         }
-        if let Some(mask) = shroud {
-            for ((pixel, &level), id) in frame.as_chunks_mut::<4>().0.iter_mut().zip(mask).zip(ids)
-            {
-                if matches!(level, 0 | terrain_frame::OFF_MAP) {
-                    *id = 0;
-                }
-                match level {
-                    terrain_frame::OFF_MAP => *pixel = terrain_frame::BORDER,
-                    0 => pixel[..3].fill(0),
-                    1..127 => *pixel = yr_render::shade_toward_black(*pixel, level),
-                    _ => {}
-                }
-            }
-        }
+        terrain.apply_shroud(frame, ids);
         drop(hits);
         drop(bank);
         for m in &markers {

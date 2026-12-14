@@ -1,7 +1,7 @@
 //! World lighting and palette adjustments for objects on the battlefield.
 
 mod ground;
-pub(super) use ground::GroundPalettes;
+pub(super) use ground::{GroundLight, GroundPalettes};
 
 use std::collections::HashMap;
 use yr_formats::{IniFile, MapFile};

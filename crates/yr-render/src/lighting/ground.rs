@@ -10,6 +10,38 @@ type Colours = [[u8; 4]; 256];
 const MAX_POST_CHECKS: usize = 64 * 1024 * 1024;
 const MAX_PALETTES: usize = 256;
 
+/// Keep fractional bands until the shroud has attenuated the tile light.
+/// This also keeps bright lamps from clipping before the fade.
+#[derive(Clone, Copy)]
+pub(crate) struct GroundLight {
+    milli_bands: u32,
+    tint: [u16; 3],
+}
+
+impl GroundLight {
+    fn gains(self, index: u8) -> [Decimal; 3] {
+        let level = (u64::from(self.milli_bands) * u64::from(index) / 127_000).min(1640);
+        let gain = Decimal::trunc_ratio(1, 26)
+            .unwrap()
+            .saturating_mul(Decimal::from_int(level as i64));
+        self.tint
+            .map(|t| gain.saturating_mul(Decimal::trunc_ratio(t.into(), 1000).unwrap()))
+    }
+
+    pub(crate) fn shade(self, [r, g, b, a]: [u8; 4], index: u8) -> [u8; 4] {
+        let [red, green, blue] = self.gains(index);
+        let sample = |value: u8, gain: Decimal, mask: u8| {
+            gain.mul_int(i64::from(value & 0xfc)).min(255) as u8 & mask
+        };
+        [
+            sample(r, red, 0xf8),
+            sample(g, green, 0xfc),
+            sample(b, blue, 0xf8),
+            a,
+        ]
+    }
+}
+
 pub(crate) struct GroundPalettes<'a> {
     source: &'a Palette,
     uniform: Option<Colours>,
@@ -55,7 +87,11 @@ impl<'a> GroundPalettes<'a> {
         })
     }
 
-    fn gains(&self, tile: IsoTile, cancelled: &dyn Fn() -> bool) -> Result<[Decimal; 3], String> {
+    fn tile_light(
+        &self,
+        tile: IsoTile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<GroundLight, String> {
         let mut brightness = self.ambient.saturating_add(
             self.step
                 .saturating_mul(Decimal::from_int(tile.level.into())),
@@ -78,38 +114,36 @@ impl<'a> GroundPalettes<'a> {
         // The strongest channel increases brightness. The remaining tint
         // fits steps of 32 thousandths. See docs/formats/map.md.
         let peak = channels.into_iter().max().unwrap().clamp(1000, 2000);
-        let level = (brightness.mul_int(26 * peak) / 1000).clamp(0, 1640);
-        let gain = Decimal::trunc_ratio(1, 26)
-            .unwrap()
-            .saturating_mul(Decimal::from_int(level));
-        if channels == [1000; 3] {
-            return Ok([gain; 3]);
-        }
-        Ok(channels.map(|value| {
-            let tint = value.clamp(0, peak) * 1000 / peak / 32 * 32;
-            gain.saturating_mul(Decimal::trunc_ratio(tint as u64, 1000).unwrap())
-        }))
+        let milli_bands = brightness.mul_int(26 * peak).clamp(0, i64::from(u32::MAX)) as u32;
+        let tint = if channels == [1000; 3] {
+            [1000; 3]
+        } else {
+            channels.map(|value| (value.clamp(0, peak) * 1000 / peak / 32 * 32) as u16)
+        };
+        Ok(GroundLight { milli_bands, tint })
     }
 
     pub(crate) fn for_tile(
         &mut self,
         tile: IsoTile,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<&Colours, String> {
+    ) -> Result<(&Colours, GroundLight), String> {
+        let light = self.tile_light(tile, cancelled)?;
         if let Some(colours) = &self.uniform {
-            return Ok(colours);
+            return Ok((colours, light));
         }
-        let gains = self.gains(tile, cancelled)?;
+        let gains = light.gains(127);
         // Bound the palette cache on custom maps with many distinct tints.
         if self.palettes.len() >= MAX_PALETTES && !self.palettes.contains_key(&gains) {
             self.palettes.clear();
         }
-        Ok(self.palettes.entry(gains).or_insert_with(|| {
+        let colours = self.palettes.entry(gains).or_insert_with(|| {
             let light = MapLighting::palette_rgb(gains);
             Box::new(std::array::from_fn(|i| {
                 lit(Some(&light), self.source.rgba(i as u8))
             }))
-        }))
+        });
+        Ok((colours, light))
     }
 }
 
@@ -118,6 +152,10 @@ mod tests {
     use super::*;
 
     fn sample(config: &str, level: u8) -> [u8; 4] {
+        tile_colours(config, level).0
+    }
+
+    fn tile_colours(config: &str, level: u8) -> ([u8; 4], GroundLight) {
         let map = MapFile::parse(&format!(
             "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
              [IsoMapPack5]\n1=EwAPACAUABQAAAAAAAAAAAAAAAARAAA=\n{config}"
@@ -130,7 +168,35 @@ mod tests {
             level,
             ..map.tiles[0]
         };
-        ground.for_tile(tile, &|| false).unwrap()[1]
+        let (colours, light) = ground.for_tile(tile, &|| false).unwrap();
+        (colours[1], light)
+    }
+
+    #[test]
+    fn partial_shroud_scales_the_light_before_rounding_or_clipping() {
+        let (raw, neutral) = tile_colours("", 0);
+        assert_eq!(neutral.shade(raw, 48), [48, 52, 48, 255]);
+        for index in 49..=53 {
+            assert_eq!(neutral.shade(raw, index), [56, 60, 56, 255]);
+        }
+        // At three quarters brightness, 19.5 bands give 5 here. Using
+        // the already rounded level of 19 would only give 4.
+        let (_, dim) = tile_colours("[Lighting]\nAmbient=.75", 0);
+        assert_eq!(dim.shade(raw, 33), [24, 28, 24, 255]);
+        let (white, bright) = tile_colours("[Lighting]\nLevel=1", 1);
+        assert_eq!(white, [255; 4]);
+        assert_eq!(bright.shade(raw, 64), [152, 156, 152, 255]);
+        let (_, tint) = tile_colours("[Lighting]\nRed=.5\nBlue=.8", 0);
+        assert_eq!(tint.shade(raw, 64), [32, 76, 56, 255]);
+        for light in [neutral, dim, bright, tint] {
+            let mut prev = [0; 3];
+            for i in 1..127 {
+                let [r, g, b, a] = light.shade(raw, i);
+                assert!(r >= prev[0] && g >= prev[1] && b >= prev[2]);
+                assert_eq!([r & 7, g & 3, b & 7, a], [0, 0, 0, 255]);
+                prev = [r, g, b];
+            }
+        }
     }
 
     #[test]

@@ -711,6 +711,7 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
             45,
             &[
                 (17, flat_edge.local.0, flat_edge.local.1, 0),
+                (17, flat_bottom.local.0, flat_bottom.local.1, 68),
                 (2, raised_edge.local.0, raised_edge.local.1, 0),
                 (25, overhang.local.0, overhang.local.1, 0),
                 (34, flat_bottom.local.0, flat_bottom.local.1, 0),
@@ -799,11 +800,22 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
             "scale {scale} +X"
         );
         assert_eq!(show(&app, flat_core.buffer), flat, "scale {scale} clear");
+        let partial = [24, 36, 48, 255];
+        assert_eq!(
+            show(&app, flat_bottom.buffer),
+            partial,
+            "scale {scale} partial"
+        );
         let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
         let mut restored = super::session();
         yr_app::snapshot::restore(&mut restored, &saved).unwrap();
         assert_eq!(yr_app::snapshot::encode(&restored).unwrap(), saved);
         *app.session.as_mut().unwrap() = restored;
+        assert_eq!(
+            show(&app, flat_bottom.buffer),
+            partial,
+            "scale {scale} restored partial"
+        );
         assert_eq!(
             show(&app, flat_edge.buffer),
             shroud_black,

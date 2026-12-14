@@ -96,6 +96,12 @@ pub struct BoundaryEdge {
     fog: u8,
 }
 
+impl BoundaryEdge {
+    pub fn is_shroud_only(self) -> bool {
+        self.shroud != 0 && self.fog == 0
+    }
+}
+
 /// Ranks are 0 for clear, 1 for remembered fog, and 2 for unexplored.
 /// Edges run clockwise from -Y. Corners run clockwise from screen north.
 pub fn boundary_edge(self_rank: u8, ortho: [u8; 4], diag: [u8; 4]) -> Option<BoundaryEdge> {
