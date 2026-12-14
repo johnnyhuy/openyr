@@ -8,6 +8,8 @@ use yr_formats::{IniFile, IniSection, ShpFile};
 /// State sampled from the simulation when a building is drawn.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildingAnimation {
+    /// Foundation origin for light sampling. Detached art has no map cell.
+    pub cell: Option<(u16, u16)>,
     pub elapsed: u64,
     /// Build progress in whole ticks. Absent when this factory is idle.
     /// Stalled production keeps the same progress and therefore frame.

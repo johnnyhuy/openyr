@@ -397,7 +397,7 @@ impl Radar {
             .sim
             .buildings()
             .iter()
-            .filter(|b| self.shows_kind(session, b.kind))
+            .filter(|b| !sight.hidden_building(b) && self.shows_kind(session, b.kind))
         {
             let owner = crate::animation::garrison_owner(&session.sim, b).unwrap_or(b.owner);
             let color = self.object_color(owner);

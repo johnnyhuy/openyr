@@ -272,7 +272,7 @@ pub fn render_parsed_map_with_cancel(
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
     let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
-    let lights = lighting::ObjectLights::new(&map.ini, &rules_ini);
+    let mut lights = lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?;
     let ground_palette: [_; 256] =
         std::array::from_fn(|i| lighting::lit(lights.world.as_deref(), pal.rgba(i as u8)));
     let infantry = sprites::load_infantry_sequences(vfs, &rules, &art_ini, cancelled)?;
@@ -608,7 +608,7 @@ pub fn render_parsed_map_with_cancel(
                         file: Some(file),
                         frame: 0,
                         unit: true,
-                        kind: None,
+                        kind: Some(yr_rules::TechnoKind::Building),
                         tiberium: false,
                         marker: None,
                         shadow: true,
@@ -654,6 +654,7 @@ pub fn render_parsed_map_with_cancel(
     for obj in map
         .structures
         .iter()
+        .filter(|obj| !hidden_structure(&rules_ini, obj))
         .filter(|obj| {
             include_map_objects
                 || live_building_art(vfs, &rules, &art_ini, &obj.kind, theater).is_none()
@@ -671,9 +672,14 @@ pub fn render_parsed_map_with_cancel(
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
-        let light = job
-            .kind
-            .map_or(lights.world.as_deref(), |kind| lights.get(kind));
+        let light = match job.kind {
+            Some(yr_rules::TechnoKind::Building) if job.voxel.is_none() => {
+                let level = lights.building_level(job.cell);
+                lights.building(level)
+            }
+            Some(kind) => lights.get(kind),
+            None => lights.world.as_deref(),
+        };
         if let Some((image, facing)) = &job.voxel {
             if let Some(Some(model)) = vxl_cache.get(image) {
                 voxels::draw_voxel(
@@ -865,6 +871,13 @@ pub fn render_parsed_map_with_cancel(
             tmps.len()
         ),
     })
+}
+
+fn hidden_structure(rules: &IniFile, obj: &yr_formats::MapObject) -> bool {
+    rules
+        .section(&obj.kind)
+        .and_then(|s| s.get_bool("InvisibleInGame"))
+        == Some(true)
 }
 
 pub(crate) fn live_building_art(

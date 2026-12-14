@@ -768,3 +768,55 @@ fn map_extent_budget_revalidates_programmatic_radar_maps_before_loading() {
     );
     println!("Programmatic radar input rejects excessive declared terrain extents before loading assets or coordinate-sized buffers.");
 }
+
+#[test]
+fn building_light_post_has_no_contact_or_pointer_target() {
+    use crate::{
+        interaction, localization::SidebarNames, selection::BuildingUi, session::save_tests::fresh,
+        sidebar::ServiceMode,
+    };
+    use yr_sim::{TerrainGrid, OWNER_NEUTRAL};
+    let mut session = fresh("Scout", 100, None);
+    session.kinds.push("LAMP".into());
+    session.radar = scout_radar([80, 144, 96]);
+    session.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+    let building = |kind, x, y, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 100,
+        owner,
+        role: Role::Combat,
+    };
+    session.sim.step(&[building(0, 1, 1, OWNER_PLAYER)]);
+    session.radar.reset(&session.sim, &session.kinds);
+    let radar = |s: &Session| {
+        let mut frame = vec![0; WIDTH as usize * 200 * 4];
+        sidebar::draw(&mut frame, WIDTH, 200, s, Category::Structures, None);
+        frame
+    };
+    let empty = radar(&session);
+    session.sim.step(&[building(1, 8, 6, OWNER_NEUTRAL)]);
+    assert!(empty != radar(&session));
+    let fs = AssetFs::from_files(vec![]);
+    let names = SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
+    let rules = Rules::load(
+        &IniFile::parse(
+            "[BuildingTypes]\n0=LAMP\n[LAMP]\nStrength=100\nInvisibleInGame=yes\nSelectable=yes\n",
+        ),
+        &IniFile::parse(""),
+    );
+    session.building_ui = BuildingUi::load(&fs, &rules, &session.kinds, &names);
+    assert!(!session.sight().building(&session.sim.buildings()[1]));
+    assert!(empty == radar(&session));
+    for mode in [ServiceMode::None, ServiceMode::Sell, ServiceMode::Repair] {
+        let action = interaction::at(&session, &Default::default(), (8, 6), false, false, mode);
+        assert!(action.select.is_none());
+        assert!(action.building_target.is_none());
+        assert!(action.commands.is_empty());
+    }
+}

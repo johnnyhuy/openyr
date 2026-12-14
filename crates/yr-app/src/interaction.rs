@@ -250,6 +250,7 @@ fn frame_orders(
             && cell.1 >= b.cell.1
             && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
             && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
+            && !sight.hidden_building(b)
             && sight.cell(i32::from(cell.0), i32::from(cell.1))
     });
     let selected_building = selected_building(sim, selected);

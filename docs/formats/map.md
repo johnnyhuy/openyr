@@ -82,9 +82,39 @@ Missing, malformed and negative factors default independently to 1.
 Alpha and black shroud pixels retain their values.
 
 Map previews and matches light each layer before blending it. Terrain,
-buildings and effects use world light. The sidebar, health bars, order
-markers and supplied thumbnail colours stay independent. Authored tests
-cover map scales 1, 2 and 4. Elevation and local lights remain open in #892.
+effects and buildings without local light data use world light. The
+sidebar, health bars, order markers and supplied thumbnail colours stay
+independent. Authored tests cover map scales 1, 2 and 4.
+
+### Local building light
+
+Private offline frames on The Alamo show different colours for the same
+unit palette entries on nearby buildings (#892). The map places seven
+invisible light posts. Its `INGALITE` override sets `LightVisibility=4000`
+and `LightIntensity=0.5`. On the office at (70, 37) the original roof has
+no orange terrain tint. At (70, 42) another office uses the same source
+colour at a higher brightness.
+
+| Building | Foundation origin | Palette entry | Captured RGB | Light level |
+| --- | --- | --- | --- | --- |
+| Office | 70, 37 | 72 | 115, 117, 90 | 27 |
+| Second office | 70, 42 | 72 | 140, 138, 107 | 32 |
+| Oil derrick | 71, 31 | 64 | 206, 206, 181 | 26 |
+| Construction yard | 65, 20 | 56 | 66, 65, 66 | 33 |
+
+OpenYR estimates each post's contribution by linear falloff from its
+cell to the building origin, at 256 leptons per cell. Outside the radius
+the contribution is zero. Sum the contributions with ambient brightness,
+multiply by 26 and truncate. A gain of 0.03844 per level fits all four
+samples after six-bit scaling and RGB565 conversion. The constants are a
+fit to these observations. Team ramps are a separate question (#534).
+
+The preview and live SHP layers share that calculation. The layer cache
+includes brightness so identical buildings can share a decoded frame
+where the light matches. A post marked `InvisibleInGame` contributes light
+without drawing a sprite, fallback marker or radar contact (#968).
+The model uses map placements at load time. Elevation, ground lighting,
+coloured or moving lights and other ambient settings still need comparison.
 
 ### Mobile unit lighting
 

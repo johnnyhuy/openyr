@@ -918,8 +918,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       See `docs/formats/radar.md` for slope and direction measurements.
 - [x] Apply map-wide ambient and RGB lighting to static renders and the
       live battlefield (#892). Authored fixtures compare terrain, building
-      pixels, the unchanged sidebar and save bytes. Elevation and retail
-      calibration remain open (`docs/formats/map.md`).
+      pixels, the unchanged sidebar and save bytes.
+- [x] Light building sprites from invisible map posts in previews and
+      live games (#892). Hide the posts from map, radar and pointer input
+      (#968). See [local building light](formats/map.md#local-building-light).
+- [ ] Compare elevation, ground lighting and coloured light sources across
+      more maps (#892).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
 - [x] Stagger destruction effects across building foundations (#947).
