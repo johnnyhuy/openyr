@@ -57,9 +57,18 @@ impl StartOptions {
     }
 }
 
+struct CivilianSite {
+    id: u32,
+    kind: u16,
+    cell: (u16, u16),
+    size: (u16, u16),
+}
+
 pub struct Session {
     /// Reconstructed presentation identity, excluded from saves/setup hashes.
     map_unit_houses: std::collections::BTreeMap<u32, (u16, String)>,
+    /// Original civilian foundations survive a snapshot restore as map metadata.
+    civilian_sites: Vec<CivilianSite>,
     pub match_config: MatchConfig,
     pub owner_colors: [[u8; 3]; 4],
     color_palette: [[u8; 3]; 8],
@@ -1648,6 +1657,26 @@ fn setup_profile(
         garrison_rules: sim.garrison_types().to_vec(),
         garrison_fire: sim.garrison_fire_rules().cloned(),
         garrison_red: sim.condition_red(),
+        // These neutral map hosts cannot be sold, captured or packed. Their
+        // absence from the saved building table is enough to identify a loss.
+        civilian_sites: sim
+            .buildings()
+            .iter()
+            .filter(|b| {
+                b.owner == NEUTRAL
+                    && rules.techno(&kinds[usize::from(b.kind)]).is_some_and(|t| {
+                        t.civilian_garrison()
+                            && t.capturable != Some(true)
+                            && t.invisible_in_game != Some(true)
+                    })
+            })
+            .map(|b| CivilianSite {
+                id: b.id,
+                kind: b.kind,
+                cell: b.cell,
+                size: b.size,
+            })
+            .collect(),
         map_unit_houses,
         match_config: config.clone(),
         owner_colors,
@@ -2276,6 +2305,33 @@ fn decode_cameo(
 }
 
 impl Session {
+    /// Only expose an empty site when its entire footprint is known. Otherwise
+    /// hiding debris under a replacement could reveal unseen construction.
+    pub fn cleared_civilian_sites(&self) -> impl Iterator<Item = (&str, (u16, u16))> {
+        let sight = self.sight();
+        let mut live = self.sim.buildings().iter().peekable();
+        self.civilian_sites.iter().filter_map(move |site| {
+            // Both lists retain simulation ID order.
+            while live.peek().is_some_and(|b| b.id < site.id) {
+                live.next();
+            }
+            if live.peek().is_some_and(|b| b.id == site.id) {
+                return None;
+            }
+            let terrain = self.sim.terrain()?;
+            for dy in 0..site.size.1 {
+                for dx in 0..site.size.0 {
+                    let x = site.cell.0.checked_add(dx)?;
+                    let y = site.cell.1.checked_add(dy)?;
+                    if !sight.cell(i32::from(x), i32::from(y)) || terrain.cell(x, y)?.building {
+                        return None;
+                    }
+                }
+            }
+            Some((self.kinds.get(usize::from(site.kind))?.as_str(), site.cell))
+        })
+    }
+
     pub fn construction_frame(&self, building: &yr_sim::Building) -> Option<usize> {
         self.construction.frame(building, self.sim.tick())
     }
@@ -3062,6 +3118,7 @@ pub(crate) mod save_tests {
             effect_history: Default::default(),
             construction: Default::default(),
             initial_id_limit: sim.next_id_peek(),
+            civilian_sites: Vec::new(),
             building_ui: Default::default(),
             engineer_rules: None,
             garrison_rules: Vec::new(),

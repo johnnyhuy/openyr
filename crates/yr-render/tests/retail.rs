@@ -848,6 +848,36 @@ fn garrison_uses_the_occupied_body_team_pixels_and_matching_shadow() {
 }
 
 #[test]
+fn retail_office_rubble_uses_the_fourth_body_and_its_own_shadow() {
+    use yr_render::sprites::{SpriteBank, SHADOW_ALPHA};
+    let Some(dir) = install_dir() else { return };
+    let mut fs = AssetFs::open(&dir).unwrap();
+    fs.set_theater(Theater::Urban);
+    let sheet = yr_formats::ShpFile::parse(fs.read("CUTEXS07.SHP").unwrap()).unwrap();
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    let rubble = bank.map_rubble("CATEXS07", (70, 37)).unwrap();
+    let body = sheet.decode_frame_canvas(3).unwrap();
+    let shadow = sheet.decode_frame_canvas(7).unwrap();
+    assert_eq!(rubble.rgba.len(), body.len() * 4);
+    let mut pixels = 0;
+    let mut shadows = 0;
+    for ((p, &colour), mask) in rubble.rgba.as_chunks::<4>().0.iter().zip(&body).zip(shadow) {
+        let alpha = if colour != 0 {
+            pixels += 1;
+            255
+        } else if mask != 0 {
+            shadows += 1;
+            SHADOW_ALPHA
+        } else {
+            0
+        };
+        assert_eq!(p[3], alpha);
+    }
+    assert!(pixels > 0 && shadows > 0);
+    println!("Office rubble has {pixels} body pixels and {shadows} exposed shadow pixels");
+}
+
+#[test]
 fn snow_garrison_never_uses_civilian_rubble_as_a_damaged_exterior() {
     use yr_render::sprites::{BuildingAnimation, SpriteBank};
     let Some(dir) = install_dir() else { return };
