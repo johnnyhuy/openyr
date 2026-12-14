@@ -1,6 +1,23 @@
 //! A new skirmish reserves a clear yard for each side before placing escorts.
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Layout {
+    Grouped,
+    Separate,
+    LegacyYard,
+}
+
+// Offsets from the centre in 1/256 cell units. The isometric projection
+// puts a pair side by side and a third member above the other two.
+fn slots(size: usize) -> &'static [(i32, i32)] {
+    match size {
+        3 => &[(-64, -64), (-32, 96), (96, -32)],
+        2 => &[(-64, 64), (64, -64)],
+        _ => &[(0, 0)],
+    }
+}
+
 pub(super) struct Opening {
     pub owner: u8,
     pub yard: Deployment,
@@ -101,17 +118,20 @@ impl Start {
         self,
         ctx: &mut PlaceCtx<'_>,
         count: usize,
+        layout: Layout,
         commands: &mut Vec<Command>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Opening, String> {
         let vehicle_id = *ctx.next_id;
         let [mcv, _, vehicle, infantry] = self.side.force();
         let (vehicles, foot) = escorts(self.side, count);
-        let roster = std::iter::once(mcv)
-            .chain(std::iter::repeat_n(vehicle, vehicles))
-            .chain(std::iter::repeat_n(infantry, foot));
-        // Four cells from the vehicle on open ground. Infantry share an
-        // anchor in groups of up to three but need separate walkable cells.
+        let roster = std::iter::once((mcv, Loco::Track, 1))
+            .chain(std::iter::repeat_n((vehicle, Loco::Track, 1), vehicles))
+            .chain(
+                (0..foot)
+                    .step_by(3)
+                    .map(|i| (infantry, Loco::Foot, (foot - i).min(3))),
+            );
         let offsets = [
             (-4, -4),
             (0, -4),
@@ -123,39 +143,41 @@ impl Start {
             (-4, 0),
         ];
         let mut taken: HashSet<_> = ctx.taken_cells.iter().copied().collect();
-        for (i, kind) in roster.enumerate() {
-            if cancelled() {
-                return Err("Initial match placement cancelled".into());
-            }
-            let cell = if i == 0 {
-                self.centre
-            } else {
-                let (loco, group) = if i <= vehicles {
-                    (Loco::Track, i - 1)
+        for (i, (kind, loco, size)) in roster.enumerate() {
+            let mut cell = self.centre;
+            for member in 0..size {
+                if cancelled() {
+                    return Err("Initial match placement cancelled".into());
+                }
+                // Old saves reserved one cell per person around the same anchor.
+                if i > 0 && (member == 0 || layout != Layout::Grouped) {
+                    let (dx, dy) = offsets[(i - 1) % offsets.len()];
+                    let anchor = (
+                        self.centre.0.saturating_add_signed(dx),
+                        self.centre.1.saturating_add_signed(dy),
+                    );
+                    cell = nearby(anchor)
+                        .find(|&(x, y)| ctx.grid.passable(loco, x, y) && taken.insert((x, y)))
+                        .ok_or_else(|| format!("No room for {kind} near {:?}", self.centre))?;
+                    ctx.taken_cells.push(cell);
+                }
+                let (x, y) = cell_centre(cell);
+                let (dx, dy) = if layout == Layout::Grouped {
+                    slots(size)[member]
                 } else {
-                    (Loco::Foot, vehicles + (i - 1 - vehicles) / 3)
+                    (0, 0)
                 };
-                let (dx, dy) = offsets[group % offsets.len()];
-                let anchor = (
-                    self.centre.0.saturating_add_signed(dx),
-                    self.centre.1.saturating_add_signed(dy),
-                );
-                let cell = nearby(anchor)
-                    .find(|&(x, y)| ctx.grid.passable(loco, x, y) && taken.insert((x, y)))
-                    .ok_or_else(|| format!("No room for {kind} near {:?}", self.centre))?;
-                ctx.taken_cells.push(cell);
-                cell
-            };
-            place_unit(
-                ctx.kinds,
-                ctx.next_id,
-                ctx.rules,
-                kind,
-                cell,
-                self.owner,
-                commands,
-            )
-            .ok_or_else(|| format!("Missing starting unit {kind}"))?;
+                place_unit(
+                    ctx.kinds,
+                    ctx.next_id,
+                    ctx.rules,
+                    kind,
+                    (x + Fix::from_raw(dx), y + Fix::from_raw(dy)),
+                    self.owner,
+                    commands,
+                )
+                .ok_or_else(|| format!("Missing starting unit {kind}"))?;
+            }
         }
         Ok(Opening {
             owner: self.owner,
@@ -168,17 +190,19 @@ impl Start {
 pub(super) fn place_forces(
     ctx: &mut PlaceCtx<'_>,
     starts: impl Iterator<Item = (u8, Side, StartCell)>,
-    legacy_mobile_start: bool,
+    layout: Layout,
     count: usize,
     commands: &mut Vec<Command>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<Opening>, String> {
     let bases = starts
-        .map(|(owner, side, cell)| Start::reserve(ctx, side, owner, cell, legacy_mobile_start))
+        .map(|(owner, side, cell)| {
+            Start::reserve(ctx, side, owner, cell, layout == Layout::LegacyYard)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     bases
         .into_iter()
-        .map(|base| base.place(ctx, count, commands, cancelled))
+        .map(|base| base.place(ctx, count, layout, commands, cancelled))
         .collect()
 }
 

@@ -293,7 +293,7 @@ impl App {
             session,
             &session.animations,
             &self.selected,
-            (cell.0.floor() as i32, cell.1.floor() as i32),
+            cell,
             self.attack_move_requested(),
             self.shift && !self.control,
             self.service_mode,

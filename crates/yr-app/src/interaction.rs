@@ -118,7 +118,7 @@ pub fn at(
         session,
         &Default::default(),
         selected,
-        cell,
+        (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5),
         attack_move,
         selection_only,
         service,
@@ -129,11 +129,12 @@ pub fn at_frame(
     session: &Session,
     frame: &crate::animation::UnitAnimations,
     selected: &std::collections::BTreeSet<u32>,
-    cell: (i32, i32),
+    point: (f32, f32),
     attack_move: bool,
     selection_only: bool,
     service: ServiceMode,
 ) -> Action {
+    let cell = (point.0.floor() as i32, point.1.floor() as i32);
     if service != ServiceMode::None {
         let command = service.command(session, cell);
         let kind = match (service, command.is_some()) {
@@ -151,7 +152,7 @@ pub fn at_frame(
         session.sight(),
         frame,
         selected,
-        cell,
+        point,
         attack_move,
         selection_only,
     );
@@ -224,7 +225,7 @@ fn orders(
         crate::visibility::Sight::new(sim, true),
         &Default::default(),
         selected,
-        cell,
+        (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5),
         attack_move,
         selection_only,
     )
@@ -244,10 +245,11 @@ fn frame_orders(
     sight: crate::visibility::Sight<'_>,
     frame: &crate::animation::UnitAnimations,
     selected: &std::collections::BTreeSet<u32>,
-    cell: (i32, i32),
+    point: (f32, f32),
     attack_move: bool,
     selection_only: bool,
 ) -> Action {
+    let cell = (point.0.floor() as i32, point.1.floor() as i32);
     let sim = sight.sim;
     let coordinate = u16::try_from(cell.0).ok().zip(u16::try_from(cell.1).ok());
     let Some(cell) =
@@ -259,15 +261,32 @@ fn frame_orders(
             Kind::Blocked
         });
     };
-    let own = sim.units().iter().find(|u| {
-        u.owner == OWNER_PLAYER
-            && u.hp > 0
-            && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
-    });
+    // Keep the cell as the hit area. When units share it, use
+    // screen distance to their displayed positions in the 2:1 projection.
+    let nearest = |friendly: bool| {
+        sim.units()
+            .iter()
+            .filter_map(|u| {
+                if (u.owner == OWNER_PLAYER) != friendly || u.hp <= 0 {
+                    return None;
+                }
+                let ((x, y), _) = frame.pose(u);
+                if (x.floor() as i32, y.floor() as i32) != (i32::from(cell.0), i32::from(cell.1))
+                    || (!friendly && !sight.unit(u))
+                {
+                    return None;
+                }
+                let (dx, dy) = (x - point.0, y - point.1);
+                let (horizontal, vertical) = (2.0 * (dx - dy), dx + dy);
+                Some((u.id, horizontal * horizontal + vertical * vertical))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    };
     if selection_only || !attack_move {
-        if let Some(unit) = own {
+        if let Some(id) = nearest(true) {
             let mut action = Action::new(Kind::Select);
-            action.select = Some(unit.id);
+            action.select = Some(id);
             return action;
         }
     }
@@ -287,17 +306,7 @@ fn frame_orders(
         building
             .filter(|b| b.owner != OWNER_PLAYER)
             .map(|b| b.id)
-            .or_else(|| {
-                sim.units()
-                    .iter()
-                    .find(|u| {
-                        u.owner != OWNER_PLAYER
-                            && u.hp > 0
-                            && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
-                            && sight.unit(u)
-                    })
-                    .map(|u| u.id)
-            })
+            .or_else(|| nearest(false))
     };
     let selected_building = selected_building(sim, selected);
     if let Some(id) = selected_building {
@@ -504,6 +513,49 @@ mod tests {
     }
 
     #[test]
+    fn shared_cell_targets_the_closest_visible_unit_and_keeps_ties_stable() {
+        let mut sim = scene();
+        let id = sim.next_id_peek();
+        sim.step(&[
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(6) + Fix::from_raw(192),
+                y: Fix::from_int(2) + Fix::from_raw(64),
+                loco: Loco::Foot,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id,
+                owner: yr_sim::OWNER_ENEMY,
+            },
+        ]);
+        let target = |sim: &Sim, point| {
+            let action = frame_orders(
+                crate::visibility::Sight::new(sim, true),
+                &Default::default(),
+                &[1].into(),
+                point,
+                false,
+                false,
+            );
+            match action.commands.first() {
+                Some(Command::Attack { target, .. }) => Some(*target),
+                _ => None,
+            }
+        };
+        assert_eq!(target(&sim, (6.75, 2.25)), Some(id));
+        assert_eq!(target(&sim, (6.375, 2.125)), Some(3));
+        // This point is closer to unit 3 in cell coordinates, but closer
+        // to the new arrival after projection onto the screen.
+        assert_eq!(target(&sim, (6.375, 2.0)), Some(id));
+        sim.enable_exploration(vec![1]);
+        assert_eq!(target(&sim, (6.75, 2.25)), None);
+    }
+
+    #[test]
     fn moving_unit_is_selectable_at_the_displayed_cell() {
         let mut sim = scene();
         sim.set_vehicle_turn_rates(Some(vec![0]));
@@ -531,7 +583,7 @@ mod tests {
                 crate::visibility::Sight::new(&sim, true),
                 &frame,
                 &Default::default(),
-                (x as i32, 2),
+                (x, 2.0),
                 false,
                 false,
             );
