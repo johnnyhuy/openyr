@@ -40,6 +40,10 @@ a missing count or an underfilled row is rejected as `BadFrame`. Row prefixes
 bound each encoded slice, so a run cannot borrow a count from the next row.
 Zero-length runs remain harmless no-ops.
 
+Cameo loading uses a top-left canvas crop (#965). The decoder applies the
+same source canvas limit and validates the whole frame before positioning
+its visible pixels in the cropped output.
+
 The #375 audit independently walked all type 3 row bytes in the 16 retail MIX
 archives, including nested archives. Of 5,778,273 rows, 624,940 ended exactly at
 the width and 5,153,333 ended one transparent pixel beyond it. None ended short,

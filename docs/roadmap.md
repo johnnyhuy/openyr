@@ -1464,6 +1464,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Catalog preparation checks Cancel across all candidate batches.
       Authored retries preserve player cameo pixels and the production
       setup fingerprint (`docs/formats/sidebar.md`).
+- [x] Bound cached production cameo pixels to the sidebar slot (#965, #96, #86).
+      The player catalog keeps up to 60x48 pixels per cameo. Authored
+      offset and oversized canvases preserve sidebar pixels and complete
+      save bytes (`docs/formats/sidebar.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.

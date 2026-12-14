@@ -10,7 +10,7 @@ const FRAME_HEADER_LEN: usize = 24;
 /// Zero-run RLE can expand 2 bytes into 255 pixels; no frame may claim more
 /// pixels than its remaining data could produce.
 const MAX_EXPANSION: usize = 128;
-/// Canvas cap for `decode_frame_canvas` (retail maximum is 632x568).
+/// Source canvas cap (retail maximum is 632x568).
 const MAX_CANVAS_PIXELS: usize = 4096 * 4096;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -158,17 +158,34 @@ impl<'a> ShpFile<'a> {
 
     /// Decode frame `i` onto a transparent canvas of the file's full size.
     pub fn decode_frame_canvas(&self, i: usize) -> Result<Vec<u8>, ShpError> {
+        self.decode_frame_canvas_cropped(i, self.width, self.height)
+    }
+
+    /// Decode the top-left part of a transparent frame canvas. Each output
+    /// dimension is the smaller of the file dimension and the supplied limit.
+    /// The source canvas and entire frame are still validated.
+    pub fn decode_frame_canvas_cropped(
+        &self,
+        i: usize,
+        max_width: u16,
+        max_height: u16,
+    ) -> Result<Vec<u8>, ShpError> {
         let f = *self.frames.get(i).ok_or(ShpError::BadFrame(i))?;
-        let (cw, ch) = (self.width as usize, self.height as usize);
-        if cw * ch > MAX_CANVAS_PIXELS {
+        if usize::from(self.width) * usize::from(self.height) > MAX_CANVAS_PIXELS {
             return Err(ShpError::BadHeader);
         }
-        let mut canvas = vec![0u8; cw * ch];
         let px = self.decode_frame(i)?;
+        let cw = usize::from(self.width.min(max_width));
+        let ch = usize::from(self.height.min(max_height));
+        let mut canvas = vec![0u8; cw * ch];
         let (w, x, y) = (f.width as usize, f.x as usize, f.y as usize);
-        for (r, row) in px.chunks_exact(w.max(1)).enumerate() {
+        if px.is_empty() || x >= cw || y >= ch {
+            return Ok(canvas);
+        }
+        let visible_width = w.min(cw - x);
+        for (r, row) in px.chunks_exact(w).take(ch - y).enumerate() {
             let dst = (y + r) * cw + x;
-            canvas[dst..dst + w].copy_from_slice(row);
+            canvas[dst..dst + visible_width].copy_from_slice(&row[..visible_width]);
         }
         Ok(canvas)
     }
@@ -236,6 +253,11 @@ mod tests {
             shp.decode_frame_canvas(0).unwrap(),
             vec![0, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4, 0]
         );
+        assert_eq!(
+            shp.decode_frame_canvas_cropped(0, 2, 2).unwrap(),
+            [0, 0, 0, 1]
+        );
+        assert!(shp.decode_frame_canvas_cropped(0, 0, 3).unwrap().is_empty());
     }
 
     #[test]
@@ -272,6 +294,11 @@ mod tests {
             assert_eq!(shp.decode_frame(0), Err(ShpError::BadFrame(0)), "{row:?}");
             assert_eq!(
                 shp.decode_frame_canvas(0),
+                Err(ShpError::BadFrame(0)),
+                "{row:?}"
+            );
+            assert_eq!(
+                shp.decode_frame_canvas_cropped(0, 5, 0),
                 Err(ShpError::BadFrame(0)),
                 "{row:?}"
             );
@@ -352,6 +379,10 @@ mod tests {
         let shp = ShpFile::parse(&d).unwrap();
         assert_eq!(shp.decode_frame(0).unwrap_err(), ShpError::Truncated);
         assert_eq!(shp.decode_frame_canvas(0).unwrap_err(), ShpError::BadHeader);
+        assert_eq!(
+            shp.decode_frame_canvas_cropped(0, 60, 48).unwrap_err(),
+            ShpError::BadHeader
+        );
     }
 
     #[test]

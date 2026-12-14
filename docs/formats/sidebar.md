@@ -27,6 +27,11 @@ each batch of four SHP frames and before returning the finished sidebar
 independent palette and archive lookup on retry.
 The player catalog prepares cameo pixels and localized names. Computer
 catalogs retain their production fields and slot kind tags (#930).
+The player catalog caches the top-left 60x48 portion of each cameo canvas
+(#965). Smaller images keep their size. Frame offsets and index-zero
+transparency are preserved, and malformed frames still omit optional
+art. An authored 4096x4096 canvas uses 11,520 cached RGBA bytes. The
+sidebar compositor and complete save bytes match the full-canvas path.
 
 Authored MIX/SHP/PAL fixtures check Allied and Soviet source-color crops at
 two layouts, misleading shared-archive names, independent overrides, absent/
