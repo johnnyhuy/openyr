@@ -801,6 +801,7 @@ impl App {
                 self.session = Some(*session);
                 self.sidebar_view = Default::default();
                 self.terrain_frame = Default::default();
+                self.building_hits = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
                 self.menu.map_name = map_name.clone();

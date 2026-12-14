@@ -883,6 +883,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The Alamo checks all three sides through entry, save, reload and exit.
       Mixed selections reserve only the available places. See
       [building entry](formats/rules.md#infantry-and-building-entry).
+- [x] Select buildings and issue entry, evacuation and service orders
+      through visible [roof pixels](formats/shp.md#building-pointer-targets-1068).
+      Keep shadows, clear corners and undiscovered roofs out of the
+      target area (#1068).
 - [x] Show the occupied exterior and team colour on arrival, including
       after reload. Restore the map colour on the last exit (#961).
       See [occupied buildings](formats/shp.md#occupied-buildings-961).

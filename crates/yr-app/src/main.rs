@@ -14,6 +14,7 @@
 
 mod all_selection;
 mod base_navigation;
+mod building_hits;
 mod camera;
 #[cfg(test)]
 mod combat_depth_tests;
@@ -161,6 +162,7 @@ struct App {
     last_tick: Instant,
     next_frame: Instant,
     terrain_frame: terrain_frame::TerrainFrame,
+    building_hits: std::cell::RefCell<building_hits::BuildingHits>,
     // Elapsed duration scaled by the selected rate. Each whole second is one tick.
     accum: Duration,
     title: String,
@@ -283,12 +285,15 @@ impl App {
         self.attack_move || (self.control && self.shift)
     }
 
+    fn order_point(&self, pos: (f64, f64)) -> Option<(f32, f32)> {
+        self.building_point(pos)
+            .or_else(|| self.window_to_cell(pos))
+            .filter(|(x, y)| x.is_finite() && y.is_finite())
+    }
+
     fn world_action(&self, pos: (f64, f64)) -> Option<yr_app::interaction::Action> {
         let session = self.session.as_ref()?;
-        let cell = self.window_to_cell(pos)?;
-        if !cell.0.is_finite() || !cell.1.is_finite() {
-            return None;
-        }
+        let cell = self.order_point(pos)?;
         Some(yr_app::interaction::at_frame(
             session,
             &session.animations,
@@ -603,7 +608,7 @@ impl App {
     }
 
     fn service_click(&mut self) {
-        let Some(cell) = self.window_to_cell(self.cursor) else {
+        let Some(cell) = self.order_point(self.cursor) else {
             return;
         };
         let command = self.session.as_ref().and_then(|session| {
@@ -1063,6 +1068,7 @@ impl App {
         // entity markers (needs `map` borrowed while frame is mutably
         // borrowed, so gather screen positions first).
         struct Marker<'a> {
+            building_id: u32,
             indicator: Option<&'a yr_app::selection::Indicator>,
             footprint: yr_render::depth::Footprint,
             /// Window position of the sprite anchor.
@@ -1177,6 +1183,7 @@ impl App {
                 };
                 let display_owner = animation.garrison_owner.unwrap_or(b.owner);
                 markers.push(Marker {
+                    building_id: if contact { b.id } else { 0 },
                     indicator: None,
                     footprint: yr_render::depth::Footprint {
                         x: f32::from(b.cell.0),
@@ -1225,6 +1232,7 @@ impl App {
                 let ((fx, fy), facing) = session.animations.pose(u);
                 let (wx, wy) = to_win(fx, fy);
                 markers.push(Marker {
+                    building_id: 0,
                     footprint: yr_render::depth::Footprint {
                         x: fx,
                         y: fy,
@@ -1262,6 +1270,7 @@ impl App {
                 let (fx, fy) = (death.x.raw() as f32 / 256.0, death.y.raw() as f32 / 256.0);
                 let (wx, wy) = to_win(fx, fy);
                 markers.push(Marker {
+                    building_id: 0,
                     footprint: yr_render::depth::Footprint {
                         x: fx,
                         y: fy,
@@ -1442,6 +1451,8 @@ impl App {
                 }
             }
         }
+        let mut hits = self.building_hits.borrow_mut();
+        let ids = hits.begin((fw, fh), &self.view);
         for &index in &order {
             let (footprint, art) = world[index];
             let WorldArt::Entity(index) = art else {
@@ -1526,7 +1537,16 @@ impl App {
                     if let Some(animation) = m.building {
                         if let Some(building) = bank.get_building(id, remap, animation) {
                             for layer in building.layers {
-                                blit_sprite(frame, fw, fh, layer, m.ax, m.ay, k, SpritePass::Body);
+                                blit_sprite(
+                                    frame,
+                                    fw,
+                                    fh,
+                                    layer,
+                                    m.ax,
+                                    m.ay,
+                                    k,
+                                    SpritePass::Object(ids, m.building_id),
+                                );
                             }
                             true
                         } else {
@@ -1538,7 +1558,8 @@ impl App {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
                                 SpritePass::Effect(map.lighting.as_deref())
                             } else {
-                                SpritePass::Body
+                                // A foreground unit covers the roof behind it.
+                                SpritePass::Object(ids, 0)
                             };
                             blit_sprite(frame, fw, fh, s, m.ax, m.ay, k, pass);
                             true
@@ -1553,11 +1574,15 @@ impl App {
                 if let Some(light) = map.lighting.as_deref() {
                     light.apply(&mut col);
                 }
-                draw_diamond(frame, fw, fh, m.wx, m.wy, m.half_w, col);
+                draw_diamond(frame, (fw, fh), (m.wx, m.wy), m.half_w, col, Some(ids));
             }
         }
         if let Some(mask) = shroud {
-            for (pixel, &level) in frame.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
+            for ((pixel, &level), id) in frame.as_chunks_mut::<4>().0.iter_mut().zip(mask).zip(ids)
+            {
+                if matches!(level, 0 | terrain_frame::OFF_MAP) {
+                    *id = 0;
+                }
                 match level {
                     terrain_frame::OFF_MAP => *pixel = terrain_frame::BORDER,
                     0 => pixel[..3].fill(0),
@@ -1566,6 +1591,7 @@ impl App {
                 }
             }
         }
+        drop(hits);
         drop(bank);
         for m in &markers {
             // Preserve the existing selected-or-damaged visibility policy.
@@ -1700,6 +1726,7 @@ fn owner_remap(
 
 enum SpritePass<'a> {
     Body,
+    Object(&'a mut [u32], u32),
     Effect(Option<&'a yr_render::MapLighting>),
     Shadow(&'a mut [bool]),
 }
@@ -1753,7 +1780,13 @@ fn blit_sprite(
             }
             let src = ((sy * s.w + sx) * 4) as usize;
             let dst = ((py as u32 * fw + px as u32) * 4) as usize;
-            match (s.rgba[src + 3], &mut pass) {
+            let alpha = s.rgba[src + 3];
+            if let SpritePass::Object(ids, id) = &mut pass {
+                if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
+                    ids[dst / 4] = *id;
+                }
+            }
+            match (alpha, &mut pass) {
                 (yr_render::sprites::SHADOW_ALPHA, SpritePass::Shadow(mask)) => {
                     if !mask[dst / 4] {
                         for c in &mut frame[dst..dst + 3] {
@@ -1762,10 +1795,10 @@ fn blit_sprite(
                         mask[dst / 4] = true;
                     }
                 }
-                (255, SpritePass::Body) => {
+                (255, SpritePass::Body | SpritePass::Object(..)) => {
                     frame[dst..dst + 4].copy_from_slice(&s.rgba[src..src + 4]);
                 }
-                (alpha, SpritePass::Body)
+                (alpha, SpritePass::Body | SpritePass::Object(..))
                     if alpha > 0 && alpha != yr_render::sprites::SHADOW_ALPHA =>
                 {
                     let alpha = u32::from(alpha);
@@ -1811,13 +1844,26 @@ fn set_px(frame: &mut [u8], fw: u32, fh: u32, x: i32, y: i32, col: [u8; 4]) {
     }
 }
 
-fn draw_diamond(frame: &mut [u8], fw: u32, fh: u32, cx: f32, cy: f32, half_w: f32, col: [u8; 4]) {
+fn draw_diamond(
+    frame: &mut [u8],
+    (fw, fh): (u32, u32),
+    (cx, cy): (f32, f32),
+    half_w: f32,
+    col: [u8; 4],
+    mut hits: Option<&mut [u32]>,
+) {
     let half_h = (half_w * 0.5).max(1.0);
     for dy in -(half_h as i32)..=(half_h as i32) {
         // Width shrinks linearly to the diamond points.
         let w = (half_w - (dy as f32).abs() * half_w / half_h).max(0.0);
         for dx in -(w as i32)..=(w as i32) {
-            set_px(frame, fw, fh, cx as i32 + dx, cy as i32 + dy, col);
+            let (x, y) = (cx as i32 + dx, cy as i32 + dy);
+            set_px(frame, fw, fh, x, y, col);
+            if let Some(ids) = hits.as_deref_mut() {
+                if (x as u32) < fw && (y as u32) < fh {
+                    ids[y as usize * fw as usize + x as usize] = 0;
+                }
+            }
         }
     }
 }
@@ -1944,6 +1990,7 @@ impl ApplicationHandler for App {
                 self.view
                     .center_map(&map, (frame.0.saturating_sub(SIDEBAR_W), frame.1));
                 self.terrain_frame = Default::default();
+                self.building_hits = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
                 self.sprites = load_sprites(&self.gamedir, &self.map_name);
@@ -2166,6 +2213,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         last_tick: Instant::now(),
         next_frame: Instant::now(),
         terrain_frame: Default::default(),
+        building_hits: Default::default(),
         accum: Duration::ZERO,
         title: String::new(),
         announced: false,

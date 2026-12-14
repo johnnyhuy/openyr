@@ -463,8 +463,19 @@ fn primary_anchor_tracks_the_first_tile_across_rectangles_and_zoom() {
                 let x = (SIZE.0 - SIDEBAR_W) as f32 / 2. + side * 150. * zoom;
                 let tip = SIZE.1 as f32 / 2. - 60. * zoom;
                 let point = |dy: f32| (f64::from(x), f64::from(tip + dy * zoom));
+                // The first tile still starts at the tip. The painted tower
+                // above it also accepts a click after the world has drawn.
+                let ground = app.window_to_cell(point(-5.)).unwrap();
+                let tile = (ground.0.floor() as i32, ground.1.floor() as i32);
+                assert_eq!(tile, if id == 1 { (9, 14) } else { (14, 9) });
+                app.pointer_moved(point(-5.));
+                show(&app, &format!("top-{w}x{h}-{id}-{zoom}"), false);
+                assert_eq!(
+                    app.world_action(app.cursor).unwrap().building_target,
+                    Some(id)
+                );
                 assert_ne!(
-                    app.world_action(point(-5.)).unwrap().building_target,
+                    app.world_action(point(-65.)).unwrap().building_target,
                     Some(id)
                 );
                 app.pointer_moved(point(5.));
