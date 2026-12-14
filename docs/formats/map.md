@@ -482,9 +482,20 @@ Sparse support is hashed and stored in simulation save version 3; see
 
 ## Bounded theater tile indexes
 
-`TileSetIndex::parse` returns a checked `Result` (#292). A supplied
-`TilesInSet` must be an unsigned 32-bit integer; a missing count still means
-zero. Cumulative expansion is limited to 65,536 filenames and a conservative
+`TileSetIndex::parse` returns a checked `Result` (#292). A missing
+`TilesInSet` means zero. A supplied count must fit an unsigned 32-bit integer
+with one exception for the installed New Urban tiles (#1001).
+
+In `URBANNMD.INI`, set 0105 names `STDMRB`, disables placement and writes a
+lowercase letter `o` for the count. With the New Urban archives selected,
+lookups found no `STDMRB01.UBN`, eight files for each adjacent set and four
+for the set after those. Taking this one entry as empty gives 1,175 names.
+Tile 949 is `PAVFXB08.UBN` and 950 is `PSHORE01.UBN`. The map renderer and
+match loader then accepted Fight, downtown, GroundZe, Manhatta and RushHr.
+The exception requires the extension, set number, file base, disabled
+placement and exact letter to agree. Other malformed counts still fail.
+
+Cumulative expansion is limited to 65,536 filenames and a conservative
 16 MiB budget for generated filename bytes plus `String` entries. Each set is
 checked before reserving or generating its names, with checked addition and
 multiplication. The filename estimate uses the set's longest numeric suffix

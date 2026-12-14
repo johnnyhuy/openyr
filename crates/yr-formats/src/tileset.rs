@@ -79,6 +79,16 @@ impl TileSetIndex {
                 continue;
             };
             let count = sec.get("TilesInSet").map_or(Ok(0), |v| {
+                // URBANNMD.INI writes a letter o for this retired rubble set.
+                // It has no templates and consumes no tile numbers (docs/formats/map.md).
+                if extension == "UBN"
+                    && n == 105
+                    && base.trim().eq_ignore_ascii_case("STDMRB")
+                    && sec.get_bool("AllowToPlace") == Some(false)
+                    && v.trim() == "o"
+                {
+                    return Ok(0);
+                }
                 v.trim()
                     .parse::<u32>()
                     .map_err(|_| TileSetError::InvalidCount)
@@ -183,6 +193,33 @@ mod tests {
         assert_eq!(retry.file_for(255), Some("SLOPE01.TEM"));
         assert_eq!(retry.file_for(511), Some("SLOPE257.TEM"));
         println!("Filename expansion stopped across a set boundary. The retry kept all 512 names and indexes.");
+    }
+
+    #[test]
+    fn retired_new_urban_rubble_preserves_adjacent_ids_only_for_the_known_typo() {
+        use std::fmt::Write as _;
+        let mut text = String::new();
+        for n in 0..104 {
+            writeln!(text, "[TileSet{n:04}]\nTilesInSet=0").unwrap();
+        }
+        text.push_str(
+            "[TileSet0104]\nFileName=Before\nTilesInSet=1\n\
+             [TileSet0105]\nFileName=stdmrb\nTilesInSet=o\nAllowToPlace=no\n\
+             [TileSet0106]\nFileName=After\nTilesInSet=1\n",
+        );
+        let parse = |input: &str, extension| TileSetIndex::parse(&IniFile::parse(input), extension);
+        assert_eq!(
+            parse(&text, "ubn").unwrap().files,
+            ["BEFORE01.UBN", "AFTER01.UBN"]
+        );
+        assert_eq!(parse(&text, "TEM"), Err(TileSetError::InvalidCount));
+        for malformed in [
+            text.replace("stdmrb", "Other"),
+            text.replace("=no", "=yes"),
+            text.replace("=o", "=oops"),
+        ] {
+            assert_eq!(parse(&malformed, "UBN"), Err(TileSetError::InvalidCount));
+        }
     }
 
     #[test]

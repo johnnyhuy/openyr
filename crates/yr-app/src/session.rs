@@ -3,10 +3,12 @@
 //!
 //! Contents: the sim terrain grid for the map, the map's own pre-placed
 //! structures/units as sim entities, a player starting force at the
-//! first start waypoint, computer bases at the other starts, and the
+//! first start waypoint, computer forces at the other starts and the
 //! selected starting credits. Each participant uses their selected side's
 //! starting composition. Legacy saves retain three computer guards. Short Game
-//! judges surviving structures; other matches also count surviving units.
+//! counts structures and construction vehicles. Other matches include all units.
+
+mod opening;
 
 use crate::match_config::{Country, MatchConfig, Side, COLOR_NAMES, SECOND_COMPUTER};
 use std::collections::{HashMap, HashSet};
@@ -1191,7 +1193,7 @@ fn setup_profile(
             .and_then(|a| a.foundation)
             .unwrap_or((1u8, 1u8));
         let (fw, fh) = (u16::from(fw), u16::from(fh));
-        if free_for_all {
+        if free_for_all || config.mobile_start {
             taken_cells.extend((0..fh).flat_map(|dy| {
                 (0..fw).filter_map(move |dx| obj.x.checked_add(dx).zip(obj.y.checked_add(dy)))
             }));
@@ -1248,70 +1250,30 @@ fn setup_profile(
         cmds.extend(extra);
         taken_cells.push((obj.x, obj.y));
     }
-    // Neutral spawns queued above use predicted ids; owner assignment is
-    // inside place_unit via next_id_peek. Starting forces:
-    {
-        check_placement(true)?;
-        let mut ctx = PlaceCtx {
-            next_id: &mut next_id,
-            taken_cells: &mut taken_cells,
-            kinds: &mut kinds,
-            rules,
-            grid: &grid,
-        };
-        place_base(
-            &mut ctx,
-            player_at,
-            PLAYER,
-            &BaseSpec {
-                yard,
-                power_plant,
-                refinery,
-                extra: &[war_factory, barracks],
+    let openings = if config.mobile_start {
+        let starts = std::iter::once((PLAYER, player_side, player_at)).chain(
+            computers
+                .iter()
+                .filter_map(|&(owner, side, cell, _)| Some((owner, side, cell?))),
+        );
+        opening::place_forces(
+            &mut PlaceCtx {
+                next_id: &mut next_id,
+                taken_cells: &mut taken_cells,
+                kinds: &mut kinds,
+                rules,
+                grid: &grid,
             },
-            use_turn_rates,
+            starts,
+            target_count,
             &mut cmds,
-        );
-    }
-    for index in 0..target_count {
-        check_placement(true)?;
-        let id = starting_kind_for(player_side, index);
-        let loco = rules
-            .techno(id)
-            .map(|t| techno_loco(t.kind))
-            .unwrap_or(Loco::Track);
-        let Some(cell) = free_cell(&grid, loco, player_at, &sim, &taken_cells) else {
-            return Err(format!(
-                "Skirmish setup cannot place all {target_count} starting units near waypoint 0"
-            ));
-        };
-        taken_cells.push(cell);
-        let mut extra = Vec::new();
-        let uid = place_unit(
-            &mut kinds,
-            &mut next_id,
-            rules,
-            id,
-            cell,
-            PLAYER,
-            &mut extra,
-        );
-        cmds.extend(extra);
-        if let Some(uid) = uid.filter(|_| {
-            id == player_side.force()[1] && rules.techno(id).and_then(|t| t.harvester) == Some(true)
-        }) {
-            cmds.push(Command::AssignRole {
-                id: uid,
-                role: Role::Harvester,
-            });
-        }
-    }
-    for (owner, enemy_side, enemy_at, _) in &computers {
-        let Some(enemy_at) = *enemy_at else { continue };
-        check_placement(true)?;
-        let enemy_side = *enemy_side;
-        let enemy_base = enemy_side.buildings();
+            cancelled,
+        )?
+    } else {
+        // Neutral spawns queued above use predicted ids; owner assignment is
+        // inside place_unit via next_id_peek. Starting forces:
         {
+            check_placement(true)?;
             let mut ctx = PlaceCtx {
                 next_id: &mut next_id,
                 taken_cells: &mut taken_cells,
@@ -1321,64 +1283,128 @@ fn setup_profile(
             };
             place_base(
                 &mut ctx,
-                enemy_at,
-                *owner,
+                player_at,
+                PLAYER,
                 &BaseSpec {
-                    yard: enemy_base[0],
-                    power_plant: enemy_base[1],
-                    refinery: enemy_base[2],
-                    extra: &enemy_base[3..],
+                    yard,
+                    power_plant,
+                    refinery,
+                    extra: &[war_factory, barracks],
                 },
                 use_turn_rates,
                 &mut cmds,
             );
         }
-        {
-            let count = if shared_forces { target_count } else { 3 };
-            for index in 0..count {
-                check_placement(true)?;
-                let id = if shared_forces {
-                    starting_kind_for(enemy_side, index)
-                } else {
-                    "MTNK"
-                };
-                let loco = rules
-                    .techno(id)
-                    .map(|t| techno_loco(t.kind))
-                    .unwrap_or(Loco::Track);
-                let Some(cell) = free_cell(&grid, loco, enemy_at, &sim, &taken_cells) else {
-                    if !shared_forces {
-                        break;
-                    }
-                    return Err(format!("Skirmish setup cannot place all {count} computer starting units near ({}, {})", enemy_at.0, enemy_at.1));
-                };
-                taken_cells.push(cell);
-                let mut extra = Vec::new();
-                let uid = place_unit(
-                    &mut kinds,
-                    &mut next_id,
+        for index in 0..target_count {
+            check_placement(true)?;
+            let id = starting_kind_for(player_side, index);
+            let loco = rules
+                .techno(id)
+                .map(|t| techno_loco(t.kind))
+                .unwrap_or(Loco::Track);
+            let Some(cell) = free_cell(&grid, loco, player_at, &sim, &taken_cells) else {
+                return Err(format!(
+                    "Skirmish setup cannot place all {target_count} starting units near waypoint 0"
+                ));
+            };
+            taken_cells.push(cell);
+            let mut extra = Vec::new();
+            let uid = place_unit(
+                &mut kinds,
+                &mut next_id,
+                rules,
+                id,
+                cell,
+                PLAYER,
+                &mut extra,
+            );
+            cmds.extend(extra);
+            if let Some(uid) = uid.filter(|_| {
+                id == player_side.force()[1]
+                    && rules.techno(id).and_then(|t| t.harvester) == Some(true)
+            }) {
+                cmds.push(Command::AssignRole {
+                    id: uid,
+                    role: Role::Harvester,
+                });
+            }
+        }
+        for (owner, enemy_side, enemy_at, _) in &computers {
+            let Some(enemy_at) = *enemy_at else { continue };
+            check_placement(true)?;
+            let enemy_side = *enemy_side;
+            let enemy_base = enemy_side.buildings();
+            {
+                let mut ctx = PlaceCtx {
+                    next_id: &mut next_id,
+                    taken_cells: &mut taken_cells,
+                    kinds: &mut kinds,
                     rules,
-                    id,
-                    cell,
+                    grid: &grid,
+                };
+                place_base(
+                    &mut ctx,
+                    enemy_at,
                     *owner,
-                    &mut extra,
+                    &BaseSpec {
+                        yard: enemy_base[0],
+                        power_plant: enemy_base[1],
+                        refinery: enemy_base[2],
+                        extra: &enemy_base[3..],
+                    },
+                    use_turn_rates,
+                    &mut cmds,
                 );
-                cmds.extend(extra);
-                if let Some(unit) = uid.filter(|_| {
-                    id == enemy_side.force()[1]
-                        && rules.techno(id).and_then(|t| t.harvester) == Some(true)
-                }) {
-                    cmds.push(Command::AssignRole {
-                        id: unit,
-                        role: Role::Harvester,
-                    });
+            }
+            {
+                let count = if shared_forces { target_count } else { 3 };
+                for index in 0..count {
+                    check_placement(true)?;
+                    let id = if shared_forces {
+                        starting_kind_for(enemy_side, index)
+                    } else {
+                        "MTNK"
+                    };
+                    let loco = rules
+                        .techno(id)
+                        .map(|t| techno_loco(t.kind))
+                        .unwrap_or(Loco::Track);
+                    let Some(cell) = free_cell(&grid, loco, enemy_at, &sim, &taken_cells) else {
+                        if !shared_forces {
+                            break;
+                        }
+                        return Err(format!("Skirmish setup cannot place all {count} computer starting units near ({}, {})", enemy_at.0, enemy_at.1));
+                    };
+                    taken_cells.push(cell);
+                    let mut extra = Vec::new();
+                    let uid = place_unit(
+                        &mut kinds,
+                        &mut next_id,
+                        rules,
+                        id,
+                        cell,
+                        *owner,
+                        &mut extra,
+                    );
+                    cmds.extend(extra);
+                    if let Some(unit) = uid.filter(|_| {
+                        id == enemy_side.force()[1]
+                            && rules.techno(id).and_then(|t| t.harvester) == Some(true)
+                    }) {
+                        cmds.push(Command::AssignRole {
+                            id: unit,
+                            role: Role::Harvester,
+                        });
+                    }
                 }
             }
         }
-    }
+        Vec::new()
+    };
     check_placement(true)?;
     sim.step(&cmds);
     if free_for_all
+        && !config.mobile_start
         && config.participants().any(|(owner, _)| {
             !sim.buildings()
                 .iter()
@@ -1393,7 +1419,8 @@ fn setup_profile(
         .filter(|(_, _, start, _)| start.is_some())
         .map(|(owner, side, _, catalog)| {
             sim.set_credits_of(owner, rules.skirmish.money.unwrap_or(10_000));
-            let controller = computer_controller(owner, side, &catalog, rules, &mut kinds);
+            let opening = openings.iter().find(|b| b.owner == owner).map(|b| &b.yard);
+            let controller = computer_controller(owner, side, &catalog, rules, &mut kinds, opening);
             catalogs.push(catalog);
             controller
         })
@@ -1558,6 +1585,7 @@ fn computer_controller(
     enemy_buildables: &[Buildable],
     rules: &Rules,
     kinds: &mut Vec<String>,
+    opening: Option<&Deployment>,
 ) -> yr_sim::ai::SkirmishAi {
     let enemy_base = enemy_side.buildings();
     // Resolve the computer country's factory types and prerequisite groups
@@ -1576,9 +1604,25 @@ fn computer_controller(
             continue;
         };
         let kind = intern(kinds, &b.id);
-        choices.push(ai_choice(b, kind, rules, kinds, &proc_alternates));
+        let mut choice = ai_choice(b, kind, rules, kinds, &proc_alternates);
+        // A mobile start has no miner. Resolve the refinery's free unit in
+        // the shared kind table since the enemy catalogue uses local slots.
+        if opening.is_some() && id == enemy_base[2] {
+            if let Product::Building(spec) = &mut choice.product {
+                spec.free_unit = rules
+                    .techno(id)
+                    .and_then(|t| t.free_unit.as_deref())
+                    .and_then(|unit| rules.techno(unit))
+                    .map(|t| (intern(kinds, &t.id), unit_spec(rules, t)));
+            }
+        }
+        choices.push(choice);
     }
-    yr_sim::ai::SkirmishAi::new(owner, PLAYER, choices)
+    let mut controller = yr_sim::ai::SkirmishAi::new(owner, PLAYER, choices);
+    if let Some(yard) = opening {
+        controller.set_opening_yard(yard.vehicle_kind, yard.building_kind, yard.building);
+    }
+    controller
 }
 
 fn ai_choice(
@@ -1594,7 +1638,7 @@ fn ai_choice(
         .map(|token| prerequisite_kinds(rules, kinds, token))
         .collect();
     let mut product = buildable.product;
-    // Economy-lite supplies income; do not also grant free harvesters.
+    // Prebuilt bases already have an income source.
     if let Product::Building(spec) = &mut product {
         spec.free_unit = None;
         if let Some(techno) = rules.techno(&buildable.id) {
@@ -2174,21 +2218,35 @@ impl Session {
         self.seed
     }
 
-    /// Sidebar emphasis only. Payment remains gradual, so a dim slot
-    /// can still be queued with insufficient credits. Paid structures
-    /// waiting for placement remain bright even if their factory is lost.
-    pub fn slot_available(&self, slot: usize) -> bool {
+    fn can_build(&self, slot: usize) -> bool {
         let Some(b) = self.buildables.get(slot) else {
             return false;
         };
+        self.sim
+            .buildings()
+            .iter()
+            .any(|h| h.owner == PLAYER && h.role == b.factory.role())
+            && self.prerequisites_met(slot)
+    }
+
+    /// Show newly unlocked icons and keep existing orders reachable for cancellation.
+    pub(crate) fn slot_visible(&self, slot: usize) -> bool {
+        !self.match_config.mobile_start
+            || self.can_build(slot)
+            || self
+                .sim
+                .production()
+                .iter()
+                .any(|o| usize::from(o.kind) == slot)
+    }
+
+    /// Payment is gradual. A dim slot can still be queued with insufficient credits.
+    pub fn slot_available(&self, slot: usize) -> bool {
         self.ready_structure() == Some(slot)
-            || (self.sim.credits() >= b.cost
-                && self.prerequisites_met(slot)
-                && self
-                    .sim
-                    .buildings()
-                    .iter()
-                    .any(|h| h.owner == PLAYER && h.role == b.factory.role()))
+            || self
+                .buildables
+                .get(slot)
+                .is_some_and(|b| self.sim.credits() >= b.cost && self.can_build(slot))
     }
 
     /// Queue sidebar slot `slot`. `None` when out of range, when its
@@ -2196,7 +2254,11 @@ impl Session {
     /// building or waiting to be placed (one at a time, as in RA2).
     pub fn produce(&self, slot: usize) -> Option<Command> {
         let b = self.buildables.get(slot)?;
-        if !self.prerequisites_met(slot) {
+        if self.match_config.mobile_start {
+            if !self.can_build(slot) {
+                return None;
+            }
+        } else if !self.prerequisites_met(slot) {
             return None;
         }
         let busy = self
@@ -2387,10 +2449,18 @@ impl Session {
             return;
         }
         let alive = |owner| {
-            (!self.match_config.short_game
-                && (self.sim.units().iter().any(|u| u.owner == owner)
-                    || self.sim.has_occupants(owner)))
-                || self.sim.buildings().iter().any(|b| b.owner == owner)
+            self.sim.buildings().iter().any(|b| b.owner == owner)
+                || (!self.match_config.short_game && self.sim.has_occupants(owner))
+                || self.sim.units().iter().any(|u| {
+                    u.owner == owner
+                        && u.hp > 0
+                        && (!self.match_config.short_game
+                            || self.kinds.get(usize::from(u.kind)).is_some_and(|kind| {
+                                [Side::Allied, Side::Soviet, Side::Yuri]
+                                    .iter()
+                                    .any(|side| kind == side.force()[0])
+                            }))
+                })
         };
         let player_alive = alive(PLAYER);
         let enemy_alive =

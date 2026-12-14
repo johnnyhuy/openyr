@@ -59,6 +59,7 @@ pub struct Profile {
     pub min_units: u16,
     pub max_units: u16,
     pub units: u16,
+    pub mobile_start: bool,
 }
 impl Default for Profile {
     fn default() -> Self {
@@ -70,6 +71,7 @@ impl Default for Profile {
             min_units: 0,
             max_units: 10,
             units: 10,
+            mobile_start: false,
         }
     }
 }
@@ -86,6 +88,13 @@ impl Profile {
         let min_units = get("MinUnitCount", 0).clamp(0, 4096) as u16;
         let max_units = get("MaxUnitCount", 10).clamp(i64::from(min_units), 4096) as u16;
         Self {
+            mobile_start: ini
+                .value("General", "BaseUnit")
+                .is_some_and(|units| !units.trim().is_empty())
+                && ini
+                    .section("MultiplayerDialogSettings")
+                    .and_then(|s| s.get_bool("Bases"))
+                    != Some(false),
             min_credits,
             max_credits,
             credits: get("Money", default.credits).clamp(min_credits, max_credits),
@@ -249,6 +258,7 @@ impl Setup {
     }
     pub fn update_profile(&mut self, profile: Profile) {
         self.profile = profile;
+        self.config.mobile_start = profile.mobile_start;
         // A matching default on this map must not clear a previous choice.
         self.options.credits = self
             .options

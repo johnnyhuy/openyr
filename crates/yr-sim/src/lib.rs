@@ -746,7 +746,7 @@ impl Sim {
                     vehicle_kind,
                     building_kind,
                     building,
-                } => self.deploy(id, vehicle_kind, building_kind, building),
+                } => self.deploy(OWNER_PLAYER, id, vehicle_kind, building_kind, building),
                 Command::Undeploy {
                     id,
                     building_kind,
@@ -1861,9 +1861,15 @@ impl Sim {
 
     /// Inspect a deployment at the vehicle's current cell. The vehicle is the
     /// only ground occupant allowed inside the deployed structure's footprint.
-    fn deploy_site(&self, unit: &Unit, kind: u16, building: &BuildingSpec) -> Option<(u16, u16)> {
+    fn deploy_site(
+        &self,
+        owner: u8,
+        unit: &Unit,
+        kind: u16,
+        building: &BuildingSpec,
+    ) -> Option<(u16, u16)> {
         if unit.kind != kind
-            || unit.owner != OWNER_PLAYER
+            || unit.owner != owner
             || unit.loco != terrain::Loco::Track
             || unit.hp <= 0
             || unit.max_hp <= 0
@@ -1883,12 +1889,13 @@ impl Sim {
         self.units
             .iter()
             .find(|unit| unit.id == id)
-            .and_then(|unit| self.deploy_site(unit, vehicle_kind, building))
+            .and_then(|unit| self.deploy_site(OWNER_PLAYER, unit, vehicle_kind, building))
             .is_some()
     }
 
     fn deploy(
         &mut self,
+        owner: u8,
         id: u32,
         vehicle_kind: u16,
         building_kind: u16,
@@ -1898,13 +1905,12 @@ impl Sim {
             return;
         };
         let unit = &self.units[index];
-        let Some((x, y)) = self.deploy_site(unit, vehicle_kind, &building) else {
+        let Some((x, y)) = self.deploy_site(owner, unit, vehicle_kind, &building) else {
             return;
         };
         building.hp = building.hp.clamp(1, i64::from(i32::MAX));
         let hp = i128::from(building.hp) * i128::from(unit.hp.min(unit.max_hp))
             / i128::from(unit.max_hp);
-        let owner = unit.owner;
         self.units.remove(index);
         let id = self.place_structure(building_kind, x, y, &building, owner);
         self.buildings.last_mut().unwrap().hp = (hp as i64).max(1);
@@ -2023,19 +2029,7 @@ impl Sim {
         let grid = self.terrain.as_ref()?;
         let (w, h) = (spec.w.max(1), spec.h.max(1));
         let (x1, y1) = (x.checked_add(w)?, y.checked_add(h)?);
-        let level = grid.cell(x, y)?.height;
-        for cy in y..y1 {
-            for cx in x..x1 {
-                let c = grid.cell(cx, cy)?;
-                if c.ramp != 0
-                    || c.height != level
-                    || c.overlay != terrain::Overlay::None
-                    || !grid.passable(terrain::Loco::Track, cx, cy)
-                {
-                    return None;
-                }
-            }
-        }
+        grid.supports_foundation(x, y, w, h).then_some(())?;
         let blocked = self.units.iter().any(|u| {
             let (ux, uy) = (u.x.to_int_floor(), u.y.to_int_floor());
             Some(u.id) != occupant

@@ -127,6 +127,8 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             &format!("[{vehicle}]\nDeploysInto={yard}\n"),
         );
         fs::write(&rules_path, rules).unwrap();
+        fs::write(dir.0.join("MOBILE.MAP"), map("[Waypoints]\n0=21021\n")).unwrap();
+        super::mobile_opening::check_authored_start(root, country);
 
         let mut app = new_app(root.into(), MAP.into(), 1);
         app.frame_size = SIZE;

@@ -46,7 +46,14 @@ little-endian u16 JSON byte length, followed by that many UTF-8 bytes, then the
 unchanged simulation snapshot. The length must be 1 through 4096 and fit the
 actual input before decoding. The object contains exactly two participants
 (name, country enum, color index, team and optional authored waypoint index),
-Short Game and the native speed enum. Unknown fields/enums, malformed JSON,
+Short Game, the native speed enum and an optional `mobile_start` flag.
+New mobile skirmishes set the flag (#935). An omitted flag selects the
+prebuilt setup and remains omitted when written again. A computer waiting
+to deploy saves its vehicle kind, yard kind and building specification in
+`opening`. The simulation validates and hashes this order until it runs.
+The field is absent after deployment and on older controllers.
+
+Unknown fields/enums, malformed JSON,
 out-of-range values and conflicting choices fail before reconstruction.
 Names are bounded by 32 characters and 96 bytes, with no controls or blank-only
 values. See [front-menu.md](front-menu.md) for supported choices and limitations.

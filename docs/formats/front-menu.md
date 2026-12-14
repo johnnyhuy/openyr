@@ -158,12 +158,19 @@ A press on Use Map or Cancel preserves the current keyboard target until
 the click activates a button (#634). This lets Enter use the selected map
 after an abandoned click when the list has focus.
 
-Each country uses its side's base, production catalog, starting force, AI
-choices and SIDEC archive. Allied bases use GACNST, GAPOWR, GAREFN, GAWEAP,
-GAPILE, and their ten-unit force uses AMCV, CMIN, four MTNKs and four E1s.
-Soviet equivalents are NACNST, NAPOWR, NAREFN, NAWEAP, NAHAND and SMCV,
-HARV, four HTNKs and four E2s. Yuri equivalents are YACNST, YAPOWR, YAREFN,
-YAWEAP, YABRCK and PCV, SMIN, four LTNKs and four INITs. The Yuri production
+The Skirmish screen uses mobile starts when the rules list a base unit
+and enable bases (#935). Each side starts with one construction vehicle.
+The unit slider selects its escorts. Production stays empty until the player
+deploys. A second click on the selected vehicle or D creates a yard on a
+clear footprint and unlocks the first power plant. See the
+[opening observations](skirmish-setup.md#mobile-skirmish-openings).
+
+Direct demonstration matches and older saves use prebuilt bases.
+The Allied demo has GACNST, GAPOWR, GAREFN, GAWEAP and GAPILE. Its ten-unit
+force has AMCV, CMIN, four MTNKs and four E1s. Soviet equivalents are NACNST,
+NAPOWR, NAREFN, NAWEAP, NAHAND and SMCV, HARV, four HTNKs and four E2s.
+Yuri equivalents are YACNST, YAPOWR, YAREFN, YAWEAP, YABRCK and PCV,
+SMIN, four LTNKs and four INITs. The Yuri production
 list is LTNK, TELE, CAOS, SMIN, INIT, BRUTE and YURIPR, plus structures whose
 prerequisite names YACNST. `SIDEC02MD.MIX` supplies the Yuri pause plates.
 It does not contain the production button sheets, so the match panel uses
@@ -197,8 +204,9 @@ fields and whole-name selection still display the beginning.
 
 Selected colors come from retail [Colors] HSV values evaluated with bounded
 integer ratios, avoiding float cancellation at exact component boundaries. They reach sprite remaps,
-radar, fallback markers and loading bars. Short Game counts surviving structures
-for victory. Otherwise surviving units also count. Slow, Normal, Fast and Very Fast
+radar, fallback markers and loading bars. Short Game counts surviving
+structures and mobile construction vehicles (#1000). Other units and
+garrisoned infantry also count in ordinary matches. Slow, Normal, Fast and Very Fast
 run at 10, 15, 30 and 60 steps per second. New matches default to Very Fast
 based on the [recorded skirmish countdown](rules.md#vehicle-movement-885-to-888).
 The redraw clock carries fractional ticks and processes at most 250 ms of
@@ -214,13 +222,11 @@ Soviet source controls differ from Allied dimensions: repair/sell are 52x32,
 power pips 16x2 and tabs 32x28. Decode bounds and pointer hits use those sizes;
 exact side-specific placement still needs original observation.
 
-Smaller unit counts take a prefix of that force; larger counts retain one
-MCV and miner, then repeat groups of four tanks and four infantry. Negative
-counts, counts larger than the map rectangle, or insufficient nearby space
-return a setup error instead of silently reducing the force. This is the
-native sandbox composition, pending original starting-force observations.
-Press D in a match to deploy a selected Allied, Soviet or Yuri MCV on a clear
-footprint (#693, #741). The generated starting bases remain part of the sandbox.
+In the demonstration setup smaller counts take a prefix of the force.
+Larger counts retain one MCV and miner, then repeat groups of four vehicles
+and four infantry. Negative counts, counts larger than the map rectangle
+or insufficient nearby space return a setup error.
+
 Chrono Miner teleportation, GI deployment and country special abilities
 remain unimplemented. CMIN uses the shared harvesting and unloading loop.
 
