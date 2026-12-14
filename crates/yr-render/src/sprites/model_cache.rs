@@ -2,9 +2,11 @@
 use super::{HashMap, VecDeque};
 use crate::voxels::VoxelModel;
 
+pub(super) type ModelKey = (String, u8);
+
 pub(super) struct ModelCache {
-    entries: HashMap<String, Option<VoxelModel>>,
-    order: VecDeque<String>,
+    entries: HashMap<ModelKey, Option<VoxelModel>>,
+    order: VecDeque<ModelKey>,
     bytes: usize,
     max_entries: usize,
     max_bytes: usize,
@@ -21,13 +23,13 @@ impl Default for ModelCache {
     }
 }
 impl ModelCache {
-    pub(super) fn contains_key(&self, id: &str) -> bool {
+    pub(super) fn contains_key(&self, id: &ModelKey) -> bool {
         self.entries.contains_key(id)
     }
-    pub(super) fn get(&self, id: &str) -> Option<&Option<VoxelModel>> {
+    pub(super) fn get(&self, id: &ModelKey) -> Option<&Option<VoxelModel>> {
         self.entries.get(id)
     }
-    pub(super) fn insert(&mut self, id: String, model: Option<VoxelModel>) {
+    pub(super) fn insert(&mut self, id: ModelKey, model: Option<VoxelModel>) {
         let bytes = model.as_ref().map_or(0, VoxelModel::retained_bytes);
         if self.contains_key(&id) || self.max_entries == 0 || bytes > self.max_bytes {
             return;

@@ -2,6 +2,8 @@ use super::*;
 use yr_app::{match_config::Country, snapshot};
 use yr_sim::{terrain::Loco, OWNER_PLAYER};
 
+mod appearance;
+
 const SIZE: (u32, u32) = (800, 600);
 
 fn fixture(capacity: &str) -> Session {
@@ -70,14 +72,7 @@ fn shuttle_bank() -> yr_render::sprites::SpriteBank {
     yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap()
 }
 
-#[test]
-fn boarding_pointer_group_limits_and_both_unload_gestures() {
-    let (mut app, _, _) = scene(SIZE);
-    let mut s = fixture("2");
-    let host = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
-    let a = garrison::spawn(&mut s, "E1", 14, 16, Loco::Foot);
-    let b = garrison::spawn(&mut s, "E1", 14, 17, Loco::Foot);
-    let c = garrison::spawn(&mut s, "E1", 14, 18, Loco::Foot);
+fn prepare_scene(app: &mut App) {
     let map = app.map.as_mut().unwrap();
     map.rgba = [39, 64, 63, 255].repeat(1600 * 1200);
     for x in 5..28 {
@@ -95,6 +90,17 @@ fn boarding_pointer_group_limits_and_both_unload_gestures() {
     }
     app.view.zoom = 1.5;
     app.pointer.focused = true;
+}
+
+#[test]
+fn boarding_pointer_group_limits_and_both_unload_gestures() {
+    let (mut app, _, _) = scene(SIZE);
+    let mut s = fixture("2");
+    let host = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
+    let a = garrison::spawn(&mut s, "E1", 14, 16, Loco::Foot);
+    let b = garrison::spawn(&mut s, "E1", 14, 17, Loco::Foot);
+    let c = garrison::spawn(&mut s, "E1", 14, 18, Loco::Foot);
+    prepare_scene(&mut app);
     app.sprites = Some(std::cell::RefCell::new(shuttle_bank()));
     app.session = Some(s);
     app.selected = [c, b, a].into();

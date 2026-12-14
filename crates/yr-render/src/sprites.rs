@@ -16,6 +16,7 @@ use yr_rules::{Rules, TechnoKind};
 mod cache_tests;
 mod decoded_cache;
 mod model_cache;
+mod passenger;
 use decoded_cache::DecodedCache;
 
 /// Alpha value marking a shadow pixel (darken the destination by half).
@@ -305,7 +306,11 @@ struct LayerKey {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum SpriteFrame {
     Shp(usize),
-    Voxel { heading: u8, poses: Vec<usize> },
+    Voxel {
+        heading: u8,
+        variant: u8,
+        poses: Vec<usize>,
+    },
 }
 
 type SpriteKey = (String, SpriteFrame, [u8; 3], Option<u16>);
@@ -315,6 +320,13 @@ type SpriteKey = (String, SpriteFrame, [u8; 3], Option<u16>);
 pub struct MapStructure {
     pub color: [u8; 3],
     pub idle_extent: (u32, u32),
+}
+
+/// Visible unit type and the first passenger already inside it.
+#[derive(Clone, Copy)]
+pub struct UnitAppearance<'a> {
+    pub kind: &'a str,
+    pub passenger: Option<&'a str>,
 }
 
 /// Lazily decoded sprites for one map's theater.
@@ -330,6 +342,7 @@ pub struct SpriteBank {
     infantry: HashMap<String, InfantrySequences>,
     cache: DecodedCache<SpriteKey>,
     voxels: model_cache::ModelCache,
+    passenger_art: passenger::PassengerArt,
     buildings: HashMap<String, Option<BuildingArt>>,
     building_order: VecDeque<String>,
     map_structures: HashMap<(String, u16, u16), MapStructure>,
@@ -409,6 +422,7 @@ impl SpriteBank {
         let map_unit_kinds = map_unit_kinds(&vfs, &rules, &infantry, map, cancelled)?;
         check_render_cancel(cancelled)?;
         Ok(SpriteBank {
+            passenger_art: passenger::PassengerArt::load(&rules, &rules_ini, cancelled)?,
             vfs,
             rules,
             houses: crate::colours::HouseRamps::from_rules(&rules_ini),
@@ -956,11 +970,35 @@ impl SpriteBank {
         tick: u64,
         cell: Option<(u16, u16)>,
     ) -> Option<&Sprite> {
-        let id = id.to_ascii_uppercase();
+        self.get_unit_in_cell(
+            UnitAppearance {
+                kind: id,
+                passenger: None,
+            },
+            facing,
+            remap,
+            animation,
+            tick,
+            cell,
+        )
+    }
+
+    /// Use the displayed passenger for both the shadow and the body.
+    pub fn get_unit_in_cell(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        facing: u8,
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<&Sprite> {
+        let id = unit.kind.to_ascii_uppercase();
         let techno = self.rules.techno(&id);
         let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
         if techno.is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
-            return self.voxel_sprite(id, facing, remap, tick, level);
+            let variant = self.passenger_art.variant(&id, unit.passenger);
+            return self.voxel_sprite((id, variant), facing, remap, tick, level);
         }
         let frame = if techno.is_some_and(|t| t.kind == TechnoKind::Building) {
             0
@@ -976,7 +1014,7 @@ impl SpriteBank {
 
     fn voxel_sprite(
         &mut self,
-        id: String,
+        model_key: model_cache::ModelKey,
         heading: u8,
         remap: [u8; 3],
         tick: u64,
@@ -984,19 +1022,24 @@ impl SpriteBank {
     ) -> Option<&Sprite> {
         // A model larger than the retention budget serves this request locally.
         // It must not become a cached failure or hide otherwise valid art.
-        let loaded = if self.voxels.contains_key(&id) {
+        let (id, variant) = (&model_key.0, model_key.1);
+        let loaded = if self.voxels.contains_key(&model_key) {
             None
         } else {
-            let image = &self.rules.techno(&id)?.image;
-            Some(crate::voxels::VoxelModel::load(
+            let image = &self.rules.techno(id)?.image;
+            Some(crate::voxels::VoxelModel::load_variant(
                 &self.vfs,
                 &image.to_ascii_uppercase(),
+                variant,
             ))
         };
-        let model = loaded.as_ref().or_else(|| self.voxels.get(&id))?.as_ref();
+        let model = loaded
+            .as_ref()
+            .or_else(|| self.voxels.get(&model_key))?
+            .as_ref();
         let Some(model) = model else {
             if let Some(loaded) = loaded {
-                self.voxels.insert(id, loaded);
+                self.voxels.insert(model_key, loaded);
             }
             return None;
         };
@@ -1005,24 +1048,19 @@ impl SpriteBank {
             id.clone(),
             SpriteFrame::Voxel {
                 heading,
+                variant,
                 poses: poses.clone(),
             },
             remap,
             level,
         );
         if !self.cache.contains_key(&key) {
-            let sprite = self.render_voxel(
-                model,
-                self.rules.techno(&id)?,
-                heading,
-                &poses,
-                remap,
-                level,
-            );
+            let sprite =
+                self.render_voxel(model, self.rules.techno(id)?, heading, &poses, remap, level);
             self.cache.insert(key.clone(), sprite, &[]);
         }
         if let Some(loaded) = loaded {
-            self.voxels.insert(id, loaded);
+            self.voxels.insert(model_key, loaded);
         }
         self.cache.get(&key).and_then(Option::as_ref)
     }

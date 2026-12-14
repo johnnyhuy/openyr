@@ -935,8 +935,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       vehicle (#1102). See [passenger indicators](formats/shp.md#vehicle-passenger-indicators-1102).
 - [x] Walk passengers out one at a time and resume unloading
       after a reload (#1103). See [transport saves](formats/save.md#ground-transports).
-- [ ] Change the carrier's appearance when a passenger enters or leaves
-      and check how this looks while moving (#1104).
+- [x] Change the carrier's appearance on entry and exit. Keep the
+      passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)
+      while moving, turning and reloading (#1104).
 - [ ] Check specialist infantry, passenger abilities, carrier loss and
       deployment against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.
