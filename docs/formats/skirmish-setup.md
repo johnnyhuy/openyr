@@ -231,9 +231,11 @@ The English installation resolves `TXT_PRIMARY` in `RA2MD.CSF`. The
 seven glyphs in `GAME.FNT` span 40 pixels including the six gaps.
 Both yard samples had a 49 by 21 black label with a one-pixel yellow
 border (RGB 240, 248, 64). Its centre was 66 pixels below the top of the
-bar at 1x. The barracks sample gave the same distance. In the three yard
-samples the white top corner was 60 pixels above the first tile's top
-vertex and the label centre was eight pixels below that vertex (#1021).
+bar at 1x on the Allied yard. The barracks sample gave the same distance.
+Across all three yards the label centre stayed eight pixels below the
+first tile's top vertex. Measuring the [strip itself](shp.md#building-health-strips-1028)
+put the white top corner 60 pixels above that vertex for Allied and Yuri
+yards and 90 pixels above it for the taller Soviet yard.
 
 OpenYR scales the anchor and keeps the text at native size. It applies
 the sale rule to packing, destruction and capture. It lets the first

@@ -9,6 +9,10 @@ const SIZE: (u32, u32) = (960, 520);
 const YELLOW: [u8; 4] = [240, 248, 64, 255];
 
 fn pair() -> App {
+    pair_with_health(256)
+}
+
+fn pair_with_health(health: u16) -> App {
     let (mut app, _, _) = scene(SIZE);
     app.map.as_mut().unwrap().rgba = [30, 40, 46, 255].repeat(1600 * 1200);
     // Use the same authored tower for both yards.
@@ -40,25 +44,32 @@ fn pair() -> App {
     app.selected.clear();
     let s = app.session.as_mut().unwrap();
     let kind = s.kinds.iter().position(|k| k == "GACNST").unwrap() as u16;
-    let yard = |x, y, owner| Command::PlaceBuilding {
+    let yard = |x, y, owner, health| Command::PlaceMapBuilding {
         kind,
         x,
         y,
-        w: 4,
-        h: 4,
-        hp: 500,
-        armor: 0,
-        power: 0,
         owner,
-        role: Role::ConstructionYard,
+        health,
+        spec: yr_sim::BuildingSpec {
+            w: 4,
+            h: 4,
+            hp: 500,
+            armor: 0,
+            power: 0,
+            role: Role::ConstructionYard,
+            adjacent: 0,
+            base_normal: true,
+            free_unit: None,
+            slaves: None,
+        },
     };
     s.sim = yr_sim::Sim::new(42);
     s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
     s.sim.set_credits(500);
     s.step(&[
-        yard(10, 15, OWNER_PLAYER),
-        yard(15, 10, OWNER_PLAYER),
-        yard(25, 25, OWNER_ENEMY),
+        yard(10, 15, OWNER_PLAYER, health),
+        yard(15, 10, OWNER_PLAYER, 256),
+        yard(25, 25, OWNER_ENEMY, 256),
     ]);
     app.center_world_at((14.5, 14.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
     app
@@ -91,6 +102,54 @@ fn show(app: &App, name: &str, marked: bool) -> Vec<u8> {
         );
     }
     frame
+}
+
+#[test]
+fn primary_building_health_leaves_with_the_pointer_unless_selected() {
+    let yard = (246., 260.);
+    let away = (396., 420.);
+    for (health, colour, filled) in [(128, [255, 238, 74, 255], 15), (64, [255, 60, 24, 255], 7)] {
+        let mut app = pair_with_health(health);
+        let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let check = |app: &App, name: &str, visible: bool, selected: bool| {
+            let frame = show(app, &format!("health-{health}-{name}"), selected);
+            // Follow the authored roof from the bottom left to the high end.
+            for i in 0..30 {
+                let p = (202 - 2 * i) * SIZE.0 as usize + 128 + 4 * i;
+                assert_eq!(
+                    frame.as_chunks::<4>().0[p] == colour,
+                    visible && i >= 30 - filled,
+                    "{name} slot {i}"
+                );
+            }
+        };
+        app.pointer_moved(yard);
+        check(&app, "hover", true, false);
+        app.pointer_moved(away);
+        check(&app, "away", false, false);
+        app.service_mode = sidebar::ServiceMode::Repair;
+        app.pointer_moved(yard);
+        assert_eq!(app.cursor_kind(SIZE), Kind::Repair);
+        check(&app, "repair", true, false);
+        app.service_mode = sidebar::ServiceMode::None;
+        click(&mut app);
+        assert_eq!(app.selected, [1].into());
+        app.pointer_moved(away);
+        check(&app, "selected", true, true);
+        app.pointer_button(ElementState::Pressed, MouseButton::Right);
+        app.pointer_button(ElementState::Released, MouseButton::Right);
+        check(&app, "cleared", false, false);
+        assert!(app.pending.is_empty());
+        assert_eq!(
+            snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        let mut other = pair();
+        snapshot::restore(other.session.as_mut().unwrap(), &saved).unwrap();
+        check(&other, "restored", false, false);
+        other.pointer_moved(yard);
+        check(&other, "returned", true, false);
+    }
 }
 
 #[test]
@@ -242,10 +301,10 @@ fn retail_primary_yard_follows_only_a_still_selected_vehicle() {
     };
     let root = dir.to_str().unwrap();
     let map = "XMP29U2.MAP";
-    for (country, frames) in [
-        (Country::America, 29),
-        (Country::Russia, 31),
-        (Country::Yuri, 27),
+    for (country, frames, roof) in [
+        (Country::America, 29, 140),
+        (Country::Russia, 31, 110),
+        (Country::Yuri, 27, 140),
     ] {
         let mut app = new_app(root.into(), map.into(), 1);
         app.frame_size = SIZE;
@@ -304,6 +363,13 @@ fn retail_primary_yard_follows_only_a_still_selected_vehicle() {
                     if step == 26 {
                         let mut overlay = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
                         s.draw_building_status(&mut overlay, SIZE, b, (400., 260.), 1., keep);
+                        let at = |x: usize, y: usize| {
+                            overlay.as_chunks::<4>().0[y * SIZE.0 as usize + x]
+                        };
+                        assert_eq!(at(280, roof + 60) == [255; 4], keep);
+                        assert_eq!(at(284, roof + 60), [0, 142, 0, 255]);
+                        assert_eq!(at(284, roof + 61), [0, 255, 0, 255]);
+                        assert_ne!(at(340, roof + 30), [255; 4]);
                         let pixels = overlay
                             .as_chunks::<4>()
                             .0

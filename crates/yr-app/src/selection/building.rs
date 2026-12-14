@@ -8,17 +8,21 @@ use crate::{
 use yr_rules::Rules;
 use yr_sim::Building;
 
+mod health;
+type Icon = Vec<(i32, i32, Colour)>;
+
 #[derive(Default)]
 pub(crate) struct BuildingUi {
     kinds: Vec<Kind>,
     primary: String,
-    people: Vec<Vec<(i32, i32, Colour)>>,
+    people: Vec<Icon>,
+    health: health::Strip,
 }
 
 #[derive(Default)]
 struct Kind {
     name: Option<String>,
-    height: u8,
+    height: Option<u8>,
     unselectable: bool,
     hidden: bool,
     person: usize,
@@ -34,7 +38,7 @@ impl BuildingUi {
                 };
                 Kind {
                     name: (t.kind == TechnoKind::Building).then(|| names.building_label(t)),
-                    height: t.art.as_ref().and_then(|a| a.height).unwrap_or(1),
+                    height: t.art.as_ref().and_then(|a| a.height),
                     unselectable: t.selectable == Some(false),
                     hidden: t.invisible_in_game == Some(true),
                     person: match t
@@ -54,42 +58,57 @@ impl BuildingUi {
                 }
             })
             .collect();
-        Self {
+        let mut ui = Self {
             kinds,
             primary: names.primary_label(),
-            people: Self::load_people(fs).unwrap_or_default(),
+            ..Default::default()
+        };
+        if let Some((sheet, palette)) = pip_sheet(fs) {
+            ui.people = (6..=12)
+                .map(|i| decode_icon(&sheet, &palette, i, (5, 1)))
+                .collect::<Option<_>>()
+                .unwrap_or_default();
+            if let Some(strip) = health::Strip::load(&sheet, &palette) {
+                ui.health = strip;
+            }
         }
+        ui
     }
 
     pub(crate) fn hidden(&self, kind: u16) -> bool {
         self.kinds.get(usize::from(kind)).is_some_and(|k| k.hidden)
     }
+}
 
-    fn load_people(fs: &AssetFs) -> Option<Vec<Vec<(i32, i32, Colour)>>> {
-        let sheet = ShpFile::parse(fs.read("PIPS.SHP")?).ok()?;
-        let palette = Palette::parse(fs.read("PALETTE.PAL")?)?;
-        if (sheet.width, sheet.height) != (16, 16) {
-            return None;
-        }
-        (6..=12)
-            .map(|i| {
-                let raw = sheet.decode_frame_canvas(i).ok()?;
-                let pixels: Vec<_> = raw
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, index)| **index != 0)
-                    .map(|(j, &index)| {
-                        (
-                            (j % 16) as i32 - 5,
-                            (j / 16) as i32 - 1,
-                            palette.rgba(index),
-                        )
-                    })
-                    .collect();
-                (!pixels.is_empty()).then_some(pixels)
-            })
-            .collect()
+fn pip_sheet(fs: &AssetFs) -> Option<(ShpFile<'_>, Palette)> {
+    let sheet = ShpFile::parse(fs.read("PIPS.SHP")?).ok()?;
+    if (sheet.width, sheet.height) != (16, 16) {
+        return None;
     }
+    Some((sheet, Palette::parse(fs.read("PALETTE.PAL")?)?))
+}
+
+fn decode_icon(
+    sheet: &ShpFile<'_>,
+    palette: &Palette,
+    frame: usize,
+    (x, y): (i32, i32),
+) -> Option<Icon> {
+    let pixels: Icon = sheet
+        .decode_frame_canvas(frame)
+        .ok()?
+        .into_iter()
+        .enumerate()
+        .filter(|(_, index)| *index != 0)
+        .map(|(j, index)| {
+            (
+                (j % 16) as i32 - x,
+                (j / 16) as i32 - y,
+                palette.rgba(index),
+            )
+        })
+        .collect();
+    (!pixels.is_empty()).then_some(pixels)
 }
 
 impl Session {
@@ -210,21 +229,14 @@ impl Session {
             .building_ui
             .kinds
             .get(usize::from(b.kind))
-            .map_or(1, |k| k.height);
+            .and_then(|k| k.height)
+            .unwrap_or_else(|| if b.factory().is_some() { 4 } else { 1 });
         // A tile projects to 60 x 30. Height is a separate art setting.
         let width = 30.0 * f32::from(b.size.0) * scale;
         let depth = 30.0 * f32::from(b.size.1) * scale;
         let dx = width.round() as i32;
         let dy = depth.round() as i32;
-        // The sampled yards use the same outline as a barracks and factory,
-        // including the taller yard. Other structures keep the art height.
-        let factory = b.factory().is_some();
-        let rise = if factory {
-            60.0
-        } else {
-            12.0 * f32::from(height)
-        };
-        let lift = (rise * scale).round() as i32;
+        let lift = (15.0 * f32::from(height) * scale).round() as i32;
         if centre.0.abs() > (world + dx + dy + 1024) as f32
             || centre.1.abs() > (h as i32 + dx + dy + lift + 1024) as f32
         {
@@ -243,58 +255,28 @@ impl Session {
                 frame[offset..offset + 4].copy_from_slice(&c);
             }
         };
-        let white = [255; 4];
         if selected {
-            let vertical = (lift / 3).min(if factory { 14 } else { 18 });
-            for (x, y, sign) in [(left.0, left.1, 1), (right.0, right.1, -1)] {
-                for i in 0..=20.min(dx.min(dy) / 2) {
-                    put(x + sign * i, y - i / 2, white);
-                    if !factory {
-                        put(x + sign * i, y + lift + i / 2, white);
-                    }
-                }
-                for i in 0..=vertical {
+            let white = [255; 4];
+            for (x, y) in [left, right, back] {
+                for i in 0..(lift + 3) / 4 {
                     put(x, y + i, white);
-                    if !factory {
-                        put(x, y + lift - i, white);
-                    }
                 }
             }
-            for i in 0..=vertical {
-                put(back.0, back.1 + i, white);
-            }
-            for i in 0..=20.min(dx.min(dy) / 2) {
-                put(back.0 + i, back.1 + i / 2, white);
-            }
-        }
-        let health = (b.hp as f32 / b.max_hp.max(1) as f32).clamp(0., 1.);
-        let (light, dark) = if self.sim.red_health(b) {
-            ([255, 60, 24, 255], [164, 20, 0, 255])
-        } else if health > 0.5 {
-            ([0, 255, 0, 255], [0, 140, 0, 255])
-        } else {
-            ([255, 238, 74, 255], [175, 135, 0, 255])
-        };
-        let span = dy.clamp(12, 1024);
-        let fill = (health * span as f32).ceil() as i32;
-        for i in 0..=span {
-            let x = left.0 + 2 + i;
-            let y = left.1 - i / 2;
-            for row in 0..6 {
-                let colour = match row {
-                    0 => white,
-                    1..=4 if i < fill => {
-                        if row < 3 {
-                            light
-                        } else {
-                            dark
-                        }
-                    }
-                    _ => [0, 0, 0, 255],
-                };
-                put(x, y + row, colour);
+            // The corner arms cover a quarter of each edge. Include the
+            // left endpoint of a run and leave its right endpoint open.
+            for ((x, y), span, slope) in [(left, dy, -1), (back, dx, 1)] {
+                let length = span.min(1024);
+                for i in 0..(length + 3) / 4 {
+                    put(x + i, y + slope * (i / 2), white);
+                }
+                for i in 0..=length / 4 {
+                    put(x + span - i, y + slope * ((span - i) / 2), white);
+                }
             }
         }
+        self.building_ui
+            .health
+            .draw(left, dy, b, self.sim.red_health(b), &mut put);
         if let Some(capacity) = self.sim.garrison_capacity(b) {
             let guests = self.sim.occupants(b.id);
             let columns = (dx / 4).clamp(1, 255) as usize;
@@ -346,3 +328,6 @@ fn valid(frame: &[u8], (w, h): (u32, u32)) -> bool {
             .and_then(|n| n.checked_mul(4))
             == Some(frame.len())
 }
+
+#[cfg(test)]
+mod tests;

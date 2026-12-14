@@ -1115,9 +1115,8 @@ impl App {
                     / map.scale.max(1) as f32
                     * zoom)
                     .max(8.0);
-                let selected = self.selected.contains(&b.id);
-                if selected || b.hp < b.max_hp {
-                    building_status.push((b, (wx, wy), selected));
+                if self.selected.contains(&b.id) {
+                    building_status.push((b, (wx, wy)));
                 }
                 // Static buildings still have live selection and status overlays.
                 if b.owner == yr_sim::OWNER_NEUTRAL
@@ -1547,8 +1546,8 @@ impl App {
             }
         }
         if let Some(session) = &self.session {
-            for (b, pos, selected) in building_status {
-                session.draw_building_status(frame, (fw, fh), b, pos, k, selected);
+            for (b, pos) in building_status {
+                session.draw_building_status(frame, (fw, fh), b, pos, k, true);
             }
         }
         let tint = if ghost_ok { GHOST_OK } else { GHOST_BAD };
