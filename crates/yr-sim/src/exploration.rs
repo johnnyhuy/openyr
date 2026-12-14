@@ -222,6 +222,24 @@ impl Exploration {
         }
     }
 
+    // Recruitment and admission can both cross a cell between sight updates.
+    // Keep the ground the walker saw without creating an extra live observer.
+    pub(crate) fn remember_passage(
+        &mut self,
+        grid: &TerrainGrid,
+        owner: u8,
+        kind: u16,
+        cell: (i32, i32),
+    ) {
+        let radius = self.sight(kind);
+        let geometry = self.geometry;
+        if let Some(player) = self.view_mut(owner) {
+            visit_sight(grid, radius, [cell; 2], geometry, |i| {
+                player.explored[i / 64] |= 1 << (i % 64);
+            });
+        }
+    }
+
     // Admission removes the walker before the end-of-tick sight update.
     // Remember its last outdoor cell without keeping a live observer there.
     pub(crate) fn remember_entry(
@@ -234,19 +252,10 @@ impl Exploration {
             return;
         }
         let last = (guest.x.to_int_floor(), guest.y.to_int_floor());
-        let radius = self.sight(guest.kind);
+        self.remember_passage(grid, guest.owner, guest.kind, last);
         let Some(player) = self.view_mut(guest.owner) else {
             return;
         };
-        visit_sight(
-            grid,
-            radius,
-            [last; 2],
-            SightGeometry::BuildingOrigin,
-            |i| {
-                player.explored[i / 64] |= 1 << (i % 64);
-            },
-        );
 
         // A neutral bunker first discovered from inside uncovers a small
         // patch around the centre. An already scouted centre adds nothing.

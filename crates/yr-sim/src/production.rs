@@ -293,6 +293,49 @@ pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> Opt
     None
 }
 
+impl crate::Sim {
+    pub(super) fn production_exit(
+        &mut self,
+        owner: u8,
+        order: &BuildOrder,
+        loco: Loco,
+        origin: (u16, u16),
+        size: (u16, u16),
+    ) -> Option<(u16, u16)> {
+        // Only the 3 by 2 barracks has a measured door. Other factories
+        // and older saves retain their existing exit search.
+        if order.factory != Factory::Infantry
+            || loco != Loco::Foot
+            || size != (3, 2)
+            || !self
+                .terrain
+                .as_ref()
+                .is_some_and(|g| g.uses_infantry_routes())
+        {
+            return self.exit_cell(loco, origin, size);
+        }
+
+        let door = (i32::from(origin.0) + 1, i32::from(origin.1) + 1);
+        let mut free = [(0, 0); 3];
+        let mut count = 0;
+        for dx in -1..=1 {
+            if let Some(c) = self.standable_exit(loco, door.0 + dx, door.1 + 1) {
+                free[count] = c;
+                count += 1;
+            }
+        }
+        let exit = match count {
+            0 => self.exit_cell(loco, origin, size)?,
+            1 => free[0],
+            _ => free[self.next_random() as usize % count],
+        };
+        if let (Some(grid), Some(sight)) = (&self.terrain, &mut self.exploration) {
+            sight.remember_passage(grid, owner, order.kind, door);
+        }
+        Some(exit)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,3 +388,6 @@ mod tests {
 
 #[cfg(test)]
 mod hold_tests;
+
+#[cfg(test)]
+mod recruit_tests;

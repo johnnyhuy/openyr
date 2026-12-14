@@ -459,6 +459,15 @@ Dominant value per tile-set filename prefix on the retail corpus
 iso tile coordinates run past the map's `Size=` rectangle, so a sim
 grid must span the tile extents, not the rectangle.
 
+On The Alamo, the [barracks route](radar.md#infantry-leaving-the-barracks)
+crosses raw type 14 between paved and clear ground (#1056). The installed
+`[Rough] Foot=100%` gives it the same infantry cost as clear ground.
+New matches read the merged rule for both movement and path search.
+A map override of 50% halves the step budget and zero blocks foot traffic.
+Missing values and multipliers outside zero to one use full speed.
+Older snapshots keep their fixed 80% cost. Other movement classes and
+shoreline passability still need independent checks (#1058).
+
 ## Hostile-input posture
 
 Chunk headers, counts and sizes are never trusted: decoders bound output

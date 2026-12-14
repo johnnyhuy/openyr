@@ -73,6 +73,9 @@ impl Sim {
     /// This projection is only for compatibility keys, never normal snapshots.
     pub fn setup_fingerprint_bytes(&self) -> Result<Vec<u8>, SaveError> {
         let mut setup = self.clone();
+        if let Some(grid) = &mut setup.terrain {
+            grid.set_infantry_movement(None);
+        }
         setup.exploration = None;
         setup.vehicle_turn_rates = None;
         setup.garrisons = Default::default();

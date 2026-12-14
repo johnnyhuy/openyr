@@ -83,6 +83,16 @@ impl Sim {
         )
     }
 
+    /// Install the infantry movement rules after map setup. Existing saves
+    /// carry their own terrain profile, including the old fixed costs.
+    pub fn configure_infantry_movement(&mut self, rough: yr_rules::Decimal) {
+        let units = rough.units().clamp(0, 1_000_000);
+        let raw = (units * 256 / 1_000_000).max(i64::from(units > 0));
+        if let Some(grid) = &mut self.terrain {
+            grid.set_infantry_movement(Some(Fix::from_raw(raw as i32)));
+        }
+    }
+
     pub fn uses_field_timing(&self) -> bool {
         matches!(self.vehicle_turn_rates, Some(VehicleTiming::Field { .. }))
     }

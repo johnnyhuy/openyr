@@ -1791,7 +1791,8 @@ impl Sim {
                         continue;
                     }
                 };
-                let Some(cell) = self.exit_cell(spec.loco, host.0, host.1) else {
+                let Some(cell) = self.production_exit(owner, &order, spec.loco, host.0, host.1)
+                else {
                     continue;
                 };
                 self.economies.get_mut(&owner).unwrap().production.remove(i);
@@ -2099,6 +2100,19 @@ impl Sim {
         (!blocked).then_some((x1, y1))
     }
 
+    fn standable_exit(&self, loco: terrain::Loco, x: i32, y: i32) -> Option<(u16, u16)> {
+        let (x, y) = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
+        let standable = match &self.terrain {
+            Some(g) => g.passable(loco, x, y),
+            None => true,
+        };
+        let taken = self
+            .units
+            .iter()
+            .any(|u| u.x.to_int_floor() == i32::from(x) && u.y.to_int_floor() == i32::from(y));
+        (standable && !taken).then_some((x, y))
+    }
+
     /// Free standable cell around a footprint, scanning rings outward
     /// from the cell below its bottom edge (where factories open).
     fn exit_cell(
@@ -2111,25 +2125,13 @@ impl Sim {
             i32::from(cell.0) + i32::from(size.0) / 2,
             i32::from(cell.1) + i32::from(size.1),
         );
-        let free = |x: i32, y: i32| -> Option<(u16, u16)> {
-            let (x, y) = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
-            let standable = match &self.terrain {
-                Some(g) => g.passable(loco, x, y),
-                None => true,
-            };
-            let taken = self
-                .units
-                .iter()
-                .any(|u| u.x.to_int_floor() == i32::from(x) && u.y.to_int_floor() == i32::from(y));
-            (standable && !taken).then_some((x, y))
-        };
         for r in 0..=GOAL_SEARCH_CELLS * 2 {
             for dy in -r..=r {
                 for dx in -r..=r {
                     if dx.abs() != r && dy.abs() != r {
                         continue;
                     }
-                    if let Some(c) = free(origin.0 + dx, origin.1 + dy) {
+                    if let Some(c) = self.standable_exit(loco, origin.0 + dx, origin.1 + dy) {
                         return Some(c);
                     }
                 }
