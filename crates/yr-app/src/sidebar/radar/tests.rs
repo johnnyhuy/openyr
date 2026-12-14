@@ -690,6 +690,52 @@ fn retail_radar_frames_rules_power_live_map_and_save_roundtrip() {
 }
 
 #[test]
+fn radar_uses_the_same_ground_edges_after_reloading_reordered_cells() {
+    let diamond = |colour| {
+        let mut file: Vec<_> = [1u32, 1, 8, 4, 20]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        file.extend([0; 52]);
+        file[63..69].fill(colour);
+        file.extend([1; 16]);
+        file
+    };
+    let ini = "[General]\nSandTile=1\nClearToSandLat=2\n\
+               [TileSet0000]\nFileName=Plain\nTilesInSet=1\n\
+               [TileSet0001]\nFileName=Dune\nTilesInSet=1\n\
+               [TileSet0002]\nFileName=Edge\nTilesInSet=16\n";
+    let fs = AssetFs::from_files(vec![
+        ("TEMPERATMD.INI".into(), ini.as_bytes().to_vec()),
+        ("PLAIN01.TEM".into(), diamond(1)),
+        ("DUNE01.TEM".into(), diamond(2)),
+        ("EDGE16.TEM".into(), diamond(3)),
+        ("EDGE16A.TEM".into(), diamond(4)),
+    ]);
+    let mut map = MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,16,16\nLocalSize=0,0,16,16\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
+    map.tiles = [(10, 11), (9, 11), (11, 11), (10, 10), (10, 12)]
+        .map(|(x, y)| yr_formats::IsoTile {
+            x,
+            y,
+            tile: (x == 10 && y == 11).then_some(1),
+            subtile: 0,
+            level: 0,
+        })
+        .to_vec();
+    let first = Terrain::load(&fs, &map, &|| false).unwrap();
+    let i = first
+        .cells
+        .iter()
+        .position(|&pos| pos == Some((10, 11)))
+        .unwrap();
+    assert_eq!(first.colors[i], [4; 3]);
+    map.tiles.reverse();
+    let second = Terrain::load(&fs, &map, &|| false).unwrap();
+    assert_eq!(second.colors, first.colors);
+    assert_eq!(second.cells, first.cells);
+}
+
+#[test]
 fn radar_load_cancels_during_ini_index_and_painting_and_retries_cleanly() {
     use std::cell::Cell;
 

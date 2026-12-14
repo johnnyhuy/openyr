@@ -460,6 +460,44 @@ the variation remains unknown (#1079). OpenYR keeps its own balanced
 eight by eight repeat stable across reloads. Changes of the numbered
 template at boundaries between ground types are separate (#1085).
 
+## Edges between flat surfaces
+
+The theatre INI pairs each of `RoughTile`, `SandTile`, `GreenTile` and
+`PaveTile` in `[General]` with its `ClearTo...Lat` setting. These are
+set numbers. Use the same cumulative numbering as the filename index.
+A pair names one fill template and a set of sixteen borders. Decorative
+paving in `MiscPaveTile` joins paving and keeps its own image.
+
+For a fill or a border, inspect the four original neighbours. A fill and
+all its borders belong to one surface. Add the following values for
+neighbours outside that surface (#1085).
+
+| Neighbour | Value |
+| --- | ---: |
+| y - 1 | 1 |
+| x + 1 | 2 |
+| y + 1 | 4 |
+| x - 1 | 8 |
+
+A zero sum selects the fill. Otherwise the sum is a zero-based offset
+into the border set. For example, open sides at y - 1 and x + 1 select
+the fourth file. The two-choice parity rule still applies after this
+step. Diagonal cells do not contribute.
+
+Five neutral grids in Urban and Temperate covered all sixteen patterns
+on each grid. The comparison used 1,868 cells with 900 stable samples
+each across two offline captures. Of these, 1,352 showed borders and
+170 were decorative paving. Compare the expected pixels directly as
+some grass and paving files have identical contents. A file name
+cannot always be inferred from the pixels alone.
+
+OpenYR limits this to complete, level neighbourhoods and compatible
+single-cell artwork. Incomplete sets, duplicate coordinates, missing
+files, ramps, height changes and projecting artwork keep the map's
+selection. Additional files share the optional terrain budget after
+the map references. Preview, battlefield and radar use the visual
+result. The original terrain class and overlays still drive gameplay.
+
 ## Rendering geometry (verified)
 
 `mix-dump render-map <gamedir> <map> <out.png> [scale]` draws terrain:
