@@ -1049,8 +1049,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       by orientation and strip start, including staggered roads (#1079).
 - [ ] Determine what changes the [eight-choice repeat](formats/map.md#eight-choices-across-launches)
       between launches while keeping reloads consistent (#1079).
-- [ ] Resolve edges between flat ground types in the preview, battlefield
-      and radar without displacing explicit roads or ramps (#1085).
+- [x] Resolve [edges between flat surfaces](formats/map.md#edges-between-flat-surfaces)
+      in the preview, battlefield and radar. Preserve roads, ramps and
+      decorative paving (#1085).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
 - [x] Let engineers capture or repair a scouted building with fog off

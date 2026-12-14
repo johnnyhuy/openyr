@@ -11,6 +11,7 @@
 //! `docs/formats/map.md`.
 
 use crate::ini::IniFile;
+use std::ops::Range;
 
 const MAX_FILES: usize = 65_536;
 const MAX_STORAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -40,10 +41,52 @@ impl std::fmt::Display for TileSetError {
 
 impl std::error::Error for TileSetError {}
 
+/// A single fill and its sixteen edge templates, in global tile numbers.
+/// Decorative neighbours can join a surface without changing their artwork.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroundTransition {
+    pub fill: u32,
+    pub edges: Range<u32>,
+    pub joins: Range<u32>,
+}
+
+fn ground_transitions(ini: &IniFile, sets: &[Range<u32>]) -> Vec<GroundTransition> {
+    let Some(general) = ini.section("General") else {
+        return Vec::new();
+    };
+    let range = |key: &str| {
+        let id = general.get(key)?.trim().parse::<usize>().ok()?;
+        sets.get(id).cloned()
+    };
+    ["Rough", "Sand", "Green", "Pave"]
+        .into_iter()
+        .filter_map(|name| {
+            let fill = range(&format!("{name}Tile"))?;
+            let edges = range(&format!("ClearTo{name}Lat"))?;
+            if fill.len() != 1 || edges.len() != 16 || fill.start == 0 || edges.start == 0 {
+                return None;
+            }
+            let joins = if name == "Pave" {
+                range("MiscPaveTile")
+                    .filter(|set| set.start != 0)
+                    .unwrap_or_default()
+            } else {
+                0..0
+            };
+            Some(GroundTransition {
+                fill: fill.start,
+                edges,
+                joins,
+            })
+        })
+        .collect()
+}
+
 /// Ordered tile template filenames; `files[tile]` is tile `tile`'s template.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TileSetIndex {
     pub files: Vec<String>,
+    pub transitions: Vec<GroundTransition>,
 }
 
 impl TileSetIndex {
@@ -68,6 +111,7 @@ impl TileSetIndex {
             Ok(())
         };
         let mut files = Vec::new();
+        let mut sets = Vec::new();
         let mut storage = 0usize;
         let extension = extension.to_ascii_uppercase();
         for n in 0..10000 {
@@ -75,6 +119,7 @@ impl TileSetIndex {
                 break;
             };
             check_batch(n)?;
+            sets.push(0..0);
             let Some(base) = sec.get("FileName") else {
                 continue;
             };
@@ -102,6 +147,7 @@ impl TileSetIndex {
             if count == 0 {
                 continue;
             }
+            sets[n] = files.len() as u32..(files.len() + count) as u32;
             let base = base.trim().to_ascii_uppercase();
             // Budget filename bytes and String entries before any expansion.
             let per_file = base
@@ -123,7 +169,10 @@ impl TileSetIndex {
                 files.push(format!("{base}{i:02}.{extension}"));
             }
         }
-        Ok(TileSetIndex { files })
+        Ok(TileSetIndex {
+            files,
+            transitions: ground_transitions(ini, &sets),
+        })
     }
 
     pub fn file_for(&self, tile: u32) -> Option<&str> {
@@ -134,6 +183,38 @@ impl TileSetIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ground_transitions_resolve_set_numbers_and_ignore_incomplete_pairs() {
+        let input = "[General]\nPaveTile=5\nClearToPaveLat=3\nMiscPaveTile=4\n\
+                     [TileSet0000]\nFileName=Blank\nTilesInSet=2\n\
+                     [TileSet0001]\nFileName=Old\nTilesInSet=0\n\
+                     [TileSet0002]\nTilesInSet=200\n\
+                     [TileSet0003]\nFileName=Edge\nTilesInSet=16\n\
+                     [TileSet0004]\nFileName=Trim\nTilesInSet=3\n\
+                     [TileSet0005]\nFileName=Fill\nTilesInSet=1\n";
+        let parse = |s: &str| TileSetIndex::parse(&IniFile::parse(s), "tem").unwrap();
+        let index = parse(input);
+        assert_eq!(
+            index.transitions,
+            [GroundTransition {
+                fill: 21,
+                edges: 2..18,
+                joins: 18..21
+            }]
+        );
+        assert_eq!(index.file_for(21), Some("FILL01.TEM"));
+        for bad in ["-1", "0", "4", "18446744073709551616"] {
+            assert!(
+                parse(&input.replace("PaveTile=5", &format!("PaveTile={bad}")))
+                    .transitions
+                    .is_empty()
+            );
+        }
+        assert!(parse(&input.replace("InSet=16", "InSet=15"))
+            .transitions
+            .is_empty());
+    }
 
     #[test]
     fn cumulative_numbering_skips_empty_sets() {

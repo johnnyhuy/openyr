@@ -6,10 +6,13 @@ use std::collections::{BTreeSet, HashMap};
 use yr_assets::AssetFs;
 use yr_formats::{IsoTile, TileSetIndex, TmpFile, TmpTile};
 
+mod edges;
+
 const OPTIONAL_BYTES: usize = 16 * 1024 * 1024;
 
 pub struct TerrainArt {
     pub(super) templates: HashMap<u32, Vec<TmpFile>>,
+    edges: HashMap<(u16, u16), u32>,
 }
 
 impl TerrainArt {
@@ -38,17 +41,31 @@ impl TerrainArt {
             }
             ids.insert(cell.tile.unwrap_or(0));
         }
-        let mut templates = HashMap::with_capacity(ids.len());
-        for id in ids {
+        let mut templates: HashMap<_, Vec<TmpFile>> = HashMap::with_capacity(ids.len());
+        let changes = edges::changes(index, cells, cancelled)?;
+        let extra: BTreeSet<_> = changes.keys().map(|&(_, to)| to).collect();
+        // Finish all map references before spending the remaining budget on edges.
+        for &id in ids.iter().chain(extra.difference(&ids)) {
             check_render_cancel(cancelled)?;
-            let choices = templates.entry(id).or_insert_with(Vec::new);
+            let required = ids.contains(&id);
             let Some(name) = index.file_for(id) else {
+                templates.insert(id, Vec::new());
                 continue;
             };
-            let Some(base) = fs.read(name).and_then(|data| TmpFile::parse(data).ok()) else {
+            let Some(base) = fs.read(name).and_then(|data| {
+                if required {
+                    TmpFile::parse(data).ok()
+                } else {
+                    optional_file(data, 1, &mut remaining)
+                        .filter(|tmp| tmp.cells_x == 1 && tmp.cells_y == 1)
+                }
+            }) else {
+                if required {
+                    templates.insert(id, Vec::new());
+                }
                 continue;
             };
-            choices.push(base);
+            let choices = templates.entry(id).or_insert_with(|| vec![base]);
             let Some((stem, extension)) = name.rsplit_once('.') else {
                 continue;
             };
@@ -60,14 +77,8 @@ impl TerrainArt {
                 let Some(data) = fs.read(&format!("{stem}{letter}.{extension}")) else {
                     continue;
                 };
-                // Charge the tile table as well as its payload. Repeated
-                // offsets must not expand a small file beyond the budget.
-                let table = choices[0].tiles.len() * size_of::<Option<TmpTile>>();
-                let Some(limit) = remaining.checked_sub(table + data.len()) else {
-                    continue;
-                };
-                remaining = limit;
-                let Ok(other) = TmpFile::parse_with_budget(data, data.len()) else {
+                let Some(other) = optional_file(data, choices[0].tiles.len(), &mut remaining)
+                else {
                     continue;
                 };
                 if compatible(&choices[0], &other) {
@@ -75,11 +86,18 @@ impl TerrainArt {
                 }
             }
         }
-        Ok(Self { templates })
+        let edges = edges::resolve(&templates, changes, cancelled)?;
+        Ok(Self { templates, edges })
     }
 
     pub fn at(&self, cell: IsoTile) -> Option<(&TmpFile, &TmpTile)> {
-        let choices = self.templates.get(&cell.tile.unwrap_or(0))?;
+        let id = self
+            .edges
+            .get(&(cell.x, cell.y))
+            .copied()
+            .or(cell.tile)
+            .unwrap_or(0);
+        let choices = self.templates.get(&id)?;
         let base = choices.first()?;
         let slot = match (choices.len(), base.cells_x, base.cells_y) {
             (4, 1, 3) => strip_choice(cell.x, strip_position(cell.y, cell.subtile)),
@@ -91,6 +109,14 @@ impl TerrainArt {
     }
 }
 
+// Charge the tile table as well as its payload. Repeated offsets must
+// not expand a small file beyond the optional art budget.
+fn optional_file(data: &[u8], cells: usize, remaining: &mut usize) -> Option<TmpFile> {
+    let bytes = (cells * size_of::<Option<TmpTile>>()).checked_add(data.len())?;
+    *remaining = remaining.checked_sub(bytes)?;
+    TmpFile::parse_with_budget(data, data.len()).ok()
+}
+
 fn flat_ground(tmp: &TmpFile) -> bool {
     tmp.tiles
         .iter()
@@ -99,6 +125,16 @@ fn flat_ground(tmp: &TmpFile) -> bool {
 }
 
 fn compatible(base: &TmpFile, other: &TmpFile) -> bool {
+    same_layout(base, other)
+        && base
+            .tiles
+            .iter()
+            .flatten()
+            .zip(other.tiles.iter().flatten())
+            .all(|(a, b)| a.terrain_type == b.terrain_type)
+}
+
+fn same_layout(base: &TmpFile, other: &TmpFile) -> bool {
     base.tile_width == other.tile_width
         && base.tile_height == other.tile_height
         && base.cells_x == other.cells_x
@@ -111,7 +147,7 @@ fn compatible(base: &TmpFile, other: &TmpFile) -> bool {
             .all(|(a, b)| match (a, b) {
                 (None, None) => true,
                 (Some(a), Some(b)) => {
-                    (a.x, a.y, a.height, a.terrain_type) == (b.x, b.y, b.height, b.terrain_type)
+                    (a.x, a.y, a.height) == (b.x, b.y, b.height)
                         && a.depth == b.depth
                         && a.pixels
                             .iter()
@@ -161,7 +197,7 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
-    fn cell(x: u16, y: u16) -> IsoTile {
+    pub(super) fn cell(x: u16, y: u16) -> IsoTile {
         IsoTile {
             x,
             y,
@@ -171,7 +207,7 @@ mod tests {
         }
     }
 
-    fn diamond(colour: u8) -> Vec<u8> {
+    pub(super) fn diamond(colour: u8) -> Vec<u8> {
         let mut data: Vec<_> = [1u32, 1, 8, 4, 20]
             .into_iter()
             .flat_map(u32::to_le_bytes)
@@ -216,6 +252,7 @@ mod tests {
                 .collect();
             TerrainArt {
                 templates: HashMap::from([(0, choices)]),
+                edges: HashMap::new(),
             }
         };
         let across = strip(3, 1);
@@ -252,6 +289,7 @@ mod tests {
     fn ground_choice_skips_bad_letters_without_substituting_for_a_missing_base() {
         let index = TileSetIndex {
             files: vec!["TEST01.TEM".into(), "TEST02.TEM".into()],
+            ..Default::default()
         };
         let mut files = vec![
             ("TEST01.TEM".into(), diamond(1)),
@@ -342,3 +380,6 @@ mod tests {
         assert!(!compatible(&base, &other));
     }
 }
+
+#[cfg(test)]
+mod edge_tests;
