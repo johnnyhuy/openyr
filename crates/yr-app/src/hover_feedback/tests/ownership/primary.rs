@@ -5,6 +5,8 @@ use yr_app::{
 };
 use yr_sim::{Factory, Role, OWNER_ENEMY};
 
+mod yard_move;
+
 const SIZE: (u32, u32) = (960, 520);
 const YELLOW: [u8; 4] = [240, 248, 64, 255];
 
@@ -13,7 +15,12 @@ fn pair() -> App {
 }
 
 fn pair_with_health(health: u16) -> App {
+    yard_pair(health, session())
+}
+
+fn yard_pair(health: u16, session: Session) -> App {
     let (mut app, _, _) = scene(SIZE);
+    app.session = Some(session);
     app.map.as_mut().unwrap().rgba = [30, 40, 46, 255].repeat(1600 * 1200);
     // Use the same authored tower for both yards.
     let mut palette = vec![0; 768];

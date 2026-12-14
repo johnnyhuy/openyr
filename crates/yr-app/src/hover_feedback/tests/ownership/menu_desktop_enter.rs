@@ -563,6 +563,8 @@ fn desktop_menu_space_keeps_setup_choices_unchanged_until_plain_activation() {
                 );
                 if field == Field::ShortGame {
                     assert_ne!(app.menu.setup.config.short_game, config.short_game);
+                } else if field == Field::McvRepacks {
+                    assert_ne!(app.menu.setup.config.mcv_repacks, config.mcv_repacks);
                 } else {
                     assert_eq!(app.menu.setup.popup.unwrap().field, field);
                 }

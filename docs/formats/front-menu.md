@@ -217,7 +217,9 @@ The window schedules updates at 60 Hz and requests a redraw for changed
 frames (#952). It skips missed redraw deadlines without moving the next
 deadline by the time spent drawing. It reuses terrain and the shroud mask
 only while the map, camera, frame size, cell shading and edges still match.
-Unsupported MCV Repacks, Crates, Superweapons and Build Off Ally remain disabled.
+[MCV Repacks](skirmish-setup.md#moving-a-yard-1020) starts checked.
+Click it or use Space on the focused checkbox to change it.
+Crates, Superweapons and Build Off Ally remain disabled.
 Soviet source controls differ from Allied dimensions: repair/sell are 52x32,
 power pips 16x2 and tabs 32x28. Decode bounds and pointer hits use those sizes;
 exact side-specific placement still needs original observation.

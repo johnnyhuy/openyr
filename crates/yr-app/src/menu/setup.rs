@@ -20,6 +20,7 @@ pub enum Field {
     Start(usize),
     Team(usize),
     ShortGame,
+    McvRepacks,
     Speed,
     FreeForAll,
 }
@@ -35,6 +36,7 @@ impl Field {
             Self::Start(row) => (486, 59 + row as i32 * 26, 39, 25),
             Self::Team(row) => (546, 59 + row as i32 * 26, 39, 25),
             Self::ShortGame => (71, 286, 200, 18),
+            Self::McvRepacks => (71, 314, 200, 18),
             Self::Speed => (404, 284, 131, 24),
             Self::FreeForAll => (71, 397, 200, 18),
         }
@@ -189,6 +191,7 @@ impl Setup {
                 .map_or(0, |p| i64::from(p) + 1),
             Field::Team(row) => self.participant(row).map_or(0, |p| i64::from(p.team)),
             Field::ShortGame => i64::from(self.config.short_game),
+            Field::McvRepacks => i64::from(self.config.mcv_repacks),
             Field::FreeForAll => i64::from(self.config.second_computer.is_some()),
             Field::Speed => GameSpeed::ALL
                 .iter()
@@ -212,7 +215,7 @@ impl Setup {
             Field::Color(_) => (0, 7, 1),
             Field::Start(_) => (0, 8, 1),
             Field::Team(_) => (0, 4, 1),
-            Field::ShortGame | Field::FreeForAll => (0, 1, 1),
+            Field::ShortGame | Field::McvRepacks | Field::FreeForAll => (0, 1, 1),
             Field::Speed => (0, GameSpeed::ALL.len() as i64 - 1, 1),
             Field::Name(_) => (0, 0, 1),
         }
@@ -235,6 +238,7 @@ impl Setup {
                 }
                 Field::Team(row) => self.participant_mut(row).unwrap().team = value as u8,
                 Field::ShortGame => self.config.short_game = value != 0,
+                Field::McvRepacks => self.config.mcv_repacks = value != 0,
                 Field::FreeForAll => self.set_free_for_all(value != 0),
                 Field::Speed => self.config.speed = GameSpeed::ALL[value as usize],
                 _ => {}
@@ -333,11 +337,7 @@ impl Setup {
                     self.name_selected = true;
                     self.popup = None;
                 }
-                Field::ShortGame => {
-                    self.config.short_game = !self.config.short_game;
-                    self.popup = None;
-                }
-                Field::FreeForAll => {
+                Field::ShortGame | Field::McvRepacks | Field::FreeForAll => {
                     self.set(field, 1 - self.value(field));
                     self.popup = None;
                 }
@@ -412,7 +412,7 @@ impl Setup {
                 fields.push(Field::Team(row));
             }
         }
-        fields.extend([Field::ShortGame, Field::Speed]);
+        fields.extend([Field::ShortGame, Field::McvRepacks, Field::Speed]);
         fields
     }
 
@@ -501,7 +501,7 @@ impl Setup {
                     && index <= 4
                     && (index == 0 || usize::from(self.config.players[1 - row].team) != index)
             }
-            Field::ShortGame => index < 2,
+            Field::ShortGame | Field::McvRepacks => index < 2,
             Field::FreeForAll => index < 2 && self.can_free_for_all(),
             Field::Speed => index < GameSpeed::ALL.len(),
             _ => false,

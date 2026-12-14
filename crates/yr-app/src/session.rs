@@ -2217,21 +2217,59 @@ impl Session {
             })
     }
 
+    fn packing_vehicle(&self, kind: u16) -> Option<&Deployment> {
+        self.deployments
+            .iter()
+            .find(|d| d.packs && d.building_kind == kind)
+    }
+
+    pub(crate) fn movable_yard(&self, id: u32) -> bool {
+        self.match_config.mcv_repacks
+            && self.sim.buildings().iter().any(|b| {
+                b.id == id
+                    && b.hp > 0
+                    && b.owner == PLAYER
+                    && b.role == Role::ConstructionYard
+                    && self.packing_vehicle(b.kind).is_some()
+            })
+    }
+
     /// Pack a selected deployed structure back into its vehicle.
     pub fn undeploy(&self, id: u32) -> Option<Command> {
+        self.pack_order(id, None)
+    }
+
+    pub(crate) fn pack_order(&self, id: u32, destination: Option<(u16, u16)>) -> Option<Command> {
         let building = self.sim.buildings().iter().find(|b| b.id == id)?;
-        let deployment = self
-            .deployments
-            .iter()
-            .find(|d| d.packs && d.building_kind == building.kind)?;
-        self.sim
-            .can_undeploy(id, deployment.building_kind, &deployment.vehicle)
-            .then_some(Command::Undeploy {
-                id,
-                building_kind: deployment.building_kind,
-                vehicle_kind: deployment.vehicle_kind,
-                vehicle: deployment.vehicle,
-            })
+        let yard = building.role == Role::ConstructionYard;
+        if (yard && !self.match_config.mcv_repacks) || (!yard && destination.is_some()) {
+            return None;
+        }
+        let deployment = self.packing_vehicle(building.kind)?;
+        let ready = match destination {
+            // A cursor over shroud must not reveal hidden occupants. The
+            // simulation checks the actual route before releasing the yard.
+            Some((x, y)) if !self.sight().cell(i32::from(x), i32::from(y)) => {
+                self.sim
+                    .can_undeploy(id, building.kind, &deployment.vehicle)
+                    && self.sim.terrain().is_some_and(|g| {
+                        g.passable_ignoring_buildings(deployment.vehicle.loco, x, y)
+                    })
+            }
+            Some(goal) => self
+                .sim
+                .can_relocate_yard(id, building.kind, &deployment.vehicle, goal),
+            None => self
+                .sim
+                .can_undeploy(id, building.kind, &deployment.vehicle),
+        };
+        ready.then_some(Command::Undeploy {
+            id,
+            building_kind: building.kind,
+            vehicle_kind: deployment.vehicle_kind,
+            vehicle: deployment.vehicle,
+            destination,
+        })
     }
 
     /// Original map-house identity follows a unit id through movement/load.

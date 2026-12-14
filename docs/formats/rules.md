@@ -255,10 +255,12 @@ scenarios verify these rules. Retail `PCV` deploys into `YACNST` on its 4x4
 foundation (#741), and retail `SMIN` deploys into `YAREFN` on its 2x2
 foundation with `BaseNormal=no` while keeping `PROC` access open (#746).
 The same Deploy key packs a player-owned yard or deployed refinery back
-into its vehicle when `UndeploysInto=` names that vehicle. The vehicle
-stands on the footprint center cell (top-left plus half the width and
-height), keeps the structure's health fraction with the same integer
-ratio, and plays the structure's `DeploySound=` (`SlaveMinerUndeploy`,
+into its vehicle when `UndeploysInto=` names that vehicle. A yard also
+requires [MCV Repacks](skirmish-setup.md#moving-a-yard-1020). Packing
+reverses the deployment offset on both axes. For a side of length `n`
+the yard uses `(n - 1) / 2` and the refinery uses `n / 2`, rounded down.
+The vehicle keeps the structure's health fraction with the same integer
+ratio and plays the structure's `DeploySound=` (`SlaveMinerUndeploy`,
 sample `vslade2a`, for retail `YAREFN`). A ground unit already on that
 cell, or a structure that is not a yard or refinery, leaves the building
 in place. A repeated order consumes it once. Retail `YAREFN` packs into

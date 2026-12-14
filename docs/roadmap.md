@@ -929,8 +929,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       See [the offline observations](formats/skirmish-setup.md#primary-production-buildings-1004).
 - [x] Centre headless captures on the owned base when the last local
       unit deploys (#1022). Keep placement close-ups and army framing.
-- [ ] Move a selected yard with a ground order when repacking is enabled
-      (#1020).
+- [x] Move a selected yard with a ground order when repacking is enabled
+      (#1020). Keep the vehicle selected and check the route before packing.
+      See [yard movement](formats/skirmish-setup.md#moving-a-yard-1020).
 
 - [x] Run two computer controllers in the free-for-all simulation (#695).
       Each owner pays for its own production and can target either rival.
@@ -1072,6 +1073,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       plays one sound for the visible yard at tick 34.
 - [x] Play configured movement effects separately from order responses.
       Keep sustained sounds tied to visible trips (#932).
+- [x] Play the first movement effect for a vehicle created with a route.
+      Keep restored trips quiet (#1035).
 - [x] Preserve the spoken line between radio clicks (#938). Play the
       opening and closing groups of visible movement loops (#939).
       See [audio evidence](formats/audio.md).

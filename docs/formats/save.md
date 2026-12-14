@@ -46,7 +46,12 @@ little-endian u16 JSON byte length, followed by that many UTF-8 bytes, then the
 unchanged simulation snapshot. The length must be 1 through 4096 and fit the
 actual input before decoding. The object contains exactly two participants
 (name, country enum, color index, team and optional authored waypoint index),
-Short Game, the native speed enum and an optional `mobile_start` flag.
+Short Game, the native speed enum and optional `mobile_start` and
+`mcv_repacks` flags. Only a disabled repacking rule writes `mcv_repacks`
+(#1020). Its absence preserves the Deploy key in older matches. A moving
+yard uses the vehicle's existing target and route fields. Selection and
+pending mouse clicks stay local to the window.
+
 New mobile skirmishes set the flag (#935). An omitted flag selects the
 prebuilt setup and remains omitted when written again. A computer waiting
 to deploy saves its vehicle kind, yard kind and building specification in

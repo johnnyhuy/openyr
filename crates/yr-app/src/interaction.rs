@@ -155,6 +155,22 @@ pub fn at_frame(
         attack_move,
         selection_only,
     );
+    // Preserve the ordinary pointer for yards without a packing recipe.
+    if !attack_move && !selection_only && action.cursor == Kind::Pointer && action.select.is_none()
+    {
+        if let Some(id) =
+            selected_building(&session.sim, selected).filter(|&id| session.movable_yard(id))
+        {
+            let goal = (cell.0 as u16, cell.1 as u16);
+            action.commands.extend(session.pack_order(id, Some(goal)));
+            action.cursor = if action.commands.is_empty() {
+                Kind::Blocked
+            } else {
+                Kind::Move
+            };
+            return action;
+        }
+    }
     if let Some(id) = action.select {
         if action.building_target.is_some() {
             if !session.building_selectable(id) {
@@ -214,7 +230,7 @@ fn orders(
     )
 }
 
-/// A selected building stands alone and cannot receive unit movement orders.
+/// Buildings are selected individually.
 pub fn selected_building(
     sim: &yr_sim::Sim,
     selected: &std::collections::BTreeSet<u32>,

@@ -135,6 +135,10 @@ impl Feedback {
                 x.raw() as f32 / 256.0,
                 y.raw() as f32 / 256.0,
             )),
+            Command::Undeploy {
+                destination: Some((x, y)),
+                ..
+            } => Some(Target::Ground(f32::from(x) + 0.5, f32::from(y) + 0.5)),
             Command::Attack { target, .. } => Some(Target::Entity(target)),
             _ => None,
         });
@@ -373,6 +377,22 @@ impl App {
         };
         if session.outcome != Outcome::Ongoing {
             return true;
+        }
+        if code == KeyCode::KeyS {
+            let before = self.pending.len();
+            self.pending.retain(|cmd| match cmd {
+                Command::Undeploy {
+                    id,
+                    destination: Some(_),
+                    ..
+                } => !self.selected.contains(id),
+                _ => true,
+            });
+            if self.pending.len() != before {
+                self.order_feedback.clear();
+                self.view.dirty = true;
+                return true;
+            }
         }
         let harvest = code == KeyCode::KeyH;
         let mut blocked_deployment = false;

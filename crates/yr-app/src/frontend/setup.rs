@@ -110,14 +110,32 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             c.rect((425, y + 22), (41, 1), YELLOW);
         }
     }
-    for (x, y, key, label) in [
-        (71, 286, "GUI:ShortGame", "Short Game"),
-        (71, 314, "GUI:MCVRepacks", "MCV Repacks"),
-        (71, 341, "GUI:CratesAppear", "Crates Appear"),
-        (71, 371, "GUI:Superweapons", "Superweapons"),
-        (302, 369, "GUI:BuildOffAlly", "Build Off Ally ConYards"),
+    for (x, y, key, label, field) in [
+        (
+            71,
+            286,
+            "GUI:ShortGame",
+            "Short Game",
+            Some(Field::ShortGame),
+        ),
+        (
+            71,
+            314,
+            "GUI:MCVRepacks",
+            "MCV Repacks",
+            Some(Field::McvRepacks),
+        ),
+        (71, 341, "GUI:CratesAppear", "Crates Appear", None),
+        (71, 371, "GUI:Superweapons", "Superweapons", None),
+        (
+            302,
+            369,
+            "GUI:BuildOffAlly",
+            "Build Off Ally ConYards",
+            None,
+        ),
     ] {
-        let enabled = y == Field::ShortGame.rect().1;
+        let enabled = field.is_some();
         if let Some(image) = &art.setup_checkbox {
             c.image((x, y), image);
             if !enabled {
@@ -127,7 +145,10 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             c.rect((x, y), (18, 18), [16, 16, 16, 255]);
             bevel(c, x, y, 18, 18);
         }
-        if enabled && state.setup.config.short_game {
+        if enabled && state.keyboard_focus && state.setup.focus == field {
+            c.rect((x, y + 19), (18, 1), YELLOW);
+        }
+        if field.is_some_and(|f| state.setup.value(f) != 0) {
             c.text((x + 4, y + 1), "X", YELLOW, 1);
         }
         c.text(
