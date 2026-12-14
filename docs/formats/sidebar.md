@@ -35,6 +35,9 @@ sidebar compositor and complete save bytes match the full-canvas path.
 Cropped SHP decoding writes directly to the index canvas (#1024). An
 authored 4096x4096 RLE frame uses a 2,880-byte decoded canvas before RGBA
 conversion. The decoder checks even the last row outside the crop.
+The match worker can stop between batches of 16 rows within a cameo
+(#1052). A cancelled decode discards the catalog in progress. Missing or
+invalid cameos still use the standard slot fallback.
 
 Authored MIX/SHP/PAL fixtures check all three sides at two sizes. They
 cover shared names, independent overrides, missing or corrupt archives

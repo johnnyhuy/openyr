@@ -2119,7 +2119,12 @@ fn catalog_buildables(
             .as_ref()
             .and_then(|a| a.cameo.as_deref())
             .zip(palette.as_ref())
-            .and_then(|(c, pal)| decode_cameo(fs, c, pal));
+            .and_then(|(name, pal)| fs.read(&format!("{name}.SHP")).map(|data| (data, pal)));
+        let cameo = match cameo.map(|(data, pal)| decode_cameo(data, pal, cancelled)) {
+            Some(Ok(image)) => Some(image),
+            Some(Err(yr_formats::ShpError::Cancelled)) => return Err("Loading cancelled"),
+            _ => None,
+        };
         out.push(Buildable {
             id: id.to_owned(),
             name: names.map_or_else(|| id.to_owned(), |names| names.name(t)),
@@ -2157,22 +2162,19 @@ fn catalog_buildables(
 
 /// First frame of a cameo SHP clipped to the sidebar slot (index 0 clear).
 fn decode_cameo(
-    fs: &AssetFs,
-    name: &str,
+    data: &[u8],
     pal: &yr_formats::Palette,
-) -> Option<(u32, u32, Vec<u8>)> {
-    let data = fs.read(&format!("{name}.SHP"))?;
-    let shp = yr_formats::ShpFile::parse(data).ok()?;
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(u32, u32, Vec<u8>), yr_formats::ShpError> {
+    let shp = yr_formats::ShpFile::parse(data)?;
     let max_width = crate::sidebar::SLOT_W as u16;
     let max_height = crate::sidebar::SLOT_H as u16;
-    let idx = shp
-        .decode_frame_canvas_cropped(0, max_width, max_height)
-        .ok()?;
+    let idx = shp.decode_frame_canvas_cropped_with_cancel(0, max_width, max_height, cancelled)?;
     let rgba = idx
         .iter()
         .flat_map(|&i| if i == 0 { [0, 0, 0, 0] } else { pal.rgba(i) })
         .collect();
-    Some((
+    Ok((
         u32::from(shp.width.min(max_width)),
         u32::from(shp.height.min(max_height)),
         rgba,
@@ -2568,7 +2570,7 @@ mod starting_force_tests {
     }
 
     #[test]
-    fn production_catalog_cancels_across_skipped_candidates_and_omits_computer_art() {
+    fn production_catalog_cancels_inside_cameo_rows_and_skipped_candidates() {
         use std::{cell::Cell, fmt::Write};
 
         let mut source =
@@ -2581,19 +2583,19 @@ mod starting_force_tests {
             &IniFile::parse("[MTNK]\nCameo=ICON\n"),
         );
         let mut shp = Vec::new();
-        for value in [0u16, 2, 1, 1, 0, 0, 2, 1] {
+        for value in [0u16, 2, 80, 1, 0, 0, 2, 80] {
             shp.extend(value.to_le_bytes());
         }
-        shp.extend(1u32.to_le_bytes());
+        shp.extend(3u32.to_le_bytes());
         shp.extend([0; 8]);
         shp.extend(32u32.to_le_bytes());
-        shp.extend([1, 0]);
+        shp.extend([5, 0, 1, 0, 1].repeat(80));
         let mut pal = vec![0; 768];
         pal[3..6].copy_from_slice(&[10, 20, 30]);
         let fs = AssetFs::from_files(vec![("CAMEO.PAL".into(), pal), ("ICON.SHP".into(), shp)]);
         let names = crate::localization::SidebarNames::load_with_cancel(&fs, &|| false).unwrap();
         let addons = HashSet::new();
-        let build = |sidebar, cancelled| {
+        let build = |sidebar, cancelled: &dyn Fn() -> bool| {
             catalog_buildables(
                 &fs,
                 sidebar,
@@ -2608,15 +2610,22 @@ mod starting_force_tests {
             )
         };
         let checks = Cell::new(0);
-        let cancel = || {
+        let after = |count| {
             checks.set(checks.get() + 1);
-            checks.get() == 4
+            checks.get() == count
         };
         assert!(matches!(
-            build(Some(&names), &cancel),
+            build(None, &|| after(4)),
             Err("Loading cancelled")
         ));
         assert_eq!(checks.get(), 4);
+        checks.set(0);
+        // One catalog check and one initial decode check precede row 16.
+        assert!(matches!(
+            build(Some(&names), &|| after(3)),
+            Err("Loading cancelled")
+        ));
+        assert_eq!(checks.get(), 3);
 
         let (player, player_kinds) = build(Some(&names), &|| false).unwrap();
         let (computer, computer_kinds) = build(None, &|| false).unwrap();
@@ -2625,7 +2634,7 @@ mod starting_force_tests {
         assert_eq!(player[0].name, "Tank");
         assert_eq!(
             player[0].cameo,
-            Some((2, 1, vec![40, 81, 121, 255, 0, 0, 0, 0]))
+            Some((2, 48, [40, 81, 121, 255, 0, 0, 0, 0].repeat(48)))
         );
         assert!(computer[0].cameo.is_none());
         let sim = Sim::new(42);
@@ -2633,7 +2642,7 @@ mod starting_force_tests {
             setup_fingerprint(&sim, &player, &player_kinds, &[]).unwrap(),
             setup_fingerprint(&sim, &computer, &computer_kinds, &[]).unwrap(),
         );
-        println!("Cancelled inside skipped production candidates. Retry kept exact player cameo pixels and a matching setup fingerprint without computer art.");
+        println!("Cancelled at the first cameo row checkpoint. Retry kept exact sidebar pixels and the same setup fingerprint.");
     }
 
     #[test]
@@ -3226,18 +3235,15 @@ pub(crate) mod save_tests {
             .into_iter()
             .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
             .collect();
-        let fs = AssetFs::from_files(vec![
-            ("ICON.SHP".into(), bytes),
-            ("LARGE.SHP".into(), authored_cameo(4096, 4096, 4000, 4000)),
-        ]);
-        let crop = decode_cameo(&fs, "ICON", &palette).unwrap();
+        let crop = decode_cameo(&bytes, &palette, &|| false).unwrap();
         assert_eq!((crop.0, crop.1, crop.2.len()), (60, 48, 11_520));
         let bottom_row = (47 * 60 + 57) * 4;
         assert_eq!(
             &crop.2[bottom_row..],
             &[4, 8, 12, 255, 40, 81, 121, 255, 0, 0, 0, 0],
         );
-        let outside = decode_cameo(&fs, "LARGE", &palette).unwrap();
+        let outside =
+            decode_cameo(&authored_cameo(4096, 4096, 4000, 4000), &palette, &|| false).unwrap();
         assert_eq!(outside, (60, 48, vec![0; 11_520]));
 
         let original = fresh("GI", 200, Some((64, 50, full)));
