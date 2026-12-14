@@ -46,6 +46,7 @@ fn bank() -> SpriteBank {
         houses: Default::default(),
         unit_pal: Palette::parse(&palette).unwrap(),
         infantry: Default::default(),
+        passenger_art: Default::default(),
         cache: Default::default(),
         voxels: Default::default(),
         buildings: Default::default(),
@@ -989,10 +990,10 @@ fn unit_model_history_bounds_valid_missing_and_malformed_sources() {
         assert_eq!(entries, order);
         assert!(bytes <= 128 * 1024 * 1024);
     }
-    assert!(!bank.voxels.contains_key("TYPE0"));
+    assert!(!bank.voxels.contains_key(&("TYPE0".into(), 0)));
     assert!(bank.get("type172", 0, remap).is_some());
     assert!(bank.get("TYPE172", 0, remap).is_some());
-    assert!(!bank.voxels.contains_key("TYPE0"));
+    assert!(!bank.voxels.contains_key(&("TYPE0".into(), 0)));
     for i in 0..300 {
         assert!(bank.get(&format!("BAD{i}"), 0, remap).is_none());
         assert_eq!(bank.voxels.len(), 128);
@@ -1024,7 +1025,7 @@ fn unit_model_byte_pressure_and_oversized_requests_preserve_exact_poses() {
         assert_eq!(entries, order);
         assert!(entries <= 2 && retained <= bytes * 2);
     }
-    assert!(!bank.voxels.contains_key("TYPE0"));
+    assert!(!bank.voxels.contains_key(&("TYPE0".into(), 0)));
     for oversized in [false, true] {
         if oversized {
             bank.voxels = Default::default();
@@ -1253,4 +1254,132 @@ fn building_anchor_is_shared_by_construction_body_bib_overlays_and_shadows() {
             }
         }
     }
+}
+
+#[test]
+fn passenger_appearance_uses_final_pairs_and_rejects_unknown_art() {
+    let mut bank = bank();
+    let mut ini = IniFile::parse(
+        "[VehicleTypes]\n0=VAN\n[InfantryTypes]\n0=TECH\n1=VISITOR\n2=BAD\n\
+        [VAN]\nImage=COACH\nGunner=yes\nTurretCount=3\nNormalTurretIndex=0\n\
+        ServiceTurretWeapon=6\nServiceTurretIndex=2\nBadTurretWeapon=8\nBadTurretIndex=3\n\
+        [TECH]\nIFVMode=6\n[VISITOR]\nIFVMode=4\n[BAD]\nIFVMode=8\n",
+    );
+    ini.merge_from(&IniFile::parse(
+        "[VAN]\nserviceturretindex=1\nServiceTurretWeapon=4\n",
+    ));
+    bank.art_ini = IniFile::parse("[COACH]\nVoxel=yes\n");
+    bank.rules = Rules::load(&ini, &bank.art_ini);
+    bank.passenger_art = passenger::PassengerArt::load(&bank.rules, &ini, &|| false).unwrap();
+    bank.rules_ini = ini;
+    for id in ["TECH", "BAD", "MISSING"] {
+        assert_eq!(bank.passenger_art.variant("VAN", Some(id)), 0);
+    }
+    assert_eq!(bank.passenger_art.variant("VAN", Some("visitor")), 1);
+    let mut invisible = voxel();
+    let scale = invisible.len() - 80;
+    invisible[scale..scale + 4].copy_from_slice(&0f32.to_le_bytes());
+    assert!(yr_formats::VxlFile::parse(&invisible).is_ok());
+    for broken in [None, Some(vec![0; 23]), Some(invisible)] {
+        let mut files = vec![
+            ("COACH.VXL".to_string(), voxel()),
+            ("COACHTUR.VXL".into(), voxel()),
+            ("COACHTUR.HVA".into(), hva()),
+        ];
+        if let Some(data) = broken {
+            files.push(("COACHTUR1.VXL".into(), data));
+        }
+        bank.vfs = AssetFs::from_files(files);
+        bank.voxels = Default::default();
+        bank.cache = Default::default();
+        let normal = unit_signature(
+            bank.get_animated_at("VAN", 64, [30, 90, 160], Default::default(), 2)
+                .unwrap(),
+        );
+        let art = UnitAppearance {
+            kind: "van",
+            passenger: Some("visitor"),
+        };
+        assert_eq!(
+            normal,
+            unit_signature(
+                bank.get_unit_in_cell(art, 64, [30, 90, 160], Default::default(), 2, None)
+                    .unwrap()
+            )
+        );
+    }
+}
+
+#[test]
+fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    for (name, variant) in [("E1", 1), ("ENGINEER", 2), ("E2", 1), ("GGI", 3)] {
+        assert_eq!(bank.passenger_art.variant("FV", Some(name)), variant);
+        assert_eq!(bank.passenger_art.variant("HTK", Some(name)), 0);
+    }
+    let render = |b: &mut SpriteBank, kind: &str, passenger: Option<&str>, facing: u8| {
+        let s = b
+            .get_unit_in_cell(
+                UnitAppearance { kind, passenger },
+                facing,
+                [70, 130, 240],
+                Default::default(),
+                7,
+                Some((60, 61)),
+            )
+            .unwrap();
+        unit_signature(s)
+    };
+    let shadow = |sprite: &(u32, u32, i32, i32, Vec<u8>)| {
+        sprite
+            .4
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p[3] == SHADOW_ALPHA)
+            .map(|(i, _)| {
+                (
+                    (i as i32 % sprite.0 as i32) - sprite.2,
+                    (i as i32 / sprite.0 as i32) - sprite.3,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut expected = Vec::new();
+    for facing in (0..=224).step_by(32) {
+        let empty = render(&mut bank, "FV", None, facing);
+        let mut poses = vec![empty.clone()];
+        for id in ["E1", "ENGINEER", "GGI"] {
+            let full = render(&mut bank, "FV", Some(id), facing);
+            assert!(!poses.contains(&full), "{id} facing {facing}");
+            assert!(!shadow(&full).is_empty());
+            assert_eq!(shadow(&full), shadow(&empty), "{id} facing {facing}");
+            poses.push(full);
+        }
+        assert_eq!(poses[1], render(&mut bank, "FV", Some("E2"), facing));
+        assert_eq!(empty, render(&mut bank, "FV", None, facing));
+        assert_eq!(
+            render(&mut bank, "HTK", None, facing),
+            render(&mut bank, "HTK", Some("E2"), facing)
+        );
+        expected.push((facing, poses));
+    }
+    assert_eq!(bank.voxels.len(), 5);
+    bank.voxels = Default::default();
+    bank.voxels.limits(1, usize::MAX);
+    bank.cache = DecodedCache::with_limits(1, usize::MAX);
+    for (heading, poses) in expected {
+        for (passenger, pose) in [None, Some("E1"), Some("ENGINEER"), Some("GGI")]
+            .into_iter()
+            .zip(poses)
+        {
+            assert_eq!(render(&mut bank, "FV", passenger, heading), pose);
+            assert_eq!(bank.voxels.len(), 1);
+        }
+    }
+    println!("Rebuilt 32 carrier poses over eight headings with a one-model cache");
 }

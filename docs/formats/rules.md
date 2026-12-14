@@ -392,10 +392,11 @@ a place and triggers the configured sound. Repeating D cannot speed this
 up. Moving or stopping the carrier cancels further releases. A passenger
 who has started walking finishes that step.
 
-The FV also changed appearance while occupied (#1104). The turn before
-exit, choice of exit and interval still need measurement. Losing the
-carrier currently removes its remaining passengers. Survival, changes to the
-carrier's abilities and firing from inside remain open under #955. Run
+The FV changes [appearance](vxl.md#passenger-appearance-1104) while
+occupied. The turn before exit, choice of exit and interval still need
+measurement. Losing the carrier currently removes its remaining
+passengers. Survival, changes to the carrier's abilities and firing from
+inside remain open under #955. Run
 `cargo test --release -p yr-app --bin openyr -- boarding --nocapture`
 with `OPENYR_GAMEDIR` set to check both carriers, sound cues, input and
 [save handling](save.md#ground-transports).

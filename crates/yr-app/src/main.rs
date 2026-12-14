@@ -1108,6 +1108,7 @@ impl App {
             hp: f32,
             /// Rules id + sim facing + owner, when art may exist.
             art: Option<(String, u8, u8)>,
+            passenger: Option<&'a str>,
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
             death: Option<(u8, u64)>,
@@ -1127,7 +1128,11 @@ impl App {
                 }
                 // Use the same interpolated position as the ground anchor.
                 let cell = (self.footprint.x as u16, self.footprint.y as u16);
-                bank.get_animated_in_cell(id, facing, remap, self.animation, tick, Some(cell))
+                let unit = yr_render::sprites::UnitAppearance {
+                    kind: id,
+                    passenger: self.passenger,
+                };
+                bank.get_unit_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
             }
         }
         let shroud = terrain.draw(self, map, frame, (fw, fh));
@@ -1246,6 +1251,7 @@ impl App {
                     selected: false,
                     hp: hp_frac(b.hp, b.max_hp),
                     art: kind.cloned().map(|id| (id, 0, display_owner)),
+                    passenger: None,
                     animation: Default::default(),
                     building: Some(animation),
                     death: None,
@@ -1296,6 +1302,11 @@ impl App {
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
                         .then(|| kind_id(u.kind).map(|k| (k, facing, u.owner)))
                         .flatten(),
+                    passenger: sim
+                        .passengers(u.id)
+                        .first()
+                        .and_then(|p| session.kinds.get(usize::from(p.kind)))
+                        .map(String::as_str),
                     animation: session.animations.get(u.id),
                     building: None,
                     death: None,
@@ -1332,6 +1343,7 @@ impl App {
                     selected: false,
                     hp: 1.0,
                     art: Some((death.kind.clone(), death.facing, death.owner)),
+                    passenger: None,
                     animation: Default::default(),
                     building: None,
                     map_remap: None,

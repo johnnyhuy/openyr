@@ -156,6 +156,10 @@ impl VoxelModel {
     }
 
     pub(crate) fn load(vfs: &AssetFs, image: &str) -> Option<Self> {
+        Self::load_variant(vfs, image, 0)
+    }
+
+    pub(crate) fn load_variant(vfs: &AssetFs, image: &str, variant: u8) -> Option<Self> {
         let load = |suffix: &str| {
             let stem = format!("{image}{suffix}");
             let vxl = VxlFile::parse(vfs.read(&format!("{stem}.VXL"))?).ok()?;
@@ -166,6 +170,28 @@ impl VoxelModel {
         };
         let body = load("")?;
         let mut parts = vec![body];
+        if variant != 0 {
+            if let Some(top) = load(&format!("TUR{variant}")).filter(|part| {
+                part.vxl.limbs.iter().any(|limb| {
+                    let Some(m) = pose(part, limb, 0) else {
+                        return false;
+                    };
+                    limb.voxels
+                        .iter()
+                        .any(|voxel| model_point(limb, &m, voxel).is_some())
+                })
+            }) {
+                parts.push(top);
+                parts.extend(load(&format!("BARL{variant}")));
+                let model = Self { parts };
+                if model.fits_unit_sprite() {
+                    return Some(model);
+                }
+                parts = model.parts;
+                parts.truncate(1);
+            }
+        }
+        // A missing or unusable optional attachment keeps the original set.
         parts.extend(["TUR", "BARL"].into_iter().filter_map(load));
         Some(Self { parts })
     }

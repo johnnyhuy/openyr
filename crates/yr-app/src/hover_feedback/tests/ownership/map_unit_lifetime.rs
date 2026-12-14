@@ -53,18 +53,45 @@ pub(super) fn shp(body: usize) -> Vec<u8> {
 }
 fn vxl() -> Vec<u8> {
     // Authored asymmetric 16x3x3 body with a differently colored nose.
-    let columns = 48usize;
+    voxel_part(
+        [16, 3, 3],
+        [-8., -1.5, 0.],
+        |x, _, _| if x < 12 { 16 } else { 48 },
+    )
+}
+
+// Zero denotes clear space. Encode a skip before each run of solid voxels.
+pub(super) fn voxel_part(
+    size: [u8; 3],
+    origin: [f32; 3],
+    colour: impl Fn(u8, u8, u8) -> u8,
+) -> Vec<u8> {
+    let [w, h, d] = size;
+    let columns = usize::from(w) * usize::from(h);
     let mut spans = Vec::new();
     let mut starts = Vec::new();
     let mut ends = Vec::new();
-    for i in 0..columns {
-        starts.extend((spans.len() as i32).to_le_bytes());
-        spans.extend([0, 3]);
-        for _ in 0..3 {
-            spans.extend([if i % 16 < 12 { 16 } else { 48 }, 0]);
+    for y in 0..h {
+        for x in 0..w {
+            starts.extend((spans.len() as i32).to_le_bytes());
+            let mut z = 0;
+            while z < d {
+                let skip = z;
+                while z < d && colour(x, y, z) == 0 {
+                    z += 1;
+                }
+                let first = z;
+                while z < d && colour(x, y, z) != 0 {
+                    z += 1;
+                }
+                spans.extend([first - skip, z - first]);
+                for i in first..z {
+                    spans.extend([colour(x, y, i), 0]);
+                }
+                spans.push(z - first);
+            }
+            ends.extend(((spans.len() - 1) as i32).to_le_bytes());
         }
-        spans.push(3);
-        ends.extend(((spans.len() - 1) as i32).to_le_bytes());
     }
     let mut body = starts;
     body.extend(ends);
@@ -84,12 +111,19 @@ fn vxl() -> Vec<u8> {
         bytes.extend(v.to_le_bytes());
     }
     bytes.extend(1f32.to_le_bytes());
-    for v in [
-        1f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., -8., -1.5, 0., 8., 1.5, 3.,
-    ] {
+    for v in [1f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.] {
         bytes.extend(v.to_le_bytes());
     }
-    bytes.extend([16, 3, 3, 4]);
+    for v in origin
+        .into_iter()
+        .chain(std::array::from_fn::<_, 3, _>(|i| {
+            origin[i] + f32::from(size[i])
+        }))
+    {
+        bytes.extend(v.to_le_bytes());
+    }
+    bytes.extend(size);
+    bytes.push(4);
     assert!(yr_formats::VxlFile::parse(&bytes).is_ok());
     bytes
 }

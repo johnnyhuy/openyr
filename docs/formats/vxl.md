@@ -357,9 +357,48 @@ Model loading/normal construction, sorting, rasterization, sprite caching and
 whole-frame throughput are outside the measurement. It has no CI timing limit;
 results depend on the compiler and machine. Terminal proof records both paths.
 
+## Passenger appearance (#1104)
+
+Two private offline skirmishes showed the FV with different upper parts
+after an E1 or an engineer boarded. The engineer's part stayed visible
+without selection and through two changes of direction. Unloading restored
+the empty appearance. The second test changed the starting infantry in a
+private copy of the map.
+
+The installed FV has `Gunner=yes` and `TurretCount=4`. Its rules pair
+fields by name. The passenger's `IFVMode` matches the value of a
+`*TurretWeapon` field. The matching `*TurretIndex` gives the visual
+index. For example, mode 1 selects index 2 and mode 2 selects index 1.
+The index is independent of the order of the names in the file.
+
+| Passenger | Mode | Visual index | Upper part |
+| --- | ---: | ---: | --- |
+| Empty | | 0 | FVTUR |
+| E1 or E2 | 2 | 1 | FVTUR1 |
+| ENGINEER | 1 | 2 | FVTUR2 |
+| GGI | 16 | 3 | FVTUR3 |
+
+Each listed part has a VXL and a matching HVA in this installation.
+Additional numbered files do not extend the declared range. The E2 and
+GGI rows are rules and renderer checks. The offline observations cover
+E1 and ENGINEER.
+
+OpenYR uses the first passenger already aboard. A reservation leaves the
+vehicle unchanged. The renderer applies map overrides, uses the vehicle's
+image name and keeps the same ground anchor and body shadow. An unknown
+mode uses the normal index. Missing or unusable numbered geometry falls
+back to the ordinary parts. HTK has no such mode switch.
+
+Run `cargo test --release -p yr-render --lib passenger_appearance` with
+`OPENYR_GAMEDIR` set to check all four poses over eight headings, shared
+variants, shadows and eviction. The app test uses an authored delivery van
+to check the clickable silhouette, loading a save and driving with either
+passenger. Independent rotation of the upper part remains unverified.
+
 ## Retained unit models (#437)
 
-Live unit model history retains at most 128 positive or negative type records
+Live unit model history keys each model by type and visual index.
+It retains at most 128 positive or negative records
 and 128 MiB of model heap capacities. FIFO hits do not refresh order; ASCII
 case normalization continues to identify a type. The byte count includes the
 parts vector, VXL limb vectors and names, voxel vectors, computed normal
