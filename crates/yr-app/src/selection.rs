@@ -3,6 +3,9 @@ use yr_assets::AssetFs;
 use yr_formats::{Palette, ShpFile};
 use yr_rules::TechnoKind;
 
+mod building;
+pub(crate) use building::BuildingUi;
+
 type Colour = [u8; 4];
 type Pip = [Colour; 4];
 

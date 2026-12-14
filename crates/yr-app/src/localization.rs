@@ -29,6 +29,15 @@ impl SidebarNames {
     }
 
     pub(crate) fn name(&self, techno: &TechnoType) -> String {
+        self.resolve(techno, true)
+    }
+
+    pub(crate) fn building_label(&self, techno: &TechnoType) -> String {
+        // Scenery may have no UIName. Avoid a diagnostic per map object type.
+        self.resolve(techno, false)
+    }
+
+    fn resolve(&self, techno: &TechnoType, report_missing: bool) -> String {
         if let Some(name) = techno
             .ui_name
             .as_deref()
@@ -42,11 +51,13 @@ impl SidebarNames {
             .as_deref()
             .filter(|name| !name.trim().is_empty())
             .unwrap_or(&techno.id);
-        eprintln!(
-            "OpenYR: sidebar {} has no usable CSF value for {}; using {fallback}",
-            techno.id,
-            techno.ui_name.as_deref().unwrap_or("<no UIName>")
-        );
+        if report_missing {
+            eprintln!(
+                "OpenYR: sidebar {} has no usable CSF value for {}; using {fallback}",
+                techno.id,
+                techno.ui_name.as_deref().unwrap_or("<no UIName>")
+            );
+        }
         fallback.to_string()
     }
 }

@@ -65,6 +65,13 @@ openyr order_feedback:: -- --nocapture` exports shared-compositor frames and
 tick/hash/command receipts. The PNGs contain retail art and stay outside git.
 
 
+On a visible building, the pointer shows its name when tooltips are on.
+The sloped health bar and occupant icons appear on hover. Selection adds
+white corners that persist when the pointer leaves. With no units selected,
+a click selects the building. A second click on an occupied selection
+orders evacuation if there is room. Entry and evacuation use the building
+indicators without a destination marker. See [building actions](formats/cursors.md#observed-building-actions-957).
+
 Hover previews are separate from the two-second order notice. In an active
 world viewport, green corner brackets identify the owned unit that the shared
 resolver can select. Red brackets identify the enemy unit or building that the

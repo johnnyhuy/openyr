@@ -43,13 +43,24 @@ fn health_pixels(app: &App, id: u32, size: (u32, u32)) -> (Vec<u8>, Vec<usize>) 
         (ground.1 - app.view.cam_y) * app.view.zoom,
     );
     let mut expected = vec![0; (size.0 * size.1 * 4) as usize];
-    crate::unit_status::draw_health(
-        &mut expected,
-        size,
-        (center.0, center.1 - (half.max(8.0) + 6.0) * 0.5 - 6.0),
-        half * 2.0,
-        fraction,
-    );
+    if let Some(b) = session.sim.buildings().iter().find(|b| b.id == id) {
+        session.draw_building_status(
+            &mut expected,
+            size,
+            b,
+            center,
+            app.view.zoom / map.scale.max(1) as f32,
+            false,
+        );
+    } else {
+        crate::unit_status::draw_health(
+            &mut expected,
+            size,
+            (center.0, center.1 - (half.max(8.0) + 6.0) * 0.5 - 6.0),
+            half * 2.0,
+            fraction,
+        );
+    }
     let indices = expected
         .as_chunks::<4>()
         .0
@@ -147,7 +158,7 @@ fn hover_health_shows_healthy_selection_attack_and_structure_previews() {
             }
         }
     }
-    println!("45 layout/zoom/target cases show exact existing health pips on resolved healthy hover targets and remove them on leave, preserving selection/camera/orders/Session bytes.");
+    println!("45 layout/zoom/target cases show unit pips and sloped building health bars on healthy hover targets and remove them on leave, preserving selection/camera/orders/Session bytes.");
 }
 
 #[test]

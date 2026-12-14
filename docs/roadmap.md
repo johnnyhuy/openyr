@@ -682,6 +682,10 @@ Johnny on 2026-10-31.
       `OPENYR_GAMEDIR` (#452, #98). All 517 cached frames, the 450-frame RA2
       prefix and every supported cursor phase are checked
       (`docs/formats/cursors.md`).
+- [x] Match building selection, entry and evacuation to observed skirmish
+      cursors (#957). Show sloping health bars, selection corners, localised
+      names and occupant icons. Selecting an occupied site preserves its
+      occupants until a second click or D. See [building actions](formats/cursors.md#observed-building-actions-957).
 - [ ] Contextual animated game cursor parity (#98): observed retail frames,
       palettes and hotspots for selection, movement, attack, harvesting,
       placement and other supported commands. Match actual command validation,

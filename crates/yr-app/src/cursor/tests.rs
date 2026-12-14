@@ -154,7 +154,7 @@ fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
     for kind in Kind::ALL {
         let (start, count) = kind.frames();
         for offset in 0..count {
-            let tick = offset as u64 * 2;
+            let tick = offset as u64 * kind.ticks_per_frame();
             let mut frame = vec![0; 140 * 110 * 4];
             art.draw(&mut frame, (140, 110), (65.75, 55.5), kind, tick);
             let raw = source.decode_frame_canvas(start + offset).unwrap();
@@ -193,7 +193,13 @@ fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
             let (_, count) = kind.frames();
             for phase in 0..count {
                 let mut frame = vec![0; 140 * 110 * 4];
-                art.draw(&mut frame, (140, 110), (65.0, 55.0), kind, phase as u64 * 2);
+                art.draw(
+                    &mut frame,
+                    (140, 110),
+                    (65.0, 55.0),
+                    kind,
+                    phase as u64 * kind.ticks_per_frame(),
+                );
                 std::fs::write(
                     path.join(format!("{kind:?}-{phase:02}.png")),
                     yr_render::png::encode_rgba(140, 110, &frame),
@@ -244,4 +250,23 @@ fn scroll_canvases_remain_inside_each_viewport_edge() {
     }
     assert_eq!(Direction::from_axes(0, 0), None);
     assert_eq!(Direction::from_axes(2, 1), None);
+}
+
+#[test]
+fn building_cursors_use_the_observed_frames_and_centred_hotspots() {
+    for (kind, start, count) in [
+        (Kind::Select, 18, 13),
+        (Kind::Enter, 90, 9),
+        (Kind::NoEnter, 99, 1),
+        (Kind::Evacuate, 110, 9),
+        (Kind::Deploy, 110, 9),
+        (Kind::NoDeploy, 119, 1),
+    ] {
+        assert_eq!(kind.hotspot(), (27, 21));
+        for phase in 0..count * 2 {
+            for tick in 0..4 {
+                assert_eq!(kind.frame((phase * 4 + tick) as u64), start + phase % count);
+            }
+        }
+    }
 }

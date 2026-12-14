@@ -211,6 +211,11 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
         assert!(app.session.as_ref().unwrap().sim.buildings().is_empty());
         assert_eq!(app.session.as_ref().unwrap().sim.units().len(), 2);
         assert!(app.selected.contains(&id));
+        point_at(&mut app, id, SIZE);
+        assert_eq!(app.cursor_kind(SIZE), Kind::NoDeploy);
+        click(&mut app);
+        assert!(app.pending.is_empty());
+        assert_eq!(app.selected, [id].into());
         app.pending.push(Command::Destroy { id: blocker });
         app.tick_session();
 
@@ -226,7 +231,13 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             press_key(&mut app, KeyCode::KeyD);
             app.super_key = false;
             assert!(app.pending.is_empty());
-            press_key(&mut app, KeyCode::KeyD);
+            point_at(&mut app, id, SIZE);
+            assert_eq!(app.cursor_kind(SIZE), Kind::Deploy);
+            if restored {
+                click(&mut app);
+            } else {
+                press_key(&mut app, KeyCode::KeyD);
+            }
             assert!(
                 matches!(app.pending.as_slice(), [Command::Deploy { id: target, .. }] if *target == id)
             );

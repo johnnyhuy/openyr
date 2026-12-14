@@ -61,7 +61,10 @@ pub enum Kind {
     AttackMove,
     Harvest,
     Enter,
+    NoEnter,
+    Deploy,
     Evacuate,
+    NoDeploy,
     Repair,
     NoRepair,
     Sell,
@@ -71,7 +74,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 32] = [
         Self::Pointer,
         Self::Select,
         Self::Move,
@@ -80,7 +83,10 @@ impl Kind {
         Self::AttackMove,
         Self::Harvest,
         Self::Enter,
+        Self::NoEnter,
+        Self::Deploy,
         Self::Evacuate,
+        Self::NoDeploy,
         Self::Repair,
         Self::NoRepair,
         Self::Sell,
@@ -106,8 +112,12 @@ impl Kind {
     pub fn frames(self) -> (usize, usize) {
         match self {
             Self::Pointer => (0, 1),
-            Self::Select | Self::Enter => (18, 13),
-            Self::Move | Self::Evacuate => (31, 10),
+            Self::Select => (18, 13),
+            Self::Enter => (90, 9),
+            Self::NoEnter => (99, 1),
+            Self::Deploy | Self::Evacuate => (110, 9),
+            Self::NoDeploy => (119, 1),
+            Self::Move => (31, 10),
             Self::Blocked => (41, 1),
             Self::Attack => (53, 5),
             Self::AttackMove => (404, 9),
@@ -122,9 +132,16 @@ impl Kind {
         }
     }
 
+    fn ticks_per_frame(self) -> u64 {
+        match self {
+            Self::Select | Self::Enter | Self::Deploy | Self::Evacuate => 4,
+            _ => 2,
+        }
+    }
+
     pub fn frame(self, tick: u64) -> usize {
         let (first, count) = self.frames();
-        first + (tick / 2 % count as u64) as usize
+        first + (tick / self.ticks_per_frame() % count as u64) as usize
     }
 
     pub fn hotspot(self) -> (i32, i32) {

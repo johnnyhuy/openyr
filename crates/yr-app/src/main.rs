@@ -233,31 +233,25 @@ impl App {
         (c(cell.0), c(cell.1))
     }
 
-    fn select_at(&mut self, pos: (f64, f64), additive: bool) {
+    fn selected_building(&self) -> Option<u32> {
+        yr_app::interaction::selected_building(&self.session.as_ref()?.sim, &self.selected)
+    }
+
+    fn select_target(&mut self, target: Option<u32>, additive: bool) {
         self.groups.interrupt();
         self.interrupt_type_press();
         self.order_feedback.clear();
-        let Some(cell) = self.window_to_cell(pos) else {
-            return;
-        };
-        if !additive {
+        if !additive || (target.is_some() && self.selected_building().is_some()) {
             self.selected.clear();
         }
-        if let Some(session) = &self.session {
-            let (cx, cy) = (cell.0.floor() as i32, cell.1.floor() as i32);
-            if let Some(u) =
-                session.sim.units().iter().find(|u| {
-                    u.owner == yr_sim::OWNER_PLAYER && self.animations.cell(u) == (cx, cy)
-                })
-            {
-                if additive && self.selected.contains(&u.id) {
-                    self.selected.remove(&u.id);
-                } else {
-                    self.selected.insert(u.id);
-                }
+        if let Some(id) = target {
+            if !additive || !self.selected.remove(&id) {
+                self.selected.insert(id);
+            }
+            if self.selected_building().is_none() {
+                self.selection_audio();
             }
         }
-        self.selection_audio();
         self.view.dirty = true;
     }
 
@@ -265,7 +259,7 @@ impl App {
         self.groups.interrupt();
         self.interrupt_type_press();
         self.order_feedback.clear();
-        if !additive {
+        if !additive || self.selected_building().is_some() {
             self.selected.clear();
         }
         let Some(bounds) = selection_box::Bounds::new(a, b, self.camera_size()) else {
@@ -312,13 +306,13 @@ impl App {
             return;
         };
         if action.select.is_some() || (self.shift && !self.control) {
-            self.select_at(pos, self.shift);
-        } else if !self.selected.is_empty() || !action.commands.is_empty() {
+            self.select_target(action.select, self.shift);
+        } else if action.cursor == yr_app::cursor::Kind::Pointer || self.selected.is_empty() {
+            self.select_target(None, false);
+        } else {
             self.acknowledge_order(&action, pos, Instant::now());
             self.pending.extend(action.commands);
             self.attack_move = false;
-        } else {
-            self.select_at(pos, false);
         }
         self.view.dirty = true;
     }
@@ -455,6 +449,7 @@ impl App {
     fn radar_order_cursor(&self, size: (u32, u32)) -> yr_app::cursor::Kind {
         use yr_app::cursor::Kind;
         if self.selected.is_empty()
+            || self.selected_building().is_some()
             || self.menu.visible()
             || !self.pointer.active(size, self.cursor)
             || self.left_down.is_some()
@@ -553,13 +548,14 @@ impl App {
         let Some(session) = &self.session else {
             return;
         };
-        if self.selected.is_empty() && self.keyboard_pan() != (0.0, 0.0) {
+        let navigate = self.selected.is_empty() || self.selected_building().is_some();
+        if navigate && self.keyboard_pan() != (0.0, 0.0) {
             return;
         }
         self.order_feedback.clear();
         self.service_mode = ServiceMode::None;
         self.placing = None;
-        if self.selected.is_empty() {
+        if navigate {
             self.radar_drag = true;
             self.radar_pan(cell);
         } else {
@@ -820,8 +816,16 @@ impl App {
         if let Some(audio) = &mut self.audio {
             audio.update(session, &events);
         }
-        self.selected
-            .retain(|id| session.sim.units().iter().any(|u| u.id == *id));
+        self.selected.retain(|id| {
+            session.sim.units().iter().any(|u| u.id == *id)
+                || session.sim.buildings().iter().any(|b| {
+                    b.id == *id
+                        && b.hp > 0
+                        && session.sight().building(b)
+                        && !(cmds.contains(&Command::Evacuate { building: b.id })
+                            && session.sim.occupants(b.id).is_empty())
+                })
+        });
         if self.placing.is_some() && session.ready_structure() != self.placing {
             self.placing = None;
         }
@@ -1036,7 +1040,7 @@ impl App {
         }
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
         let mut markers: Vec<Marker> = Vec::new();
-        let mut garrison_pips = Vec::new();
+        let mut building_status = Vec::new();
         // Placement ghost: window centres of the footprint cells.
         let mut ghost: Vec<(f32, f32)> = Vec::new();
         let mut ghost_ok = false;
@@ -1064,33 +1068,25 @@ impl App {
                 if !session.sight().building(b) {
                     continue;
                 }
-                // Unsupported static art stays baked into the background, but
-                // its occupancy still changes during the match.
-                let baked = b.owner == yr_sim::OWNER_NEUTRAL
-                    && !kind_id(b.kind).is_some_and(|id| {
-                        self.sprites.as_ref().is_some_and(|bank| {
-                            bank.borrow().map_structure_color(&id, b.cell).is_some()
-                        })
-                    });
-                let count = sim.occupants(b.id).len();
-                if baked && count == 0 {
-                    continue;
-                }
                 let (bx, by) = b.centre();
                 let (wx, wy) = to_win(bx.raw() as f32 / 256.0, by.raw() as f32 / 256.0);
                 let half = ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0
                     / map.scale.max(1) as f32
                     * zoom)
                     .max(8.0);
-                if count > 0 {
-                    if let Some(capacity) = sim.garrison_capacity(b) {
-                        // Below the brackets and clear of the cursor on small footprints.
-                        let top = wy + (half * 0.5 + 7.0).max(24.0);
-                        garrison_pips.push(((wx, top), count, capacity));
-                    }
-                    if baked {
-                        continue;
-                    }
+                let selected = self.selected.contains(&b.id);
+                if selected || b.hp < b.max_hp {
+                    building_status.push((b, (wx, wy), selected));
+                }
+                // Static buildings still have live selection and status overlays.
+                if b.owner == yr_sim::OWNER_NEUTRAL
+                    && !kind_id(b.kind).is_some_and(|id| {
+                        self.sprites.as_ref().is_some_and(|bank| {
+                            bank.borrow().map_structure_color(&id, b.cell).is_some()
+                        })
+                    })
+                {
+                    continue;
                 }
                 let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
                 markers.push(Marker {
@@ -1483,7 +1479,7 @@ impl App {
         drop(bank);
         for m in &markers {
             // Preserve the existing selected-or-damaged visibility policy.
-            if m.selected || m.hp < 1.0 {
+            if m.building.is_none() && (m.selected || m.hp < 1.0) {
                 if let Some(indicator) = m.indicator {
                     indicator.draw(frame, (fw, fh), (m.wx, m.wy), k, m.hp, m.selected);
                     continue;
@@ -1497,8 +1493,10 @@ impl App {
                 );
             }
         }
-        for (pos, count, capacity) in garrison_pips {
-            unit_status::draw_occupants(frame, (fw, fh), pos, count, capacity);
+        if let Some(session) = &self.session {
+            for (b, pos, selected) in building_status {
+                session.draw_building_status(frame, (fw, fh), b, pos, k, selected);
+            }
         }
         let tint = if ghost_ok { GHOST_OK } else { GHOST_BAD };
         for &(gx, gy) in &ghost {
@@ -3166,7 +3164,7 @@ mod render_tests {
                         .unwrap();
                     assert!((hit.0 - cell.0).abs() < 0.001 && (hit.1 - cell.1).abs() < 0.001);
                     app.selected.clear();
-                    app.select_at((f64::from(after.0), f64::from(after.1)), false);
+                    app.left_click((f64::from(after.0), f64::from(after.1)));
                     assert_eq!(app.selected, [id].into());
                     app.selected.clear();
                     app.select_box(

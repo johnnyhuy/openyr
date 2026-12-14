@@ -538,3 +538,20 @@ of the bar 27 pixels above that anchor at native scale, or 28 for the
 wide frame. Zoom moves the bar with the body while the pips and corners
 keep their pixel dimensions. The original executable's exact offsets,
 class mapping and rounding have not been measured.
+
+## Building status (#957)
+
+The occupied office in a private skirmish recording had a green sloping
+health bar along its upper left edge. White corners appeared on selection.
+A GI filled the first blue person icon along the lower left edge. The other
+places stayed black. The hover label used the localised building name.
+
+On the installed 16 by 16 `PIPS.SHP` sheet, frames 6 to 12 show empty,
+green, yellow, white, red, blue and purple people through `PALETTE.PAL`.
+OpenYR maps infantry `OccupyPip` names to those frames and uses a plain
+mark if the sheet is unavailable. Empty places include reservations.
+
+The projection uses the terrain anchor and the 60 by 30 tile footprint.
+The vertical lift of 12 pixels per art `Height` level, the corner lengths
+and the tooltip placement are estimates. The health bar follows the
+roof edge at the current zoom. Person icons keep their screen dimensions.

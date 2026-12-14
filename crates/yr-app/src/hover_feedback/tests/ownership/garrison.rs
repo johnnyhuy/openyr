@@ -11,6 +11,63 @@ fn fixture(capacity: &str) -> Session {
 }
 
 #[test]
+fn garrison_building_selection_is_exclusive_and_respects_selectable() {
+    let size = (800, 600);
+    let (mut app, own, _) = scene(size);
+    app.selected.clear();
+    let host = app
+        .session
+        .as_ref()
+        .unwrap()
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER)
+        .unwrap()
+        .id;
+    point_at(&mut app, host, size);
+    assert_eq!(app.cursor_kind(size), Kind::Select);
+    click(&mut app);
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    app.tick_session();
+    assert_eq!(app.selected, [host].into());
+    for mode in [sidebar::ServiceMode::Repair, sidebar::ServiceMode::Sell] {
+        app.service_mode = mode;
+        let action = app.world_action(app.cursor).unwrap();
+        assert_eq!(action.building_target, Some(host));
+        assert!(action.select.is_none());
+        assert!(matches!(
+            action.cursor,
+            Kind::Repair | Kind::NoRepair | Kind::Sell | Kind::NoSell
+        ));
+    }
+    app.service_mode = sidebar::ServiceMode::None;
+    point_cell(&mut app, (15.5, 15.5), size);
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    click(&mut app);
+    assert!(app.selected.is_empty());
+    assert!(app.pending.is_empty());
+    point_at(&mut app, host, size);
+    click(&mut app);
+    app.shift = true;
+    point_at(&mut app, own, size);
+    click(&mut app);
+    assert_eq!(app.selected, [own].into());
+    assert!(app.pending.is_empty());
+    app.shift = false;
+    app.selected.clear();
+    app.session = Some(session_with_rules(
+        "[Structures]\n0=Neutral,GAPOWR,256,19,18,0\n",
+        "[GAPOWR]\nSelectable=no\n",
+    ));
+    point_at(&mut app, 1, size);
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    assert!(app.hover_target(size).is_none());
+    click(&mut app);
+    assert!(app.selected.is_empty());
+}
+
+#[test]
 fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
     let size = (800, 600);
     let (mut app, _, _) = scene(size);
@@ -91,7 +148,8 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
             .collect::<Vec<_>>()
     );
     app.tick_session();
-    assert_eq!(app.cursor_kind(size), Kind::Blocked);
+    assert_eq!(app.cursor_kind(size), Kind::NoEnter);
+    assert!(app.world_action(app.cursor).unwrap().commands.is_empty());
     let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     for capacity in ["1", "0"] {
         let mut changed = fixture(capacity);
@@ -115,6 +173,15 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
     app.session = Some(fresh);
     app.selected.clear();
     app.order_feedback.clear();
+    assert_eq!(app.cursor_kind(size), Kind::Select);
+    capture(&app, "garrison-2-hover");
+    click(&mut app);
+    assert_eq!(app.selected, [host].into());
+    assert!(app.pending.is_empty());
+    assert_eq!(
+        snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        bytes
+    );
     assert_eq!(app.cursor_kind(size), Kind::Evacuate);
     assert_eq!(app.hover_target(size).unwrap().id, host);
     capture(&app, "garrison-2-inside");
@@ -128,8 +195,21 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
         .filter(|(_, p)| **p == [96, 236, 100, 255])
         .map(|(i, _)| i as u32 / size.0)
         .collect();
-    assert_eq!(pips.len(), 32);
-    assert!(pips.iter().all(|&y| y >= size.1 / 2 + 24));
+    assert_eq!(pips.len(), 36);
+    assert!(pips.iter().all(|&y| y > size.1 / 2));
+    app.pointer_moved((90.0, 100.0));
+    app.tick_session();
+    assert_eq!(app.selected, [host].into());
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    assert_eq!(app.session.as_ref().unwrap().sim.occupants(host).len(), 2);
+    capture(&app, "garrison-2-selected");
+    point_at(&mut app, host, size);
+    app.cancel_mode_or_selection();
+    assert!(app.selected.is_empty());
+    assert_eq!(app.cursor_kind(size), Kind::Select);
+    click(&mut app);
+    assert!(app.pending.is_empty());
+    assert_eq!(app.cursor_kind(size), Kind::Evacuate);
     click(&mut app);
     assert_eq!(app.pending, [Command::Evacuate { building: host }]);
     app.tick_session();
@@ -139,6 +219,17 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
         .iter()
         .all(|&id| s.sim.units().iter().any(|u| u.id == id)));
     capture(&app, "garrison-3-out");
+    assert!(app.selected.is_empty());
+    let mut restored = fixture("2");
+    snapshot::restore(&mut restored, &bytes).unwrap();
+    app.session = Some(restored);
+    app.selected.insert(host);
+    press_key(&mut app, KeyCode::KeyD);
+    assert_eq!(app.pending, [Command::Evacuate { building: host }]);
+    assert_eq!(
+        app.order_feedback.message(Instant::now()),
+        Some("Evacuation ordered")
+    );
 }
 
 #[test]
@@ -167,6 +258,16 @@ fn garrison_rejects_bad_capacity_and_concealed_targets() {
         },
     ]);
     s.sim.enable_exploration(vec![1; s.kinds.len()]);
+    let hidden = yr_app::interaction::at(
+        &s,
+        &Default::default(),
+        (19, 18),
+        false,
+        false,
+        sidebar::ServiceMode::None,
+    );
+    assert_eq!(hidden.cursor, Kind::Pointer);
+    assert!(hidden.select.is_none() && hidden.building_target.is_none());
     let action = yr_app::interaction::at(
         &s,
         &[unit].into(),
@@ -324,7 +425,14 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
         keep(&loaded, "inside");
         app.session = Some(loaded);
         app.order_feedback.clear();
-        for _ in 0..second {
+        assert_eq!(app.cursor_kind(size), Kind::Select);
+        for _ in 0..second / 2 {
+            advance(&mut app);
+        }
+        click(&mut app);
+        assert!(app.pending.is_empty());
+        assert_eq!(app.selected, [host.id].into());
+        for _ in second / 2..second {
             advance(&mut app);
         }
         assert_eq!(app.cursor_kind(size), Kind::Evacuate);
@@ -334,6 +442,7 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
         let s = app.session.as_ref().unwrap();
         assert!(s.sim.units().iter().any(|u| u.id == id));
         assert!(s.sim.occupants(host.id).is_empty());
+        assert!(app.selected.is_empty());
         keep(s, "outside");
         let building = &s.kinds[usize::from(host.kind)];
         let exit = s.sim.tick();
