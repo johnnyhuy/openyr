@@ -1064,31 +1064,35 @@ impl App {
                 if !session.sight().building(b) {
                     continue;
                 }
-                let count = sim.occupants(b.id).len();
-                if count != 0 {
-                    let (bx, by) = b.centre();
-                    let pos = to_win(bx.raw() as f32 / 256.0, by.raw() as f32 / 256.0);
-                    if let Some(capacity) = sim.garrison_capacity(b) {
-                        garrison_pips.push((pos, count, capacity));
-                    }
-                }
-                // Only reconstructable neutral buildings were omitted from
-                // the background. Unsupported static art stays baked there.
-                if b.owner == yr_sim::OWNER_NEUTRAL
+                // Unsupported static art stays baked into the background, but
+                // its occupancy still changes during the match.
+                let baked = b.owner == yr_sim::OWNER_NEUTRAL
                     && !kind_id(b.kind).is_some_and(|id| {
                         self.sprites.as_ref().is_some_and(|bank| {
                             bank.borrow().map_structure_color(&id, b.cell).is_some()
                         })
-                    })
-                {
+                    });
+                let count = sim.occupants(b.id).len();
+                if baked && count == 0 {
                     continue;
                 }
                 let (bx, by) = b.centre();
                 let (wx, wy) = to_win(bx.raw() as f32 / 256.0, by.raw() as f32 / 256.0);
-                let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
-                let half = ((f32::from(b.size.0 + b.size.1)) * 15.0 / map.scale.max(1) as f32
+                let half = ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0
+                    / map.scale.max(1) as f32
                     * zoom)
                     .max(8.0);
+                if count > 0 {
+                    if let Some(capacity) = sim.garrison_capacity(b) {
+                        // Below the brackets and clear of the cursor on small footprints.
+                        let top = wy + (half * 0.5 + 7.0).max(24.0);
+                        garrison_pips.push(((wx, top), count, capacity));
+                    }
+                    if baked {
+                        continue;
+                    }
+                }
+                let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
                 markers.push(Marker {
                     indicator: None,
                     footprint: yr_render::depth::Footprint {

@@ -125,14 +125,14 @@ mod tests;
 pub(super) fn draw_occupants(
     frame: &mut [u8],
     size: (u32, u32),
-    center: (f32, f32),
+    top_center: (f32, f32),
     count: usize,
     capacity: usize,
 ) {
     let (w, h) = size;
     let columns = capacity.min(10);
-    let left = center.0.round() as i64 - columns as i64 * 3;
-    let top = center.1.round() as i64 + 8;
+    let left = top_center.0.round() as i64 - columns as i64 * 3;
+    let top = top_center.1.round() as i64;
     for i in 0..capacity {
         let x = left + (i % columns) as i64 * 6;
         let y = top + (i / columns) as i64 * 7;

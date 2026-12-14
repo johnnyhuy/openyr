@@ -120,15 +120,16 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
     capture(&app, "garrison-2-inside");
     let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
     app.compose(&mut pixels, size.0, size.1);
-    assert_eq!(
-        pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|p| **p == [96, 236, 100, 255])
-            .count(),
-        32
-    );
+    let pips: Vec<_> = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| **p == [96, 236, 100, 255])
+        .map(|(i, _)| i as u32 / size.0)
+        .collect();
+    assert_eq!(pips.len(), 32);
+    assert!(pips.iter().all(|&y| y >= size.1 / 2 + 24));
     click(&mut app);
     assert_eq!(app.pending, [Command::Evacuate { building: host }]);
     app.tick_session();
@@ -228,17 +229,6 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
             .unwrap()
             .clone();
         let (x, y) = host.centre();
-        let selected = [id].into();
-        let at = |s: &Session, ids: &BTreeSet<u32>| {
-            yr_app::interaction::at(
-                s,
-                ids,
-                (x.to_int_floor(), y.to_int_floor()),
-                false,
-                false,
-                sidebar::ServiceMode::None,
-            )
-        };
         if !s.sight().cell(x.to_int_floor(), y.to_int_floor()) {
             s.step(&[Command::Move { id, x, y }]);
             for _ in 0..600 {
@@ -248,40 +238,113 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
                 s.step(&[]);
             }
         }
-        let a = at(&s, &selected);
-        assert_eq!(a.cursor, Kind::Enter, "{country:?} at {:?}", host.cell);
+        let private = std::env::var_os("OPENYR_GARRISON_PRIVATE").map(PathBuf::from);
         let keep = |session: &Session, stage: &str| {
-            if let Some(path) = std::env::var_os("OPENYR_GARRISON_PRIVATE") {
-                let file = PathBuf::from(path).join(format!("{infantry}-{stage}.oyrsave"));
-                snapshot::save(session, &file).unwrap();
+            if let Some(path) = &private {
+                std::fs::create_dir_all(path).unwrap();
+                snapshot::save(session, &path.join(format!("{infantry}-{stage}.oyrsave"))).unwrap();
             }
         };
         let start = s.sim.tick();
+        let second = s.match_config.speed.ticks_per_second();
         keep(&s, "approach");
-        s.step(&a.commands);
+        let mut app = new_app(dir.to_str().unwrap().to_owned(), map.into(), 1);
+        let size = app.frame_size;
+        app.map = Some(yr_render::render_map_background(&app.gamedir, map, 1).unwrap());
+        // Only the private recording path may include graphics or sounds from the install.
+        let capture = private
+            .as_ref()
+            .filter(|_| country == Country::America)
+            .map(|p| p.join("play"));
+        if let Some(folder) = &capture {
+            std::fs::create_dir_all(folder).unwrap();
+            app.sprites = load_sprites(&app.gamedir, map);
+            app.boundary_masks = yr_render::load_boundary_masks(&app.gamedir);
+            app.audio = Some(
+                yr_app::audio::AudioScene::capture(&app.gamedir, map, &s, folder.to_str().unwrap())
+                    .unwrap(),
+            );
+        }
+        app.selected.insert(id);
+        app.session = Some(s);
+        point_at(&mut app, host.id, size);
+        assert_eq!(
+            app.cursor_kind(size),
+            Kind::Enter,
+            "{country:?} at {:?}",
+            host.cell
+        );
+        let advance = |app: &mut App| {
+            if let Some(folder) = &capture {
+                let (w, h) = size;
+                let mut frame = vec![0; (w * h * 4) as usize];
+                app.compose(&mut frame, w, h);
+                let tick = app.session.as_ref().unwrap().sim.tick();
+                std::fs::write(
+                    folder.join(format!("tick-{tick:05}.png")),
+                    yr_render::png::encode_rgba(w, h, &frame),
+                )
+                .unwrap();
+            }
+            app.tick_session();
+        };
+        click(&mut app);
+        assert_eq!(
+            app.pending,
+            [Command::EnterBuilding {
+                id,
+                building: host.id
+            }]
+        );
         for _ in 0..500 {
-            if !s.sim.occupants(host.id).is_empty() {
+            advance(&mut app);
+            if !app
+                .session
+                .as_ref()
+                .unwrap()
+                .sim
+                .occupants(host.id)
+                .is_empty()
+            {
                 break;
             }
-            s.step(&[]);
         }
+        let s = app.session.as_ref().unwrap();
         assert_eq!(s.sim.occupants(host.id).first().map(|u| u.id), Some(id));
+        assert!(app.selected.is_empty());
         let inside = s.sim.tick();
         let temp = PreferenceDirectory::new();
         let file = temp.0.join("inside.oyrsave");
-        snapshot::save(&s, &file).unwrap();
-        let mut loaded = snapshot::load(dir.to_str().unwrap(), map, &file).unwrap();
+        snapshot::save(s, &file).unwrap();
+        let loaded = snapshot::load(dir.to_str().unwrap(), map, &file).unwrap();
         assert_eq!(
             snapshot::encode(&loaded).unwrap(),
-            snapshot::encode(&s).unwrap()
+            snapshot::encode(s).unwrap()
         );
         keep(&loaded, "inside");
-        let leave = at(&loaded, &BTreeSet::new());
-        assert_eq!(leave.cursor, Kind::Evacuate);
-        loaded.step(&leave.commands);
-        assert!(loaded.sim.units().iter().any(|u| u.id == id));
-        assert_eq!(loaded.sim.occupants(host.id).len(), 0);
-        keep(&loaded, "outside");
-        println!("{country:?} {infantry} unit {id} entered {}. Order {start}, inside {inside}, restored and outside {}.",loaded.kinds[usize::from(host.kind)],loaded.sim.tick());
+        app.session = Some(loaded);
+        app.order_feedback.clear();
+        for _ in 0..second {
+            advance(&mut app);
+        }
+        assert_eq!(app.cursor_kind(size), Kind::Evacuate);
+        click(&mut app);
+        assert_eq!(app.pending, [Command::Evacuate { building: host.id }]);
+        advance(&mut app);
+        let s = app.session.as_ref().unwrap();
+        assert!(s.sim.units().iter().any(|u| u.id == id));
+        assert!(s.sim.occupants(host.id).is_empty());
+        keep(s, "outside");
+        let building = &s.kinds[usize::from(host.kind)];
+        let exit = s.sim.tick();
+        println!(
+            "{country:?} {infantry} unit {id} entered {building}. Order {start}, inside {inside}, restored and outside {exit}."
+        );
+        if capture.is_some() {
+            for _ in 0..second {
+                advance(&mut app);
+            }
+            app.audio.take().unwrap().finish().unwrap();
+        }
     }
 }
