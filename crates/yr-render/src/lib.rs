@@ -40,6 +40,7 @@ use std::fs;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, MapFile, Palette, ShpFile, TileSetIndex, TmpFile};
 use yr_rules::Rules;
+use yr_sim::terrain::Overlay;
 
 /// A rendered map: `width` x `height` RGBA8 pixels plus a summary line.
 pub struct RenderedMap {
@@ -72,6 +73,8 @@ pub struct TerrainCoverage {
     ground: Vec<u8>,
     /// Height of each cell, in the same order as `cells`.
     levels: Vec<u8>,
+    /// Deposit-only scenery slots, separate from the ground and any drill.
+    deposits: Vec<(u32, Overlay)>,
 }
 
 impl TerrainCoverage {
@@ -89,6 +92,18 @@ impl TerrainCoverage {
 
     pub fn ground(&self) -> &[u8] {
         &self.ground
+    }
+
+    /// Scenery slots whose resource has been exhausted in this match.
+    pub fn depleted_slots<'a>(
+        &'a self,
+        grid: &'a yr_sim::TerrainGrid,
+    ) -> impl Iterator<Item = usize> + 'a {
+        self.deposits.iter().filter_map(move |&(slot, kind)| {
+            let (x, y) = self.cells[slot as usize - 1];
+            let cell = grid.cell(x, y)?;
+            (cell.resource == 0 || cell.overlay != kind).then_some(slot as usize)
+        })
     }
 
     pub fn levels(&self) -> &[u8] {
@@ -366,6 +381,7 @@ pub fn render_parsed_map_with_cancel(
             scenery,
             ground,
             levels: Vec::with_capacity(map.tiles.len()),
+            deposits: Vec::new(),
         })
     } else {
         None
@@ -460,6 +476,12 @@ pub fn render_parsed_map_with_cancel(
             .or_insert_with(|| vfs.read(name).map(<[u8]>::to_vec))
             .is_some()
     };
+    enum OverlayArt {
+        Ordinary,
+        CustomResource,
+        Drill,
+        Deposit(Overlay),
+    }
     struct Job {
         key: u32,
         cx: i32,
@@ -468,8 +490,7 @@ pub fn render_parsed_map_with_cancel(
         frame: usize,
         unit: bool,
         kind: Option<yr_rules::TechnoKind>,
-        /// Ore/gems: drawn with the theater object palette.
-        tiberium: bool,
+        overlay: OverlayArt,
         marker: Option<[u8; 4]>,
         shadow: bool,
         remap: Option<[u8; 3]>,
@@ -497,7 +518,7 @@ pub fn render_parsed_map_with_cancel(
             frame,
             unit,
             kind: None,
-            tiberium: false,
+            overlay: OverlayArt::Ordinary,
             marker,
             shadow: false,
             remap: None,
@@ -517,23 +538,34 @@ pub fn render_parsed_map_with_cancel(
             continue;
         };
         let (image, theater_art, _) = art_image(&art_ini, kind);
-        let file = art_file(&image, theater_art, theater);
+        let x = (i % 512) as u16;
+        let y = (i / 512) as u16;
+        let mut file = art_file(&image, theater_art, theater);
+        let resource = rules_ini
+            .section(kind)
+            .and_then(|s| s.get_bool("Tiberium"))
+            .unwrap_or(false);
+        let overlay = if !resource {
+            OverlayArt::Ordinary
+        } else if let Some((variant, deposit)) = deposit_variant(&image, x, y)
+            .filter(|_| theater_art && image.eq_ignore_ascii_case(kind))
+        {
+            let alternative = art_file(&variant, true, theater);
+            if load_shp(vfs, &alternative, &mut shps) {
+                file = alternative;
+            }
+            OverlayArt::Deposit(deposit)
+        } else {
+            OverlayArt::CustomResource
+        };
         if load_shp(vfs, &file, &mut shps) {
             let frame = usize::from(map.overlay_data[i]);
-            cell_job(
-                &mut jobs,
-                (i % 512) as u16,
-                (i / 512) as u16,
-                Some(file),
-                frame,
-                false,
-                None,
-            );
+            cell_job(&mut jobs, x, y, Some(file), frame, false, None);
             let job = jobs.last_mut().unwrap();
-            job.tiberium = rules_ini
-                .section(kind)
-                .and_then(|s| s.get_bool("Tiberium"))
-                .unwrap_or(false);
+            if matches!(overlay, OverlayArt::Deposit(_)) {
+                job.cy -= 12;
+            }
+            job.overlay = overlay;
             job.scenery = true;
         }
     }
@@ -549,6 +581,16 @@ pub fn render_parsed_map_with_cancel(
                 .unwrap_or(false);
             cell_job(&mut jobs, *x, *y, Some(file), 0, ore_drill, None);
             let job = jobs.last_mut().unwrap();
+            if ore_drill
+                && theater_art
+                && image.eq_ignore_ascii_case(kind)
+                && ["TIBTRE01", "TIBTRE02", "TIBTRE03"]
+                    .iter()
+                    .any(|id| kind.eq_ignore_ascii_case(id))
+            {
+                job.overlay = OverlayArt::Drill;
+                job.cy -= 16;
+            }
             job.shadow = true;
             job.key = key;
             job.scenery = true;
@@ -621,7 +663,7 @@ pub fn render_parsed_map_with_cancel(
                         frame: 0,
                         unit: true,
                         kind: Some(yr_rules::TechnoKind::Building),
-                        tiberium: false,
+                        overlay: OverlayArt::Ordinary,
                         marker: None,
                         shadow: true,
                         remap: Some(house_color(&rules_ini, &obj.owner)),
@@ -692,6 +734,8 @@ pub fn render_parsed_map_with_cancel(
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
+        let drill_light = matches!(job.overlay, OverlayArt::Drill)
+            .then(|| lighting::drill_light(&map.ini, lights.building_level(job.cell)));
         let light = match job.kind {
             Some(yr_rules::TechnoKind::Building) if job.voxel.is_none() => {
                 let level = lights.building_level(job.cell);
@@ -760,6 +804,14 @@ pub fn render_parsed_map_with_cancel(
         }
         let scene_slot = if !job.scenery {
             0
+        } else if let (OverlayArt::Deposit(kind), Some(coverage)) =
+            (&job.overlay, terrain_coverage.as_mut())
+        {
+            // Sharing the ground slot would black out the entire tile on depletion.
+            coverage.cells.push(job.cell);
+            let slot = coverage.cells.len() as u32;
+            coverage.deposits.push((slot, *kind));
+            slot
         } else if let Some(&slot) = cell_slots.get(&job.cell) {
             slot
         } else if let Some(coverage) = terrain_coverage.as_mut() {
@@ -858,12 +910,20 @@ pub fn render_parsed_map_with_cancel(
         }
         let palette = if job.unit {
             &unit_pal
-        } else if job.tiberium {
+        } else if matches!(
+            job.overlay,
+            OverlayArt::Deposit(_) | OverlayArt::CustomResource
+        ) {
             &theater_pal
         } else {
             &pal
         };
         let (ox, oy) = (cx - shp.width as i32 / 2, cy - shp.height as i32 / 2);
+        let light = match job.overlay {
+            OverlayArt::Deposit(_) => None,
+            OverlayArt::Drill => drill_light.as_ref(),
+            _ => light,
+        };
         let colours =
             colours::IndexedColours::new(palette, light, job.remap.map(|base| houses.shades(base)));
         for (p, &index) in canvas.iter().enumerate() {
@@ -880,7 +940,14 @@ pub fn render_parsed_map_with_cancel(
             if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                 let at = (y as usize * w + x as usize) * 4;
                 objects.other_body(at / 4);
-                rgba[at..at + 4].copy_from_slice(&colours.rgba(index));
+                let mut colour = colours.rgba(index);
+                if matches!(job.overlay, OverlayArt::Deposit(_) | OverlayArt::Drill) {
+                    // Native resource pixels keep the high RGB565 bits.
+                    colour[0] &= 0xf8;
+                    colour[1] &= 0xfc;
+                    colour[2] &= 0xf8;
+                }
+                rgba[at..at + 4].copy_from_slice(&colour);
                 mark(x, y);
             }
         }
@@ -1004,6 +1071,20 @@ fn art_image(art: &IniFile, kind: &str) -> (String, bool, bool) {
         .unwrap_or_else(|| kind.to_string());
     let flag = |k: &str| sec.map(|s| s.get_bool(k).unwrap_or(false)).unwrap_or(false);
     (image, flag("Theater"), flag("NewTheater"))
+}
+
+// Flat resource fields name the first member of a twelve-image family.
+// Keep explicit images and other overlay families as authored.
+fn deposit_variant(image: &str, x: u16, y: u16) -> Option<(String, Overlay)> {
+    let (prefix, kind) = if image.eq_ignore_ascii_case("TIB01") {
+        ("TIB", Overlay::Ore)
+    } else if image.eq_ignore_ascii_case("GEM01") {
+        ("GEM", Overlay::Gem)
+    } else {
+        return None;
+    };
+    let number = 1 + u32::from(x) * u32::from(y) % 12;
+    Some((format!("{prefix}{number:02}"), kind))
 }
 
 fn art_file(image: &str, theater_art: bool, theater: Theater) -> String {

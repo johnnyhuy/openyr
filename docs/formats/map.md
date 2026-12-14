@@ -364,20 +364,15 @@ diamond inside the template. Rendered retail maps show continuous roads,
 cliff faces aligning with their tops, and shorelines closing, confirming
 the 15 px-per-level step and the extra placement.
 
-Objects are drawn in the same painter order, SHP canvas centred on the
-cell centre:
+Objects use the same painter order. The default SHP anchor is the cell
+centre.
 
-- Overlay cells: the overlay type (index into `rulesmd.ini`
-  `[OverlayTypes]`) names an SHP under the theater extension
-  (`TIB01.TEM`, `GEM01.TEM`, ...); `[OverlayDataPack]`'s byte is the
-  frame (ore/gem growth stage, via `TIB01` has 24 frames of increasing
-  density). Overlays whose rules section has `Tiberium=yes` (ore
-  `TIB*`, gems `GEM*`) index the theater *object* palette
-  (`TEMPERAT.PAL`, `SNOW.PAL`, `URBAN.PAL`, `DESERT.PAL`, `LUNAR.PAL`,
-  `URBANN.PAL`): rendered with `ISO*.PAL` they decode as rainbow noise,
-  with the object palette `TIB01.URB` is gold ore and `GEM01.URB`
-  multicoloured gems (eyeballed, EB1.MMX, 2026-10-19). Other overlays
-  (walls, fences, props) are still drawn with `ISO*.PAL`, unverified.
+- The overlay type indexes `[OverlayTypes]` in `rulesmd.ini`.
+  `[OverlayDataPack]` supplies the frame. Ore and gems with `Tiberium=yes`
+  use the theater object palette (`TEMPERAT.PAL`, `SNOW.PAL`, `URBAN.PAL`,
+  `DESERT.PAL`, `LUNAR.PAL` or `URBANN.PAL`). See
+  [resource overlays](#resource-overlays) for image selection and placement.
+  Walls, fences and props still use the ISO palette, unverified.
 - `[Terrain]` objects (`TREE01` etc.): same theater-extension SHPs,
   frame 0, theater palette.
   Ore drills are the exception. EB1 places `TIBTRE01`, `TIBTRE02` and
@@ -409,6 +404,51 @@ letter, via `T` temperate, `A` snow, `U` urban, `D` desert, `L` lunar,
 variant; the generic `G` variant in `GENERIC.MIX` is the fallback
 (`GACNST` -> `GGCNST.SHP`; snow uses the plain `A` name in `SNOW.MIX`).
 The renderer tries theater letter, then `G`, then the plain name.
+
+### Resource overlays
+
+Across The Alamo, Hail Mary, XEB1 and XEB2, all 1,447 ore and gem cells
+name either `TIB01` or `GEM01`. The name identifies a family. On flat
+ground the image number is `1 + (x * y) % 12` in absolute map cells.
+For example, (62, 32) selects `TIB05` and (63, 32) selects `TIB01`.
+Both use frame 11. The sampled urban files have 24 frames, with the
+density images in the first 12. The renderer falls back to the named file
+when a variant is missing. An explicit replacement image keeps its own
+placement and lighting.
+
+Offline skirmishes on The Alamo used a lone starting vehicle with sight
+18 near each field (#1044). Align on the cell centre and compare each
+opaque index to its theater object colour with the high 5, 6 and 5 bits
+retained. The centre of the 60 by 60 canvas is 12 native pixels above the
+cell. Terrain RGB factors and ambient light did not change these colours.
+A second run changed ambient from 1 to 0.60 and RGB factors from
+(1, 0.80, 0.68) to (0.45, 1, 0.75). The ground darkened in both fields.
+
+The sampled ore rectangle starts at (-226, -8) from (64, 29) and spans
+206 by 138 pixels. The gem rectangle starts at (-320, -65) from (62, 59)
+and spans 182 by 122. The table counts exact matches to the predicted
+resource palette in the union of the opaque masks. The rectangles include
+any scenery or shadows obscuring those samples.
+
+| Field | Opaque positions | Offline normal | Offline dim |
+| --- | ---: | ---: | ---: |
+| Ore | 8,743 | 8,365 | 8,329 |
+| Gems | 3,684 | 3,681 | 3,683 |
+
+The drill at (64, 34) uses the unit palette. Raising the canvas 16 pixels
+matched all 882 body samples at full light in three captures (#1049).
+With ambient 0.60, level 15 and a gain of 0.03844 per level matched all
+882 in two captures. The third matched 881. The renderer moves the body
+and shadow together, keeps the original palette steps at level 26 and
+uses the same placement for the three standard drills. Other drill types,
+theaters, slopes and local light sources need separate measurements.
+
+The live renderer gives each deposit a separate scenery slot (#1048).
+Taking the last bail hides the slot and restores the ground in the
+stationary viewport. A drill on the same cell keeps its own slot.
+A non-empty deposit retains the authored density frame. The simulation
+still uses its existing bail counts. Intermediate depletion and regrowth
+have not been calibrated.
 
 ## Terrain classes for the sim
 

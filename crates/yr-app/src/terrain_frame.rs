@@ -28,7 +28,7 @@ impl TerrainFrame {
         let fw = size.0;
         let (mw, mh) = (map.width as i32, map.height as i32);
         let explored_terrain_fog = app.session.as_ref().is_some_and(|s| s.explored_terrain_fog);
-        let shades = app
+        let mut shades = app
             .session
             .as_ref()
             .zip(map.terrain_coverage.as_ref())
@@ -48,6 +48,20 @@ impl TerrainFrame {
                     }))
                     .collect()
             });
+        // The resource owns a separate scenery slot. Hiding that slot
+        // selects the underlying terrain and invalidates a stationary view.
+        if let Some((coverage, grid)) = map
+            .terrain_coverage
+            .as_ref()
+            .zip(app.session.as_ref().and_then(|s| s.sim.terrain()))
+        {
+            for slot in coverage.depleted_slots(grid) {
+                let view = shades.get_or_insert_with(|| {
+                    vec![CellKnowledge::Visible; coverage.cells().len() + 1]
+                });
+                view[slot] = CellKnowledge::Unexplored;
+            }
+        }
         let key = Viewport {
             size,
             camera: (app.view.cam_x, app.view.cam_y, app.view.zoom),
