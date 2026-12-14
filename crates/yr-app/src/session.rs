@@ -891,7 +891,7 @@ pub(crate) fn load_with_setup(
             SetupMode::Saved(_) => MatchRules::Current,
         },
         legacy_auto_starts: false,
-        layout: opening::Layout::Grouped,
+        layout: opening::Layout::Field,
         legacy_terrain: false,
         shared_forces: options.shared_forces,
         engineer_slots: true,
@@ -930,14 +930,16 @@ pub(crate) fn load_with_setup(
             && saved_setup
                 .is_some_and(|hash| !candidate.as_ref().is_ok_and(|s| s.setup_hash == hash))
     };
-    let profile = MatchSetup {
-        layout: opening::Layout::Separate,
-        ..profile
-    };
-    if options.shared_forces && config.mobile_start && mismatch(&session) {
-        session = build(profile);
+    if options.shared_forces && config.mobile_start {
+        for layout in [opening::Layout::Grouped, opening::Layout::Separate] {
+            if !mismatch(&session) {
+                break;
+            }
+            session = build(MatchSetup { layout, ..profile });
+        }
     }
     let profile = MatchSetup {
+        layout: opening::Layout::Separate,
         legacy_terrain: true,
         ..profile
     };
@@ -1056,7 +1058,7 @@ pub fn setup(
             seed,
             match_rules: MatchRules::Current,
             legacy_auto_starts: false,
-            layout: opening::Layout::Grouped,
+            layout: opening::Layout::Field,
             legacy_terrain: false,
             shared_forces: true,
             engineer_slots: true,
@@ -1339,6 +1341,7 @@ fn setup_profile(
             },
             starts,
             layout,
+            seed,
             target_count,
             &mut cmds,
             cancelled,

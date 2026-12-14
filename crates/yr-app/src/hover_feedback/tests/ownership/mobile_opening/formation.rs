@@ -6,7 +6,7 @@ fn cell(u: &Unit) -> (i32, i32) {
     (u.x.to_int_floor(), u.y.to_int_floor())
 }
 
-fn check_groups(s: &Session, owner: u8, vehicles: usize, foot: usize) {
+fn check_groups(s: &Session, owner: u8, vehicles: usize, foot: usize) -> usize {
     let (walkers, tracks): (Vec<_>, Vec<_>) = s
         .sim
         .units()
@@ -26,21 +26,27 @@ fn check_groups(s: &Session, owner: u8, vehicles: usize, foot: usize) {
         assert!(taken.insert(cell(vehicle)));
         assert_eq!((vehicle.x.raw() % 256, vehicle.y.raw() % 256), (128, 128));
     }
-    for group in walkers.chunks(3) {
-        let anchor = cell(group[0]);
-        assert!(taken.insert(anchor));
-        assert!(group.iter().all(|u| cell(u) == anchor));
-        let offsets: Vec<_> = group
-            .iter()
-            .map(|u| (u.x.raw() % 256, u.y.raw() % 256))
-            .collect();
-        let expected: &[_] = match group.len() {
-            3 => &[(64, 64), (96, 224), (224, 96)],
-            2 => &[(64, 192), (192, 64)],
-            _ => &[(128, 128)],
-        };
-        assert_eq!(offsets, expected);
+    let mut groups = std::collections::BTreeMap::new();
+    for u in walkers {
+        let anchor = cell(u);
+        assert!(!taken.contains(&anchor));
+        let dx = u.x.raw() % 256 - 128;
+        let dy = u.y.raw() % 256 - 128;
+        let pixel = |n: i32| (n + 128).div_euclid(256);
+        groups
+            .entry(anchor)
+            .or_insert_with(Vec::new)
+            .push((pixel(30 * (dx - dy)), pixel(15 * (dx + dy))));
     }
+    for people in groups.values() {
+        match people.as_slice() {
+            [(0, 5)] | [(-15 | 15, -2)] => {}
+            [(0, 5), (15 | -15, -2)] => {}
+            [(0, 5), (-15, -2), (15, -2)] => {}
+            _ => panic!("unexpected projected group {people:?}"),
+        }
+    }
+    groups.len()
 }
 
 // The fixture has only a four by four patch of walkable ground. None
@@ -64,12 +70,14 @@ pub(super) fn check_cramped_start(root: &str, country: Country) {
         config,
     )
     .unwrap();
-    check_groups(
+    let groups = check_groups(
         &s,
         OWNER_PLAYER,
         3,
         if country == Country::Russia { 2 } else { 3 },
     );
+    // Only one neighbour of the fallback tile remains free beside the yard.
+    assert_eq!(groups, 2);
     assert!(s.sim.units().iter().all(|u| {
         let (x, y) = cell(u);
         (20..=23).contains(&x) && (20..=23).contains(&y)
@@ -94,7 +102,12 @@ fn retail_formation_keeps_groups_separate_from_other_owners_and_vehicles() {
     ] {
         let s = match_on(root, country, units);
         for owner in [OWNER_PLAYER, OWNER_ENEMY] {
-            check_groups(&s, owner, vehicles, foot);
+            let groups = check_groups(&s, owner, vehicles, foot);
+            match foot {
+                12 => assert_eq!(groups, 4),
+                5 => assert!((2..=3).contains(&groups)),
+                _ => {}
+            }
         }
         assert!(s.sim.units().iter().any(|u| s.deploy(u.id).is_some()));
     }
@@ -130,7 +143,7 @@ fn retail_formation_individual_clicks_and_independent_routes_survive_reload() {
     }
     point_at(&mut app, walkers[0], size);
     let (cx, cy) = app.cursor;
-    app.select_box((cx - 20.0, cy - 4.0), (cx + 20.0, cy + 16.0), false);
+    app.select_box((cx - 20.0, cy - 11.0), (cx + 20.0, cy + 4.0), false);
     assert_eq!(app.selected, walkers[..3].iter().copied().collect());
     app.selected.clear();
     app.shift = true;
@@ -178,4 +191,68 @@ fn retail_formation_individual_clicks_and_independent_routes_survive_reload() {
         assert_eq!(cell(u), goal);
     }
     save(&s, "arrived");
+}
+
+#[test]
+fn retail_formation_scatter_avoids_all_eight_blocked_anchors() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let scratch = PreferenceDirectory::new();
+    let map = scratch.0.join("blocked.map");
+    let assets = AssetFs::open(&dir).unwrap();
+    let data = assets.read_map(MAP).unwrap();
+    let anchors = [
+        (61, 16),
+        (65, 16),
+        (69, 16),
+        (69, 20),
+        (69, 24),
+        (65, 24),
+        (61, 24),
+        (61, 20),
+    ];
+    let mut structures = String::from("[Structures]");
+    for (i, (x, y)) in anchors.into_iter().enumerate() {
+        structures.push_str(&format!(
+            "\n{}=Neutral,CABARR01,256,{x},{y},0,None,0,0,1,0,0,None,None,None,0,0",
+            100 + i
+        ));
+    }
+    let text = String::from_utf8_lossy(&data).replacen("[Structures]", &structures, 1);
+    std::fs::write(&map, text.as_bytes()).unwrap();
+    let name = map.to_str().unwrap();
+    for (country, vehicles, foot) in [(Country::Russia, 4, 12), (Country::America, 5, 5)] {
+        let s = match_on_map(root, name, country, 10);
+        for anchor in anchors {
+            assert!(s
+                .sim
+                .buildings()
+                .iter()
+                .any(|b| (i32::from(b.cell.0), i32::from(b.cell.1)) == anchor));
+            assert!(s.sim.units().iter().all(|u| cell(u) != anchor));
+        }
+        assert_eq!(check_groups(&s, OWNER_PLAYER, vehicles, foot), foot);
+        for u in s
+            .sim
+            .units()
+            .iter()
+            .filter(|u| u.owner == OWNER_PLAYER && u.loco == Loco::Foot)
+        {
+            let (x, y) = cell(u);
+            assert!(anchors
+                .iter()
+                .any(|&(a, b)| x.abs_diff(a).max(y.abs_diff(b)) == 1));
+        }
+        assert!(s.sim.units().iter().any(|u| s.deploy(u.id).is_some()));
+        let path = scratch.0.join("scatter.oyrsave");
+        snapshot::save(&s, &path).unwrap();
+        let loaded = snapshot::load(root, name, &path).unwrap();
+        assert!(snapshot::encode(&loaded).unwrap() == snapshot::encode(&s).unwrap());
+        if let Some(folder) = std::env::var_os("OPENYR_FORMATION_PRIVATE").map(PathBuf::from) {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::copy(&path, folder.join(format!("blocked-{country:?}.oyrsave"))).unwrap();
+        }
+    }
 }

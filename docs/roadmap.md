@@ -970,11 +970,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Each side has space to deploy. The sidebar opens production as
       factories appear. Computer players deploy and build power and income.
       The old demonstration setup and existing saves keep their bases.
-- [x] Group starting infantry by threes on one walkable tile per group.
-      Select individuals by their displayed positions and keep older
-      saves on their original layout. See [starting positions](formats/skirmish-setup.md#infantry-groups-at-the-start).
-- [ ] Check the exact spacing of pairs and trios on clear and obstructed
-      starts (#1002).
+- [x] Match the measured spacing of starting pairs and trios. Spread
+      infantry to free neighbours around blocked points and keep
+      individuals selectable. Preserve both previous save layouts
+      (#1002). See [starting positions](formats/skirmish-setup.md#infantry-groups-at-the-start).
+- [ ] Check which points on the starting ring hold vehicles and which
+      hold infantry across repeated skirmishes (#1070).
 - [x] Keep a side alive in Short Game with a construction vehicle (#1000).
       Cover an empty escort force, packing the last yard, destruction
       and a mixed three-player skirmish.
