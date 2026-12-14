@@ -60,7 +60,7 @@ impl Exploration {
         self.free_for_all.is_some()
     }
 
-    fn player_index(&self, owner: u8) -> Option<usize> {
+    pub(crate) fn player_index(&self, owner: u8) -> Option<usize> {
         if owner == OWNER_PLAYER {
             Some(0)
         } else if let Some(extra) = &self.free_for_all {

@@ -589,6 +589,116 @@ fn garrison_rejects_bad_capacity_and_concealed_targets() {
 }
 
 #[test]
+fn garrison_rival_is_inspectable_but_only_targetable_while_visible() {
+    use yr_sim::OWNER_ENEMY;
+    let size = (800, 600);
+    let host = 1;
+    let make = || {
+        let mut s = session_with_rules(
+            "[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
+            "[E1]\nOccupier=yes\nSight=4\n[GAPOWR]\nTechLevel=-1\nCanBeOccupied=yes\nMaxNumberOccupants=2\n",
+        );
+        s.explored_terrain_fog = true;
+        s.sim.set_ai(None);
+        s
+    };
+    let mut s = make();
+    let id = spawn(&mut s, "E1", 18, 18, Loco::Foot);
+    s.sim.step(&[Command::AssignOwner {
+        id,
+        owner: OWNER_ENEMY,
+    }]);
+    let scout = s.sim.next_id_peek();
+    let kind = s.kinds.iter().position(|k| k == "E1").unwrap() as u16;
+    let reveal = |id| {
+        [
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(16),
+                y: Fix::from_int(18),
+                loco: Loco::Foot,
+                speed: Fix::ONE,
+                hp: 100,
+                armor: 0,
+                weapon: Some(yr_sim::WeaponSpec {
+                    source: None,
+                    damage: 1,
+                    range: Fix::ONE,
+                    rof_ticks: 1,
+                    projectile_speed: Fix::ZERO,
+                    verses: [yr_rules::Decimal::ONE; 11],
+                }),
+            },
+            Command::AssignOwner {
+                id,
+                owner: OWNER_PLAYER,
+            },
+        ]
+    };
+    s.sim.step(&reveal(scout));
+    let (mut app, _, _) = scene(size);
+    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+    app.sprites = Some(std::cell::RefCell::new(house_bank()));
+    app.selected = [scout].into();
+    app.session = Some(s);
+    point_at(&mut app, host, size);
+    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    capture(&app, "contest-empty");
+    let frame = |app: &App| {
+        let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+        app.compose(&mut frame, size.0, size.1);
+        frame
+    };
+    app.pending.push(Command::Destroy { id: scout });
+    app.tick_session();
+    assert!(app.selected.is_empty());
+    assert!(app.hover_target(size).is_none());
+    let hidden = frame(&app);
+    app.pending
+        .push(Command::EnterBuilding { id, building: host });
+    app.tick_session();
+    assert_eq!(app.session.as_ref().unwrap().sim.occupants(host).len(), 1);
+    assert!(app.hover_target(size).is_none());
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    assert!(frame(&app) == hidden);
+    let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let mut loaded = make();
+    snapshot::restore(&mut loaded, &saved).unwrap();
+    loaded.owner_colors[usize::from(OWNER_ENEMY)] = [236, 82, 57];
+    app.session = Some(loaded);
+    point_at(&mut app, host, size);
+    assert!(frame(&app) == hidden);
+    capture(&app, "contest-fog");
+    let scout = app.session.as_ref().unwrap().sim.next_id_peek();
+    app.pending.extend(reveal(scout));
+    app.tick_session();
+    assert_eq!(app.cursor_kind(size), Kind::Select);
+    click(&mut app);
+    assert_eq!(app.selected, [host].into());
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    capture(&app, "contest-inspect");
+    click(&mut app);
+    press_key(&mut app, KeyCode::KeyD);
+    assert!(app.pending.is_empty());
+    let s = app.session.as_ref().unwrap();
+    for mode in [sidebar::ServiceMode::Repair, sidebar::ServiceMode::Sell] {
+        assert!(mode.command(s, (19, 18)).is_none());
+    }
+    app.selected = [scout].into();
+    point_at(&mut app, host, size);
+    assert_eq!(app.cursor_kind(size), Kind::Attack);
+    capture(&app, "contest-target");
+    click(&mut app);
+    assert_eq!(
+        app.pending,
+        [Command::Attack {
+            id: scout,
+            target: host
+        }]
+    );
+}
+
+#[test]
 fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
     let Some(dir) = retail_directory() else {
         return;
@@ -790,4 +900,121 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
             app.audio.take().unwrap().finish().unwrap();
         }
     }
+}
+
+#[test]
+fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
+    use yr_sim::OWNER_ENEMY;
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let map = "XMP29U2.MAP";
+    let mut config = MatchConfig::default();
+    config.players[0].country = Country::America;
+    config.players[1].country = Country::America;
+    config.players[0].start = Some(1);
+    config.players[1].start = Some(0);
+    let gamedir = dir.to_str().unwrap();
+    let mut s =
+        yr_app::session::load_with_config(gamedir, map, 42, Default::default(), config).unwrap();
+    let b = s
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.cell == (70, 37))
+        .unwrap()
+        .clone();
+    assert_eq!(s.kinds[usize::from(b.kind)], "CATEXS07");
+    // Stage two local observers and an idle rival. Only the computer issues entry.
+    let soldier = s
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_ENEMY && s.sim.can_occupy(u))
+        .unwrap()
+        .clone();
+    let scout = s.sim.next_id_peek();
+    let rival = scout + 1;
+    let mut setup = Vec::new();
+    for (id, owner, x, y) in [
+        (scout, OWNER_PLAYER, 72, 35),
+        (rival, OWNER_ENEMY, 75, 39),
+        (rival + 1, OWNER_PLAYER, 68, 39),
+    ] {
+        assert!(s.sim.terrain().unwrap().passable(Loco::Foot, x, y));
+        let centre = |v| Fix::from_int(i32::from(v)) + Fix::from_raw(128);
+        setup.extend([
+            Command::Spawn {
+                kind: soldier.kind,
+                x: centre(x),
+                y: centre(y),
+                loco: soldier.loco,
+                speed: soldier.speed,
+                hp: soldier.hp,
+                armor: soldier.armor,
+                weapon: soldier.weapon,
+            },
+            Command::AssignOwner { id, owner },
+        ]);
+    }
+    s.step(&setup);
+    let proof = std::env::var_os("OPENYR_GARRISON_PRIVATE")
+        .map(PathBuf::from)
+        .map(|p| p.join("contest"));
+    let mut app = new_app(gamedir.to_owned(), map.into(), 1);
+    let size = app.frame_size;
+    app.map = Some(yr_render::render_map_background(gamedir, map, 1).unwrap());
+    if let Some(out) = &proof {
+        std::fs::create_dir_all(out).unwrap();
+        app.sprites = load_sprites(gamedir, map);
+        app.boundary_masks = yr_render::load_boundary_masks(gamedir);
+        snapshot::save(&s, &out.join("start.oyrsave")).unwrap();
+    }
+    app.session = Some(s);
+    app.selected.insert(scout);
+    point_at(&mut app, b.id, size);
+    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    let mut arrival = None;
+    for _ in 0..120 {
+        let s = app.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        if let Some(out) = &proof {
+            let (w, h) = size;
+            let mut pixels = vec![0; (w * h * 4) as usize];
+            app.compose(&mut pixels, w, h);
+            std::fs::write(
+                out.join(format!("tick-{tick:05}.png")),
+                yr_render::png::encode_rgba(w, h, &pixels),
+            )
+            .unwrap();
+        }
+        if let Some(u) = s.sim.occupants(b.id).first() {
+            assert_eq!(u.id, rival);
+            assert_eq!(app.cursor_kind(size), Kind::Attack);
+            if let Some(start) = arrival {
+                if tick >= start + 20 {
+                    break;
+                }
+            } else {
+                arrival = Some(tick);
+                if let Some(out) = &proof {
+                    snapshot::save(s, &out.join("held.oyrsave")).unwrap();
+                }
+                eprintln!(
+                    "Computer took the office on tick {tick} at {} ticks per second",
+                    s.match_config.speed.ticks_per_second()
+                );
+            }
+        }
+        app.tick_session();
+    }
+    assert!(arrival.is_some());
+    click(&mut app);
+    assert_eq!(
+        app.pending,
+        [Command::Attack {
+            id: scout,
+            target: b.id
+        }]
+    );
 }

@@ -162,6 +162,19 @@ fn garrison_radar_returns_to_neutral_after_exit_and_keeps_shroud() {
     assert_eq!(s.sim.buildings()[1].owner, OWNER_NEUTRAL);
     s.sim.step(&[Command::Evacuate { building: 2 }]);
     assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    s.explored_terrain_fog = true;
+    s.sim.step(&[Command::AssignOwner {
+        id,
+        owner: yr_sim::OWNER_ENEMY,
+    }]);
+    let fog = pixel(&s);
+    s.sim.step(&[Command::EnterBuilding { id, building: 2 }]);
+    assert_eq!(s.sim.occupants(2).len(), 1);
+    assert_eq!(pixel(&s), fog);
+    s.sim = yr_sim::Sim::from_save_bytes(&s.sim.save_bytes().unwrap()).unwrap();
+    assert_eq!(pixel(&s), fog);
+    s.sim.step(&[building(0, 8, 7, OWNER_PLAYER)]);
+    assert_eq!(pixel(&s), s.radar.object_color(yr_sim::OWNER_ENEMY));
 }
 
 #[test]

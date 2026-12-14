@@ -259,12 +259,9 @@ fn frame_orders(
         if !attack_move && (selected.is_empty() || selected_building.is_some()) {
             let mut action = Action::new(Kind::Select);
             action.building_target = Some(b.id);
-            if selected_building == Some(b.id) && occupied {
-                action.cursor = Kind::NoDeploy;
-                if sim.can_evacuate(b) {
-                    action.cursor = Kind::Evacuate;
-                    action.commands.push(Command::Evacuate { building: b.id });
-                }
+            if selected_building == Some(b.id) && sim.can_evacuate(b) {
+                action.cursor = Kind::Evacuate;
+                action.commands.push(Command::Evacuate { building: b.id });
             } else {
                 action.select = Some(b.id);
                 if selected_building == Some(b.id) {
@@ -274,11 +271,17 @@ fn frame_orders(
             return action;
         }
         // Even an occupied neutral bunker showed the target cursor in red health.
-        if !attack_move && !sim.red_health(b) && sim.garrison_capacity(b).is_some() {
+        if !attack_move
+            && !sim.red_health(b)
+            && sim.garrison_capacity(b).is_some()
+            && sim.allows_garrison(b, OWNER_PLAYER)
+        {
             let mut eligible = sim
                 .units()
                 .iter()
-                .filter(|u| selected.contains(&u.id) && sim.can_occupy(u))
+                .filter(|u| {
+                    u.owner == OWNER_PLAYER && selected.contains(&u.id) && sim.can_occupy(u)
+                })
                 .peekable();
             if eligible.peek().is_some() {
                 let mut action = Action::new(Kind::NoEnter);
@@ -298,7 +301,10 @@ fn frame_orders(
                 return action;
             }
         }
-        if occupied && (b.owner == OWNER_PLAYER || !sim.red_health(b)) {
+        if occupied
+            && sim.building_controller(b) == OWNER_PLAYER
+            && (b.owner == OWNER_PLAYER || !sim.red_health(b))
+        {
             return Action::new(Kind::Blocked);
         }
     }
