@@ -861,8 +861,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the only exit is blocked (#985). Keep a player-built bunker selected
       and release a neutral office (#987). See
       [voluntary evacuation](formats/rules.md#voluntary-evacuation).
-- [ ] Check opposing and allied access to occupied sites and automatic
-      responses from inside (#963).
+- [x] Let computer infantry contest visible sites (#989). On arrival,
+      show the controlling side and switch opposing infantry from entry
+      to attack. See [competing orders](formats/rules.md#competing-orders).
+- [ ] Check allied access and automatic responses from inside occupied
+      sites (#963). Resolve the neutral bunker cursor discrepancy.
 - [ ] Check specialist infantry, transport boarding and deployment
       against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.

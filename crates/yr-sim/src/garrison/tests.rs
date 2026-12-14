@@ -99,7 +99,7 @@ fn reject_ineligible_unreachable_and_overridden_orders() {
         let mut sim = house(2, owner);
         let id = spawn(&mut sim, (2, 8), 1, OWNER_PLAYER);
         let wrong = spawn(&mut sim, (7, 8), 2, OWNER_PLAYER);
-        let other = spawn(&mut sim, (7, 9), 1, OWNER_ENEMY);
+        let other = spawn(&mut sim, (7, 9), 1, OWNER_NEUTRAL);
         sim.step(&[enter(id), enter(wrong), enter(other)]);
         assert_eq!(sim.units()[0].target.is_some(), owner != OWNER_ENEMY);
         assert!(sim.occupants(1).is_empty());
@@ -368,4 +368,193 @@ fn garrison_custom_threshold_survives_saves_and_affects_the_hash() {
         sim.garrisons.condition_red = Decimal::parse(invalid);
         assert!(sim.save_bytes().is_err());
     }
+}
+
+#[test]
+fn first_arrival_wins_the_last_place_and_local_orders_cannot_evict_a_rival() {
+    for reverse in [false, true] {
+        let mut sim = house(1, OWNER_NEUTRAL);
+        let local = spawn(&mut sim, (1, 9), 1, OWNER_PLAYER);
+        let rival = spawn(&mut sim, (10, 8), 1, OWNER_ENEMY);
+        let mut orders = [enter(local), enter(rival)];
+        if reverse {
+            orders.reverse();
+        }
+        step_across_save(&mut sim, &orders);
+        assert_eq!(sim.occupants(1).first().map(|u| u.id), Some(rival));
+        assert_eq!(sim.buildings[0].owner, OWNER_NEUTRAL);
+        assert!(!sim.can_evacuate(&sim.buildings[0]));
+        assert!(sim.garrisons.orders.is_empty());
+        assert!(sim.units[0].target.is_none());
+        step_across_save(&mut sim, &[LEAVE, enter(local)]);
+        assert_eq!(sim.occupants(1)[0].id, rival);
+        next_hit(&mut sim, 75);
+        step_across_save(&mut sim, &[]);
+        assert!(sim.occupants(1).is_empty());
+        sim.buildings[0].hp = 100;
+        step_across_save(&mut sim, &[enter(local)]);
+        for _ in 0..60 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.occupants(1)[0].id, local);
+    }
+}
+
+#[test]
+fn race_for_a_neutral_site_is_independent_of_order_and_survives_cancellation() {
+    let mut sim = house(1, OWNER_NEUTRAL);
+    let first = spawn(&mut sim, (3, 8), 1, OWNER_ENEMY);
+    let second = spawn(&mut sim, (3, 9), 1, OWNER_PLAYER);
+    sim.step(&[enter(first)]);
+    assert_eq!(sim.free_garrison_slots(&sim.buildings[0]), 1);
+    step_across_save(&mut sim, &[enter(second)]);
+    assert_eq!(sim.garrisons.orders.len(), 2);
+    let mut cancelled = sim.clone();
+    step_across_save(&mut cancelled, &[Command::Stop { id: first }]);
+    for _ in 0..60 {
+        step_across_save(&mut sim, &[]);
+        step_across_save(&mut cancelled, &[]);
+    }
+    assert_eq!(sim.occupants(1)[0].id, first);
+    assert_eq!(cancelled.occupants(1)[0].id, second);
+    step_across_save(&mut cancelled, &[LEAVE, enter(first)]);
+    for _ in 0..60 {
+        cancelled.step(&[]);
+    }
+    assert_eq!(cancelled.occupants(1)[0].id, first);
+}
+
+#[test]
+fn simultaneous_arrivals_resolve_by_id_and_bunkers_keep_their_owner() {
+    for (owner, first_wins) in [
+        (OWNER_NEUTRAL, true),
+        (OWNER_PLAYER, false),
+        (OWNER_ENEMY, true),
+    ] {
+        let mut sim = house(1, owner);
+        if owner != OWNER_NEUTRAL {
+            sim.garrisons.types[0] = GarrisonType::Bunker(1);
+        }
+        let rival = spawn(&mut sim, (7, 9), 1, OWNER_ENEMY);
+        let local = spawn(&mut sim, (10, 9), 1, OWNER_PLAYER);
+        let mut reversed = sim.clone();
+        step_across_save(&mut sim, &[enter(local), enter(rival)]);
+        step_across_save(&mut reversed, &[enter(rival), enter(local)]);
+        assert_eq!(sim.state_hash(), reversed.state_hash());
+        let winner = if first_wins { rival } else { local };
+        assert_eq!(sim.occupants(1)[0].id, winner);
+        assert_eq!(sim.garrison_capacity(&sim.buildings[0]), Some(1));
+        assert_eq!(sim.can_evacuate(&sim.buildings[0]), !first_wins);
+        assert_eq!(sim.buildings[0].owner, owner);
+    }
+}
+
+#[test]
+fn invalid_saves_cannot_mix_owners_or_plant_a_hostile_reservation() {
+    let mut sim = house(3, OWNER_NEUTRAL);
+    let a = spawn(&mut sim, (7, 8), 1, OWNER_ENEMY);
+    let b = spawn(&mut sim, (7, 9), 1, OWNER_ENEMY);
+    let c = spawn(&mut sim, (2, 6), 1, OWNER_ENEMY);
+    sim.step(&[enter(a), enter(b), enter(c)]);
+    assert_eq!(sim.occupants(1).len(), 2);
+    assert!(sim.garrisons.orders.contains_key(&c));
+    sim.validate_garrisons().unwrap();
+    let mut bad = sim.clone();
+    bad.garrisons.inside.get_mut(&1).unwrap()[1].owner = OWNER_PLAYER;
+    assert!(bad.validate_garrisons().is_err());
+    let mut bad = sim.clone();
+    bad.units[0].owner = OWNER_PLAYER;
+    assert!(bad.validate_garrisons().is_err());
+    sim.buildings[0].owner = OWNER_PLAYER;
+    assert!(sim.validate_garrisons().is_err());
+}
+
+#[test]
+fn computers_enter_only_nearby_visible_sites_and_keep_existing_orders() {
+    use crate::ai::SkirmishAi;
+    for owner in [OWNER_ENEMY, 3] {
+        let mut sim = house(1, OWNER_NEUTRAL);
+        let entrant = spawn(&mut sim, (5, 8), 1, owner);
+        let moving = spawn(&mut sim, (7, 8), 1, owner);
+        spawn(&mut sim, (1, 1), 2, OWNER_PLAYER);
+        sim.step(&[Command::PlaceBuilding {
+            kind: 2,
+            x: 1,
+            y: 12,
+            w: 1,
+            h: 1,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner,
+            role: Role::ConstructionYard,
+        }]);
+        // A nearer office has no reachable doorway.
+        sim.step(&[Command::PlaceBuilding {
+            kind: 0,
+            x: 5,
+            y: 5,
+            w: 1,
+            h: 1,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: OWNER_NEUTRAL,
+            role: Role::Combat,
+        }]);
+        sim.terrain.as_mut().unwrap().set_building(4, 4, 3, 3, true);
+        let ai = |side| SkirmishAi::new(side, OWNER_PLAYER, Vec::new());
+        sim.set_free_for_all_ai([ai(3), ai(OWNER_ENEMY)]).unwrap();
+        sim.enable_exploration(vec![0, 1, 0]);
+        sim.tick = 30;
+        let (x, y) = centre((1, 7));
+        step_across_save(&mut sim, &[Command::Move { id: moving, x, y }]);
+        assert!(sim.garrisons.orders.is_empty() && sim.occupants(1).is_empty());
+        sim.enable_exploration(vec![0, 6, 0]);
+        sim.tick = 60;
+        step_across_save(&mut sim, &[]);
+        assert_eq!(sim.garrisons.orders, [(entrant, 1)].into());
+        for _ in 0..60 {
+            step_across_save(&mut sim, &[]);
+        }
+        assert_eq!(sim.occupants(1)[0].owner, owner);
+        assert_eq!(
+            sim.cell_knowledge(owner, 12, 9),
+            Some(crate::CellKnowledge::Visible)
+        );
+        assert_eq!(
+            sim.cell_knowledge(OWNER_PLAYER, 12, 9),
+            Some(crate::CellKnowledge::Unexplored)
+        );
+    }
+}
+
+#[test]
+fn guards_respond_to_a_visible_rival_and_release_an_emptied_site() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    let local = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+    let guard = spawn(&mut sim, (13, 8), 2, OWNER_ENEMY);
+    sim.units[1].weapon = Some(crate::WeaponSpec {
+        source: None,
+        damage: 1,
+        range: Fix::from_int(6),
+        rof_ticks: 1,
+        projectile_speed: Fix::ZERO,
+        verses: [Decimal::ONE; 11],
+    });
+    sim.enable_exploration(vec![0, 1, 1]);
+    step_across_save(&mut sim, &[enter(local)]);
+    step_across_save(&mut sim, &[]);
+    assert_eq!(sim.units[0].id, guard);
+    assert_eq!(sim.units[0].attack, None);
+    sim.enable_exploration(vec![0, 1, 6]);
+    step_across_save(&mut sim, &[]);
+    assert_eq!(sim.units[0].attack, Some(1));
+    assert_eq!(sim.buildings[0].hp, 99);
+    step_across_save(&mut sim, &[LEAVE]);
+    assert_eq!(sim.buildings[0].hp, 99);
+    assert_ne!(
+        sim.units.iter().find(|u| u.id == guard).unwrap().attack,
+        Some(1)
+    );
 }

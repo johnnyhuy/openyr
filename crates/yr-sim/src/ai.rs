@@ -265,7 +265,7 @@ impl SkirmishAi {
         let targets: Vec<_> = sim
             .buildings
             .iter()
-            .filter(|b| is_rival(b.owner))
+            .filter(|b| is_rival(sim.visible_controller(b, self.owner)))
             .map(|b| (b.id, b.centre()))
             .chain(
                 sim.units
@@ -294,6 +294,7 @@ impl SkirmishAi {
         }
         if base_alive {
             self.build(sim);
+            self.garrison_nearby(sim);
         }
         self.attackers
             .retain(|id| sim.units.iter().any(|u| u.id == *id));
@@ -305,6 +306,7 @@ impl SkirmishAi {
                     && u.role == Role::Combat
                     && u.weapon.is_some()
                     && u.loco == crate::terrain::Loco::Foot
+                    && !sim.garrisons.orders.contains_key(&u.id)
                     && !self.on_attack_team(u.id)
             }) {
                 self.attackers.push(u.id);
@@ -319,6 +321,7 @@ impl SkirmishAi {
                     && u.role == Role::Combat
                     && u.weapon.is_some()
                     && !self.attackers.contains(&u.id)
+                    && !sim.garrisons.orders.contains_key(&u.id)
                     && !self.on_attack_team(u.id)
             })
             .map(|u| u.id)
@@ -363,6 +366,53 @@ impl SkirmishAi {
                     u.target = Some((x, y));
                     u.path.clear();
                 }
+            }
+        }
+    }
+
+    /// Commit at most one idle guard per decision. Only consider sites within
+    /// the guard's own sight and leave scouts and attack teams on their orders.
+    fn garrison_nearby(&self, sim: &mut Sim) {
+        let Some(sight) = sim
+            .exploration_sight()
+            .filter(|_| !sim.garrison_types().is_empty())
+        else {
+            return;
+        };
+        for (index, u) in sim.units.iter().enumerate() {
+            if u.owner != self.owner
+                || u.target.is_some()
+                || u.attack.is_some()
+                || u.guard.is_some()
+                || !sim.can_occupy(u)
+                || self.attackers.contains(&u.id)
+                || self.on_attack_team(u.id)
+            {
+                continue;
+            }
+            let Some(&radius) = sight.get(usize::from(u.kind)) else {
+                continue;
+            };
+            let mut sites: Vec<_> = sim
+                .buildings
+                .iter()
+                .filter_map(|b| {
+                    sim.garrison_capacity(b)?;
+                    let (x, y) = b.centre();
+                    let dx = i64::from(x.to_int_floor() - u.x.to_int_floor());
+                    let dy = i64::from(y.to_int_floor() - u.y.to_int_floor());
+                    let d = dx * dx + dy * dy;
+                    (d <= i64::from(radius).pow(2) && sim.sees_centre(b, self.owner))
+                        .then_some((d, b))
+                })
+                .collect();
+            sites.sort_unstable_by_key(|(d, b)| (*d, b.id));
+            if let Some((host, path)) = sites
+                .into_iter()
+                .find_map(|(_, b)| sim.entry_path(u, b).map(|path| (b.id, path)))
+            {
+                sim.start_entry(index, host, path);
+                return;
             }
         }
     }
@@ -963,7 +1013,9 @@ fn recruit(sim: &Sim, owner: u8, slots: &[TeamMember]) -> Option<Vec<u32>> {
     let mut pool: Vec<(u32, u16)> = sim
         .units
         .iter()
-        .filter(|unit| unit.owner == owner && unit.hp > 0)
+        .filter(|unit| {
+            unit.owner == owner && unit.hp > 0 && !sim.garrisons.orders.contains_key(&unit.id)
+        })
         .map(|unit| (unit.id, unit.kind))
         .collect();
     pool.sort_by_key(|unit| unit.0);

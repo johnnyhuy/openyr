@@ -121,7 +121,14 @@ impl Sim {
     }
 
     pub fn can_occupy(&self, u: &Unit) -> bool {
-        u.owner == OWNER_PLAYER
+        u.owner != OWNER_NEUTRAL
+            && self.exploration.as_ref().map_or_else(
+                || {
+                    matches!(u.owner, OWNER_PLAYER | crate::OWNER_ENEMY)
+                        || self.ai_players().iter().any(|ai| ai.owner() == u.owner)
+                },
+                |views| views.player_index(u.owner).is_some(),
+            )
             && u.hp > 0
             && u.speed.raw() > 0
             && u.loco == Loco::Foot
@@ -140,7 +147,7 @@ impl Sim {
 
     /// Physical places stay visible even if the building cannot admit anyone.
     pub fn garrison_capacity(&self, b: &Building) -> Option<usize> {
-        if b.hp <= 0 || !matches!(b.owner, OWNER_PLAYER | OWNER_NEUTRAL) {
+        if b.hp <= 0 {
             return None;
         }
         match *self.garrisons.types.get(usize::from(b.kind))? {
@@ -149,23 +156,60 @@ impl Sim {
         }
     }
 
+    /// Occupants control entry and hostility. Property and services still use the map owner.
+    pub fn building_controller(&self, b: &Building) -> u8 {
+        self.occupants(b.id).first().map_or(b.owner, |u| u.owner)
+    }
+
+    pub(crate) fn sees_centre(&self, b: &Building, viewer: u8) -> bool {
+        let (x, y) = b.centre();
+        self.exploration.is_none()
+            || self.cell_knowledge(viewer, x.to_int_floor() as u16, y.to_int_floor() as u16)
+                == Some(crate::CellKnowledge::Visible)
+    }
+
+    pub(crate) fn visible_controller(&self, b: &Building, viewer: u8) -> u8 {
+        let controller = self.building_controller(b);
+        if controller == b.owner || viewer == controller || self.sees_centre(b, viewer) {
+            controller
+        } else {
+            b.owner
+        }
+    }
+
+    pub fn allows_garrison(&self, b: &Building, owner: u8) -> bool {
+        let controller = self.building_controller(b);
+        controller == OWNER_NEUTRAL || controller == owner
+    }
+
     pub fn free_garrison_slots(&self, b: &Building) -> usize {
-        if self.red_health(b) {
+        self.slots_for(b, OWNER_PLAYER)
+    }
+
+    // A distant order does not disclose or block another side's approach.
+    fn slots_for(&self, b: &Building, owner: u8) -> usize {
+        if self.red_health(b) || !self.allows_garrison(b, owner) {
             return 0;
         }
         let reserved = self
             .garrisons
             .orders
-            .values()
-            .filter(|&&id| id == b.id)
+            .iter()
+            .filter(|&(&id, &host)| {
+                host == b.id
+                    && self
+                        .units
+                        .binary_search_by_key(&id, |u| u.id)
+                        .is_ok_and(|i| self.units[i].owner == owner)
+            })
             .count();
         self.garrison_capacity(b)
             .unwrap_or(0)
             .saturating_sub(self.occupants(b.id).len() + reserved)
     }
 
-    fn entry_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
-        if !self.can_occupy(u) || self.free_garrison_slots(b) == 0 {
+    pub(crate) fn entry_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
+        if !self.can_occupy(u) || self.slots_for(b, u.owner) == 0 {
             return None;
         }
         let grid = self.terrain.as_ref()?;
@@ -200,14 +244,18 @@ impl Sim {
         let Some(path) = self.entry_path(u, host) else {
             return;
         };
-        let dest = path.last().copied().unwrap_or_else(|| cell(u));
+        self.start_entry(index, building, path);
+    }
+
+    pub(crate) fn start_entry(&mut self, index: usize, building: u32, path: Vec<(u16, u16)>) {
         let u = &mut self.units[index];
+        let dest = path.last().copied().unwrap_or_else(|| cell(u));
         u.target = Some(centre(dest));
         u.path = path.into();
         u.blocked = 0;
         u.attack = None;
         u.guard = None;
-        self.garrisons.orders.insert(id, building);
+        self.garrisons.orders.insert(u.id, building);
     }
 
     pub(crate) fn cancel_entry(&mut self, id: u32) {
@@ -256,6 +304,8 @@ impl Sim {
         if self.garrisons.orders.is_empty() {
             return;
         }
+        // Settle arrivals in unit id order before deciding which walks may continue.
+        let mut walking = Vec::new();
         for (id, building) in std::mem::take(&mut self.garrisons.orders) {
             let Some(i) = self.units.iter().position(|u| u.id == id) else {
                 continue;
@@ -266,13 +316,15 @@ impl Sim {
             };
             if self.red_health(b)
                 || !self.can_occupy(u)
+                || !self.allows_garrison(b, u.owner)
                 || self.occupants(building).len() >= self.garrison_capacity(b).unwrap_or(0)
             {
+                stop_entry(&mut self.units[i]);
                 continue;
             }
             if !beside_footprint(b.cell, b.size, cell(u)) {
                 if u.target.is_some() {
-                    self.garrisons.orders.insert(id, building);
+                    walking.push((id, building, u.owner));
                 }
                 continue;
             }
@@ -283,12 +335,28 @@ impl Sim {
                 .entry(building)
                 .or_default()
                 .push(guest);
+            let controller = self.building_controller(b);
             for other in &mut self.units {
-                if other.attack == Some(id) {
+                if other.attack == Some(id)
+                    || (other.attack == Some(building) && other.owner == controller)
+                {
                     other.attack = None;
                     other.target = None;
                     other.path.clear();
                 }
+            }
+        }
+        for (id, building, owner) in walking {
+            if self
+                .occupants(building)
+                .first()
+                .is_some_and(|u| u.owner != owner)
+            {
+                if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
+                    stop_entry(&mut self.units[i]);
+                }
+            } else {
+                self.garrisons.orders.insert(id, building);
             }
         }
     }
@@ -317,7 +385,10 @@ impl Sim {
 
     /// An occupied host accepts the order even when nobody can get out.
     pub fn can_evacuate(&self, b: &Building) -> bool {
-        !self.occupants(b.id).is_empty() && self.garrison_capacity(b).is_some()
+        self.occupants(b.id)
+            .first()
+            .is_some_and(|u| u.owner == OWNER_PLAYER)
+            && self.garrison_capacity(b).is_some()
     }
 
     pub(crate) fn evacuate(&mut self, b: &Building, reason: Evacuation) {
@@ -335,6 +406,14 @@ impl Sim {
         let Some(group) = self.garrisons.inside.remove(&b.id) else {
             return;
         };
+        if b.owner == OWNER_NEUTRAL {
+            for u in &mut self.units {
+                if u.attack == Some(b.id) {
+                    u.attack = None;
+                    stop_entry(u);
+                }
+            }
+        }
         let mut exits = std::collections::VecDeque::<(u16, u16)>::new();
         for mut u in group {
             let dest = self.exit_stand(b).or_else(|| match reason {
@@ -385,29 +464,26 @@ impl Sim {
                 }),
             "invalid garrison rules",
         )?;
-        let mut counts = BTreeMap::<u32, usize>::new();
+        let mut counts = BTreeMap::<(u32, u8), usize>::new();
         for (&id, &b) in &state.orders {
             let u = self
                 .units
                 .binary_search_by_key(&id, |u| u.id)
                 .ok()
-                .map(|i| &self.units[i]);
+                .map(|i| &self.units[i])
+                .ok_or_else(|| crate::save::SaveError("invalid save: missing entry unit".into()))?;
             require(
-                u.is_some_and(|u| {
-                    self.can_occupy(u)
-                        && u.target.is_some()
-                        && u.guard.is_none()
-                        && u.attack.is_none()
-                }),
+                self.can_occupy(u) && u.target.is_some() && u.guard.is_none() && u.attack.is_none(),
                 "invalid entry order",
             )?;
-            *counts.entry(b).or_default() += 1;
+            *counts.entry((b, u.owner)).or_default() += 1;
         }
         for (&b, group) in &state.inside {
             require(
                 !group.is_empty()
                     && group.iter().all(|u| {
                         self.can_occupy(u)
+                            && u.owner == group[0].owner
                             && u.target.is_none()
                             && u.guard.is_none()
                             && u.attack.is_none()
@@ -416,14 +492,18 @@ impl Sim {
                     }),
                 "invalid garrison occupants",
             )?;
-            *counts.entry(b).or_default() += group.len();
+            *counts.entry((b, group[0].owner)).or_default() += group.len();
         }
-        for (id, n) in counts {
+        for ((id, owner), n) in counts {
             let cap = self
                 .buildings
                 .binary_search_by_key(&id, |b| b.id)
                 .ok()
-                .and_then(|i| self.garrison_capacity(&self.buildings[i]));
+                .map(|i| &self.buildings[i])
+                .filter(|b| {
+                    (b.owner == OWNER_NEUTRAL || b.owner == owner) && self.allows_garrison(b, owner)
+                })
+                .and_then(|b| self.garrison_capacity(b));
             require(
                 self.terrain.is_some() && cap.is_some_and(|max| n <= max),
                 "missing or overfull garrison",

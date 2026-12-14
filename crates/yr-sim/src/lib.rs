@@ -576,7 +576,12 @@ impl Sim {
             match *cmd {
                 Command::EnterBuilding { id, building } => self.order_entry(id, building),
                 Command::Evacuate { building } => {
-                    if let Some(b) = self.buildings.iter().find(|b| b.id == building).cloned() {
+                    if let Some(b) = self
+                        .buildings
+                        .iter()
+                        .find(|b| b.id == building && self.can_evacuate(b))
+                        .cloned()
+                    {
                         self.evacuate(&b, garrison::Evacuation::Ordered);
                     }
                 }
@@ -918,7 +923,7 @@ impl Sim {
         }
         for b in &self.buildings {
             let (bx, by) = b.centre();
-            consider(b.id, b.owner, bx, by);
+            consider(b.id, self.visible_controller(b, me.owner), bx, by);
         }
         best.map(|(_, id)| id)
     }

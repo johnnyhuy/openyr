@@ -298,7 +298,8 @@ acknowledgement appearance/timing remains uncalibrated under #97.
 Select infantry and click a visible neutral or friendly building. An entry
 order reserves a place for each eligible unit with a route to the perimeter.
 Other units in a mixed selection stay outside. Reservations count against
-the limit while units are walking. Occupancy leaves ownership unchanged.
+the limit for that side while units are walking. Occupancy leaves
+property ownership unchanged.
 
 With no units selected, click the building once to inspect it. A second
 click on the folding arrows orders evacuation. D works on the selected
@@ -332,7 +333,45 @@ by field. Counts describe this install. Several flags can apply to one type.
 Run `cargo test -p yr-app --test retail retail_garrison -- --nocapture`
 with `OPENYR_GAMEDIR` pointing at the installation to repeat the inventory.
 The native entry and exit checks use the same session and order resolver as
-the window. Firing from inside and control of occupied sites remain open (#963).
+the window.
+
+## Competing orders
+
+In two offline skirmishes, computer infantry entered an empty office
+(`CATEXS07`) near their start. The trim changed to their colour. A GI
+saw entry chevrons before occupation and an attack cursor afterwards.
+With no unit selected, clicking the occupied office showed selection
+corners and filled places. D and a second click left those places filled.
+The comparison used a private map with closer starts and longer sight.
+The second run raised health to keep the observers alive.
+
+Two more runs used a neutral `NABNKR` in the same area. The occupied
+bunker showed filled places and the inspection pointer. One hover with
+a GI selected showed entry chevrons near a vehicle overlapping the bunker.
+A second run without that overlap showed the attack cursor. The first
+hover target is uncertain. OpenYR uses the attack cursor on an opposing
+garrison. Allied access, the ambiguous hover and firing from inside
+remain open under #963.
+
+OpenYR resolves competition as follows. These are implementation choices.
+The recordings do not establish the tie break or computer decision rate.
+
+- Each side can reserve up to the remaining capacity of an empty neutral
+  site. The first arrival takes control. Unit ID breaks same-tick ties.
+  Other sides stop their approaches. An owned bunker admits its owner only.
+- Once every 30 ticks a computer with a base can send one idle guard
+  to a reachable site whose centre is in sight. Scouts and attack teams
+  keep their assignments. Nearby opponents can acquire a visible hostile
+  site, then release it when the last occupant leaves a neutral building.
+- Only local occupants accept a local evacuation order. Sale and repair
+  still check property ownership. The map, pointer and radar follow the
+  session's fog setting. A reservation never changes the exterior.
+
+The `retail_garrison_computer` test stages two observers and an idle
+opponent near the office at (70, 37) on The Alamo. The computer issues
+the entry order. With seed 42 the office changed hands on tick 52.
+Run `cargo test --release --workspace garrison` to include competing
+orders, forced exits, fog, radar and save restoration.
 
 ## Damage and garrisons
 
