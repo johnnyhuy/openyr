@@ -686,14 +686,15 @@ mark if the sheet is unavailable. Empty places include reservations.
 
 ### Building pointer targets (#1068)
 
-OpenYR records the frontmost building at each visible body pixel while
-drawing the world. Opaque and blended body layers count. Ground shadows,
-clear corners and the ground apron add no target. Foreground units cover
-the building beneath them. A neutral roof can extend onto explored ground
-before its foundation is discovered. That roof grants no interaction.
+OpenYR records the frontmost building or
+[unit](../window-input.md#unit-pixels-and-moving-targets) at each visible
+body pixel. Opaque and blended body layers count. Ground shadows, clear
+corners and the ground apron add no target. A neutral roof can extend
+onto explored ground before its foundation is discovered. That roof
+grants no interaction.
 
-Hover, click and service orders resolve the painted ID through a currently
-visible foundation cell. The normal ground lookup covers missing art and
+Hover, click and service orders resolve a painted building ID through a
+currently visible foundation cell. Ground picking covers missing art and
 the rest of the foundation. Panning, zooming or resizing invalidates the
 previous projection. This information stays out of the simulation and saves.
 

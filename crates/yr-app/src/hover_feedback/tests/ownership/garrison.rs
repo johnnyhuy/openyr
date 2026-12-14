@@ -9,7 +9,7 @@ mod group_entry;
 mod roof;
 mod rubble;
 
-fn fixture(capacity: &str) -> Session {
+pub(super) fn fixture(capacity: &str) -> Session {
     session_with_rules("[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
        &format!("[Colors]\nGold=34,220,255\n[E1]\nOccupier=yes\n[GAPOWR]\nTechLevel=-1\nCanBeOccupied=yes\nMaxNumberOccupants={capacity}\n[MTNK]\nOccupier=yes\n"))
 }
@@ -104,6 +104,14 @@ pub(super) fn spawn(session: &mut Session, name: &str, x: i32, y: i32, loco: Loc
 }
 
 pub(super) fn house_bank() -> yr_render::sprites::SpriteBank {
+    house_scene(None)
+}
+
+pub(super) fn house_with_courier() -> yr_render::sprites::SpriteBank {
+    house_scene(Some(super::idle_reload::courier_sheet()))
+}
+
+fn house_scene(courier: Option<Vec<u8>>) -> yr_render::sprites::SpriteBank {
     // Draw a coloured roof edge and replace open windows with shutters.
     let mut pal = vec![0u8; 768];
     for (i, rgb) in [
@@ -168,18 +176,22 @@ pub(super) fn house_bank() -> yr_render::sprites::SpriteBank {
     let rules = b"[InfantryTypes]\n0=E1\n[E1]\nOccupyWeapon=Inside\n[Inside]\nOccupantAnim=SPARK\n\
                   [Colors]\nHouseTint=160,255,200\n[FixtureHouse]\nColor=HouseTint\n\
                   [BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\nTechLevel=-1\nCanBeOccupied=yes\nLeaveRubble=yes\n";
-    let fs = AssetFs::from_files(vec![
+    let mut art =
+        b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\n[SPARK]\nRate=225\nEnd=1\n".to_vec();
+    let mut files = vec![
         ("ISOTEM.PAL".into(), pal.clone()),
         ("UNITTEM.PAL".into(), pal.clone()),
         ("ANIM.PAL".into(), pal),
         ("SPARK.SHP".into(), spark),
         ("RULESMD.INI".into(), rules.to_vec()),
-        (
-            "ARTMD.INI".into(),
-            b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\n[SPARK]\nRate=225\nEnd=1\n".to_vec(),
-        ),
         ("GAPOWR.SHP".into(), sheet),
-    ]);
+    ];
+    if let Some(sheet) = courier {
+        files.push(("E1.SHP".into(), sheet));
+        art.extend_from_slice(b"[E1]\nSequence=Walker\n[Walker]\nReady=0,1,0\nWalk=1,1,0\n");
+    }
+    files.push(("ARTMD.INI".into(), art));
+    let fs = AssetFs::from_files(files);
     let map = MapFile::parse(
         "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
          [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=FixtureHouse,GAPOWR,256,19,18,0\n",

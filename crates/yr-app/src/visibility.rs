@@ -1,7 +1,26 @@
 //! Local battlefield visibility for presentation and input.
 
-use crate::session::Session;
+use crate::{animation::UnitAnimations, session::Session};
 use yr_sim::{Building, Fix, PlayerSight, Sim, Unit, OWNER_PLAYER};
+
+/// A live contact that passed the player's visibility checks.
+#[derive(Clone, Copy)]
+pub enum Contact<'a> {
+    Unit(&'a Unit),
+    Building(&'a Building),
+}
+
+impl Contact<'_> {
+    pub fn displayed_position(self, frame: &UnitAnimations) -> (f32, f32) {
+        match self {
+            Self::Unit(u) => frame.pose(u).0,
+            Self::Building(b) => {
+                let (x, y) = b.centre();
+                (x.raw() as f32 / 256., y.raw() as f32 / 256.)
+            }
+        }
+    }
+}
 
 /// A session can show live contacts on scouted ground after the scout leaves.
 /// The simulation still distinguishes current sight from explored ground.
@@ -62,18 +81,21 @@ impl<'a> Sight<'a> {
             && !self.hidden_building(building)
     }
 
+    pub fn contact(self, id: u32) -> Option<Contact<'a>> {
+        let units = self.sim.units();
+        if let Ok(i) = units.binary_search_by_key(&id, |u| u.id) {
+            let u = &units[i];
+            return (u.hp > 0 && self.unit(u)).then_some(Contact::Unit(u));
+        }
+        let buildings = self.sim.buildings();
+        let b = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];
+        (b.hp > 0 && self.building(b)).then_some(Contact::Building(b))
+    }
+
     pub fn target_position(self, id: u32) -> Option<(Fix, Fix)> {
-        self.sim
-            .units()
-            .iter()
-            .find(|u| u.id == id && u.hp > 0 && self.unit(u))
-            .map(|u| (u.x, u.y))
-            .or_else(|| {
-                self.sim
-                    .buildings()
-                    .iter()
-                    .find(|b| b.id == id && b.hp > 0 && self.building(b))
-                    .map(Building::centre)
-            })
+        Some(match self.contact(id)? {
+            Contact::Unit(u) => (u.x, u.y),
+            Contact::Building(b) => b.centre(),
+        })
     }
 }

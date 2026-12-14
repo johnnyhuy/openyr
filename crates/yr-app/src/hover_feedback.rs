@@ -1,7 +1,7 @@
 //! Native target previews derived from the same resolver as world clicks.
 use super::unit_status::draw_brackets;
 use super::*;
-use yr_app::cursor::Kind;
+use yr_app::{cursor::Kind, visibility::Contact};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Target {
@@ -134,47 +134,27 @@ impl App {
         let (Some(map), Some(session)) = (&self.map, &self.session) else {
             return;
         };
-        let object = session
-            .sim
-            .units()
-            .iter()
-            .find(|u| u.id == target.id && u.hp > 0 && session.sight().unit(u))
-            .map(|u| {
-                (
-                    (u.x, u.y),
-                    (14.0 * self.view.zoom).max(5.0),
-                    hp_frac(u.hp, u.max_hp),
-                    session.unit_indicator(u.kind),
-                    None,
-                )
-            })
-            .or_else(|| {
-                session
-                    .sim
-                    .buildings()
-                    .iter()
-                    .find(|b| b.id == target.id && b.hp > 0 && session.sight().building(b))
-                    .map(|b| {
-                        (
-                            b.centre(),
-                            ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0
-                                / map.scale.max(1) as f32
-                                * self.view.zoom)
-                                .max(8.0),
-                            hp_frac(b.hp, b.max_hp),
-                            None,
-                            Some(b),
-                        )
-                    })
-            });
-        let Some(((x, y), half, health, indicator, building)) = object else {
+        let Some(contact) = session.sight().contact(target.id) else {
             return;
         };
-        let (x, y) = yr_app::interaction::ground_point(
-            map,
-            session.sim.terrain(),
-            (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0),
-        );
+        let (half, health, indicator, building) = match contact {
+            Contact::Unit(u) => (
+                (14.0 * self.view.zoom).max(5.0),
+                hp_frac(u.hp, u.max_hp),
+                session.unit_indicator(u.kind),
+                None,
+            ),
+            Contact::Building(b) => (
+                ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0 / map.scale.max(1) as f32
+                    * self.view.zoom)
+                    .max(8.0),
+                hp_frac(b.hp, b.max_hp),
+                None,
+                Some(b),
+            ),
+        };
+        let point = contact.displayed_position(&session.animations);
+        let (x, y) = yr_app::interaction::ground_point(map, session.sim.terrain(), point);
         let center = (
             (x - self.view.cam_x) * self.view.zoom,
             (y - self.view.cam_y) * self.view.zoom,

@@ -125,15 +125,29 @@ pub fn at(
     )
 }
 
+/// The ground point and a possible foreground unit from the displayed frame.
+pub struct PointerHit {
+    pub ground: (f32, f32),
+    pub unit: Option<u32>,
+}
+
+impl From<(f32, f32)> for PointerHit {
+    fn from(ground: (f32, f32)) -> Self {
+        Self { ground, unit: None }
+    }
+}
+
 pub fn at_frame(
     session: &Session,
     frame: &crate::animation::UnitAnimations,
     selected: &std::collections::BTreeSet<u32>,
-    point: (f32, f32),
+    hit: impl Into<PointerHit>,
     attack_move: bool,
     selection_only: bool,
     service: ServiceMode,
 ) -> Action {
+    let hit = hit.into();
+    let point = hit.ground;
     let cell = (point.0.floor() as i32, point.1.floor() as i32);
     if service != ServiceMode::None {
         let command = service.command(session, cell);
@@ -152,7 +166,7 @@ pub fn at_frame(
         session.sight(),
         frame,
         selected,
-        point,
+        hit,
         attack_move,
         selection_only,
     );
@@ -225,7 +239,7 @@ fn orders(
         crate::visibility::Sight::new(sim, true),
         &Default::default(),
         selected,
-        (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5),
+        (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5).into(),
         attack_move,
         selection_only,
     )
@@ -245,12 +259,19 @@ fn frame_orders(
     sight: crate::visibility::Sight<'_>,
     frame: &crate::animation::UnitAnimations,
     selected: &std::collections::BTreeSet<u32>,
-    point: (f32, f32),
+    hit: PointerHit,
     attack_move: bool,
     selection_only: bool,
 ) -> Action {
-    let cell = (point.0.floor() as i32, point.1.floor() as i32);
     let sim = sight.sim;
+    let body = match hit.unit.and_then(|id| sight.contact(id)) {
+        Some(crate::visibility::Contact::Unit(u)) if !attack_move || u.owner != OWNER_PLAYER => {
+            Some(u)
+        }
+        _ => None,
+    };
+    let point = body.map_or(hit.ground, |u| frame.pose(u).0);
+    let cell = (point.0.floor() as i32, point.1.floor() as i32);
     let coordinate = u16::try_from(cell.0).ok().zip(u16::try_from(cell.1).ok());
     let Some(cell) =
         coordinate.filter(|&(x, y)| sim.terrain().is_some_and(|g| g.cell(x, y).is_some()))
@@ -261,9 +282,12 @@ fn frame_orders(
             Kind::Blocked
         });
     };
-    // Keep the cell as the hit area. When units share it, use
-    // screen distance to their displayed positions in the 2:1 projection.
+    // A painted body wins even when units share the same ground anchor.
+    // On bare ground retain the closest displayed unit in the cell.
     let nearest = |friendly: bool| {
+        if let Some(u) = body {
+            return ((u.owner == OWNER_PLAYER) == friendly).then_some(u.id);
+        }
         sim.units()
             .iter()
             .filter_map(|u| {
@@ -294,7 +318,8 @@ fn frame_orders(
         return Action::new(Kind::Pointer);
     }
     let building = sim.buildings().iter().find(|b| {
-        b.hp > 0
+        body.is_none()
+            && b.hp > 0
             && cell.0 >= b.cell.0
             && cell.1 >= b.cell.1
             && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
@@ -543,12 +568,12 @@ mod tests {
                 owner: yr_sim::OWNER_ENEMY,
             },
         ]);
-        let target = |sim: &Sim, point| {
+        let target = |sim: &Sim, point: (f32, f32)| {
             let action = frame_orders(
                 crate::visibility::Sight::new(sim, true),
                 &Default::default(),
                 &[1].into(),
-                point,
+                point.into(),
                 false,
                 false,
             );
@@ -594,7 +619,7 @@ mod tests {
                 crate::visibility::Sight::new(&sim, true),
                 &frame,
                 &Default::default(),
-                (x, 2.0),
+                (x, 2.0).into(),
                 false,
                 false,
             );

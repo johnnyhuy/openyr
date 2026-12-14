@@ -2,7 +2,7 @@ use super::*;
 use yr_app::snapshot;
 use yr_sim::{terrain::Loco, OWNER_PLAYER};
 
-fn bank() -> yr_render::sprites::SpriteBank {
+pub(super) fn bank() -> yr_render::sprites::SpriteBank {
     // A small courier with a raised hand in one gesture and a red cap in the other.
     let mut palette = vec![0u8; 768];
     for (i, rgb) in [
@@ -17,6 +17,18 @@ fn bank() -> yr_render::sprites::SpriteBank {
     {
         palette[(i + 1) * 3..(i + 2) * 3].copy_from_slice(&rgb);
     }
+    let sheet = courier_sheet();
+    let fs=AssetFs::from_files(vec![
+        ("UNITTEM.PAL".into(),palette.clone()),("ISOTEM.PAL".into(),palette),
+        ("E1.SHP".into(),sheet),
+        ("RULESMD.INI".into(),b"[InfantryTypes]\n0=E1\n[E1]\nStrength=100\n".to_vec()),
+        ("ARTMD.INI".into(),b"[E1]\nSequence=Courier\n[Courier]\nReady=0,1,0\nWalk=1,1,0\nIdle1=2,1,0\nIdle2=3,1,0\n".to_vec())
+    ]);
+    let map=MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
+    yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap()
+}
+
+pub(super) fn courier_sheet() -> Vec<u8> {
     let mut sheet = map_unit_lifetime::shp(4);
     for (i, frame) in sheet[8 + 24 * 8..]
         .as_chunks_mut::<81>()
@@ -53,14 +65,7 @@ fn bank() -> yr_render::sprites::SpriteBank {
             frame[25] = 2;
         }
     }
-    let fs=AssetFs::from_files(vec![
-        ("UNITTEM.PAL".into(),palette.clone()),("ISOTEM.PAL".into(),palette),
-        ("E1.SHP".into(),sheet),
-        ("RULESMD.INI".into(),b"[InfantryTypes]\n0=E1\n[E1]\nStrength=100\n".to_vec()),
-        ("ARTMD.INI".into(),b"[E1]\nSequence=Courier\n[Courier]\nReady=0,1,0\nWalk=1,1,0\nIdle1=2,1,0\nIdle2=3,1,0\n".to_vec())
-    ]);
-    let map=MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
-    yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap()
+    sheet
 }
 
 fn fixture() -> Session {
