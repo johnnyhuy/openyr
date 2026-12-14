@@ -163,6 +163,13 @@ pub struct TechnoType {
 }
 
 impl TechnoType {
+    /// All 163 civilian hosts in the installed rules have a negative tech level.
+    pub fn civilian_garrison(&self) -> bool {
+        self.kind == TechnoKind::Building
+            && self.can_be_occupied == Some(true)
+            && self.tech_level.is_none_or(|level| level < 0)
+    }
+
     /// Every weapon this type can fire, deduplicated, in declaration order.
     pub fn all_weapons(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
@@ -457,11 +464,12 @@ impl<T> Registry<T> {
     }
 }
 
-/// Game-wide tuning from `[General]` and `[CombatDamage]`.
+/// Game-wide tuning from the general, combat and audiovisual sections.
 /// `None` means the retail file does not specify it (engine default,
 /// deliberately not guessed here).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Globals {
+    pub condition_red: Option<Decimal>,
     pub build_speed: Option<Decimal>,
     pub buildup_time: Option<Decimal>,
     pub low_power_penalty_modifier: Option<Decimal>,
@@ -1083,6 +1091,8 @@ fn load_globals(rules: &IniFile) -> Globals {
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
     Globals {
+        condition_red: dec(rules.section("AudioVisual"), "ConditionRed")
+            .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
         build_speed: dec(g, "BuildSpeed"),
         buildup_time: dec(g, "BuildupTime"),
         low_power_penalty_modifier: dec(g, "LowPowerPenaltyModifier"),

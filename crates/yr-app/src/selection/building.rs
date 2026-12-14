@@ -227,12 +227,12 @@ impl Session {
             }
         }
         let health = (b.hp as f32 / b.max_hp.max(1) as f32).clamp(0., 1.);
-        let (light, dark) = if health > 0.5 {
-            ([0, 255, 0, 255], [0, 140, 0, 255])
-        } else if health > 0.25 {
-            ([255, 238, 74, 255], [175, 135, 0, 255])
-        } else {
+        let (light, dark) = if self.sim.red_health(b) {
             ([255, 60, 24, 255], [164, 20, 0, 255])
+        } else if health > 0.5 {
+            ([0, 255, 0, 255], [0, 140, 0, 255])
+        } else {
+            ([255, 238, 74, 255], [175, 135, 0, 255])
         };
         let span = dy.clamp(12, 1024);
         let fill = (health * span as f32).ceil() as i32;

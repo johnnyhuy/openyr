@@ -4,18 +4,31 @@ use crate::{
     OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use std::collections::BTreeMap;
+use yr_rules::Decimal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GarrisonType {
     Ineligible,
     Infantry,
     Building(u8),
+    /// Retains existing occupants at red health.
+    Bunker(u8),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Evacuation {
+    Ordered,
+    Damage,
+    Removal,
 }
 
 #[derive(Default, Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Garrisons {
     pub types: Vec<GarrisonType>,
+    // Keep the default implicit so existing matches retain their bytes and hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition_red: Option<Decimal>,
     // A slot is reserved while a unit walks to the perimeter.
     pub orders: BTreeMap<u32, u32>,
     pub inside: BTreeMap<u32, Vec<Unit>>,
@@ -25,6 +38,12 @@ impl Garrisons {
     pub(crate) fn empty(&self) -> bool {
         self.types.is_empty() && self.inside.is_empty() && self.orders.is_empty()
     }
+}
+
+fn stop_entry(u: &mut Unit) {
+    u.target = None;
+    u.path.clear();
+    u.blocked = 0;
 }
 
 fn cell(u: &Unit) -> (u16, u16) {
@@ -39,17 +58,52 @@ fn centre((x, y): (u16, u16)) -> (Fix, Fix) {
 impl Sim {
     /// One entry per session kind. Loading a match retains the saved table.
     pub fn configure_garrisons(&mut self, types: Vec<GarrisonType>) {
+        self.configure_garrisons_with_health(types, Decimal::QUARTER);
+    }
+
+    pub fn configure_garrisons_with_health(
+        &mut self,
+        types: Vec<GarrisonType>,
+        condition_red: Decimal,
+    ) {
         if self.garrisons.empty()
             && types
                 .iter()
-                .any(|t| matches!(t, GarrisonType::Building(1..)))
+                .any(|t| matches!(t, GarrisonType::Building(1..) | GarrisonType::Bunker(1..)))
         {
             self.garrisons.types = types;
+            self.garrisons.condition_red = ((Decimal::ZERO..=Decimal::ONE)
+                .contains(&condition_red)
+                && condition_red != Decimal::QUARTER)
+                .then_some(condition_red);
         }
     }
 
     pub fn garrison_types(&self) -> &[GarrisonType] {
         &self.garrisons.types
+    }
+
+    /// Old saves described every host as a building. Only upgrade the
+    /// missing bunker distinction when all saved capacities still match.
+    pub fn restore_garrison_types(&mut self, expected: &[GarrisonType]) -> bool {
+        let saved = &mut self.garrisons.types;
+        if saved == expected {
+            return true;
+        }
+        if saved.len() != expected.len()
+            || saved.iter().any(|t| matches!(t, GarrisonType::Bunker(_)))
+            || !expected
+                .iter()
+                .zip(saved.iter())
+                .all(|(new, old)| match new {
+                    GarrisonType::Bunker(n) => *old == GarrisonType::Building(*n),
+                    _ => new == old,
+                })
+        {
+            return false;
+        }
+        saved.copy_from_slice(expected);
+        true
     }
 
     pub fn occupants(&self, building: u32) -> &[Unit] {
@@ -76,17 +130,29 @@ impl Sim {
             && self.garrisons.types.get(usize::from(u.kind)) == Some(&GarrisonType::Infantry)
     }
 
+    pub fn condition_red(&self) -> Decimal {
+        self.garrisons.condition_red.unwrap_or(Decimal::QUARTER)
+    }
+
+    pub fn red_health(&self, b: &Building) -> bool {
+        b.at_red_health(self.condition_red())
+    }
+
+    /// Physical places stay visible even if the building cannot admit anyone.
     pub fn garrison_capacity(&self, b: &Building) -> Option<usize> {
         if b.hp <= 0 || !matches!(b.owner, OWNER_PLAYER | OWNER_NEUTRAL) {
             return None;
         }
         match *self.garrisons.types.get(usize::from(b.kind))? {
-            GarrisonType::Building(n) if n > 0 => Some(usize::from(n)),
+            GarrisonType::Building(n) | GarrisonType::Bunker(n) if n > 0 => Some(usize::from(n)),
             _ => None,
         }
     }
 
     pub fn free_garrison_slots(&self, b: &Building) -> usize {
+        if self.red_health(b) {
+            return 0;
+        }
         let reserved = self
             .garrisons
             .orders
@@ -147,10 +213,42 @@ impl Sim {
     pub(crate) fn cancel_entry(&mut self, id: u32) {
         if self.garrisons.orders.remove(&id).is_some() {
             if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
-                u.target = None;
-                u.path.clear();
-                u.blocked = 0;
+                stop_entry(u);
             }
+        }
+    }
+
+    /// Resolve surviving hosts in id order once all impacts have landed.
+    pub(crate) fn evacuate_damaged_garrisons(&mut self) {
+        if self.garrisons.inside.is_empty() && self.garrisons.orders.is_empty() {
+            return;
+        }
+        let red = self.condition_red();
+        let buildings = &self.buildings;
+        let damaged = |id| {
+            let i = buildings.binary_search_by_key(&id, |b| b.id).ok()?;
+            let b = &buildings[i];
+            b.at_red_health(red).then_some(b)
+        };
+        // Infantry finish the walk to the perimeter without a reservation.
+        self.garrisons
+            .orders
+            .retain(|_, host| damaged(*host).is_none());
+        let hosts: Vec<_> = self
+            .garrisons
+            .inside
+            .keys()
+            .filter_map(|&id| damaged(id))
+            .filter(|b| {
+                matches!(
+                    self.garrisons.types.get(usize::from(b.kind)),
+                    Some(GarrisonType::Building(_))
+                )
+            })
+            .cloned()
+            .collect();
+        for b in hosts {
+            self.evacuate(&b, Evacuation::Damage);
         }
     }
 
@@ -166,7 +264,8 @@ impl Sim {
             let Some(b) = self.buildings.iter().find(|b| b.id == building) else {
                 continue;
             };
-            if !self.can_occupy(u)
+            if self.red_health(b)
+                || !self.can_occupy(u)
                 || self.occupants(building).len() >= self.garrison_capacity(b).unwrap_or(0)
             {
                 continue;
@@ -178,9 +277,7 @@ impl Sim {
                 continue;
             }
             let mut guest = self.units.remove(i);
-            guest.target = None;
-            guest.path.clear();
-            guest.blocked = 0;
+            stop_entry(&mut guest);
             self.garrisons
                 .inside
                 .entry(building)
@@ -196,8 +293,17 @@ impl Sim {
         }
     }
 
+    fn free_exit(&self, p: (u16, u16)) -> bool {
+        self.terrain
+            .as_ref()
+            .is_some_and(|g| g.passable(Loco::Foot, p.0, p.1))
+            && self
+                .units
+                .iter()
+                .all(|u| u.loco == Loco::Fly || cell(u) != p)
+    }
+
     fn exit_stand(&self, b: &Building) -> Option<(u16, u16)> {
-        let grid = self.terrain.as_ref()?;
         let (x, y) = (b.cell.0, b.cell.1);
         let right = x.saturating_add(b.size.0);
         let bottom = y.saturating_add(b.size.1);
@@ -206,50 +312,63 @@ impl Sim {
         (left..=right)
             .flat_map(|cx| [(cx, bottom), (cx, top)])
             .chain((y..bottom).flat_map(|cy| [(left, cy), (right, cy)]))
-            .find(|&p| {
-                beside_footprint(b.cell, b.size, p)
-                    && grid.passable(Loco::Foot, p.0, p.1)
-                    && self
-                        .units
-                        .iter()
-                        .all(|u| u.loco == Loco::Fly || cell(u) != p)
-            })
+            .find(|&p| beside_footprint(b.cell, b.size, p) && self.free_exit(p))
     }
 
     pub fn can_evacuate(&self, b: &Building) -> bool {
         !self.occupants(b.id).is_empty() && self.exit_stand(b).is_some()
     }
 
-    pub(crate) fn evacuate(&mut self, b: &Building, removed: bool) {
-        let orders: Vec<_> = self
-            .garrisons
-            .orders
-            .iter()
-            .filter_map(|(&id, &host)| (host == b.id).then_some(id))
-            .collect();
-        for id in orders {
-            self.cancel_entry(id);
+    pub(crate) fn evacuate(&mut self, b: &Building, reason: Evacuation) {
+        if reason != Evacuation::Damage {
+            let orders: Vec<_> = self
+                .garrisons
+                .orders
+                .iter()
+                .filter_map(|(&id, &host)| (host == b.id).then_some(id))
+                .collect();
+            for id in orders {
+                self.cancel_entry(id);
+            }
         }
         let Some(group) = self.garrisons.inside.remove(&b.id) else {
             return;
         };
+        let mut exits = std::collections::VecDeque::<(u16, u16)>::new();
         for mut u in group {
-            let dest = self.exit_stand(b).or_else(|| {
-                if removed {
-                    self.exit_cell(Loco::Foot, b.cell, b.size)
-                } else {
+            let dest = self.exit_stand(b).or_else(|| match reason {
+                Evacuation::Ordered => None,
+                Evacuation::Removal => self.exit_cell(Loco::Foot, b.cell, b.size),
+                // Fan out through actual openings. Never jump a sealed ring.
+                Evacuation::Damage => {
+                    while let Some(&(x, y)) = exits.front() {
+                        if let Some(next) = [
+                            (x, y.saturating_add(1)),
+                            (x.saturating_add(1), y),
+                            (x, y.saturating_sub(1)),
+                            (x.saturating_sub(1), y),
+                        ]
+                        .into_iter()
+                        .find(|&p| self.free_exit(p))
+                        {
+                            return Some(next);
+                        }
+                        exits.pop_front();
+                    }
                     None
                 }
             });
             if let Some(dest) = dest {
+                if reason == Evacuation::Damage {
+                    exits.push_back(dest);
+                }
                 (u.x, u.y) = centre(dest);
                 let at = self.units.partition_point(|o| o.id < u.id);
                 self.units.insert(at, u);
-            } else if removed {
-                self.events.push(Event::Died { id: u.id });
-            } else {
-                // The player can try the remaining occupants again once the ring clears.
+            } else if reason == Evacuation::Ordered {
                 self.garrisons.inside.entry(b.id).or_default().push(u);
+            } else {
+                self.events.push(Event::Died { id: u.id });
             }
         }
     }
@@ -259,7 +378,13 @@ impl Sim {
         let state = &self.garrisons;
         require(
             state.types.len() <= usize::from(u16::MAX) + 1
-                && !state.types.contains(&GarrisonType::Building(0)),
+                && !state.types.contains(&GarrisonType::Building(0))
+                && !state.types.contains(&GarrisonType::Bunker(0))
+                && state.condition_red.is_none_or(|v| {
+                    !state.types.is_empty()
+                        && v != Decimal::QUARTER
+                        && (Decimal::ZERO..=Decimal::ONE).contains(&v)
+                }),
             "invalid garrison rules",
         )?;
         let mut counts = BTreeMap::<u32, usize>::new();

@@ -70,6 +70,11 @@ at 60 FPS. This sets the native cadence at 60 simulation ticks per second.
 Other speeds, the slashed variants and the separate harvest assignment
 still need direct comparison. Captures stay private.
 
+At red health, an armed GI over a neutral office or bunker saw the target
+cursor. Above the boundary the same GI saw entry chevrons. A full or
+unreachable host above the boundary still uses the blocked entry cursor.
+See [damage and garrisons](rules.md#damage-and-garrisons).
+
 ## Input and cursor agreement
 
 A shared resolver chooses selection or an available command. Both hover

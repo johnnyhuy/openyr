@@ -179,7 +179,12 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
                 crate::GarrisonType::Ineligible => 0,
                 crate::GarrisonType::Infantry => 1,
                 crate::GarrisonType::Building(n) => 2 + u64::from(*n),
+                crate::GarrisonType::Bunker(n) => 258 + u64::from(*n),
             });
+        }
+        if let Some(red) = sim.garrisons.condition_red {
+            h.write_u64(0x524544);
+            h.write_u64(red.units() as u64);
         }
         h.write_u64(sim.garrisons.orders.len() as u64);
         for (&id, &host) in &sim.garrisons.orders {

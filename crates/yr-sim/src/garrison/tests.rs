@@ -195,3 +195,151 @@ fn a_single_exit_allows_partial_evacuation_and_a_later_retry() {
     assert_eq!(sim.units()[1].id, second);
     assert!(sim.occupants(1).is_empty());
 }
+
+fn next_hit(sim: &mut Sim, damage: i64) {
+    let (x, y) = sim.buildings[0].centre();
+    sim.projectiles.push(crate::Projectile {
+        x,
+        y,
+        damage,
+        owner: 99,
+        origin: None,
+        target: 1,
+        speed: Fix::ONE,
+    });
+}
+
+fn step_across_save(sim: &mut Sim, commands: &[Command]) {
+    sim.drain_events();
+    let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    sim.step(commands);
+    restored.step(commands);
+    assert_eq!(sim.drain_events(), restored.drain_events());
+    assert_eq!(sim.state_hash(), restored.state_hash());
+    assert_eq!(sim.save_bytes().unwrap(), restored.save_bytes().unwrap());
+}
+
+#[test]
+fn garrison_damage_releases_reservations_and_evicts_on_the_boundary() {
+    for owner in [OWNER_NEUTRAL, OWNER_PLAYER] {
+        let mut sim = house(3, owner);
+        let inside = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+        let walking = spawn(&mut sim, (1, 2), 1, OWNER_PLAYER);
+        next_hit(&mut sim, 74);
+        step_across_save(&mut sim, &[enter(inside), enter(walking)]);
+        assert_eq!(sim.occupants(1)[0].id, inside);
+        assert_eq!(sim.garrisons.orders.get(&walking), Some(&1));
+        assert_eq!(sim.free_garrison_slots(&sim.buildings[0]), 1);
+        next_hit(&mut sim, 1);
+        step_across_save(&mut sim, &[]);
+        let b = &sim.buildings[0];
+        assert_eq!((b.hp, b.owner), (25, owner));
+        assert_eq!(sim.garrison_capacity(b), Some(3));
+        assert_eq!(sim.free_garrison_slots(b), 0);
+        assert!(sim.occupants(1).is_empty() && sim.garrisons.orders.is_empty());
+        assert_eq!((sim.units[0].id, sim.units[1].id), (inside, walking));
+        assert_eq!(sim.units[0].hp, 40);
+        assert!(sim.units.iter().all(|u| !sim.can_enter(u, b)));
+        let dest = sim.units[1].target.unwrap();
+        sim.step(&[enter(inside), enter(walking)]);
+        for _ in 0..60 {
+            sim.step(&[]);
+        }
+        assert!(sim.occupants(1).is_empty() && sim.garrisons.orders.is_empty());
+        assert_eq!((sim.units[1].x, sim.units[1].y), dest);
+    }
+}
+
+#[test]
+fn garrison_damage_uses_one_real_exit_and_cannot_cross_a_sealed_ring() {
+    let mut sim = house(3, OWNER_NEUTRAL);
+    let ids = [(7, 8), (10, 9), (8, 7)].map(|pos| spawn(&mut sim, pos, 1, OWNER_PLAYER));
+    sim.step(&ids.map(enter));
+    let grid = sim.terrain.as_mut().unwrap();
+    grid.set_building(7, 7, 4, 4, true);
+    grid.set_building(7, 8, 1, 1, false);
+    let mut blocked = sim.clone();
+    let blocker = spawn(&mut blocked, (7, 8), 2, OWNER_PLAYER);
+    next_hit(&mut sim, 76);
+    step_across_save(&mut sim, &[]);
+    assert!(sim.occupants(1).is_empty());
+    assert_eq!(sim.units.iter().map(|u| u.id).collect::<Vec<_>>(), ids);
+    assert_eq!(
+        sim.units.iter().map(cell).collect::<Vec<_>>(),
+        [(7, 8), (6, 8), (6, 9)]
+    );
+    next_hit(&mut blocked, 76);
+    step_across_save(&mut blocked, &[]);
+    assert!(blocked.occupants(1).is_empty());
+    assert_eq!(blocked.units.len(), 1);
+    assert_eq!(blocked.units[0].id, blocker);
+    step_across_save(&mut blocked, &[Command::Destroy { id: blocker }]);
+    assert!(blocked.units.is_empty());
+}
+
+#[test]
+fn garrison_red_bunker_keeps_its_occupant_and_rejects_new_orders() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    let id = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+    let other = spawn(&mut sim, (10, 9), 1, OWNER_PLAYER);
+    sim.step(&[enter(id)]);
+    let mut saved = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    let mut rules = sim.garrison_types().to_vec();
+    rules[0] = GarrisonType::Bunker(1);
+    assert!(!saved.restore_garrison_types(&rules));
+    rules[0] = GarrisonType::Bunker(2);
+    assert!(saved.restore_garrison_types(&rules));
+    assert_ne!(sim.state_hash(), saved.state_hash());
+    assert!(!saved.restore_garrison_types(sim.garrison_types()));
+    next_hit(&mut saved, 75);
+    step_across_save(&mut saved, &[]);
+    assert!(saved.red_health(&saved.buildings[0]));
+    assert_eq!(saved.free_garrison_slots(&saved.buildings[0]), 0);
+    step_across_save(&mut saved, &[enter(other)]);
+    assert_eq!(saved.occupants(1).len(), 1);
+    assert_eq!(saved.occupants(1)[0].id, id);
+}
+
+#[test]
+fn garrison_reopens_after_repair_without_resuming_cancelled_orders() {
+    let mut sim = house(1, OWNER_PLAYER);
+    let id = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+    sim.set_credits(100);
+    sim.buildings[0].hp = 24;
+    let repair = Command::Repair {
+        id: 1,
+        spec: Some(crate::RepairSpec {
+            cost: 100,
+            percent: Decimal::QUARTER,
+            step: 1,
+            interval: 1,
+        }),
+    };
+    step_across_save(&mut sim, &[repair, enter(id)]);
+    assert_eq!(sim.buildings[0].hp, 25);
+    assert!(!sim.can_enter(&sim.units[0], &sim.buildings[0]));
+    step_across_save(&mut sim, &[enter(id)]);
+    assert_eq!(sim.buildings[0].hp, 26);
+    assert!(sim.can_enter(&sim.units[0], &sim.buildings[0]));
+    assert!(sim.garrisons.orders.is_empty());
+    step_across_save(&mut sim, &[enter(id)]);
+    assert_eq!(sim.occupants(1)[0].id, id);
+}
+
+#[test]
+fn garrison_custom_threshold_survives_saves_and_affects_the_hash() {
+    let mut sim = house(1, OWNER_PLAYER);
+    sim.buildings[0].max_hp = 257;
+    sim.buildings[0].hp = 97;
+    let original = sim.state_hash();
+    sim.garrisons.condition_red = Decimal::parse("37.5%");
+    assert_ne!(sim.state_hash(), original);
+    assert!(!sim.red_health(&sim.buildings[0]));
+    next_hit(&mut sim, 1);
+    step_across_save(&mut sim, &[]);
+    assert!(sim.red_health(&sim.buildings[0]));
+    for invalid in ["-1%", "101%", "25%"] {
+        sim.garrisons.condition_red = Decimal::parse(invalid);
+        assert!(sim.save_bytes().is_err());
+    }
+}

@@ -18,6 +18,8 @@ pub struct BuildingAnimation {
     pub unloading: Option<u64>,
     /// Team colour comes from infantry already inside the building.
     pub garrison_owner: Option<u8>,
+    /// Civilian garrison exteriors switch in the red health band.
+    pub red_health: bool,
     pub damaged: bool,
     pub powered: bool,
 }

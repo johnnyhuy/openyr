@@ -83,6 +83,7 @@ pub struct Session {
     /// Keep setup constraints even when the live simulation is replaced on restore.
     pub(crate) building_ui: crate::selection::BuildingUi,
     pub(crate) garrison_rules: Vec<yr_sim::GarrisonType>,
+    pub(crate) garrison_red: yr_rules::Decimal,
     deployments: Vec<Deployment>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
@@ -283,7 +284,13 @@ fn garrison_type(rules: &Rules, id: &str) -> yr_sim::GarrisonType {
             .max_number_occupants
             .and_then(|n| u8::try_from(n).ok())
             .filter(|n| *n > 0)
-            .map_or(GarrisonType::Ineligible, GarrisonType::Building),
+            .map_or(GarrisonType::Ineligible, |n| {
+                if t.civilian_garrison() {
+                    GarrisonType::Building(n)
+                } else {
+                    GarrisonType::Bunker(n)
+                }
+            }),
         _ => GarrisonType::Ineligible,
     }
 }
@@ -1427,7 +1434,13 @@ fn setup_profile(
         }
     }
     if shared_forces && match_rules == MatchRules::Current {
-        sim.configure_garrisons(kinds.iter().map(|id| garrison_type(rules, id)).collect());
+        sim.configure_garrisons_with_health(
+            kinds.iter().map(|id| garrison_type(rules, id)).collect(),
+            rules
+                .globals
+                .condition_red
+                .unwrap_or(yr_rules::Decimal::QUARTER),
+        );
     }
     let sight: Vec<_> = kinds
         .iter()
@@ -1466,6 +1479,7 @@ fn setup_profile(
     Ok(Session {
         building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
         garrison_rules: sim.garrison_types().to_vec(),
+        garrison_red: sim.condition_red(),
         map_unit_houses,
         match_config: config.clone(),
         owner_colors,
@@ -2701,6 +2715,7 @@ pub(crate) mod save_tests {
         Session {
             building_ui: Default::default(),
             garrison_rules: Vec::new(),
+            garrison_red: yr_rules::Decimal::QUARTER,
             map_unit_houses: Default::default(),
             match_config: MatchConfig::default(),
             owner_colors: [[170; 3]; 4],

@@ -1545,6 +1545,10 @@ fn retail_garrison_eligibility_is_separate_from_other_entry_actions() {
     let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
     let rules = Rules::load(&ini, &art);
     let mut people = Vec::new();
+    assert_eq!(
+        rules.globals.condition_red,
+        Some(yr_rules::Decimal::QUARTER)
+    );
     let mut capacities = Vec::new();
     for t in rules.technos() {
         if t.kind == Infantry && t.occupier == Some(true) {
@@ -1557,6 +1561,13 @@ fn retail_garrison_eligibility_is_separate_from_other_entry_actions() {
     people.sort_unstable();
     assert_eq!(people, ["E1", "E2", "INIT"]);
     assert_eq!(capacities.len(), 164);
+    let bunkers: Vec<_> = rules
+        .buildings
+        .iter()
+        .filter(|b| b.can_be_occupied == Some(true) && !b.civilian_garrison())
+        .map(|b| b.id.as_str())
+        .collect();
+    assert_eq!(bunkers, ["NABNKR"]);
     assert_eq!(capacities.iter().min(), Some(&1));
     assert_eq!(capacities.iter().max(), Some(&10));
     for (kind, key) in [

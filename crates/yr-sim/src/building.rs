@@ -49,6 +49,10 @@ pub struct Building {
 }
 
 impl Building {
+    pub(crate) fn at_red_health(&self, threshold: yr_rules::Decimal) -> bool {
+        self.hp <= threshold.mul_int(self.max_hp)
+    }
+
     /// Power this building currently contributes to its owner totals.
     ///
     /// Producers scale linearly with the health fraction, via the RA2
