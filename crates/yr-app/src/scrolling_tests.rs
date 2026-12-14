@@ -81,7 +81,15 @@ fn retail_sidebar_scrolling_reaches_every_slot_and_routes_production_without_zoo
             }
             reached.insert(slot);
         }
-        for (x, y) in [(22, 228), (83, 228), (23, 276), (23, 326), (85, 328)] {
+        for (x, y) in [
+            (21, 228),
+            (82, 228),
+            (83, 228),
+            (84, 228),
+            (23, 276),
+            (23, 326),
+            (85, 328),
+        ] {
             assert_eq!(
                 app.sidebar_slot_at((f64::from(size.0 - SIDEBAR_W + x), f64::from(y)), size),
                 None

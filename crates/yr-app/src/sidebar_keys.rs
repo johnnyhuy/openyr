@@ -20,7 +20,7 @@ impl App {
             || !self
                 .session
                 .as_ref()
-                .is_some_and(|s| s.outcome == Outcome::Ongoing)
+                .is_some_and(|s| s.outcome == Outcome::Ongoing && sidebar::tab_enabled(s, category))
         {
             return true;
         }

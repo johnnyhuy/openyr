@@ -70,10 +70,19 @@ fn frame(app: &App) -> Vec<u8> {
     pixels
 }
 
+fn tab_left(width: u32, tab_width: u16, tab: usize) -> u32 {
+    let origins = if tab_width == 28 {
+        [26, 55, 84, 113]
+    } else {
+        [20, 52, 84, 116]
+    };
+    width - 168 + origins[tab]
+}
+
 fn assert_tab(app: &App, tab: usize, tab_size: (u16, u16), phase: u8, label: &str) {
     let size = app.camera_size();
     let pixels = frame(app);
-    let x = size.0 - 168 + 26 + tab as u32 * u32::from(tab_size.0);
+    let x = tab_left(size.0, tab_size.0, tab);
     // An interior crop also catches accidental selected-frame overlays.
     let expected = [
         [40, 101, 60, 255],
@@ -107,6 +116,7 @@ fn sidebar_tab_press_uses_authored_variants_and_tracks_origin_through_release() 
         for (side, w, h) in [
             (yr_app::match_config::Side::Allied, 28, 27),
             (yr_app::match_config::Side::Soviet, 32, 28),
+            (yr_app::match_config::Side::Yuri, 32, 28),
         ] {
             for (i, category) in Category::ALL.into_iter().enumerate() {
                 let (mut app, own, _) = scene(size);
@@ -116,10 +126,7 @@ fn sidebar_tab_press_uses_authored_variants_and_tracks_origin_through_release() 
                 let pending = app.pending.clone();
                 let selected = app.selected.clone();
                 let camera = (app.view.cam_x, app.view.cam_y, app.view.zoom);
-                let at = (
-                    f64::from(size.0 - 168 + 26 + i as u32 * u32::from(w) + 10),
-                    207.,
-                );
+                let at = (f64::from(tab_left(size.0, w, i) + 10), 207.);
                 app.pointer_moved(at);
                 assert_tab(&app, i, (w, h), u8::from(i == 0), "00-before");
                 app.pointer_button(ElementState::Pressed, MouseButton::Left);
@@ -147,7 +154,7 @@ fn sidebar_tab_press_uses_authored_variants_and_tracks_origin_through_release() 
             }
         }
     }
-    println!("16 native Allied/Soviet tab sequences: both pressed variants, leave/reenter/release, source-color crops and unchanged Session bytes, selection, camera and queued orders.");
+    println!("24 native tab sequences across all sides cover both pressed variants, leave/reenter/release, source-color crops and unchanged Session bytes, selection, camera and queued orders.");
 }
 
 #[test]

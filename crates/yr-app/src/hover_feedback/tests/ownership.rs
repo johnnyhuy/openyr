@@ -896,6 +896,7 @@ mod sidebar_ownership;
 mod sidebar_scroll;
 
 mod alt_world;
+mod sidebar_opening;
 mod sidebar_overrides;
 
 mod menu_desktop_enter;

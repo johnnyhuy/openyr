@@ -402,8 +402,6 @@ Johnny on 2026-10-31.
 - [x] Play the construction sheet from placement until the normal building
       layers take over (#1003). All three yards resume on the saved frame.
       See [construction after placement](formats/shp.md#construction-after-placement-1003).
-- [ ] Restore the production controls around the Yuri radar, including
-      the two columns of slots and side-specific hit targets (#1007, #86).
 - [x] Reuse voxel camera and pose lighting setup per decode (#434).
       One facing projection and one inverse-transpose setup per limb replace
       repeated per-voxel work. Previous-formula comparisons retain exact point,
@@ -585,7 +583,16 @@ Johnny on 2026-10-31.
       brightness when credits fall below full price (#85). All 54 unfinished masks
       and source panel/button pixels are checked against retail canvases
       (`docs/formats/sidebar.md`). Original repair/sell animation,
-      bottom command bar and original-game clock compositing remain open.
+      bottom command bar and clock timing remain open.
+- [x] Restore the production controls around the Yuri radar with per-file
+      lookup in the expansion and base panels (#1007). Align tab, service
+      and cameo hit targets with all three panel layouts (#1009).
+- [x] Use the disabled tab frame before deployment and ignore unavailable
+      categories on click and shortcut (#1010). Keep queued orders accessible.
+- [x] Tint production progress with the panel palette, dim competing building
+      slots and show On Hold and Ready over the first row of the icon (#1011).
+      See [sidebar measurements](formats/sidebar.md#retail-observations).
+      Remaining timing and control work stays in #86.
 - [x] Retail Unicode text (#88): validated `GAME.FNT` parser and native
       sidebar glyphs for credits, queue counts, READY and hover tooltips.
       Text measures variable widths and wraps wide characters; all 29,655

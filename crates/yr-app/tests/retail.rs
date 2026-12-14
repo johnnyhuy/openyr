@@ -1019,7 +1019,14 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
             }
             assert!(y + 48.0 < 800.0, "last row stays visible");
         }
-        for pos in [(22.0, 228.0), (83.0, 228.0), (24.0, 276.0), (10.0, 40.0)] {
+        for pos in [
+            (21.0, 228.0),
+            (82.0, 228.0),
+            (83.0, 228.0),
+            (84.0, 228.0),
+            (24.0, 276.0),
+            (10.0, 40.0),
+        ] {
             assert_eq!(
                 sidebar::slot_at(sidebar::WIDTH, 800, &session, category, pos),
                 None
@@ -1039,7 +1046,7 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
     // Verify the displayed cameo dims, independently of the changed credit header.
     let mut lit = 0;
     for y in 228..276 {
-        for x in 23..83 {
+        for x in 22..82 {
             let at = (y * sidebar::WIDTH as usize + x) * 4;
             for c in 0..3 {
                 assert_eq!(poor[at + c], bright[at + c] / 3);
