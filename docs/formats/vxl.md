@@ -261,10 +261,29 @@ The six retail unit palettes (`UNITTEM`, `UNITSNO`, `UNITURB`, `UNITDES`,
 ramp made the highest indices the brightest, reversing the highlights and
 shadows drawn into the sprites.
 
-The voxel renderer scales the rules colour by the value of the source
-palette entry. The [SHP measurements](shp.md#team-colours) show a different
-relationship for sprites. A projected voxel also depends on its normal,
-lighting row, coverage and overlap with other surfaces.
+Without a voxel light table, the renderer scales the house colour by
+the value of the source palette entry. With the table, a vehicle uses
+the [team ramp](shp.md#team-colours) after resolving its surface index.
+
+### Indexed vehicle colours
+
+Compare the same 848 body positions across the [ten vehicle sites](map.md#local-vehicle-light).
+For each position and channel, try a constant six-bit source value,
+scale by the measured light level times 0.03844, truncate and reduce
+to RGB565. A single source per channel fits 767 positions across all
+ten observations. The other 81 positions are Yellow markings. Those
+can be explained by eight-bit channel values before lighting.
+
+The five observed team colours are closest to entries 16, 23, 25, 26
+and 27. For entry 25 the vehicle observations constrain the unlit
+colour to (118, 119, 12). Adjusting the common value and saturation
+coefficients to 0.4658 and 0.9641 gives (118, 119, 11) while retaining
+the previous four-team office and yard measurements. At level 37 this
+is one blue step too low on 32 pixels at each of two sites.
+
+Given the closest entry, the shared ramp matches 746 of 810 team samples.
+This isolates colour conversion. The renderer must also select the right
+surface and lighting row, which remains under investigation in #945.
 
 ### Vehicle comparison on The Alamo
 
@@ -288,7 +307,7 @@ remain under investigation in #945.
 A unit heading runs clockwise from cell -Y in 256 steps. The model's +X
 axis starts at heading 64 and the voxel camera adds 32. Both draw paths
 therefore pass `(heading - 96) mod 256` to the camera. The sprite cache
-keeps the heading byte alongside each part's HVA frame and the house colour.
+keeps the heading byte alongside each part's HVA frame, house colour and local light level.
 Static buildings keep their own rotation. Sprite sheets still use octants.
 
 Rounding to a screen octant before rotating the model made a heading of 64

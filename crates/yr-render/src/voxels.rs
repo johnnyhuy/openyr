@@ -170,8 +170,62 @@ impl VoxelModel {
     }
 }
 
-/// Size live sprites from their projected pixels, keeping the model origin
-/// as the anchor. Bounds are capped before allocation for loose/modded data.
+/// Colour inputs for one pose. A lighting table resolves a vehicle's
+/// surface to a palette index before applying the team shade and cell light.
+pub(crate) struct VoxelPaint<'a> {
+    palette: &'a Palette,
+    remap: Option<[u8; 3]>,
+    style: VoxelStyle,
+    table: Option<VoxelLightTable<'a>>,
+    indexed: Option<crate::colours::IndexedColours<'a>>,
+    light: Option<&'a crate::MapLighting>,
+}
+
+impl<'a> VoxelPaint<'a> {
+    pub(crate) fn plain(palette: &'a Palette, remap: Option<[u8; 3]>, style: VoxelStyle) -> Self {
+        Self {
+            palette,
+            remap,
+            style,
+            table: None,
+            indexed: None,
+            light: None,
+        }
+    }
+
+    pub(crate) fn with_lighting(
+        mut self,
+        table: Option<VoxelLightTable<'a>>,
+        light: Option<&'a crate::MapLighting>,
+        houses: &crate::colours::HouseRamps,
+    ) -> Self {
+        self.table = table;
+        self.light = None;
+        self.indexed = None;
+        if table.is_some() && matches!(self.style, VoxelStyle::Vehicle { .. }) {
+            self.indexed = Some(crate::colours::IndexedColours::new(
+                self.palette,
+                light,
+                self.remap.map(|rgb| houses.shades(rgb)),
+            ));
+        } else {
+            // Geometry-based shading still needs the map light after shading.
+            self.light = light;
+        }
+        self
+    }
+
+    fn colour(&self, index: u8, brightness: u8) -> [u8; 4] {
+        match &self.indexed {
+            Some(colours) => colours.rgba(index),
+            None => lighting::shade(
+                crate::remap_rgba(self.palette, index, self.remap),
+                brightness,
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn sprite(
     model: &VoxelModel,
@@ -179,42 +233,38 @@ pub(crate) fn sprite(
     pal: &Palette,
     remap: [u8; 3],
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite(model, facing, &[], pal, remap, None, VoxelStyle::Filtered)
+    animated_sprite(
+        model,
+        facing,
+        &[],
+        VoxelPaint::plain(pal, Some(remap), VoxelStyle::Filtered),
+    )
 }
 
-pub(crate) fn animated_sprite(
-    model: &VoxelModel,
-    facing: u16,
-    frames: &[usize],
-    pal: &Palette,
-    remap: [u8; 3],
-    table: Option<VoxelLightTable<'_>>,
-    style: VoxelStyle,
-) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, Some(remap), table, style)
-}
-
-/// Ownerless bodies (projectiles) keep their authored palette colours;
-/// the remap range is not tinted toward any house.
+/// Ownerless bodies keep the authored palette without a house remap.
 pub(crate) fn animated_sprite_unremapped(
     model: &VoxelModel,
     facing: u16,
     frames: &[usize],
     pal: &Palette,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, None, None, VoxelStyle::Filtered)
+    animated_sprite(
+        model,
+        facing,
+        frames,
+        VoxelPaint::plain(pal, None, VoxelStyle::Filtered),
+    )
 }
 
-fn animated_sprite_remap(
+/// Size live sprites from their projected pixels, keeping the model origin
+/// as the anchor. Bounds are capped before allocation for loose/modded data.
+pub(crate) fn animated_sprite(
     model: &VoxelModel,
     facing: u16,
     frames: &[usize],
-    pal: &Palette,
-    remap: Option<[u8; 3]>,
-    table: Option<VoxelLightTable<'_>>,
-    style: VoxelStyle,
+    paint: VoxelPaint<'_>,
 ) -> Option<crate::sprites::Sprite> {
-    let points = projected_points(model, facing, frames, table);
+    let points = projected_points(model, facing, frames, paint.table);
     if points.is_empty() {
         return None;
     }
@@ -226,7 +276,7 @@ fn animated_sprite_remap(
             max[axis] = max[axis].max(p[axis].ceil() + 2.);
         }
     }
-    let shadow = model.shadow_pixels(facing, frames, style.shadow_limb());
+    let shadow = model.shadow_pixels(facing, frames, paint.style.shadow_limb());
     // A large or elevated custom model must never lose its body to a shadow.
     let (mut lo, mut hi) = (min, max);
     for pixel in shadow.clone() {
@@ -251,10 +301,7 @@ fn animated_sprite_remap(
         ax,
         ay,
         points,
-        pal,
-        remap,
-        style,
-        None,
+        paint,
         |_, _, _| {},
     );
     for [dx, dy] in shadow {
@@ -368,11 +415,7 @@ pub(crate) fn draw_voxel(
     cy: i32,
     model: &VoxelModel,
     facing: u16,
-    pal: &Palette,
-    remap: Option<[u8; 3]>,
-    table: Option<VoxelLightTable<'_>>,
-    style: VoxelStyle,
-    light: Option<&crate::MapLighting>,
+    paint: VoxelPaint<'_>,
     on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     raster(
@@ -381,11 +424,8 @@ pub(crate) fn draw_voxel(
         h,
         cx,
         cy,
-        projected_points(model, facing, &[], table),
-        pal,
-        remap,
-        style,
-        light,
+        projected_points(model, facing, &[], paint.table),
+        paint,
         on_pixel,
     );
 }
@@ -433,10 +473,7 @@ fn raster(
     cx: i32,
     cy: i32,
     mut points: Vec<Point>,
-    pal: &Palette,
-    remap: Option<[u8; 3]>,
-    style: VoxelStyle,
-    light: Option<&crate::MapLighting>,
+    paint: VoxelPaint<'_>,
     mut on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
@@ -447,7 +484,7 @@ fn raster(
         .into_iter()
         .filter_map(|([x, y, _], color, brightness)| {
             let (px, py) = (f64::from(cx) + f64::from(x), f64::from(cy) + f64::from(y));
-            let color = lighting::shade(crate::remap_rgba(pal, color, remap), brightness);
+            let color = paint.colour(color, brightness);
             (px.is_finite()
                 && py.is_finite()
                 && px >= -2.
@@ -486,7 +523,7 @@ fn raster(
     if width == 0 || height == 0 || width > 512 || height > 512 {
         return;
     }
-    if matches!(style, VoxelStyle::Vehicle { .. }) {
+    if matches!(paint.style, VoxelStyle::Vehicle { .. }) {
         // The same vehicle on two terrain colours retained identical edge
         // colours. Resolve one depth winner per pixel before touching the map.
         // The subpixel phase is fitted in docs/formats/vxl.md.
@@ -503,7 +540,7 @@ fn raster(
             if pixel[3] == 0 {
                 continue;
             }
-            let source = crate::lighting::lit(light, pixel);
+            let source = crate::lighting::lit(paint.light, pixel);
             let (x, y) = (left + i % width, top + i / width);
             let at = (y * w + x) * 4;
             rgba[at..at + 4].copy_from_slice(&source);
@@ -541,7 +578,7 @@ fn raster(
                     let c = samples[(y * 2 + dy) * sw + x * 2 + dx];
                     if c[3] != 0 {
                         covered += 1;
-                        if remap.is_some() {
+                        if paint.remap.is_some() {
                             surface = c;
                         } else {
                             for i in 0..3 {
@@ -560,11 +597,11 @@ fn raster(
             if alpha == u32::from(crate::sprites::SHADOW_ALPHA) {
                 alpha -= 1;
             }
-            if remap.is_none() {
+            if paint.remap.is_none() {
                 surface[..3].copy_from_slice(&sum.map(|v| ((v + covered / 2) / covered) as u8));
             }
             surface[3] = alpha as u8;
-            let source = crate::lighting::lit(light, surface);
+            let source = crate::lighting::lit(paint.light, surface);
             let (x, y) = (left + x, top + y);
             let at = (y * w + x) * 4;
             blend_pixel(&mut rgba[at..at + 4], source);
@@ -751,10 +788,7 @@ mod tests {
                     &model,
                     facing,
                     &model.frames_at(ticks),
-                    &pal,
-                    [220, 30, 30],
-                    None,
-                    VoxelStyle::Filtered,
+                    VoxelPaint::plain(&pal, Some([220, 30, 30]), VoxelStyle::Filtered),
                 )
                 .unwrap();
                 assert_eq!(
@@ -910,11 +944,7 @@ mod tests {
             16,
             &model,
             224,
-            &pal,
-            None,
-            None,
-            VoxelStyle::Filtered,
-            None,
+            VoxelPaint::plain(&pal, None, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         assert!(rgba
@@ -939,11 +969,7 @@ mod tests {
             i32::MIN,
             &model,
             u16::MAX,
-            &pal,
-            None,
-            None,
-            VoxelStyle::Filtered,
-            None,
+            VoxelPaint::plain(&pal, None, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         assert!(rgba.iter().all(|v| *v == 0));
@@ -960,11 +986,7 @@ mod tests {
             16,
             &model,
             0,
-            &pal,
-            None,
-            None,
-            VoxelStyle::Filtered,
-            None,
+            VoxelPaint::plain(&pal, None, VoxelStyle::Filtered),
             |_, _, _| {},
         );
     }
@@ -984,10 +1006,7 @@ mod tests {
             0,
             0,
             points.clone(),
-            &pal,
-            remap,
-            VoxelStyle::Filtered,
-            None,
+            VoxelPaint::plain(&pal, remap, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         let mut unlit = vec![0; shaded.len()];
@@ -998,10 +1017,7 @@ mod tests {
             0,
             0,
             points.into_iter().map(|(p, c, _)| (p, c, 255)).collect(),
-            &pal,
-            remap,
-            VoxelStyle::Filtered,
-            None,
+            VoxelPaint::plain(&pal, remap, VoxelStyle::Filtered),
             |_, _, _| {},
         );
         let expected = [[158, 77, 37, 255], [72, 10, 10, 255]];
@@ -1114,11 +1130,7 @@ mod tests {
                     128,
                     &model,
                     facing,
-                    &pal,
-                    Some([220, 30, 30]),
-                    None,
-                    VoxelStyle::Filtered,
-                    None,
+                    VoxelPaint::plain(&pal, Some([220, 30, 30]), VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
                 assert_eq!(

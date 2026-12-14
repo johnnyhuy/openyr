@@ -318,7 +318,7 @@ pub struct SpriteBank {
     art_ini: IniFile,
     theater: Theater,
     unit_pal: Palette,
-    houses: crate::shp_colours::HouseRamps,
+    houses: crate::colours::HouseRamps,
     lights: crate::lighting::ObjectLights,
     infantry: HashMap<String, InfantrySequences>,
     cache: DecodedCache<SpriteKey>,
@@ -399,7 +399,7 @@ impl SpriteBank {
         Ok(SpriteBank {
             vfs,
             rules,
-            houses: crate::shp_colours::HouseRamps::from_rules(&rules_ini),
+            houses: crate::colours::HouseRamps::from_rules(&rules_ini),
             lights: crate::lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?,
             rules_ini,
             art_ini,
@@ -937,19 +937,14 @@ impl SpriteBank {
         remap: [u8; 3],
         level: Option<u16>,
     ) -> Option<Sprite> {
-        let mut sprite = crate::voxels::animated_sprite(
-            model,
-            crate::voxels::unit_rotation(heading),
-            poses,
-            &self.unit_pal,
-            remap,
-            crate::voxels::light_table(&self.vfs),
-            crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini),
-        )?;
-        if let Some(light) = self.lights.at_level(techno.kind, level) {
-            light.apply(&mut sprite.rgba);
-        }
-        Some(sprite)
+        let style = crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini);
+        let paint = crate::voxels::VoxelPaint::plain(&self.unit_pal, Some(remap), style)
+            .with_lighting(
+                crate::voxels::light_table(&self.vfs),
+                self.lights.at_level(techno.kind, level),
+                &self.houses,
+            );
+        crate::voxels::animated_sprite(model, crate::voxels::unit_rotation(heading), poses, paint)
     }
 
     // Resolved frame keys and retained RGBA capacity bound history independently
@@ -1034,7 +1029,7 @@ impl SpriteBank {
                 }
             }
         }
-        let colours = crate::shp_colours::ShpColours::new(
+        let colours = crate::colours::IndexedColours::new(
             &self.unit_pal,
             light,
             Some(self.houses.shades(remap)),

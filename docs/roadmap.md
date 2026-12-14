@@ -368,7 +368,10 @@ Johnny on 2026-10-31.
       The [outline comparison](formats/vxl.md#vehicle-body-coverage)
       covers five calibration poses and eight separate headings. This
       supersedes fractional coverage for vehicles in #342 and #941.
-- [ ] Measure changes in local light as vehicles cross cells (#976).
+- [x] Light vehicles at their displayed cell in previews and matches
+      (#976). See the [two-map comparison](formats/map.md#local-vehicle-light).
+- [x] Preserve eight-bit team shades after the vehicle light table
+      selects a palette index (#979). Surface directions remain open in #945.
 - [ ] Reduce extra and missing ground shadows across headings (#977).
 - [x] Drive sprite team shades from the retail unit palettes (#532).
       Buildings, infantry and vehicles take their base hues from the rules

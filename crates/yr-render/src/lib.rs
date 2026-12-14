@@ -21,11 +21,11 @@ mod effects;
 pub use effects::DamageSmokeSpec;
 mod lighting;
 pub use lighting::MapLighting;
+mod colours;
 pub mod png;
 mod projectiles;
-mod shp_colours;
+pub use colours::named_color;
 pub use projectiles::{LineTrail, ProjectileTrailer};
-pub use shp_colours::named_color;
 #[cfg(test)]
 mod map_facing_tests;
 #[cfg(test)]
@@ -280,7 +280,7 @@ pub fn render_parsed_map_with_cancel(
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
     let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
-    let houses = shp_colours::HouseRamps::from_rules(&rules_ini);
+    let houses = colours::HouseRamps::from_rules(&rules_ini);
     let mut lights = lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?;
     let ground_palette: [_; 256] =
         std::array::from_fn(|i| lighting::lit(lights.world.as_deref(), pal.rgba(i as u8)));
@@ -713,11 +713,11 @@ pub fn render_parsed_map_with_cancel(
                     cy,
                     model,
                     *facing,
-                    &unit_pal,
-                    job.remap,
-                    voxel_light,
-                    *style,
-                    light,
+                    voxels::VoxelPaint::plain(&unit_pal, job.remap, *style).with_lighting(
+                        voxel_light,
+                        light,
+                        &houses,
+                    ),
                     |x, y, source| {
                         if job.kind == Some(yr_rules::TechnoKind::Vehicle) {
                             objects.vehicle_body(y * w + x);
@@ -865,7 +865,7 @@ pub fn render_parsed_map_with_cancel(
         };
         let (ox, oy) = (cx - shp.width as i32 / 2, cy - shp.height as i32 / 2);
         let colours =
-            shp_colours::ShpColours::new(palette, light, job.remap.map(|base| houses.shades(base)));
+            colours::IndexedColours::new(palette, light, job.remap.map(|base| houses.shades(base)));
         for (p, &index) in canvas.iter().enumerate() {
             if p.is_multiple_of(4096) {
                 check_render_cancel(cancelled)?;

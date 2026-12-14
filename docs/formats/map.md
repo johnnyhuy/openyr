@@ -128,11 +128,61 @@ drop the lowest bit of red and blue and round each RGB565 level to
 the nearest eight-bit display value. The other 29 opaque pixels use
 the house ramp. All 29 match after the team colour correction (#534).
 
-For a positive class setting, OpenYR estimates the gain as
-`Ambient + 0.96 * extra` and skips the terrain RGB factors. Other maps,
-ambient levels and boosts need independent measurements. Missing,
-invalid and non-positive settings fall back to world light. The
-choice of light preserves coverage and the separate SHP shadow marker.
+For a positive class setting without a local sample, OpenYR estimates
+the gain as `Ambient + 0.96 * extra` and skips terrain RGB factors.
+Missing, invalid and non-positive settings fall back to world light.
+
+### Local vehicle light
+
+In two offline matches, start in slot 2 as Yellow. Compare the five
+standing MTNKs at heading zero before issuing orders. Register the
+848-pixel body mask from [the ground comparison](vxl.md#vehicle-body-coverage)
+at the same offset from each vehicle centre. Both maps have ambient 1
+and the rules give vehicles an extra 0.2.
+
+The nearest invisible post on The Alamo is at (64, 13), with intensity
+0.5 and radius 4000. On Hail Mary the nearest post is at (84, 73), with
+intensity 0.2 and radius 5000. Apply the [building falloff](#local-building-light)
+at the vehicle's cell. Add the extra light before multiplying by 26
+and truncating to a whole level. For example, the post at (64, 13)
+gives level 37 at (69, 20). Rounding the ambient and post first would
+give 36 after adding the class bonus. All 848 observed pixels match
+the level 37 vehicle at (61, 20).
+
+The table uses the 814 common opaque body pixels at the fixed alignment.
+Reduce both images to RGB565, clear the unused low bits of each channel
+and average the three channels over those pixels. Before #976 and #979
+OpenYR yielded 95.47 at every position.
+
+| Map | Cell | Level | Observed mean | OpenYR mean |
+| --- | --- | ---: | ---: | ---: |
+| The Alamo | 61, 16 | 40 | 123.31 | 120.18 |
+| The Alamo | 61, 20 | 37 | 116.01 | 112.84 |
+| The Alamo | 61, 24 | 34 | 107.55 | 104.98 |
+| The Alamo | 69, 20 | 37 | 116.01 | 112.84 |
+| The Alamo | 69, 16 | 39 | 120.58 | 117.47 |
+| Hail Mary | 85, 57 | 32 | 101.48 | 98.76 |
+| Hail Mary | 85, 61 | 33 | 104.51 | 101.90 |
+| Hail Mary | 89, 57 | 31 | 98.35 | 95.72 |
+| Hail Mary | 93, 61 | 32 | 101.48 | 98.76 |
+| Hail Mary | 93, 57 | 31 | 98.35 | 95.72 |
+
+Moving from (93, 61) to (93, 59) on Hail Mary changed 598 of the 848
+original pixels. All 848 matched the stationary level 31 vehicle at
+(93, 57). Returning to the starting cell at heading zero restored
+all 848 colours.
+
+The mean absolute error of the ten site averages fell from 13.29 to
+2.85. Taking absolute differences per pixel and channel before averaging
+gives 44.16 to 43.69. The surface colours still differ substantially
+(#945). The ten sites informed the fit. Other ambient values, heights
+and coloured sources need independent measurements.
+
+The preview samples the placed cell. The match samples the cell under
+the interpolated ground anchor for both drawing passes. The cache uses
+the light level, so two cells at the same brightness share a pose.
+Building and vehicle levels share the unrounded field at a cell. The
+shadow marker, interface and simulation receive no local colour change.
 
 ### Initial unit facing
 

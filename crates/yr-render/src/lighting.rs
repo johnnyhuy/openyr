@@ -74,8 +74,9 @@ impl ObjectLights {
                 .and_then(Decimal::parse)
                 .filter(|v| *v > Decimal::ZERO)
         };
-        let mobile = |key| {
-            let extra = extra(key)?;
+        let vehicle_extra = extra("ExtraUnitLight");
+        let mobile = |extra: Option<Decimal>| {
+            let extra = extra?;
             // An infantry sample at ambient 1 and extra light .2 fit a gain of 1.192.
             // Scale other boosts from that observation. See docs/formats/map.md.
             let gain = ambient.saturating_add(extra.saturating_mul(Decimal::parse(".96").unwrap()));
@@ -83,10 +84,10 @@ impl ObjectLights {
         };
         Self {
             world: MapLighting::from_ini(map),
-            infantry: mobile("ExtraInfantryLight"),
-            vehicles: mobile("ExtraUnitLight"),
-            aircraft: mobile("ExtraAircraftLight"),
-            vehicle_extra: extra("ExtraUnitLight"),
+            infantry: mobile(extra("ExtraInfantryLight")),
+            vehicles: mobile(vehicle_extra),
+            aircraft: mobile(extra("ExtraAircraftLight")),
+            vehicle_extra,
             local: None,
         }
     }
@@ -273,6 +274,58 @@ mod tests {
     }
 
     #[test]
+    fn vehicle_light_rounds_after_combining_the_post_and_class_bonus() {
+        for (x, y, radius, intensity, samples) in [
+            (
+                64,
+                13,
+                4000,
+                ".5",
+                &[
+                    (61, 16, 40),
+                    (61, 20, 37),
+                    (61, 24, 34),
+                    (69, 20, 37),
+                    (69, 16, 39),
+                ][..],
+            ),
+            (
+                84,
+                73,
+                5000,
+                ".2",
+                &[
+                    (85, 57, 32),
+                    (85, 61, 33),
+                    (89, 57, 31),
+                    (93, 61, 32),
+                    (93, 57, 31),
+                    (93, 59, 31),
+                ][..],
+            ),
+        ] {
+            let map = MapFile::parse(&format!(
+                "[Map]\nTheater=TEMPERATE\nSize=0,0,128,128\nLocalSize=0,0,128,128\n\
+                 [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=Neutral,LAMP,256,{x},{y},0\n\
+                 [LAMP]\nInvisibleInGame=yes\nLightVisibility={radius}\nLightIntensity={intensity}\n\
+                 [AudioVisual]\nExtraUnitLight=.2\n"
+            )).unwrap();
+            let mut lights = ObjectLights::for_map(&map, &map.ini, &|| false).unwrap();
+            for &(a, b, expected) in samples {
+                let site = (a, b);
+                let building = lights.building_level(site);
+                assert_eq!(
+                    lights.vehicle_level(TechnoKind::Vehicle, site),
+                    Some(expected)
+                );
+                assert_eq!(lights.building_level(site), building);
+                assert_eq!(lights.vehicle_level(TechnoKind::Infantry, site), None);
+                assert_eq!(lights.vehicle_level(TechnoKind::Aircraft, site), None);
+            }
+        }
+    }
+
+    #[test]
     fn unit_pixels_handle_missing_invalid_and_extreme_extra_light() {
         let map = IniFile::parse("[Lighting]\nAmbient=.5\nGreen=.5\nBlue=0");
         let rules = IniFile::parse(
@@ -349,7 +402,7 @@ mod tests {
                     "gain {text} sample {sample}"
                 );
             }
-            let colours = crate::shp_colours::ShpColours::new(&palette, Some(&light), None);
+            let colours = crate::colours::IndexedColours::new(&palette, Some(&light), None);
             for i in 16..=31 {
                 assert_eq!(colours.rgba(i), lit(Some(&light), palette.rgba(i)));
             }
