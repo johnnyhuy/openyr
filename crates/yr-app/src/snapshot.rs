@@ -515,7 +515,7 @@ fn load_bytes(
         h.seed,
         h.options,
         h.config,
-        crate::session::SetupMode::Saved(h.setup_hash),
+        crate::session::SetupMode::saved(h.setup_hash),
         cancelled.unwrap_or(&|| false),
     )?;
     let session = &mut loaded.session;

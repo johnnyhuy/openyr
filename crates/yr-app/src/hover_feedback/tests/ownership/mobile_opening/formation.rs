@@ -41,7 +41,7 @@ fn check_groups(s: &Session, owner: u8, vehicles: usize, foot: usize) -> usize {
     for people in groups.values() {
         match people.as_slice() {
             [(0, 5)] | [(-15 | 15, -2)] => {}
-            [(0, 5), (15 | -15, -2)] => {}
+            [(0, 5), (15 | -15, -2)] | [(-15, -2), (15, -2)] => {}
             [(0, 5), (-15, -2), (15, -2)] => {}
             _ => panic!("unexpected projected group {people:?}"),
         }
@@ -193,6 +193,132 @@ fn retail_formation_individual_clicks_and_independent_routes_survive_reload() {
     save(&s, "arrived");
 }
 
+const RING: [(i32, i32); 8] = [
+    (61, 16),
+    (65, 16),
+    (69, 16),
+    (69, 20),
+    (69, 24),
+    (65, 24),
+    (61, 24),
+    (61, 20),
+];
+
+fn barricades(dir: &std::path::Path, map: &std::path::Path, anchors: &[(i32, i32)]) {
+    let assets = AssetFs::open(dir).unwrap();
+    let data = assets.read_map(MAP).unwrap();
+    let mut structures = String::from("[Structures]");
+    for (i, (x, y)) in anchors.iter().enumerate() {
+        structures.push_str(&format!(
+            "\n{}=Neutral,CABARR01,256,{x},{y},0,None,0,0,1,0,0,None,None,None,0,0",
+            100 + i
+        ));
+    }
+    let text = String::from_utf8_lossy(&data).replacen("[Structures]", &structures, 1);
+    std::fs::write(map, text.as_bytes()).unwrap();
+}
+
+#[test]
+fn retail_formation_varies_across_seeds_and_fills_clear_points_first() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let scratch = PreferenceDirectory::new();
+    let map = scratch.0.join("partial.map");
+    let blocked = [RING[0], RING[3], RING[6]];
+    barricades(&dir, &map, &blocked);
+    let mut app = new_app(root.into(), MAP.into(), 1);
+    app.map = Some(yr_render::render_map_background(root, MAP, 1).unwrap());
+    app.pointer.focused = true;
+    let size = app.frame_size;
+    for (country, count, vehicles, foot) in [
+        (Country::Russia, 6, 3, 2),
+        (Country::Russia, 10, 4, 12),
+        (Country::America, 10, 5, 5),
+    ] {
+        for partial in [false, true] {
+            let name = if partial { map.to_str().unwrap() } else { MAP };
+            let mut seen = BTreeSet::new();
+            for seed in [0, 1, 42, u64::MAX] {
+                let s = match_on_map_with_seed(root, name, country, count, seed);
+                let repeat = match_on_map_with_seed(root, name, country, count, seed);
+                assert!(snapshot::encode(&s).unwrap() == snapshot::encode(&repeat).unwrap());
+                let groups = check_groups(&s, OWNER_PLAYER, vehicles, foot);
+                check_groups(&s, OWNER_ENEMY, vehicles, foot);
+                let mut tracks = BTreeSet::new();
+                let mut occupied = BTreeSet::new();
+                for u in s.sim.units().iter().filter(|u| u.owner == OWNER_PLAYER) {
+                    let p = cell(u);
+                    if p == (65, 20) {
+                        continue;
+                    }
+                    assert!(!partial || !blocked.contains(&p));
+                    if u.loco == Loco::Track {
+                        assert!(RING.contains(&p));
+                        tracks.insert(p);
+                    }
+                    if RING.contains(&p) {
+                        occupied.insert(p);
+                    }
+                }
+                assert_eq!(tracks.len(), vehicles);
+                if count == 6 {
+                    assert_eq!(occupied.len(), vehicles + groups);
+                    if !partial {
+                        assert!((0..8).any(|i| (i..i + 3).all(|j| tracks.contains(&RING[j % 8]))));
+                    }
+                } else if partial {
+                    assert_eq!(occupied.len(), 5);
+                    assert_eq!(groups, if vehicles == 4 { 10 } else { 5 });
+                } else {
+                    assert_eq!(occupied.len(), vehicles + groups);
+                }
+                seen.insert(tracks);
+                if let Some(folder) = std::env::var_os("OPENYR_RING_PRIVATE").map(PathBuf::from) {
+                    std::fs::create_dir_all(&folder).unwrap();
+                    snapshot::save(
+                        &s,
+                        &folder.join(format!("{country:?}-{count}-{partial}-{seed}.oyrsave")),
+                    )
+                    .unwrap();
+                }
+                let id = s
+                    .sim
+                    .units()
+                    .iter()
+                    .find(|u| s.deploy(u.id).is_some())
+                    .unwrap()
+                    .id;
+                app.session = Some(s);
+                app.selected.clear();
+                point_at(&mut app, id, size);
+                click(&mut app);
+                assert_eq!(app.selected, [id].into());
+                assert_eq!(app.cursor_kind(size), Kind::Deploy);
+                click(&mut app);
+                let command = app.pending.pop().unwrap();
+                assert!(matches!(command,Command::Deploy{id: who,..} if who == id));
+                let mut game = app.session.take().unwrap();
+                deploy_yard(&mut game, command);
+                for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+                    assert!(game
+                        .sim
+                        .buildings()
+                        .iter()
+                        .any(|b| b.owner == owner && b.role == Role::ConstructionYard));
+                }
+            }
+            if !partial || vehicles < 5 {
+                assert!(
+                    seen.len() > 1,
+                    "fixed vehicle slots for {country:?} {count}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn retail_formation_scatter_avoids_all_eight_blocked_anchors() {
     let Some(dir) = retail_directory() else {
@@ -201,31 +327,11 @@ fn retail_formation_scatter_avoids_all_eight_blocked_anchors() {
     let root = dir.to_str().unwrap();
     let scratch = PreferenceDirectory::new();
     let map = scratch.0.join("blocked.map");
-    let assets = AssetFs::open(&dir).unwrap();
-    let data = assets.read_map(MAP).unwrap();
-    let anchors = [
-        (61, 16),
-        (65, 16),
-        (69, 16),
-        (69, 20),
-        (69, 24),
-        (65, 24),
-        (61, 24),
-        (61, 20),
-    ];
-    let mut structures = String::from("[Structures]");
-    for (i, (x, y)) in anchors.into_iter().enumerate() {
-        structures.push_str(&format!(
-            "\n{}=Neutral,CABARR01,256,{x},{y},0,None,0,0,1,0,0,None,None,None,0,0",
-            100 + i
-        ));
-    }
-    let text = String::from_utf8_lossy(&data).replacen("[Structures]", &structures, 1);
-    std::fs::write(&map, text.as_bytes()).unwrap();
+    barricades(&dir, &map, &RING);
     let name = map.to_str().unwrap();
     for (country, vehicles, foot) in [(Country::Russia, 4, 12), (Country::America, 5, 5)] {
         let s = match_on_map(root, name, country, 10);
-        for anchor in anchors {
+        for anchor in RING {
             assert!(s
                 .sim
                 .buildings()
@@ -241,7 +347,7 @@ fn retail_formation_scatter_avoids_all_eight_blocked_anchors() {
             .filter(|u| u.owner == OWNER_PLAYER && u.loco == Loco::Foot)
         {
             let (x, y) = cell(u);
-            assert!(anchors
+            assert!(RING
                 .iter()
                 .any(|&(a, b)| x.abs_diff(a).max(y.abs_diff(b)) == 1));
         }

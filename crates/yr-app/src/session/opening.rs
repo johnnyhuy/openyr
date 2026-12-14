@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Layout {
+    Varied,
     Field,
     Grouped,
     Separate,
@@ -10,13 +11,18 @@ pub(super) enum Layout {
 }
 
 // At 1x the trio projects to (0,5), (-15,-2) and (15,-2). Its
-// offsets sum to zero on each axis. A pair uses either side of the lead.
+// offsets sum to zero on each axis. A pair uses any two slots.
 const TRIO: [(i32, i32); 3] = [(40, 40), (-84, 44), (44, -84)];
 
 fn slots(layout: Layout, size: usize, rng: &mut yr_sim::Rng) -> &'static [(i32, i32)] {
     match (layout, size) {
-        (Layout::Field, 3) => &TRIO,
-        (Layout::Field, 1) => std::slice::from_ref(&TRIO[rng.below(3) as usize]),
+        (Layout::Varied | Layout::Field, 3) => &TRIO,
+        (Layout::Varied | Layout::Field, 1) => std::slice::from_ref(&TRIO[rng.below(3) as usize]),
+        (Layout::Varied, 2) => match rng.below(3) {
+            0 => &TRIO[..2],
+            1 => &[TRIO[0], TRIO[2]],
+            _ => &TRIO[1..],
+        },
         (Layout::Field, 2) if rng.below(2) == 0 => &TRIO[..2],
         (Layout::Field, 2) => &[TRIO[0], TRIO[2]],
         // The first shared-tile saves put one member above the other two.
@@ -128,6 +134,7 @@ impl Start {
         taken: &mut HashSet<StartCell>,
         count: usize,
         layout: Layout,
+        rng: &mut yr_sim::Rng,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<Group>, String> {
         let [mcv, _, vehicle, infantry] = self.side.force();
@@ -145,8 +152,20 @@ impl Start {
             size: 1,
         }];
         let separate = matches!(layout, Layout::Separate | Layout::LegacyYard);
+        let mut order = escort_order(self.centre, count, layout, rng, |(x, y)| {
+            grid.passable(Loco::Track, x, y) && !taken.contains(&(x, y))
+        });
         for (i, (kind, loco, size)) in roster.enumerate() {
-            let anchor = ring(self.centre, i);
+            // Use a clear point before displacing anyone beside an obstruction.
+            if layout == Layout::Varied && i < order.len() {
+                if let Some(offset) = order[i..]
+                    .iter()
+                    .position(|&(x, y)| grid.passable(loco, x, y) && !taken.contains(&(x, y)))
+                {
+                    order.swap(i, i + offset);
+                }
+            }
+            let anchor = order[i % order.len()];
             let groups_at_anchor = if separate { size } else { 1 };
             for _ in 0..groups_at_anchor {
                 if cancelled() {
@@ -184,6 +203,31 @@ fn ring((x, y): StartCell, index: usize) -> StartCell {
     (x.saturating_add_signed(dx), y.saturating_add_signed(dy))
 }
 
+fn escort_order(
+    centre: StartCell,
+    count: usize,
+    layout: Layout,
+    rng: &mut yr_sim::Rng,
+    clear: impl Fn(StartCell) -> bool,
+) -> [StartCell; RING.len()] {
+    let mut order = std::array::from_fn(|i| ring(centre, i));
+    if layout != Layout::Varied || !order.iter().copied().any(&clear) {
+        return order;
+    }
+    // In the six-unit samples the vehicles took consecutive clear points.
+    // Shuffle the remaining points so the infantry can be on either flank.
+    let free = if count == 6 && order.iter().copied().all(clear) {
+        order.rotate_left(rng.below(RING.len() as u64) as usize);
+        &mut order[3..]
+    } else {
+        &mut order[..]
+    };
+    for i in (1..free.len()).rev() {
+        free.swap(i, rng.below((i + 1) as u64) as usize);
+    }
+    order
+}
+
 struct Group {
     kind: &'static str,
     loco: Loco,
@@ -203,7 +247,7 @@ impl Group {
     ) -> [(Fix, Fix); 3] {
         let mut cells = [self.cell; 3];
         let mut together = self.size;
-        if layout == Layout::Field && self.size > 1 {
+        if matches!(layout, Layout::Varied | Layout::Field) && self.size > 1 {
             let free =
                 |&(x, y): &StartCell| grid.passable(Loco::Foot, x, y) && taken.insert((x, y));
             let mut separate = |cell| {
@@ -225,8 +269,13 @@ impl Group {
                     .for_each(&mut separate);
             } else if let Some(centre) = spare_ring {
                 // A light opening can use spare points on the same ring.
+                let start = if layout == Layout::Varied {
+                    rng.below(RING.len() as u64) as usize
+                } else {
+                    0
+                };
                 (0..RING.len())
-                    .map(|i| ring(centre, i))
+                    .map(|i| ring(centre, start + i))
                     .filter(free)
                     .take(rng.below(self.size as u64) as usize)
                     .for_each(&mut separate);
@@ -264,13 +313,13 @@ pub(super) fn place_forces(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut taken: HashSet<_> = ctx.taken_cells.iter().copied().collect();
+    // Placement never consumes a draw from the match simulation.
+    let mut rng = yr_sim::Rng::new(seed);
     // Reserve a place for every group on every side before using spare ground.
     let formations = bases
         .iter()
-        .map(|base| base.groups(ctx.grid, &mut taken, count, layout, cancelled))
+        .map(|base| base.groups(ctx.grid, &mut taken, count, layout, &mut rng, cancelled))
         .collect::<Result<Vec<_>, _>>()?;
-    // Placement never consumes a draw from the match simulation.
-    let mut rng = yr_sim::Rng::new(seed);
     let mut openings = Vec::new();
     for (base, groups) in bases.into_iter().zip(formations) {
         openings.push(Opening {
@@ -316,6 +365,33 @@ fn escorts(side: Side, count: usize) -> (usize, usize) {
 mod tests {
     use super::*;
     use yr_sim::terrain::{Ground, Overlay};
+
+    #[test]
+    fn six_unit_starts_rotate_the_vehicles_and_use_all_three_pairs() {
+        let fixed: [StartCell; RING.len()] = std::array::from_fn(|i| ring((8, 8), i));
+        let mut starts = HashSet::new();
+        let mut pairs = HashSet::new();
+        for seed in 0..64 {
+            let mut rng = yr_sim::Rng::new(seed);
+            let old = escort_order((8, 8), 6, Layout::Field, &mut rng, |_| true);
+            assert_eq!(old, fixed);
+            assert_eq!(rng.state(), seed);
+            let order = escort_order((8, 8), 6, Layout::Varied, &mut rng, |_| true);
+            let first = fixed.iter().position(|&p| p == order[0]).unwrap();
+            starts.insert(first);
+            for (i, p) in order[..3].iter().enumerate() {
+                assert_eq!(*p, fixed[(first + i) % fixed.len()]);
+            }
+            assert_eq!(
+                order.into_iter().collect::<HashSet<_>>(),
+                HashSet::from(fixed)
+            );
+            pairs.insert(slots(Layout::Varied, 2, &mut rng));
+        }
+        assert_eq!(starts.len(), fixed.len());
+        assert_eq!(pairs.len(), 3);
+        assert!(pairs.contains(&TRIO[1..]));
+    }
 
     #[test]
     fn formation_protects_other_reservations_and_shares_the_last_available_tile() {

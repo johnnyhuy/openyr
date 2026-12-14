@@ -4,7 +4,7 @@ use std::sync::{
     mpsc, Arc,
 };
 use yr_app::menu::{LoadStage, LoadStatus};
-use yr_app::session::MatchRules;
+use yr_app::session::{MatchRules, SetupMode};
 
 pub(crate) enum LoadKind {
     Preview,
@@ -17,7 +17,7 @@ pub(super) struct LoadRequest {
     map: String,
     scale: u32,
     seed: u64,
-    rules: MatchRules,
+    setup: SetupMode,
     prepare_audio: bool,
     options: yr_app::session::StartOptions,
     config: yr_app::match_config::MatchConfig,
@@ -105,31 +105,29 @@ impl App {
             && self.menu.front
             && self.menu.page == Page::Skirmish
             && self.front_preview.is_some();
-        let rules = match self.session.as_ref() {
+        let setup = match self.session.as_ref() {
             Some(session) if matches!(kind, LoadKind::Match(None)) && !self.menu.front => {
-                if session.sim.uses_legacy_kernels() {
-                    MatchRules::SplitMix
-                } else if session.sim.vehicle_turn_rates().is_none() {
-                    MatchRules::InstantTurns
-                } else if session.sim.uses_yard_turns() {
-                    MatchRules::Current
-                } else if session.sim.uses_field_timing() {
-                    MatchRules::InstantDeployment
-                } else if session.sim.calibrated_vehicle_timing() {
-                    MatchRules::CalibratedTurns
-                } else {
-                    MatchRules::UnscaledTurns
-                }
+                session.restart_mode()
             }
-            _ => MatchRules::Current,
+            _ => MatchRules::Current.into(),
+        };
+        // Choose once, before a request can wait behind a cancelled worker.
+        let seed = if self.menu.front
+            && self.menu.setup.config.mobile_start
+            && matches!(kind, LoadKind::Match(None))
+        {
+            use std::hash::{BuildHasher, RandomState};
+            RandomState::new().hash_one(())
+        } else {
+            self.session.as_ref().map_or(42, Session::seed)
         };
         let request = LoadRequest {
             kind,
             directory: self.gamedir.clone(),
             map: self.map_name.clone(),
             scale: self.scale,
-            seed: self.session.as_ref().map_or(42, Session::seed),
-            rules,
+            seed,
+            setup,
             prepare_audio: self.window.is_some(),
             options,
             config: if self.menu.front {
@@ -251,7 +249,7 @@ impl LoadRequest {
                             self.seed,
                             self.options,
                             self.config.clone(),
-                            self.rules,
+                            self.setup,
                             cancelled,
                         )?,
                         self.map,
@@ -434,6 +432,25 @@ mod tests {
                 assert!(app.session.is_none());
             }
         }
+    }
+
+    #[test]
+    fn new_mobile_skirmishes_choose_their_seed_when_queued() {
+        let mut app = new_app("missing-install".into(), "EB1.MMX".into(), 1);
+        app.menu.front = true;
+        let (job, _sender, _) = LoadJob::channel(Page::SinglePlayer);
+        app.load_job = Some(job);
+        app.open_menu(Page::Loading);
+        app.apply_menu_effect(Effect::CancelLoad);
+        let mut queue = |kind, mobile| {
+            app.menu.setup.config.mobile_start = mobile;
+            app.start_load(kind);
+            app.load_job.as_ref().unwrap().next.as_ref().unwrap().seed
+        };
+        assert_eq!(queue(LoadKind::Preview, true), 42);
+        assert_eq!(queue(LoadKind::Match(None), false), 42);
+        let first = queue(LoadKind::Match(None), true);
+        assert_ne!(first, queue(LoadKind::Match(None), true));
     }
 
     #[test]

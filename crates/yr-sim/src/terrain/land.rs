@@ -89,12 +89,17 @@ impl LandMovement {
 impl TerrainGrid {
     /// Apply the same merged rules before choosing starts and during play.
     pub fn configure_land(&mut self, rules: &LandRules) {
+        self.configure_land_with_exit(rules, true);
+    }
+
+    /// A restarted match keeps the exit behaviour recorded in its terrain.
+    pub fn configure_land_with_exit(&mut self, rules: &LandRules, walk_out: bool) {
         self.infantry = None;
         self.land = Some(LandMovement {
             clear: Surface::new(rules.clear),
             rough: Surface::new(rules.rough),
             road: Surface::new(rules.road),
-            walk_out: true,
+            walk_out,
         });
         self.fingerprint.set(None);
     }
@@ -107,7 +112,7 @@ impl TerrainGrid {
             .is_some_and(|c| land.surface(c.ground).and_then(|s| s.speed(loco)) == Some(Fix::ZERO))
     }
 
-    pub(crate) fn walks_from_door(&self) -> bool {
+    pub fn walks_from_door(&self) -> bool {
         self.land.is_some_and(|land| land.walk_out)
     }
 
