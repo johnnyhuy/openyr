@@ -76,6 +76,78 @@ fn eb1_vehicle_reverses_at_its_configured_rate_and_resumes_mid_turn() {
 }
 
 #[test]
+fn eb1_building_idle_resumes_at_the_saved_phase() {
+    use yr_app::match_config::{Country, MatchConfig};
+    use yr_app::{animation::BuildingAnimations, session::Session, snapshot};
+    use yr_render::sprites::SpriteBank;
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let mut config = MatchConfig::default();
+    config.players[0].country = Country::Russia;
+    let mut session =
+        yr_app::session::load_with_config(root, "EB1.MMX", 42, Default::default(), config).unwrap();
+    session.sim.set_ai(None);
+    // Place two idle structures directly, without a queue or power demand.
+    let structures = [("NAINDP", 80, 82), ("NADEPT", 78, 75)];
+    let orders = structures.map(|(id, x, y)| {
+        let kind = session.kinds.iter().position(|k| k == id).unwrap() as u16;
+        let (w, h) = session.buildables[slot_of(&session, id)]
+            .footprint()
+            .unwrap();
+        Command::PlaceBuilding {
+            kind,
+            x,
+            y,
+            w,
+            h,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: yr_sim::OWNER_PLAYER,
+            role: yr_sim::Role::Combat,
+        }
+    });
+    session.sim.step(&orders);
+    let saved = snapshot::encode(&session).unwrap();
+    if let Some(path) = std::env::var_os("OPENYR_BUILDING_IDLE_PRIVATE") {
+        let dir = PathBuf::from(path);
+        std::fs::create_dir_all(&dir).unwrap();
+        snapshot::save(&session, &dir.join("idle.oyrsave")).unwrap();
+    }
+    let mut bank = SpriteBank::open(root, "EB1.MMX").unwrap();
+    let mut pixels = |s: &Session| {
+        let clocks = BuildingAnimations::new(&s.sim);
+        structures.map(|(id, x, y)| {
+            let b = s.sim.buildings().iter().find(|b| b.cell == (x, y)).unwrap();
+            assert_eq!(s.kinds[b.kind as usize], id);
+            let state = clocks.get(b);
+            assert!(state.production.is_none() && state.unloading.is_none());
+            let sprites = bank.get_building(id, [225, 200, 25], state).unwrap();
+            assert_eq!(sprites.layers.len(), 2);
+            sprites.layers[1].rgba.clone()
+        })
+    };
+    let start = pixels(&session);
+    for _ in 0..12 {
+        session.step(&[]);
+    }
+    let later = pixels(&session);
+    for (index, (id, _, _)) in structures.iter().enumerate() {
+        assert!(start[index] != later[index], "{id} did not animate");
+    }
+    // Both clocks repeat after 72 ticks (three plant and two depot loops).
+    for _ in 12..72 {
+        session.step(&[]);
+    }
+    assert!(pixels(&session) == start, "idle loops did not wrap");
+    snapshot::restore(&mut session, &saved).unwrap();
+    assert!(pixels(&session) == start, "loading changed the idle phase");
+    assert_eq!(snapshot::encode(&session).unwrap(), saved);
+}
+
+#[test]
 fn eb1_harvester_delivers_to_retail_refinery_with_working_animation() {
     let Some(dir) = retail_directory() else {
         eprintln!("skip: retail install not present");

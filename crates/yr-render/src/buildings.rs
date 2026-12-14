@@ -76,6 +76,7 @@ pub(crate) struct BuildingArt {
     pub base: Layer,
     pub bib: Option<Layer>,
     pub active: Vec<Overlay>,
+    pub idle: [Overlay; 2],
     pub production: Overlay,
     pub special: Overlay,
     pub shell: Vec<Overlay>,
@@ -138,6 +139,7 @@ impl BuildingArt {
             .iter()
             .map(|key| overlay(key, Playback::Animated))
             .collect(),
+            idle: ["IdleAnim", "IdleAnimTwo"].map(|key| overlay(key, Playback::Animated)),
             production: overlay("ProductionAnim", Playback::Animated),
             special: overlay("SpecialAnim", Playback::Animated),
             // Back-to-front closed factory: interior, raised side, roof.

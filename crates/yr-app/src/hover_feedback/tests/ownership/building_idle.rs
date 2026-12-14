@@ -48,7 +48,16 @@ fn install() -> Install {
     std::fs::write(path.join("ISOTEM.PAL"), &palette).unwrap();
     std::fs::write(path.join("UNITTEM.PAL"), &palette).unwrap();
     std::fs::write(path.join("RULESMD.INI"),"[Colors]\nFixtureBlue=160,255,200\nLightGrey=0,0,170\n[FixtureHouse]\nColor=FixtureBlue\n[BuildingTypes]\n0=GACNST\n1=BADBODY\n[GACNST]\nStrength=100\n[BADBODY]\nStrength=100\n").unwrap();
-    std::fs::write(path.join("ARTMD.INI"),"[BADBODY]\nImage=NOTTHERE\nFoundation=1x1\n[GACNST]\nFoundation=1x1\nActiveAnim=BLINK\nActiveAnimTwo=MISSING\nActiveAnimThree=BROKEN\n[BLINK]\nLoopStart=0\nLoopEnd=2\nRate=225\n[BROKEN]\nImage=BLINK\nRate=0\n").unwrap();
+    std::fs::write(
+        path.join("ARTMD.INI"),
+        "[BADBODY]\nImage=NOTTHERE\nFoundation=1x1\n\
+         [GACNST]\nFoundation=1x1\nActiveAnim=BLINK\nActiveAnimTwo=MISSING\n\
+         ActiveAnimThree=BROKEN\nIdleAnim=BEACON\n\
+         [BEACON]\nLoopEnd=2\nRate=150\n\
+         [BLINK]\nLoopStart=0\nLoopEnd=2\nRate=225\n\
+         [BROKEN]\nImage=BLINK\nRate=0\n",
+    )
+    .unwrap();
     std::fs::write(path.join("IDLE.MAP"),"[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=EwAPACAUABQAAAAAAAAAAAAAAAARAAA=\n[Structures]\n0=FixtureHouse,GACNST,256,20,20,0\n1=FixtureHouse,BADBODY,256,21,20,0\n").unwrap();
     std::fs::write(
         path.join("TEMPERATMD.INI"),
@@ -75,6 +84,15 @@ fn install() -> Install {
     std::fs::write(
         path.join("BLINK.SHP"),
         shp(&[a, b, vec![0; 25], vec![0; 25]]),
+    )
+    .unwrap();
+    let mut left = vec![0; 25];
+    let mut right = vec![0; 25];
+    left[1] = 4;
+    right[3] = 4;
+    std::fs::write(
+        path.join("BEACON.SHP"),
+        shp(&[left, right, vec![0; 25], vec![0; 25]]),
     )
     .unwrap();
     Install(path)
@@ -290,6 +308,8 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
         let mut captured = Vec::new();
         for (tick, pixel) in [
             (4, [0, 0, 255, 255]),
+            (5, [0, 0, 255, 255]),
+            (6, [0, 0, 255, 255]),
             (7, [0, 0, 255, 255]),
             (8, [0, 255, 0, 255]),
         ] {
@@ -305,6 +325,19 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
             app.compose(&mut frame, size.0, size.1);
             let center = ((size.1 / 2 * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
             assert_eq!(&frame[center..center + 4], &pixel);
+            // The idle beacon moves while the active light holds its colour.
+            let top = center - size.0 as usize * 4 * 2;
+            let (lit, unlit) = if tick < 6 {
+                (top - 4, top + 4)
+            } else {
+                (top + 4, top - 4)
+            };
+            assert_eq!(
+                &frame[lit..lit + 4],
+                &[255, 255, 0, 255],
+                "idle tick {tick}"
+            );
+            assert_eq!(&frame[unlit..unlit + 4], body.as_slice());
             assert!(frame
                 .as_chunks::<4>()
                 .0
@@ -343,6 +376,8 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
         }
         assert_eq!(captured[0], captured[1]);
         assert_ne!(captured[1], captured[2]);
+        assert_eq!(captured[2], captured[3]);
+        assert_ne!(captured[3], captured[4]);
         app.session
             .as_mut()
             .unwrap()
@@ -361,7 +396,7 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
             "destroyed building leaves no baked body"
         );
     }
-    println!("Three authored neutral-building layouts hold blue from tick 4 through tick 7 and wrap to green at tick 8 with no production, retain source map-house body colors and skip missing/malformed optional overlays. Draws preserve full Session bytes/hash, selection and pending orders; destruction leaves no baked body.");
+    println!("Three authored neutral-building layouts move the idle beacon at tick 6 while the active light holds blue until tick 8 with no production, retain source map-house body colors and skip missing/malformed optional overlays. Draws preserve full Session bytes/hash, selection and pending orders; destruction leaves no baked body.");
 }
 fn capture(app: &App, size: (u32, u32), tick: u64, frame: &[u8], id: u32, color: [u8; 3]) {
     let Some(dir) = std::env::var_os("OPENYR_BUILDING_IDLE_PROOF") else {

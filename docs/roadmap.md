@@ -369,6 +369,10 @@ Johnny on 2026-10-31.
       shadow ordering. Static previews and unsupported art stay baked. Authored
       background/idle/destruction checks preserve complete Session bytes,
       selected units and pending orders; original/retail calibration remains open.
+- [x] Play dedicated building idle layers between work orders (#959, #6).
+      Active lights continue independently. The industrial plant and service
+      depot return to their saved phase on EB1. See
+      [idle building layers](formats/shp.md#idle-building-layers-959).
 - [x] Reuse voxel camera and pose lighting setup per decode (#434).
       One facing projection and one inverse-transpose setup per limb replace
       repeated per-voxel work. Previous-formula comparisons retain exact point,

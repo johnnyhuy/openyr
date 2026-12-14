@@ -618,6 +618,59 @@ fn building_layers_match_retail_canvases() {
             }
         }
     }
+    // Each row gives the number of layers before the idle attachment,
+    // the foundation, and the normal/damaged body ranges from ARTMD.INI.
+    let mut idle_samples = 0;
+    for (id, file, index, foundation, ranges) in [
+        ("GADEPT", "GGDEPT_D", 1, (3, 3), [0..1, 1..2]),
+        ("GAYARD", "GGYARD_A", 2, (4, 4), [0..15, 15..30]),
+        ("NACNST", "NGCNST_C", 2, (4, 4), [0..1, 1..2]),
+        ("NADEPT", "NGDEPT_B", 1, (4, 3), [0..9, 10..19]),
+        ("NAYARD", "NGYARD_A", 3, (4, 4), [0..15, 15..30]),
+        ("CAOUTP", "CTOUTP_D", 1, (4, 3), [0..1, 1..2]),
+        ("YACNST", "YGCNST_C", 2, (4, 4), [0..1, 1..2]),
+        ("YAPOWR", "YGPOWR_C", 3, (2, 2), [0..5, 6..10]),
+        ("YAYARD", "YGYARD_A", 2, (4, 4), [0..16, 17..32]),
+        ("YADEPT", "GGDEPT_D", 1, (3, 3), [0..1, 1..2]),
+        ("NAINDP", "NGINDP_A", 1, (3, 3), [0..12, 13..26]),
+        ("YAGRND", "YGGRND_A", 2, (3, 3), [0..11, 0..11]),
+        ("YAGRND", "YGGRND_C", 3, (3, 3), [0..1, 1..2]),
+        ("YAREFN", "YGREFN_A", 1, (2, 2), [0..2, 0..2]),
+    ] {
+        let section = if id == "YADEPT" { "GADEPT" } else { id };
+        let key = if file == "YGGRND_C" {
+            "IdleAnimTwo"
+        } else {
+            "IdleAnim"
+        };
+        for (damage, frames) in ranges.into_iter().enumerate() {
+            let damaged = damage == 1;
+            let hold = delay(section, key, damaged);
+            let first = frames.start;
+            for (step, frame) in frames.chain([first]).enumerate() {
+                let state = BuildingAnimation {
+                    elapsed: step as u64 * hold,
+                    powered: true,
+                    damaged,
+                    ..Default::default()
+                };
+                let sprites = bank.get_building(id, remap, state).unwrap();
+                let layer = sprites
+                    .layers
+                    .get(index)
+                    .unwrap_or_else(|| panic!("{id} missing {key} at {state:?}"));
+                check(
+                    layer,
+                    &format!("{file}.SHP"),
+                    frame,
+                    file != "YGGRND_A",
+                    foundation,
+                );
+                idle_samples += 1;
+            }
+        }
+    }
+    println!("{idle_samples} idle frame checks across 13 retail building entries, including damage and wrap.");
     // Static shell selection is independent of elapsed time, power and
     // queue progress. Soviet damaged sections redirect Image explicitly;
     // Allied and Yuri shells select the damaged half without a redirect.
