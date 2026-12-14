@@ -210,25 +210,62 @@ fn frame_orders(
         return Action::new(Kind::Pointer);
     }
     let building = sim.buildings().iter().find(|b| {
-        b.owner != OWNER_PLAYER
-            && b.hp > 0
+        b.hp > 0
             && cell.0 >= b.cell.0
             && cell.1 >= b.cell.1
             && u32::from(cell.0) < u32::from(b.cell.0) + u32::from(b.size.0)
             && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
             && sight.cell(i32::from(cell.0), i32::from(cell.1))
     });
-    let enemy = building.map(|b| b.id).or_else(|| {
-        sim.units()
+    if let Some(b) = building.filter(|b| sim.garrison_capacity(b).is_some()) {
+        let occupied = !sim.occupants(b.id).is_empty();
+        if selected.is_empty() && occupied && !attack_move {
+            let mut action = Action::new(Kind::Blocked);
+            if sim.can_evacuate(b) {
+                action.cursor = Kind::Evacuate;
+                action.commands.push(Command::Evacuate { building: b.id });
+            }
+            return action;
+        }
+        let mut eligible = sim
+            .units()
             .iter()
-            .find(|u| {
-                u.owner != OWNER_PLAYER
-                    && u.hp > 0
-                    && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
-                    && sight.unit(u)
-            })
-            .map(|u| u.id)
-    });
+            .filter(|u| selected.contains(&u.id) && sim.can_occupy(u))
+            .peekable();
+        if !attack_move && eligible.peek().is_some() {
+            let mut action = Action::new(Kind::Blocked);
+            action.commands.extend(
+                eligible
+                    .filter(|u| sim.can_enter(u, b))
+                    .take(sim.free_garrison_slots(b))
+                    .map(|u| Command::EnterBuilding {
+                        id: u.id,
+                        building: b.id,
+                    }),
+            );
+            if !action.commands.is_empty() {
+                action.cursor = Kind::Enter;
+            }
+            return action;
+        }
+        if occupied {
+            return Action::new(Kind::Blocked);
+        }
+    }
+    let enemy = building
+        .filter(|b| b.owner != OWNER_PLAYER)
+        .map(|b| b.id)
+        .or_else(|| {
+            sim.units()
+                .iter()
+                .find(|u| {
+                    u.owner != OWNER_PLAYER
+                        && u.hp > 0
+                        && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
+                        && sight.unit(u)
+                })
+                .map(|u| u.id)
+        });
     let units: Vec<_> = sim
         .units()
         .iter()

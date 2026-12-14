@@ -313,7 +313,7 @@ impl App {
         };
         if action.select.is_some() || (self.shift && !self.control) {
             self.select_at(pos, self.shift);
-        } else if !self.selected.is_empty() {
+        } else if !self.selected.is_empty() || !action.commands.is_empty() {
             self.acknowledge_order(&action, pos, Instant::now());
             self.pending.extend(action.commands);
             self.attack_move = false;
@@ -1036,6 +1036,7 @@ impl App {
         }
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
         let mut markers: Vec<Marker> = Vec::new();
+        let mut garrison_pips = Vec::new();
         // Placement ghost: window centres of the footprint cells.
         let mut ghost: Vec<(f32, f32)> = Vec::new();
         let mut ghost_ok = false;
@@ -1062,6 +1063,14 @@ impl App {
             for b in sim.buildings() {
                 if !session.sight().building(b) {
                     continue;
+                }
+                let count = sim.occupants(b.id).len();
+                if count != 0 {
+                    let (bx, by) = b.centre();
+                    let pos = to_win(bx.raw() as f32 / 256.0, by.raw() as f32 / 256.0);
+                    if let Some(capacity) = sim.garrison_capacity(b) {
+                        garrison_pips.push((pos, count, capacity));
+                    }
                 }
                 // Only reconstructable neutral buildings were omitted from
                 // the background. Unsupported static art stays baked there.
@@ -1483,6 +1492,9 @@ impl App {
                     m.hp,
                 );
             }
+        }
+        for (pos, count, capacity) in garrison_pips {
+            unit_status::draw_occupants(frame, (fw, fh), pos, count, capacity);
         }
         let tint = if ghost_ok { GHOST_OK } else { GHOST_BAD };
         for &(gx, gy) in &ghost {

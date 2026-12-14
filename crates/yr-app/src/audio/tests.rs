@@ -1188,3 +1188,44 @@ fn movement_audio_does_not_restart_after_loading_an_active_route() {
 }
 
 mod phases;
+
+#[test]
+fn garrison_orders_acknowledge_once_with_enter_or_movement_voice() {
+    use yr_formats::audio::{encode_wav, Pcm};
+    let wav = encode_wav(&Pcm {
+        sample_rate: 22050,
+        channels: 1,
+        samples: vec![1200; 128],
+    })
+    .unwrap();
+    for (extra, expected) in [("VoiceEnter=Entering", "Entering"), ("", "Moving")] {
+        let fs = AssetFs::from_files(vec![
+            (
+                "RULESMD.INI".into(),
+                format!("[Scout]\nVoiceMove=Moving\n{extra}").into_bytes(),
+            ),
+            (
+                "SOUNDMD.INI".into(),
+                b"[Moving]\nSounds=reply\n[Entering]\nSounds=reply".to_vec(),
+            ),
+            ("reply.wav".into(), wav.clone()),
+        ]);
+        let dir = CaptureDir::new();
+        let session = drive_session("Scout");
+        let bank = SoundBank::new(fs, "", Side::Allied);
+        let mut scene = AudioScene::for_match(
+            bank,
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        let order = Command::EnterBuilding { id: 1, building: 3 };
+        scene.commands(&session, &[order, order]);
+        scene.finish().unwrap();
+        let cues = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        assert_eq!(cues.matches("\tResponse\t").count(), 1);
+        assert!(
+            cues.contains(&format!("\tResponse\t{expected}\treply\n")),
+            "{cues}"
+        );
+    }
+}

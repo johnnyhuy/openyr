@@ -95,6 +95,14 @@ impl App {
         if self.shift && !self.control {
             return None;
         }
+        if let Some(Command::EnterBuilding { building, .. } | Command::Evacuate { building }) =
+            action.commands.first()
+        {
+            return Some(Target {
+                id: *building,
+                color: PLAYER_COL,
+            });
+        }
         if action.cursor == Kind::Attack {
             if let Some(Command::Attack { target, .. }) = action.commands.first() {
                 return Some(Target {
@@ -111,6 +119,33 @@ impl App {
             return;
         };
         self.draw_target_status(frame, size, target, true);
+        let now = Instant::now();
+        if self.service_mode != ServiceMode::None
+            || target.color != PLAYER_COL
+            || self.order_feedback.message(now).is_some()
+            || self.groups.message(now).is_some()
+        {
+            return;
+        }
+        let Some(session) = &self.session else { return };
+        let Some(b) = session.sim.buildings().iter().find(|b| b.id == target.id) else {
+            return;
+        };
+        if let Some(capacity) = session.sim.garrison_capacity(b) {
+            let count = session.sim.occupants(b.id).len();
+            let verb = if self.selected.is_empty() {
+                "Evacuate"
+            } else {
+                "Enter building"
+            };
+            yr_app::interaction::draw_feedback(
+                frame,
+                size.0,
+                size.1,
+                session,
+                &format!("{verb} ({count}/{capacity})"),
+            );
+        }
     }
 
     fn draw_target_status(

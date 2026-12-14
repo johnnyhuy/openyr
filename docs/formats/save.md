@@ -366,6 +366,17 @@ hostile terrain dimensions and truncated headers.
 
 Saves and proof captures contain derived retail data. Do not commit them.
 
+## Building occupants
+
+New skirmishes with eligible structures store a per-kind garrison table,
+pending unit-to-building orders and the units inside each building. A unit
+appears once, either on the ground or inside a host. The state hash includes
+the table, reservations and occupants in deterministic order. Loading checks
+the kind table against the match setup and rejects duplicate IDs, missing
+hosts, invalid occupants and overbooked buildings. Evacuation restores the
+same unit IDs in ground-unit order. Earlier saves without the table retain
+their old rules and hashes. Start a new skirmish to use building entry.
+
 ## Held production
 
 Simulation version 4 adds optional `held: true` on a suspended build order.

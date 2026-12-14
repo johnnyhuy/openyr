@@ -131,6 +131,9 @@ impl Feedback {
                 y.raw() as f32 / 256.0,
             )),
             Command::Attack { target, .. } => Some(Target::Entity(target)),
+            Command::EnterBuilding { building, .. } | Command::Evacuate { building } => {
+                Some(Target::Entity(building))
+            }
             _ => None,
         });
         let (text, marker) = if commands.is_empty() {
@@ -146,10 +149,16 @@ impl Feedback {
                 Kind::Attack => ("Attack", ENEMY_COL),
                 Kind::AttackMove => ("Attack-move", [255, 220, 64, 255]),
                 Kind::Harvest => ("Harvest", PLAYER_COL),
+                Kind::Enter => ("Enter building", PLAYER_COL),
+                Kind::Evacuate => ("Evacuate", PLAYER_COL),
                 _ => ("Move", PLAYER_COL),
             };
             (
-                order_text(name, commands.len()),
+                if kind == Kind::Evacuate {
+                    "Evacuation ordered".into()
+                } else {
+                    order_text(name, commands.len())
+                },
                 target.map(|target| (target, color)),
             )
         };

@@ -229,6 +229,9 @@ fn restore_with_cancel(
     if sim.uses_legacy_kernels() != session.sim.uses_legacy_kernels() {
         return Err("save simulation rules do not match this engine setup".into());
     }
+    if !sim.garrison_types().is_empty() && sim.garrison_types() != session.garrison_rules {
+        return Err("save garrison rules do not match this setup".into());
+    }
     if let Some(saved) = sim.vehicle_turn_rates() {
         // A caller can replace the live sim with an empty one before restore.
         // The session still owns the ordered kind tags.

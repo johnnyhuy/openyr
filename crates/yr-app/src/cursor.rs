@@ -60,6 +60,8 @@ pub enum Kind {
     Attack,
     AttackMove,
     Harvest,
+    Enter,
+    Evacuate,
     Repair,
     NoRepair,
     Sell,
@@ -69,7 +71,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::Pointer,
         Self::Select,
         Self::Move,
@@ -77,6 +79,8 @@ impl Kind {
         Self::Attack,
         Self::AttackMove,
         Self::Harvest,
+        Self::Enter,
+        Self::Evacuate,
         Self::Repair,
         Self::NoRepair,
         Self::Sell,
@@ -102,8 +106,8 @@ impl Kind {
     pub fn frames(self) -> (usize, usize) {
         match self {
             Self::Pointer => (0, 1),
-            Self::Select => (18, 13),
-            Self::Move => (31, 10),
+            Self::Select | Self::Enter => (18, 13),
+            Self::Move | Self::Evacuate => (31, 10),
             Self::Blocked => (41, 1),
             Self::Attack => (53, 5),
             Self::AttackMove => (404, 9),

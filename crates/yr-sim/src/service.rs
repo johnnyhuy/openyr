@@ -137,6 +137,7 @@ impl Sim {
                 false,
             );
         }
+        self.evacuate(building, true);
         for unit in &mut self.units {
             if unit.attack == Some(building.id) {
                 unit.attack = None;

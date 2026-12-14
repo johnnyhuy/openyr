@@ -75,6 +75,7 @@ impl Sim {
         let mut setup = self.clone();
         setup.exploration = None;
         setup.vehicle_turn_rates = None;
+        setup.garrisons = Default::default();
         for unit in &mut setup.units {
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
@@ -212,14 +213,19 @@ impl Sim {
             exploration.validate(grid)?;
         }
         let mut ids = std::collections::BTreeSet::new();
-        let mut previous = 0;
-        for u in &self.units {
+        require(
+            self.units.windows(2).all(|p| p[0].id < p[1].id),
+            "unit ids not ordered or next id stale",
+        )?;
+        for u in self
+            .units
+            .iter()
+            .chain(self.garrisons.inside.values().flatten())
+        {
             require(
-                u.id > previous && u.id < self.next_id,
+                u.id > 0 && u.id < self.next_id && ids.insert(u.id),
                 "unit ids not ordered or next id stale",
             )?;
-            ids.insert(u.id);
-            previous = u.id;
             point((u.x, u.y))?;
             for p in [u.target, u.guard].into_iter().flatten() {
                 point(p)?;
@@ -255,7 +261,7 @@ impl Sim {
                 )?;
             }
         }
-        previous = 0;
+        let mut previous = 0;
         for b in &self.buildings {
             require(
                 b.id > previous && b.id < self.next_id && ids.insert(b.id),
@@ -310,6 +316,7 @@ impl Sim {
                 )?;
             }
         }
+        self.validate_garrisons()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

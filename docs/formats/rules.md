@@ -293,6 +293,41 @@ ordering and save rules above are unchanged. A notice does not promise that a
 later simulation tick can still accept the requested location. Original
 acknowledgement appearance/timing remains uncalibrated under #97.
 
+## Infantry and building entry
+
+Select infantry and click a visible neutral or friendly building. An entry
+order reserves a place for each eligible unit with a route to the perimeter.
+Other units in a mixed selection stay outside. With the selection cleared,
+click an occupied building to evacuate. Each person needs a free, passable
+adjacent cell. If only some can leave, clear the exits and click again.
+Occupancy leaves building ownership unchanged. Green marks count the people
+inside. Reservations count against the limit while units are walking.
+
+The installed `RULESMD.INI` has three infantry with `Occupier=yes` (E1, E2
+and INIT). GGI explicitly opts out. 164 building types have `CanBeOccupied`
+and a positive `MaxNumberOccupants`, ranging from one to ten. The Alamo
+(`XMP29U2.MAP`) places 38 eligible buildings. Match setup uses the merged
+rules for each kind. A missing, malformed, zero or out-of-range capacity
+disables entry. The simulation accepts counts from 1 to 255.
+
+The retail test in `crates/yr-app/tests/retail.rs` counts registered types
+by field. Counts describe this install. Several flags can apply to one type.
+
+| Related order | Evidence in the installed rules | What OpenYR handles |
+| --- | --- | --- |
+| Capture and repair | 3 engineers, 38 capturable buildings, 8 with `NeedsEngineer` | Sidebar repair works separately. Engineer orders remain open. |
+| Infiltration | 1 infiltrator, 27 buildings with `Spyable` | Separate order still needed. |
+| Boarding | 11 vehicle types with positive `Passengers` | Passenger loading and unloading remain open. |
+| Deployment | 5 infantry and 1 vehicle with `Deployer`, 4 vehicles with `DeploysInto` | MCVs and the mobile refinery can convert to buildings. Infantry deployment remains open. |
+| Special structures | 1 each with `InfantryAbsorb`, `Bunker` or `Grinding`, 7 with `UnitRepair` | None of those fields grants ordinary entry. |
+| Harvesting | 3 vehicles with `ResourceGatherer` | Ore unloading and refinery work use the existing harvesting orders. |
+
+Run `cargo test -p yr-app --test retail retail_garrison -- --nocapture`
+with `OPENYR_GAMEDIR` pointing at the installation to repeat the inventory.
+The native entry and exit checks use the same session and order resolver as
+the window. They establish OpenYR behaviour. Damage thresholds, combat from
+inside and computer-controlled occupants still need separate checks (#955).
+
 ## Harvester docking
 
 The retail `GAREFN` art foundation is 4x3. Testing adjacency to the

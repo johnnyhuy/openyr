@@ -103,6 +103,61 @@ fn point(h: &mut Hasher, p: Option<(crate::Fix, crate::Fix)>) {
     }
 }
 
+fn unit(h: &mut Hasher, u: &crate::Unit) {
+    h.write_u64(u64::from(u.id));
+    h.write_u64(u64::from(u.kind));
+    point(h, Some((u.x, u.y)));
+    point(h, u.target);
+    point(h, u.guard);
+    h.write_i64(i64::from(u.speed.raw()));
+    h.write_u64(u.loco as u64);
+    h.write_u64(u64::from(u.facing));
+    h.write_u64(u.path.len() as u64);
+    for &(x, y) in &u.path {
+        h.write_u64(u64::from(x));
+        h.write_u64(u64::from(y));
+    }
+    h.write_i64(u.hp);
+    h.write_i64(u.max_hp);
+    h.write_u64(u64::from(u.armor));
+    weapon(h, u.weapon);
+    h.write_u64(u64::from(u.cooldown));
+    h.write_u64(u.attack.map_or(0, u64::from));
+    h.write_u64(u64::from(u.shots));
+    h.write_u64(u.role as u64);
+    h.write_u64(u64::from(u.owner));
+    h.write_i64(u.cargo);
+    h.write_u64(u64::from(u.bails));
+    match u.harvest {
+        crate::Harvest::Idle => h.write_u64(0),
+        crate::Harvest::ToOre(x, y) => {
+            h.write_u64(1);
+            h.write_u64(u64::from(x));
+            h.write_u64(u64::from(y));
+        }
+        crate::Harvest::Loading(t) => {
+            h.write_u64(2);
+            h.write_u64(u64::from(t));
+        }
+        crate::Harvest::ToRefinery(x, y) => {
+            h.write_u64(3);
+            h.write_u64(u64::from(x));
+            h.write_u64(u64::from(y));
+        }
+        crate::Harvest::Unloading(t) => {
+            h.write_u64(4);
+            h.write_u64(u64::from(t));
+        }
+    }
+    h.write_u64(u64::from(u.blocked));
+    if u.enslaver.is_some() || u.capacity != 0 || u.gather_ticks != 0 {
+        h.write_u64(0x534C4156);
+        h.write_u64(u.enslaver.map_or(0, u64::from));
+        h.write_u64(u64::from(u.capacity));
+        h.write_u64(u64::from(u.gather_ticks));
+    }
+}
+
 pub(crate) fn state(sim: &crate::Sim) -> u64 {
     let mut h = Hasher::new();
     h.write_u64(sim.tick);
@@ -114,57 +169,30 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     h.write_i64(i64::from(sim.low_power_speeds.1.raw()));
     h.write_u64(sim.units.len() as u64);
     for u in &sim.units {
-        h.write_u64(u64::from(u.id));
-        h.write_u64(u64::from(u.kind));
-        point(&mut h, Some((u.x, u.y)));
-        point(&mut h, u.target);
-        point(&mut h, u.guard);
-        h.write_i64(i64::from(u.speed.raw()));
-        h.write_u64(u.loco as u64);
-        h.write_u64(u64::from(u.facing));
-        h.write_u64(u.path.len() as u64);
-        for &(x, y) in &u.path {
-            h.write_u64(u64::from(x));
-            h.write_u64(u64::from(y));
+        unit(&mut h, u);
+    }
+    if !sim.garrisons.empty() {
+        h.write_u64(0x484f_5354);
+        h.write_u64(sim.garrisons.types.len() as u64);
+        for t in &sim.garrisons.types {
+            h.write_u64(match t {
+                crate::GarrisonType::Ineligible => 0,
+                crate::GarrisonType::Infantry => 1,
+                crate::GarrisonType::Building(n) => 2 + u64::from(*n),
+            });
         }
-        h.write_i64(u.hp);
-        h.write_i64(u.max_hp);
-        h.write_u64(u64::from(u.armor));
-        weapon(&mut h, u.weapon);
-        h.write_u64(u64::from(u.cooldown));
-        h.write_u64(u.attack.map_or(0, u64::from));
-        h.write_u64(u64::from(u.shots));
-        h.write_u64(u.role as u64);
-        h.write_u64(u64::from(u.owner));
-        h.write_i64(u.cargo);
-        h.write_u64(u64::from(u.bails));
-        match u.harvest {
-            crate::Harvest::Idle => h.write_u64(0),
-            crate::Harvest::ToOre(x, y) => {
-                h.write_u64(1);
-                h.write_u64(u64::from(x));
-                h.write_u64(u64::from(y));
-            }
-            crate::Harvest::Loading(t) => {
-                h.write_u64(2);
-                h.write_u64(u64::from(t));
-            }
-            crate::Harvest::ToRefinery(x, y) => {
-                h.write_u64(3);
-                h.write_u64(u64::from(x));
-                h.write_u64(u64::from(y));
-            }
-            crate::Harvest::Unloading(t) => {
-                h.write_u64(4);
-                h.write_u64(u64::from(t));
-            }
+        h.write_u64(sim.garrisons.orders.len() as u64);
+        for (&id, &host) in &sim.garrisons.orders {
+            h.write_u64(u64::from(id));
+            h.write_u64(u64::from(host));
         }
-        h.write_u64(u64::from(u.blocked));
-        if u.enslaver.is_some() || u.capacity != 0 || u.gather_ticks != 0 {
-            h.write_u64(0x534C4156);
-            h.write_u64(u.enslaver.map_or(0, u64::from));
-            h.write_u64(u64::from(u.capacity));
-            h.write_u64(u64::from(u.gather_ticks));
+        h.write_u64(sim.garrisons.inside.len() as u64);
+        for (&host, group) in &sim.garrisons.inside {
+            h.write_u64(u64::from(host));
+            h.write_u64(group.len() as u64);
+            for u in group {
+                unit(&mut h, u);
+            }
         }
     }
     h.write_u64(sim.economies.len() as u64);

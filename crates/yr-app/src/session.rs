@@ -80,6 +80,8 @@ pub struct Session {
     pub kinds: Vec<String>,
     /// Rules class at each sim kind tag, including the opponent's units.
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
+    /// Keep setup constraints even when the live simulation is replaced on restore.
+    pub(crate) garrison_rules: Vec<yr_sim::GarrisonType>,
     deployments: Vec<Deployment>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
@@ -267,6 +269,22 @@ fn vehicle_turn_rate(rules: &Rules, id: &str) -> u8 {
         .and_then(|ty| ty.rot)
         .and_then(|rate| u8::try_from(rate).ok())
         .unwrap_or(0)
+}
+
+fn garrison_type(rules: &Rules, id: &str) -> yr_sim::GarrisonType {
+    use yr_sim::GarrisonType;
+    let Some(t) = rules.techno(id) else {
+        return GarrisonType::Ineligible;
+    };
+    match t.kind {
+        TechnoKind::Infantry if t.occupier == Some(true) => GarrisonType::Infantry,
+        TechnoKind::Building if t.can_be_occupied == Some(true) => t
+            .max_number_occupants
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .map_or(GarrisonType::Ineligible, GarrisonType::Building),
+        _ => GarrisonType::Ineligible,
+    }
 }
 
 fn techno_loco(kind: TechnoKind) -> Loco {
@@ -1407,6 +1425,9 @@ fn setup_profile(
             sim.set_calibrated_vehicle_timing(rates);
         }
     }
+    if shared_forces && match_rules == MatchRules::Current {
+        sim.configure_garrisons(kinds.iter().map(|id| garrison_type(rules, id)).collect());
+    }
     let sight: Vec<_> = kinds
         .iter()
         .map(|id| rules.techno(id).and_then(|ty| ty.sight))
@@ -1442,6 +1463,7 @@ fn setup_profile(
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
     Ok(Session {
+        garrison_rules: sim.garrison_types().to_vec(),
         map_unit_houses,
         match_config: config.clone(),
         owner_colors,
@@ -2289,7 +2311,9 @@ impl Session {
             return;
         }
         let alive = |owner| {
-            (!self.match_config.short_game && self.sim.units().iter().any(|u| u.owner == owner))
+            (!self.match_config.short_game
+                && (self.sim.units().iter().any(|u| u.owner == owner)
+                    || self.sim.has_occupants(owner)))
                 || self.sim.buildings().iter().any(|b| b.owner == owner)
         };
         let player_alive = alive(PLAYER);
@@ -2665,6 +2689,7 @@ pub(crate) mod save_tests {
         let kinds = vec!["E1".into()];
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
+            garrison_rules: Vec::new(),
             map_unit_houses: Default::default(),
             match_config: MatchConfig::default(),
             owner_colors: [[170; 3]; 4],

@@ -248,6 +248,19 @@ impl Sim {
         for b in &self.buildings {
             if b.hp > 0 {
                 let (x, y) = (i32::from(b.cell.0), i32::from(b.cell.1));
+                if let Some(group) = self.garrisons.inside.get(&b.id) {
+                    for u in group {
+                        exploration.reveal(
+                            grid,
+                            u.owner,
+                            u.kind,
+                            [
+                                (x, y),
+                                (x + i32::from(b.size.0) - 1, y + i32::from(b.size.1) - 1),
+                            ],
+                        );
+                    }
+                }
                 exploration.reveal(
                     grid,
                     b.owner,
