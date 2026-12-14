@@ -71,6 +71,10 @@ pub struct TerrainCoverage {
     /// Terrain colour sampled before overlays and scenery. An unexplored
     /// object reveals this colour, with any later partial voxel coverage.
     ground: Vec<u8>,
+    // A zero entry means there is no unblended diamond sample.
+    ground_indices: Vec<u8>,
+    ground_palette: Box<Palette>,
+    tile_lights: Vec<lighting::GroundLight>,
     /// Height of each cell, in the same order as `cells`.
     levels: Vec<u8>,
     /// Deposit-only scenery slots, separate from the ground and any drill.
@@ -92,6 +96,24 @@ impl TerrainCoverage {
 
     pub fn ground(&self) -> &[u8] {
         &self.ground
+    }
+
+    /// Apply a partial shroud to the source palette on untouched terrain.
+    /// Foreground artwork and projecting pixels use the composited colour.
+    pub fn shrouded_ground(&self, pixel: usize, colour: [u8; 4], index: u8) -> Option<[u8; 4]> {
+        let entry = *self.ground_indices.get(pixel)?;
+        if entry == 0
+            || !(1..127).contains(&index)
+            || self.ground.as_chunks::<4>().0[pixel] != colour
+        {
+            return None;
+        }
+        let tile = (self.owners[pixel] as usize).checked_sub(1)?;
+        Some(
+            self.tile_lights
+                .get(tile)?
+                .shade(self.ground_palette.rgba(entry), index),
+        )
     }
 
     /// Scenery slots whose resource has been exhausted in this match.
@@ -375,7 +397,15 @@ pub fn render_parsed_map_with_cancel(
             .try_reserve_exact(bytes)
             .map_err(|e| format!("cannot allocate terrain colours: {e}"))?;
         ground.resize(bytes, 0);
+        let mut ground_indices = Vec::new();
+        ground_indices
+            .try_reserve_exact(pixels)
+            .map_err(|e| format!("cannot allocate terrain palette indices: {e}"))?;
+        ground_indices.resize(pixels, 0);
         Some(TerrainCoverage {
+            ground_indices,
+            ground_palette: Box::new(pal.clone()),
+            tile_lights: Vec::with_capacity(map.tiles.len()),
             owners,
             cells: Vec::with_capacity(map.tiles.len()),
             scenery,
@@ -407,15 +437,16 @@ pub fn render_parsed_map_with_cancel(
         };
         let (cx, cy) = cell_screen(t.x, t.y, t.level);
         let (dx, dy) = (cx - HALF_W - x0, cy - y0);
+        let (ground_palette, tile_light) = ground.for_tile(*t, cancelled)?;
         let slot = terrain_coverage.as_mut().map_or(0, |coverage| {
+            coverage.tile_lights.push(tile_light);
             coverage.cells.push((t.x, t.y));
             coverage.levels.push(t.level);
             let slot = coverage.cells.len() as u32;
             cell_slots.insert((t.x, t.y), slot);
             slot
         });
-        let ground_palette = ground.for_tile(*t, cancelled)?;
-        let mut put = |x: i64, y: i64, index: u8| {
+        let mut put = |x: i64, y: i64, index: u8, diamond: bool| {
             if index == 0 || x < 0 || y < 0 || x as usize >= w || y as usize >= h {
                 return;
             }
@@ -426,7 +457,9 @@ pub fn render_parsed_map_with_cancel(
                 .as_mut()
                 .filter(|_| x.is_multiple_of(stride) && y.is_multiple_of(stride))
             {
-                coverage.owners[y / stride * ow + x / stride] = slot;
+                let pixel = y / stride * ow + x / stride;
+                coverage.owners[pixel] = slot;
+                coverage.ground_indices[pixel] = if diamond { index } else { 0 };
             }
         };
         let mut src = tile.pixels.iter();
@@ -437,6 +470,7 @@ pub fn render_parsed_map_with_cancel(
                     i64::from(dx) + (xs + ddx) as i64,
                     i64::from(dy) + row as i64,
                     index,
+                    true,
                 );
             }
         }
@@ -451,6 +485,7 @@ pub fn render_parsed_map_with_cancel(
                     ox + (p % e.width as usize) as i64,
                     oy + (p / e.width as usize) as i64,
                     index,
+                    false,
                 );
             }
         }
@@ -779,6 +814,7 @@ pub fn render_parsed_map_with_cancel(
                             return;
                         }
                         let at = pixel * 4;
+                        coverage.ground_indices[pixel] = 0;
                         voxels::blend_pixel(&mut coverage.ground[at..at + 4], source);
                         if source[3] == 255 {
                             coverage.scenery[pixel] = 0;
@@ -794,7 +830,9 @@ pub fn render_parsed_map_with_cancel(
                         darken_ground(&mut rgba, y * w + x);
                         if let Some(coverage) = terrain_coverage.as_mut() {
                             if x.is_multiple_of(stride) && y.is_multiple_of(stride) {
-                                darken_ground(&mut coverage.ground, y / stride * ow + x / stride);
+                                let pixel = y / stride * ow + x / stride;
+                                coverage.ground_indices[pixel] = 0;
+                                darken_ground(&mut coverage.ground, pixel);
                             }
                         }
                     }

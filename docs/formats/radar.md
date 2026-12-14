@@ -398,12 +398,34 @@ or malformed sheets retain hard edges. A missing frame leaves the other
 sheet usable. The geometric terrain cell owns the mask, including ground
 beneath an undiscovered overhang. Unexplored ground stays black.
 
-For a partial fade, OpenYR reduces the input to RGB565, multiplies each
-component by `floor(index / 2)`, divides by 63 and discards the fraction.
-This is an estimate. With the new sight shape held fixed, the row and
-colour changes reduced mean absolute channel error from 7.02 to 4.93 on
-42,226 flat ground samples along the sight-six edge. Some shades still
-differ (#1038). The active fog gradient has no equivalent capture yet.
+### Partial shroud on ground
+
+Two offline starts per sight radius on The Alamo (65, 20) and EB1
+(34, 78) held the vehicle still. Sight ten exposed the ground under
+the sight-six edge. On each map, all 43,200 samples from 48 flat
+diamonds repeated exactly. Of these, 39,467 had partial mask values.
+Moving the sampling point by one pixel in any direction increased
+mean absolute channel error on both maps (#1038).
+
+Two more pairs on The Alamo used neutral colours with no light posts.
+With ambient 1, mask values 49 through 53 shared brightness band 10.
+At ambient .75, value 33 gave band 5. Rounding the original 19.5 bands
+to 19 first would give 4. These observations support the estimate
+`floor(26 * brightness * peak * index / 127)`. Use the
+[terrain light](map.md#terrain-light) before clipping, apply the tile
+tint to the original palette entry and keep the high 5, 6 and 5 bits
+of red, green and blue. Index 127 still preserves the displayed colour.
+
+Cache the result for the viewport. A sprite or shadow drawn over the
+ground still needs the fade after compositing. For those pixels, TMP
+extras, fog and mixed boundaries, scale the displayed RGB565 components
+by `floor(index / 2) / 63` and discard fractions. The fog gradient
+has no equivalent capture yet.
+
+The fully revealed samples also exposed a separate difference (#1077).
+At sight ten on EB1, 17 cells shared tile 418, subtile zero. Four matched
+the base file and 13 matched six lettered alternatives over all 900
+samples. The renderer currently uses the base file throughout.
 
 ## Validation and proof
 

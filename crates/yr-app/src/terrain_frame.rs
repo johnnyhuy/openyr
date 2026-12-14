@@ -38,6 +38,8 @@ pub(super) struct TerrainFrame {
     key: Option<Viewport>,
     pixels: Vec<u8>,
     shroud: Option<Vec<u8>>,
+    /// One background colour per partial mask sample, in screen order.
+    faded: Vec<[u8; 4]>,
 }
 
 #[derive(PartialEq)]
@@ -115,6 +117,7 @@ impl TerrainFrame {
                         coverage.ground(),
                     )
                 });
+        self.faded.clear();
         let boundary_edges = &key.edges;
         // The same edge covers the ground and overhanging sprites. Apply it
         // after drawing the world, before selection feedback and the sidebar.
@@ -207,6 +210,19 @@ impl TerrainFrame {
                             (&mut shroud, masks.sample(prepared.edge, lx, ly))
                         {
                             mask[dst] = index;
+                            if (1..127).contains(&index) {
+                                let ground = map.terrain_coverage.as_ref().filter(|_| {
+                                    knowledge == CellKnowledge::Visible
+                                        && prepared.edge.is_shroud_only()
+                                });
+                                self.faded.push(
+                                    ground
+                                        .and_then(|c| c.shrouded_ground(pixel, *out, index))
+                                        .unwrap_or_else(|| {
+                                            yr_render::shade_toward_black(*out, index)
+                                        }),
+                                );
+                            }
                         }
                     }
                 } else {
@@ -223,11 +239,75 @@ impl TerrainFrame {
         self.shroud = shroud;
         self.shroud.as_deref()
     }
+
+    /// Shade after compositing so sprites crossing the boundary fade once.
+    /// Keep the unshaded background for shadows and transparent effects.
+    pub(super) fn apply_shroud(&self, frame: &mut [u8], ids: &mut [u32]) {
+        let Some(mask) = &self.shroud else { return };
+        let background = self.pixels.as_chunks::<4>().0;
+        let mut faded = self.faded.iter();
+        for (at, ((pixel, &level), id)) in frame
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(mask)
+            .zip(ids)
+            .enumerate()
+        {
+            if matches!(level, 0 | OFF_MAP) {
+                *id = 0;
+            }
+            match level {
+                OFF_MAP => *pixel = BORDER,
+                0 => pixel[..3].fill(0),
+                1..127 => {
+                    let ground = *faded.next().expect("partial mask has a cached shade");
+                    *pixel = if *id == 0 && *pixel == background[at] {
+                        ground
+                    } else {
+                        yr_render::shade_toward_black(*pixel, level)
+                    };
+                }
+                _ => {}
+            }
+        }
+        debug_assert!(faded.next().is_none());
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_shroud_respects_foreground_pixels_and_clears_covered_hits() {
+        let ground = [60, 81, 101, 255];
+        let sprite = [64, 96, 16, 255];
+        let partial = [24, 36, 48, 255];
+        let terrain = TerrainFrame {
+            pixels: ground.repeat(6),
+            shroud: Some(vec![68, 0, 68, OFF_MAP, 127, 68]),
+            faded: vec![partial; 3],
+            ..Default::default()
+        };
+        for _ in 0..2 {
+            let mut frame = [sprite, sprite, ground, sprite, sprite, ground].concat();
+            let mut ids = [0, 9, 4, 7, 2, 0];
+            terrain.apply_shroud(&mut frame, &mut ids);
+            assert_eq!(ids, [0, 0, 4, 0, 2, 0]);
+            assert_eq!(
+                frame.as_chunks::<4>().0,
+                &[
+                    yr_render::shade_toward_black(sprite, 68),
+                    [0, 0, 0, 255],
+                    yr_render::shade_toward_black(ground, 68),
+                    BORDER,
+                    sprite,
+                    partial
+                ]
+            );
+        }
+    }
 
     #[test]
     fn neutral_roof_culling_requires_terrain_inside_the_scaled_canvas() {

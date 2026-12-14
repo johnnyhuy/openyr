@@ -1039,6 +1039,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       previews and matches (#892). See [terrain light](formats/map.md#terrain-light).
 - [ ] Refine brightness changes between adjacent bands on The Alamo and
       Hail Mary, and compare stronger coloured lamps (#1031).
+- [ ] Measure how repeated ground tiles choose lettered alternatives
+      and keep the choice stable across scales and reloads (#1077).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
 - [x] Let engineers capture or repair a scouted building with fog off
@@ -1057,8 +1059,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       save reload. See [opening sight](formats/radar.md#opening-sight).
 - [x] Clip discovered trees at unexplored ground and restore the overhang
       when a scout reveals the ground beneath it (#1039).
-- [ ] Check partial shroud shades on flat ground against a second map
-      and isolate colour rounding from mask alignment (#1038).
+- [x] Fade the light before rounding it on flat ground. Check the
+      [partial shroud](formats/radar.md#partial-shroud-on-ground) on
+      The Alamo and EB1 without moving the mask (#1038).
 - [x] Measure sight from barracks, a power plant and an occupied office.
       Preserve the final approach and check whether a neutral bunker was
       already scouted on entry (#1041, #1042, #1043). See
