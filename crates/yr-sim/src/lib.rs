@@ -2351,12 +2351,13 @@ impl Sim {
         let loco = self.units[i].loco;
         // Ground units may not enter a cell another ground unit holds.
         if loco != terrain::Loco::Fly {
-            let holder = |sim: &Sim, cx: u16, cy: u16| {
-                sim.units.iter().enumerate().any(|(j, o)| {
-                    j != i && o.loco != terrain::Loco::Fly && garrison::cell(o) == (cx, cy)
-                })
-            };
-            if holder(self, wx, wy) {
+            let walker = &self.units[i];
+            if let Some(holder) = self.units.iter().find(|o| {
+                o.id != walker.id && o.loco != terrain::Loco::Fly && garrison::cell(o) == (wx, wy)
+            }) {
+                if walker.path.len() == 1 && self.garrisons.shares_entrance(walker, holder) {
+                    return true;
+                }
                 let u = &mut self.units[i];
                 if u.path.len() == 1 {
                     // The goal cell itself is held: arrived as near as possible.

@@ -306,6 +306,21 @@ Other units in a mixed selection stay outside. Reservations count against
 the limit for that side while units are walking. Occupancy leaves
 property ownership unchanged.
 
+A repeat click skips people already walking to the same building (#1064).
+They keep their routes. A new walker can reserve the last place even if
+someone ahead in the selection has already claimed a different place.
+
+If two people from the same side approach the same door, the second
+waits for the first to enter (#1065). Reaching the cell centre clears
+the first walker's movement target. Admission frees the cell later in
+that tick. Stop cancels the reservation and a rival never joins the queue.
+
+The OpenYR test on The Alamo leaves a person beside the entrance at
+(70, 36) and sends two walkers through that cell. With a fourfold speed
+difference, the second catches up and waits. A save on tick 14 replays
+to one occupant on tick 18 and two on tick 22. These are controlled
+test speeds. Offline group timing remains open under #963.
+
 With no units selected, click the building once to inspect it. A second
 click on the folding arrows orders evacuation. D works on the selected
 building too. Ordinary selection respects `Selectable=no`. An occupied

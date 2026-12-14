@@ -898,6 +898,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Let occupants respond to nearby units and accept orders against
       visible rivals (#991). Keep the window, report and reload tied to
       the occupant. See [occupied sites](formats/rules.md#responses-from-occupied-sites).
+- [x] Keep the last place available for a new walker on a repeated
+      group order. Wait for a friendly unit to finish entering through
+      [the same door](formats/rules.md#infantry-and-building-entry) (#1064, #1065).
 - [ ] Check allied access, the neutral bunker cursor and timing with
       multiple occupants (#963).
 - [x] Train each side's engineer and distinguish capture from repair
