@@ -2018,7 +2018,7 @@ fn catalog_buildables(
     Ok((out, kinds))
 }
 
-/// First frame of a cameo SHP through the cameo palette (index 0 clear).
+/// First frame of a cameo SHP clipped to the sidebar slot (index 0 clear).
 fn decode_cameo(
     fs: &AssetFs,
     name: &str,
@@ -2026,12 +2026,20 @@ fn decode_cameo(
 ) -> Option<(u32, u32, Vec<u8>)> {
     let data = fs.read(&format!("{name}.SHP"))?;
     let shp = yr_formats::ShpFile::parse(data).ok()?;
-    let idx = shp.decode_frame_canvas(0).ok()?;
+    let max_width = crate::sidebar::SLOT_W as u16;
+    let max_height = crate::sidebar::SLOT_H as u16;
+    let idx = shp
+        .decode_frame_canvas_cropped(0, max_width, max_height)
+        .ok()?;
     let rgba = idx
         .iter()
         .flat_map(|&i| if i == 0 { [0, 0, 0, 0] } else { pal.rgba(i) })
         .collect();
-    Some((u32::from(shp.width), u32::from(shp.height), rgba))
+    Some((
+        u32::from(shp.width.min(max_width)),
+        u32::from(shp.height.min(max_height)),
+        rgba,
+    ))
 }
 
 impl Session {
@@ -2955,6 +2963,64 @@ pub(crate) mod save_tests {
         assert!(crate::snapshot::restore(&mut rebalanced, &bytes)
             .unwrap_err()
             .contains("map, rules or engine setup"));
+    }
+
+    #[test]
+    fn cropped_cameos_keep_sidebar_pixels_and_save_bytes() {
+        let authored_cameo = |width, height, x, y| {
+            let mut bytes = Vec::new();
+            for field in [0u16, width, height, 1, x, y, 5, 3] {
+                bytes.extend(field.to_le_bytes());
+            }
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend([0; 8]);
+            bytes.extend(32u32.to_le_bytes());
+            bytes.extend([1, 0, 2, 1, 2, 2, 1, 0, 2, 1, 1, 2, 1, 2, 1]);
+            bytes
+        };
+        let mut colors = [0; 768];
+        colors[3..9].copy_from_slice(&[10, 20, 30, 1, 2, 3]);
+        let palette = yr_formats::Palette::parse(&colors).unwrap();
+        let bytes = authored_cameo(64, 50, 57, 46);
+        let indices = yr_formats::ShpFile::parse(&bytes)
+            .unwrap()
+            .decode_frame_canvas(0)
+            .unwrap();
+        let full = indices
+            .into_iter()
+            .flat_map(|i| if i == 0 { [0; 4] } else { palette.rgba(i) })
+            .collect();
+        let fs = AssetFs::from_files(vec![
+            ("ICON.SHP".into(), bytes),
+            ("LARGE.SHP".into(), authored_cameo(4096, 4096, 4000, 4000)),
+        ]);
+        let crop = decode_cameo(&fs, "ICON", &palette).unwrap();
+        assert_eq!((crop.0, crop.1, crop.2.len()), (60, 48, 11_520));
+        let bottom_row = (47 * 60 + 57) * 4;
+        assert_eq!(
+            &crop.2[bottom_row..],
+            &[4, 8, 12, 255, 40, 81, 121, 255, 0, 0, 0, 0],
+        );
+        let outside = decode_cameo(&fs, "LARGE", &palette).unwrap();
+        assert_eq!(outside, (60, 48, vec![0; 11_520]));
+
+        let original = fresh("GI", 200, Some((64, 50, full)));
+        let mut cropped = fresh("GI", 200, Some(crop));
+        let draw = |session| {
+            let mut frame = vec![0; 640 * 480 * 4];
+            crate::sidebar::draw(&mut frame, 640, 480, session, BuildCategory::Infantry, None);
+            frame
+        };
+        let expected = draw(&original);
+        let (slot_x, slot_y) = crate::sidebar::slot_origin(640, 0);
+        let icon = ((slot_y as usize + 46) * 640 + slot_x as usize + 57) * 4;
+        assert_ne!(&expected[icon..icon + 4], &expected[icon + 4..icon + 8]);
+        assert_eq!(draw(&cropped), expected);
+        let save = crate::snapshot::encode(&original).unwrap();
+        assert_eq!(crate::snapshot::encode(&cropped).unwrap(), save);
+        crate::snapshot::restore(&mut cropped, &save).unwrap();
+        assert_eq!(crate::snapshot::encode(&cropped).unwrap(), save);
+        println!("Cameo cache limited to 11,520 RGBA bytes for a 4096x4096 canvas. Sidebar pixels and complete save bytes match the full-canvas path.");
     }
 
     #[test]
