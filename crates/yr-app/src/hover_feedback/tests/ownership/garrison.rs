@@ -1246,7 +1246,6 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
 
 #[test]
 fn retail_occupied_sight_follows_the_office_through_entry_and_evacuation() {
-    use yr_sim::CellKnowledge::{Explored, Unexplored, Visible};
     let Some(dir) = retail_directory() else {
         return;
     };
@@ -1266,11 +1265,39 @@ fn retail_occupied_sight_follows_the_office_through_entry_and_evacuation() {
         1,
     );
     text.push_str("\n[GACNST]\nSight=7\n");
-    std::fs::write(&path, text).unwrap();
+    std::fs::write(&path, &text).unwrap();
     let map = path.to_str().unwrap();
     let bank = yr_render::sprites::SpriteBank::open(root, map).unwrap();
     assert!(bank.map_structure_color("CATEXS07", (64, 29)).is_some());
-    let start = || super::mobile_opening::match_on_map(root, map, Country::America, 0);
+    // Choose seeds covering each observed front cell. All three orders
+    // come from the production queue and use the installed walking speed.
+    for (seed, x, lane) in [(4, 62, "left"), (3, 63, "middle"), (42, 64, "right")] {
+        let start =
+            || super::mobile_opening::match_on_map_with_seed(root, map, Country::America, 0, seed);
+        check_office_entry(start, x, private.as_ref().map(|folder| folder.join(lane)));
+    }
+
+    let custom = scratch.0.join("slow.map");
+    text.push_str("\n[Rough]\nFoot=50%\n");
+    std::fs::write(&custom, text).unwrap();
+    let slower =
+        super::mobile_opening::match_on_map(root, custom.to_str().unwrap(), Country::America, 0);
+    assert_eq!(
+        slower
+            .sim
+            .terrain()
+            .unwrap()
+            .speed_factor(Loco::Foot, 62, 26),
+        Some(Fix::from_raw(128))
+    );
+}
+
+fn check_office_entry(
+    start: impl Fn() -> Session,
+    exit_x: i32,
+    private: Option<std::path::PathBuf>,
+) {
+    use yr_sim::CellKnowledge::{Explored, Unexplored, Visible};
     let mut s = start();
     let kind = |name: &str| s.kinds.iter().position(|id| id == name).unwrap() as u16;
     let (office, barracks, soldier) = (kind("CATEXS07"), kind("GAPILE"), kind("E1"));
@@ -1309,14 +1336,38 @@ fn retail_occupied_sight_follows_the_office_through_entry_and_evacuation() {
         owner: OWNER_PLAYER,
         role: yr_sim::Role::Barracks,
     }]);
-    // The exposed ground outside the barracks puts the GI at (62, 25).
-    let id = spawn(&mut s, "E1", 62, 25, Loco::Foot);
+    let order = s
+        .produce(usize::from(soldier))
+        .expect("the barracks trains infantry");
+    let id = s.sim.next_id_peek();
+    s.step(&[order]);
+    for _ in 0..512 {
+        if s.sim.units().iter().any(|u| u.id == id) {
+            break;
+        }
+        s.step(&[]);
+    }
+    let recruit = s.sim.units().iter().find(|u| u.id == id).unwrap();
+    assert_eq!((recruit.kind, recruit.owner), (soldier, OWNER_PLAYER));
+    let position = |u: &yr_sim::Unit| (u.x.to_int_floor(), u.y.to_int_floor());
+    let exit = position(recruit);
+    assert_eq!(exit, (exit_x, 25));
+    assert_eq!(
+        s.sim.terrain().unwrap().speed_factor(Loco::Foot, 62, 26),
+        Some(Fix::ONE)
+    );
+    if exit_x == 62 {
+        assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 67, 27), Some(Explored));
+    }
+    println!("Recruited on tick {} at {exit:?}", s.sim.tick());
     s.sim.drain_events();
     let save = |session: &Session, stage: &str| {
-        if private.is_some() {
+        if let Some(folder) = &private {
+            std::fs::create_dir_all(folder).unwrap();
             snapshot::save(session, &folder.join(format!("{stage}.oyrsave"))).unwrap();
         }
     };
+    save(&s, "recruited");
     let view = |session: &Session| session.sim.cell_knowledge(OWNER_PLAYER, 70, 28).unwrap();
     let action = yr_app::interaction::at(
         &s,
@@ -1336,16 +1387,54 @@ fn retail_occupied_sight_follows_the_office_through_entry_and_evacuation() {
     s.sim.drain_events();
     assert_eq!(view(&s), Unexplored);
     save(&s, "walking");
+    let mut continuing = start();
+    snapshot::restore(&mut continuing, &snapshot::encode(&s).unwrap()).unwrap();
+    let mut cells = vec![exit];
     for _ in 0..120 {
+        if let Some(u) = s.sim.units().iter().find(|u| u.id == id) {
+            let cell = position(u);
+            if cells.last() != Some(&cell) {
+                cells.push(cell);
+                println!(
+                    "Walking on tick {} at {cell:?} with raw position {},{}",
+                    s.sim.tick(),
+                    u.x.raw(),
+                    u.y.raw()
+                );
+                if cells.len() == 4 {
+                    save(&s, "perimeter");
+                    assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 65, 34), Some(Unexplored));
+                } else {
+                    save(&s, &format!("step-{}", cells.len() - 1));
+                }
+            }
+        }
         if !s.sim.occupants(host).is_empty() {
             break;
         }
-        s.step(&[]);
-        s.sim.drain_events();
+        for session in [&mut s, &mut continuing] {
+            session.step(&[]);
+            session.sim.drain_events();
+        }
     }
-    assert_eq!(s.sim.occupants(host)[0].id, id);
+    assert_eq!(
+        snapshot::encode(&s).unwrap(),
+        snapshot::encode(&continuing).unwrap()
+    );
+    let guest = &s.sim.occupants(host)[0];
+    assert_eq!(guest.id, id);
+    let expected = match exit_x {
+        62 | 63 => [exit, (63, 26), (63, 27), (64, 28)],
+        _ => [exit, (65, 26), (65, 27), (65, 28)],
+    };
+    assert_eq!(cells, expected);
+    assert_eq!(position(guest), expected[3]);
+    if exit_x == 62 {
+        assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 57, 27), Some(Unexplored));
+    }
     assert_eq!(view(&s), Visible);
     assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 65, 36), Some(Unexplored));
+    println!("Admitted on tick {}", s.sim.tick());
     save(&s, "inside");
     let mut restored = start();
     snapshot::restore(&mut restored, &snapshot::encode(&s).unwrap()).unwrap();

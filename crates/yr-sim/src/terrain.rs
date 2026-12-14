@@ -6,8 +6,8 @@
 //! 9 water, 10 beach, 11 paved, 12 road, 13 clear, 14 rough, 15 cliff.
 //! Rarer values (tunnels, bridge pieces) fall back to clear for now.
 //!
-//! Speed percentages are a first approximation of the original terrain
-//! tables; they will be verified against the oracle in the parity issue.
+//! New skirmishes read the rough-ground multiplier for infantry. The
+//! remaining percentages and the legacy profile are approximations.
 
 use crate::Fix;
 
@@ -117,13 +117,36 @@ pub struct TerrainGrid {
     width: usize,
     height: usize,
     cells: Vec<Cell>,
+    /// Earlier snapshots used a fixed rough cost and a single barracks exit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    infantry: Option<InfantryMovement>,
     #[serde(skip)]
     fingerprint: std::cell::Cell<Option<u64>>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+struct InfantryMovement {
+    rough: Fix,
+}
+
 impl TerrainGrid {
+    pub(crate) fn set_infantry_movement(&mut self, rough: Option<Fix>) {
+        self.infantry = rough.map(|rough| InfantryMovement { rough });
+        self.fingerprint.set(None);
+    }
+
+    pub(crate) fn uses_infantry_routes(&self) -> bool {
+        self.infantry.is_some()
+    }
+
     pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
         use crate::save::require;
+        require(
+            self.infantry
+                .is_none_or(|i| (Fix::ZERO..=Fix::ONE).contains(&i.rough)),
+            "invalid infantry terrain speed",
+        )?;
         let valid_axis = |origin: i32, size: usize| {
             origin >= 0 && size > 0 && size <= 65536 && i64::from(origin) + size as i64 <= 65536
         };
@@ -153,6 +176,7 @@ impl TerrainGrid {
             width,
             height,
             cells: vec![Cell::default(); width * height],
+            infantry: None,
             fingerprint: std::cell::Cell::new(None),
         }
     }
@@ -311,6 +335,10 @@ impl TerrainGrid {
             h.write_u64(u64::from(c.building));
             h.write_u64(u64::from(c.resource));
         }
+        if let Some(infantry) = self.infantry {
+            h.write_u64(u64::from_be_bytes(*b"INFANTRY"));
+            h.write_i64(i64::from(infantry.rough.raw()));
+        }
         let hash = h.finish();
         self.fingerprint.set(Some(hash));
         hash
@@ -327,7 +355,14 @@ impl TerrainGrid {
         if c.overlay == Overlay::Wall && loco != Loco::Fly {
             return None;
         }
-        speed_pct(c.ground, loco).map(|pct| Fix::from_raw(pct * 256 / 100))
+        self.ground_speed(c.ground, loco)
+    }
+
+    fn ground_speed(&self, ground: Ground, loco: Loco) -> Option<Fix> {
+        if let (Some(infantry), Ground::Rough, Loco::Foot) = (self.infantry, ground, loco) {
+            return (infantry.rough > Fix::ZERO).then_some(infantry.rough);
+        }
+        speed_pct(ground, loco).map(|pct| Fix::from_raw(pct * 256 / 100))
     }
 
     pub fn passable(&self, loco: Loco, x: u16, y: u16) -> bool {
@@ -377,7 +412,7 @@ impl TerrainGrid {
         if c.overlay == Overlay::Wall && loco != Loco::Fly {
             return false;
         }
-        speed_pct(c.ground, loco).is_some()
+        self.ground_speed(c.ground, loco).is_some()
     }
 
     /// Can a ground unit step from `(x0, y0)` to adjacent `(x1, y1)`?

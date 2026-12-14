@@ -1491,6 +1491,9 @@ fn setup_profile(
             sim.set_field_timing(rates);
             if match_rules == MatchRules::Current {
                 sim.enable_yard_turns(openings.iter().map(|opening| opening.vehicle_id));
+                sim.configure_infantry_movement(
+                    rules.globals.rough_foot.unwrap_or(yr_rules::Decimal::ONE),
+                );
             }
         } else {
             sim.set_calibrated_vehicle_timing(rates);

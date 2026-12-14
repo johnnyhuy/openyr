@@ -28,6 +28,17 @@ fn enter_cost(grid: &TerrainGrid, loco: Loco, x: u16, y: u16, diag: bool) -> Opt
     Some(if diag { base * 141 / 100 } else { base })
 }
 
+// Share the same step and corner checks between the search and a direct approach.
+pub(crate) fn legal_step(
+    grid: &TerrainGrid,
+    loco: Loco,
+    (x, y): (u16, u16),
+    (nx, ny): (u16, u16),
+) -> bool {
+    grid.can_step(loco, x, y, nx, ny)
+        && (x == nx || y == ny || (grid.passable(loco, nx, y) && grid.passable(loco, x, ny)))
+}
+
 /// Path from `from` to `to` (both map cells), excluding `from`,
 /// including `to`. `None` when unreachable or an endpoint is impassable.
 pub fn find_path(
@@ -155,16 +166,8 @@ pub(crate) fn find_path_until(
             let (mx, my) = grid.cell_at_local(nx as usize, ny as usize);
             let diag = dx != 0 && dy != 0;
             let (fx, fy) = grid.cell_at_local(cx as usize, cy as usize);
-            if !grid.can_step(loco, fx, fy, mx, my) {
+            if !legal_step(grid, loco, (fx, fy), (mx, my)) {
                 continue;
-            }
-            if diag {
-                // No corner cutting.
-                let (ax, ay) = grid.cell_at_local((cx + dx) as usize, cy as usize);
-                let (bx, by) = grid.cell_at_local(cx as usize, (cy + dy) as usize);
-                if !grid.passable(loco, ax, ay) || !grid.passable(loco, bx, by) {
-                    continue;
-                }
             }
             let Some(cost) = enter_cost(grid, loco, mx, my, diag) else {
                 continue;

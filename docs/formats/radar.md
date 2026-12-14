@@ -250,13 +250,10 @@ changed. The last row uses the installed ranges for all three types.
 | 7 | 3 | 8 | 116 | 79 | 0 |
 | 5 | 5 | 6 | 64 | 26 | 0 |
 
-The OpenYR replay stages the last row with a GI at (62, 25). On the
-approach at tick 30, 714 of 715 ground samples shared by both frames
-agree. Only the offline view exposes (67, 27). At tick 46 the occupied
-view agrees on 522 of 523 samples, including all 120 inside office sight.
-Only OpenYR exposes (57, 27). Comparing the saved exploration layer with
-all 1,129 offline samples at entry gives the same single difference.
-The precise route out of the barracks is still open (#1046).
+The first OpenYR replay spawned a GI by hand outside the barracks.
+It missed one cell on departure and exposed an extra one on entry.
+[Training through the queue](#infantry-leaving-the-barracks) resolved
+both differences.
 
 The office grants sight to the occupants' side once someone enters.
 Reserving a place grants none. Property ownership stays with the map.
@@ -277,6 +274,48 @@ evacuation. A player's own bunker keeps its normal building sight.
 The captures establish changes to explored ground. They leave the
 exact timing of the last step, terrain obstruction and live visibility
 with active fog unverified.
+
+### Infantry leaving the barracks
+
+Three more fixed-camera trials on The Alamo tracked the first recruit
+from the same 3 by 2 barracks (#1046, #1055). With fog off, the base
+exposed 150 of 1,129 sampled cells. All three trials reached 160 before
+the recruit stepped outside. The ten new cells fit sight five from the
+door at (63, 24). The three exterior positions then exposed different
+strips. The selected health bars were centred at x 760, 790 and 820,
+with top rows at y 319, 334 and 349 respectively.
+
+The test trains a GI and issues Enter through the normal interaction
+code. Each number below counts explored cells in a saved layer at the
+corresponding stage. A blank means the offline captures missed that
+stage. All 1,129 classifications agreed in each of the 11 comparisons.
+The middle trial used a slower recruit to separate consecutive steps.
+Each comparison pairs equivalent movement stages.
+
+| Outside cell | On exit | First step | Second step | At perimeter | Inside |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| (62, 25) | 172 | 184 | | 208 | 236 |
+| (63, 25) | 170 | 181 | 192 | 206 | |
+| (64, 25) | 173 | | 197 | | 237 |
+
+On the first route the door explains (67, 27). The recruit crossed
+(63, 26) and (63, 27) before reaching (64, 28). A first step to
+(62, 26) would uncover (57, 27), which stayed hidden. The rough strip
+on row 26 has [full foot speed](map.md#terrain-classes-for-the-sim).
+The first route reached the perimeter on tick 187 and entered on tick
+194. The other two took seven and five outdoor ticks at the perimeter.
+
+OpenYR picks a free front cell with the saved scenario random stream
+and remembers the door on the production tick. A blocked queue grants
+no sight. For civilian buildings an open approach favours the middle
+of the facing wall or a diagonal final step to a corner. Obstacles,
+different ground speeds or extra steps keep the search result.
+The walk finishes at the last cell centre before the office grants sight.
+
+The exit probabilities, precise subcell offsets and time inside the
+doorway remain unmeasured (#1057). The right trial cannot distinguish
+(64, 28) from (65, 28) by explored ground alone. OpenYR uses (65, 28)
+on that route. These trials do not establish a rule for other layouts.
 
 ### Neutral roofs at the shroud edge
 

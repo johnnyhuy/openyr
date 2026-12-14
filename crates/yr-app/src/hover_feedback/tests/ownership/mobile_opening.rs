@@ -41,6 +41,16 @@ pub(super) fn match_on(root: &str, country: Country, units: u16) -> Session {
 }
 
 pub(super) fn match_on_map(root: &str, map: &str, country: Country, units: u16) -> Session {
+    match_on_map_with_seed(root, map, country, units, 42)
+}
+
+pub(super) fn match_on_map_with_seed(
+    root: &str,
+    map: &str,
+    country: Country,
+    units: u16,
+    seed: u64,
+) -> Session {
     let mut config = MatchConfig {
         mobile_start: true,
         short_game: true,
@@ -53,7 +63,7 @@ pub(super) fn match_on_map(root: &str, map: &str, country: Country, units: u16) 
     session::load_with_config(
         root,
         map,
-        42,
+        seed,
         StartOptions {
             units: Some(units),
             ..Default::default()

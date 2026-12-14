@@ -1051,8 +1051,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       without revealing a hidden foundation to the cursor or radar (#1045).
 - [x] Keep [mobile starts beside ore](formats/skirmish-setup.md#mobile-starts-beside-deposits)
       on the waypoint while reserving space to move and deploy (#1051).
-- [ ] Trace the infantry route from the barracks to the office and check
-      the two remaining differences in explored ground (#1046).
+- [x] Trace [three routes out of the barracks](formats/radar.md#infantry-leaving-the-barracks),
+      remember the doorway and use the configured rough-ground speed
+      for infantry (#1046, #1055, #1056).
+- [ ] Measure the duration and subcell offsets of the first step out
+      of the barracks and check a second layout (#1057).
+- [ ] Check tracked movement costs and shoreline passability on a
+      controlled crossing (#1058).
 - [ ] Measure terrain occlusion, radar shades and live sight from occupied
       buildings with active fog (#694, #86, #949).
 

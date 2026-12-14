@@ -76,6 +76,66 @@ fn centre((x, y): (u16, u16)) -> (Fix, Fix) {
     (mid(x), mid(y))
 }
 
+/// Prefer the middle of a facing wall or a diagonal last step around its
+/// corner. Only replace the search result across open ground in the same
+/// number of cells. An obstruction or speed change keeps the original route.
+fn entrance_route(
+    grid: &crate::TerrainGrid,
+    from: (u16, u16),
+    host: &Building,
+    route: &[(u16, u16)],
+    avoid: &[(u16, u16)],
+) -> Option<Vec<(u16, u16)>> {
+    let (x, y) = (i32::from(from.0), i32::from(from.1));
+    let (left, top) = (i32::from(host.cell.0), i32::from(host.cell.1));
+    let right = left + i32::from(host.size.0.checked_sub(1)?);
+    let bottom = top + i32::from(host.size.1.checked_sub(1)?);
+    let dx = x.clamp(left, right) - x;
+    let dy = y.clamp(top, bottom) - y;
+    let distance = dx.abs().max(dy.abs());
+    if distance < 3 || route.len() != (distance - 1) as usize {
+        return None;
+    }
+    let stand = |p: i32, delta: i32, mid: i32| {
+        if delta == 0 {
+            mid
+        } else if delta.abs() == distance {
+            p + delta - delta.signum()
+        } else {
+            p + delta
+        }
+    };
+    let end_x = stand(x, dx, (left + right) / 2);
+    let end_y = stand(y, dy, (top + bottom) / 2);
+    let approach = (end_x - dx.signum(), end_y - dy.signum());
+    let speed = grid.speed_factor(Loco::Foot, from.0, from.1)?;
+    let mut result = Vec::with_capacity(route.len());
+    let mut prev = from;
+    for (i, &old) in route.iter().enumerate() {
+        let step = i as i32 + 1;
+        let (nx, ny) = if i + 1 == route.len() {
+            (end_x, end_y)
+        } else {
+            (
+                x + (approach.0 - x).clamp(-step, step),
+                y + (approach.1 - y).clamp(-step, step),
+            )
+        };
+        let next = (u16::try_from(nx).ok()?, u16::try_from(ny).ok()?);
+        if prev.0.abs_diff(next.0).max(prev.1.abs_diff(next.1)) != 1
+            || !path::legal_step(grid, Loco::Foot, prev, next)
+            || grid.speed_factor(Loco::Foot, old.0, old.1)? != speed
+            || grid.speed_factor(Loco::Foot, next.0, next.1)? != speed
+            || (next != old && avoid.contains(&next))
+        {
+            return None;
+        }
+        result.push(next);
+        prev = next;
+    }
+    Some(result)
+}
+
 impl Sim {
     /// One entry per session kind. Loading a match retains the saved table.
     pub fn configure_garrisons(&mut self, types: Vec<GarrisonType>) {
@@ -251,7 +311,24 @@ impl Sim {
             })
             .map(cell)
             .collect();
-        path::find_path_until(grid, u.loco, cell(u), b.cell, &avoid, stand)
+        let route = path::find_path_until(grid, u.loco, cell(u), b.cell, &avoid, stand)?;
+        if self.walk_to_entrance(u, b) {
+            if let Some(open) = entrance_route(grid, cell(u), b, &route, &avoid) {
+                return Some(open);
+            }
+        }
+        Some(route)
+    }
+
+    fn walk_to_entrance(&self, u: &Unit, b: &Building) -> bool {
+        self.terrain
+            .as_ref()
+            .is_some_and(|g| g.uses_infantry_routes())
+            && matches!(
+                self.garrisons.types.get(usize::from(b.kind)),
+                Some(GarrisonType::Building(_))
+            )
+            && self.can_occupy(u)
     }
 
     pub fn can_enter(&self, u: &Unit, b: &Building) -> bool {
@@ -355,7 +432,11 @@ impl Sim {
                 stop_entry(&mut self.units[i]);
                 continue;
             }
-            if !beside_footprint(b.cell, b.size, cell(u)) {
+            // Walking across a cell boundary still leaves part of the
+            // final step outdoors. An order given at the door has no path.
+            if !beside_footprint(b.cell, b.size, cell(u))
+                || (!u.path.is_empty() && self.walk_to_entrance(u, b))
+            {
                 if u.target.is_some() {
                     walking.push((id, building, u.owner));
                 }

@@ -477,6 +477,8 @@ impl<T> Registry<T> {
 /// deliberately not guessed here).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Globals {
+    /// Terrain multiplier from the rough ground section. Zero blocks foot traffic.
+    pub rough_foot: Option<Decimal>,
     pub condition_red: Option<Decimal>,
     pub occupy_damage_multiplier: Option<Decimal>,
     pub occupy_rof_multiplier: Option<Decimal>,
@@ -1109,6 +1111,8 @@ fn load_globals(rules: &IniFile) -> Globals {
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
     Globals {
+        rough_foot: dec(rules.section("Rough"), "Foot")
+            .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
         occupy_rof_multiplier: dec(c, "OccupyROFMultiplier"),
         occupy_weapon_range: dec(c, "OccupyWeaponRange"),
@@ -1315,6 +1319,20 @@ VShift=10
 
     fn load() -> Rules {
         Rules::load(&IniFile::parse(RULES), &IniFile::parse(ART))
+    }
+
+    #[test]
+    fn rough_foot_accepts_percentages_and_fractional_map_overrides() {
+        for (raw, expected) in [
+            ("100%", Some(Decimal::ONE)),
+            ("0.5", Some(Decimal::HALF)),
+            ("0%", Some(Decimal::ZERO)),
+            ("-5%", None),
+            ("invalid", None),
+        ] {
+            let ini = IniFile::parse(&format!("[Rough]\nFoot={raw}"));
+            assert_eq!(load_globals(&ini).rough_foot, expected);
+        }
     }
 
     #[test]
