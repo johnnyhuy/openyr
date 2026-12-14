@@ -1021,6 +1021,30 @@ fn short_game_checkbox_shows_mouse_toggles_without_art() {
         assert!(render(&app, &format!("{case}-off-again")) == off);
         println!("{case} checkbox edge {edge:?}, checked mark changes {count} pixels");
         observations.push((edge, count));
+
+        let (x, y, _, _) = Field::McvRepacks.rect();
+        let x = x + layout.origin.0 as i32;
+        let y = y + layout.origin.1 as i32;
+        app.pointer_moved((f64::from(x + 8), f64::from(y + 9)));
+        assert!(app.menu.setup.config.mcv_repacks);
+        let checked = render(&app, &format!("{case}-repacks"));
+        click_checkbox(&mut app);
+        assert!(!app.menu.setup.config.mcv_repacks);
+        assert!(!app.menu.setup.config.short_game);
+        let unchecked = render(&app, &format!("{case}-no-repacks"));
+        let changed = checked
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(unchecked.as_chunks::<4>().0)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .inspect(|(i, _)| {
+                assert!((x..x + 18).contains(&(*i as i32 % WIN_W as i32)));
+                assert!((y..y + 18).contains(&(*i as i32 / WIN_W as i32)));
+            })
+            .count();
+        assert_eq!(changed, count);
     }
     assert_eq!(observations[0].0, [160, 188, 192, 255]);
     assert_eq!(observations[1].0, [64, 144, 216, 255]);

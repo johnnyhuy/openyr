@@ -211,6 +211,7 @@ fn yard_anchor_keeps_the_vehicle_in_the_back_middle_cell() {
         building_kind: 1,
         vehicle_kind: 0,
         vehicle,
+        destination: None,
     }]);
     let u = sim.units().last().unwrap();
     assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), (8, 8));
@@ -226,5 +227,93 @@ fn yard_anchor_keeps_the_vehicle_in_the_back_middle_cell() {
         assert!(sim.buildings().is_empty());
         assert!(!sim.units()[0].deploying());
         assert_eq!(sim.units().len(), 2);
+    }
+}
+
+#[test]
+fn yard_move_rechecks_obstructions_and_reservations_before_packing() {
+    use crate::terrain::Overlay;
+    let vehicle = crate::UnitSpec {
+        loco: Loco::Track,
+        speed: Fix::from_raw(64),
+        hp: 1000,
+        armor: 0,
+        weapon: None,
+        role: Role::Combat,
+    };
+    for obstruction in ["wall", "cut", "occupant", "move", "foundation"] {
+        let (mut sim, deploy) = start(128, 5);
+        sim.step(&[deploy]);
+        sim.drain_events();
+        let id = sim.buildings()[0].id;
+        let goal = (15, 8);
+        let order = Command::Undeploy {
+            id,
+            building_kind: 1,
+            vehicle_kind: 0,
+            vehicle,
+            destination: Some(goal),
+        };
+        assert!(sim.can_relocate_yard(id, 1, &vehicle, goal));
+        let other = sim.next_id_peek();
+        match obstruction {
+            "wall" => sim
+                .terrain
+                .as_mut()
+                .unwrap()
+                .set_overlay(15, 8, Overlay::Wall),
+            "cut" => {
+                for y in 0..20 {
+                    sim.terrain
+                        .as_mut()
+                        .unwrap()
+                        .set_overlay(12, y, Overlay::Wall);
+                }
+            }
+            "occupant" => sim.step(&[spawn(15)]),
+            "move" | "foundation" => {
+                let Command::Deploy { building, .. } = deploy else {
+                    unreachable!()
+                };
+                let command = if obstruction == "move" {
+                    Command::Move {
+                        id: other,
+                        x: Fix::from_int(15),
+                        y: Fix::from_int(8),
+                    }
+                } else {
+                    Command::Deploy {
+                        id: other,
+                        vehicle_kind: 0,
+                        building_kind: 1,
+                        building,
+                    }
+                };
+                sim.step(&[
+                    spawn(14),
+                    Command::AssignOwner {
+                        id: other,
+                        owner: OWNER_PLAYER,
+                    },
+                    Command::SetMapUnitFacing {
+                        id: other,
+                        facing: 0,
+                    },
+                    command,
+                ]);
+                assert_eq!(sim.units()[0].deploying(), obstruction == "foundation");
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            !sim.can_relocate_yard(id, 1, &vehicle, goal),
+            "{obstruction}"
+        );
+        sim.step(&[order]);
+        let yard = &sim.buildings()[0];
+        assert_eq!((yard.id, yard.hp), (id, 2000));
+        assert!(sim.is_primary_factory(yard));
+        assert!(!sim.terrain().unwrap().passable(Loco::Track, 8, 8));
+        assert!(sim.events().is_empty(), "{obstruction} {:?}", sim.events());
     }
 }

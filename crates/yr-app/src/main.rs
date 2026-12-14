@@ -310,6 +310,22 @@ impl App {
             self.select_target(None, false);
         } else {
             self.acknowledge_order(&action, pos, Instant::now());
+            if let [Command::Undeploy {
+                id,
+                destination: Some(_),
+                ..
+            }] = action.commands.as_slice()
+            {
+                // A second destination before the tick replaces the first one.
+                self.pending.retain(|cmd| match cmd {
+                    Command::Undeploy {
+                        id: old,
+                        destination: Some(_),
+                        ..
+                    } => old != id,
+                    _ => true,
+                });
+            }
             self.pending.extend(action.commands);
             self.attack_move = false;
         }
@@ -813,28 +829,32 @@ impl App {
         if let Some(audio) = &mut self.audio {
             audio.update(session, &events);
         }
-        // Follow only the vehicle still selected when its turn finishes.
-        // An intervening click or a simultaneous computer deployment must
-        // never take the player's selection away.
+        // Follow a conversion only while the original entity is selected.
         if self.selected.len() == 1 {
             for event in &events {
-                let yr_sim::Event::Placed {
-                    id,
-                    vehicle_id: Some(source),
-                    ..
-                } = event
-                else {
-                    continue;
+                let (id, source) = match event {
+                    yr_sim::Event::Placed {
+                        id,
+                        vehicle_id: Some(source),
+                        ..
+                    } if session.building_selectable(*id)
+                        && session.sim.buildings().iter().any(|b| {
+                            b.id == *id
+                                && b.owner == OWNER_PLAYER
+                                && b.role == yr_sim::Role::ConstructionYard
+                        }) =>
+                    {
+                        (*id, *source)
+                    }
+                    yr_sim::Event::Undeployed {
+                        id,
+                        yard_id: Some(source),
+                        ..
+                    } => (*id, *source),
+                    _ => continue,
                 };
-                if self.selected.contains(source)
-                    && session.building_selectable(*id)
-                    && session.sim.buildings().iter().any(|b| {
-                        b.id == *id
-                            && b.owner == OWNER_PLAYER
-                            && b.role == yr_sim::Role::ConstructionYard
-                    })
-                {
-                    self.selected = [*id].into();
+                if self.selected.contains(&source) {
+                    self.selected = [id].into();
                     break;
                 }
             }

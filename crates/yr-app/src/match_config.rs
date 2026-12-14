@@ -247,6 +247,9 @@ pub struct Participant {
 pub struct MatchConfig {
     pub players: [Participant; 2],
     pub short_game: bool,
+    /// Older saves allowed packing with D and carry no explicit switch.
+    #[serde(default = "repacks_enabled", skip_serializing_if = "is_enabled")]
+    pub mcv_repacks: bool,
     /// Missing in saves made with prebuilt bases and in demonstration matches.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mobile_start: bool,
@@ -254,6 +257,15 @@ pub struct MatchConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_computer: Option<Participant>,
 }
+
+fn repacks_enabled() -> bool {
+    true
+}
+
+fn is_enabled(value: &bool) -> bool {
+    *value
+}
+
 impl Default for MatchConfig {
     fn default() -> Self {
         Self {
@@ -274,6 +286,7 @@ impl Default for MatchConfig {
                 },
             ],
             short_game: false,
+            mcv_repacks: true,
             mobile_start: false,
             speed: GameSpeed::default(),
             second_computer: None,

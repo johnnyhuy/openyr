@@ -558,6 +558,11 @@ A group order submits one voice response. Visible units start effects
 when their positions first change. Turning before a trip is silent.
 A bend keeps the trip active. Stopping, losing sight or removing the unit
 releases its loop. Restoring an active trip skips the start effect.
+An MCV that packs with a ground order gets its move response on the
+packing tick. Its first change of position triggers `MCVMoveStart` once.
+The initial audio scene suppresses this start for an existing route.
+Vehicles created later can start with a target while they turn (#1035).
+
 Both mixers count the delay in output frames. Invalid ranges and delays
 above ten seconds fall back to immediate playback.
 

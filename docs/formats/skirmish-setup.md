@@ -244,6 +244,26 @@ choices and the transfer of paid work to a different exit have coverage
 in the native tests. The offline comparison covered the label changes.
 Queue behaviour still needs an independent comparison.
 
+### Moving a yard (#1020)
+
+In the offline skirmish recorded in [#1020](https://github.com/johnnyhuy/openyr/issues/1020),
+a click on grass at screen pixel (776,292) with MCV Repacks on sent
+the selected yard to that spot as a vehicle. The sidebar cleared and
+the vehicle stayed selected.
+
+OpenYR enables the setting by default to retain the Deploy key in old
+matches. Turning it off prevents both the ground order and packing a
+yard with D. It does not affect the mobile refinery. With it on, another
+ground order before the next tick replaces the destination. Stop cancels
+the pending order, or stops the vehicle after packing. The simulation
+checks the exact destination and route before releasing the foundation.
+Shroud conceals occupancy from the cursor.
+
+The last yard's paid work waits until another yard is available. A
+surviving yard can continue it immediately. These are OpenYR queue rules.
+The offline observation did not establish how paid work transfers or
+how long packing takes.
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

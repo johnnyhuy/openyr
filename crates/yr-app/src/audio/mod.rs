@@ -231,7 +231,7 @@ impl AudioScene {
         scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
-        scene.remember(session);
+        scene.remember(session, true);
         scene
     }
 
@@ -366,7 +366,7 @@ impl AudioScene {
         }
     }
 
-    fn remember(&mut self, session: &Session) {
+    fn remember(&mut self, session: &Session, initial: bool) {
         let sim = &session.sim;
         for u in sim.units() {
             let Some(kind) = session.kinds.get(usize::from(u.kind)) else {
@@ -377,8 +377,9 @@ impl AudioScene {
             let entity = match entry {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => {
-                    // A load can begin mid-route. Seed the position without
-                    // replaying a departure when travel continues.
+                    // Only the initial scene can resume a saved trip. A new
+                    // vehicle may already have an order while still turning.
+                    let resuming = initial && u.target.is_some();
                     e.insert(Entity {
                         kind: kind.clone(),
                         owner: u.owner,
@@ -387,8 +388,8 @@ impl AudioScene {
                         motion: Some(Motion {
                             position: (u.x, u.y),
                             facing: u.facing,
-                            travelling: u.target.is_some(),
-                            resuming: u.target.is_some(),
+                            travelling: resuming,
+                            resuming,
                             sound: None,
                         }),
                     });
@@ -514,7 +515,7 @@ impl AudioScene {
 
     /// Call after stepping and draining events, before the next sim tick.
     pub fn update(&mut self, session: &Session, events: &[Event]) {
-        self.remember(session);
+        self.remember(session, false);
         let tick = session.sim.tick();
         for event in events {
             match *event {
@@ -633,7 +634,21 @@ impl AudioScene {
                         self.effect(tick, &name);
                     }
                 }
-                Event::Undeployed { building_kind, .. } => {
+                Event::Undeployed {
+                    id,
+                    building_kind,
+                    yard_id,
+                    ..
+                } => {
+                    if yard_id.is_some()
+                        && session
+                            .sim
+                            .units()
+                            .iter()
+                            .any(|u| u.id == id && u.target.is_some())
+                    {
+                        self.voice(tick, id, &["VoiceMove"]);
+                    }
                     let sound = session
                         .kinds
                         .get(usize::from(building_kind))

@@ -48,6 +48,23 @@ impl Unit {
         self.pending_yard.is_some()
     }
 
+    fn reserves_foundation(&self, goal: (u16, u16)) -> bool {
+        let Some(order) = &self.pending_yard else {
+            return false;
+        };
+        let cell = (self.x.to_int_floor() as u16, self.y.to_int_floor() as u16);
+        let Some((x, y)) = order.building.deployment_origin(cell) else {
+            return false;
+        };
+        goal.0
+            .checked_sub(x)
+            .is_some_and(|dx| dx < order.building.w)
+            && goal
+                .1
+                .checked_sub(y)
+                .is_some_and(|dy| dy < order.building.h)
+    }
+
     pub(super) fn begin_deployment(&mut self, order: YardOrder) {
         self.target = None;
         self.guard = None;
@@ -59,6 +76,55 @@ impl Unit {
 }
 
 impl Sim {
+    /// Preview the same route that is checked again before releasing the yard.
+    pub fn can_relocate_yard(
+        &self,
+        id: u32,
+        kind: u16,
+        vehicle: &crate::UnitSpec,
+        goal: (u16, u16),
+    ) -> bool {
+        let Some(yard) = self.buildings.iter().find(|b| b.id == id) else {
+            return false;
+        };
+        self.undeploy_cell(yard, kind, vehicle)
+            .and_then(|from| self.yard_route(yard, vehicle, from, goal))
+            .is_some()
+    }
+
+    pub(super) fn yard_route(
+        &self,
+        yard: &crate::Building,
+        vehicle: &crate::UnitSpec,
+        from: (u16, u16),
+        goal: (u16, u16),
+    ) -> Option<Vec<(u16, u16)>> {
+        let grid = self.terrain.as_ref()?;
+        if yard.role != crate::Role::ConstructionYard
+            || vehicle.speed <= crate::Fix::ZERO
+            || !grid.passable(vehicle.loco, goal.0, goal.1)
+        {
+            return None;
+        }
+        let at_goal = |(x, y): (crate::Fix, crate::Fix)| {
+            x.to_int_floor() == i32::from(goal.0) && y.to_int_floor() == i32::from(goal.1)
+        };
+        if self.units.iter().any(|u| {
+            u.hp > 0
+                && u.loco != crate::terrain::Loco::Fly
+                && (at_goal((u.x, u.y))
+                    || (u.owner == yard.owner
+                        && (u.target.is_some_and(at_goal) || u.reserves_foundation(goal))))
+        }) {
+            return None;
+        }
+        // Plan through this foundation only. A failed path must leave the
+        // real footprint, production host and health untouched.
+        let mut open = grid.clone();
+        open.set_building(yard.cell.0, yard.cell.1, yard.size.0, yard.size.1, false);
+        crate::path::find_path(&open, vehicle.loco, from, goal)
+    }
+
     pub(super) fn yard_turn_rate(&self, unit: &Unit) -> u8 {
         if !self.uses_yard_turns() {
             return 0;

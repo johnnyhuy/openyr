@@ -208,6 +208,8 @@ pub enum Command {
         building_kind: u16,
         vehicle_kind: u16,
         vehicle: UnitSpec,
+        /// A ground order must reach this exact cell after the yard packs.
+        destination: Option<(u16, u16)>,
     },
     /// Toggle repair of a player-owned structure using a rules recipe.
     Repair {
@@ -377,6 +379,9 @@ pub enum Event {
     /// A deployed structure packed back into its vehicle.
     Undeployed {
         id: u32,
+        /// Follow the selected yard without guessing the next unit ID.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        yard_id: Option<u32>,
         vehicle_kind: u16,
         building_kind: u16,
     },
@@ -777,7 +782,8 @@ impl Sim {
                     building_kind,
                     vehicle_kind,
                     vehicle,
-                } => self.undeploy(id, building_kind, vehicle_kind, vehicle),
+                    destination,
+                } => self.undeploy(id, building_kind, vehicle_kind, vehicle, destination),
                 Command::ArmSlaves { id, slaves } => self.arm_slaves(id, slaves),
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
@@ -1996,7 +2002,14 @@ impl Sim {
             .is_some()
     }
 
-    fn undeploy(&mut self, id: u32, building_kind: u16, vehicle_kind: u16, vehicle: UnitSpec) {
+    fn undeploy(
+        &mut self,
+        id: u32,
+        building_kind: u16,
+        vehicle_kind: u16,
+        vehicle: UnitSpec,
+        destination: Option<(u16, u16)>,
+    ) {
         let Some(index) = self.buildings.iter().position(|building| building.id == id) else {
             return;
         };
@@ -2004,19 +2017,30 @@ impl Sim {
         let Some(cell) = self.undeploy_cell(building, building_kind, &vehicle) else {
             return;
         };
+        let movement = if let Some(goal) = destination {
+            let Some(route) = self.yard_route(building, &vehicle, cell, goal) else {
+                return;
+            };
+            Some((goal, route))
+        } else {
+            None
+        };
         let hp = (i128::from(vehicle.hp) * i128::from(building.hp.min(building.max_hp))
             / i128::from(building.max_hp)) as i64;
         let owner = building.owner;
         let building = self.buildings.remove(index);
         self.release_structure(&building);
         let id = self.spawn_owned(vehicle_kind, &vehicle, cell, owner);
-        self.units
-            .iter_mut()
-            .find(|unit| unit.id == id)
-            .expect("undeployed vehicle")
-            .hp = hp.max(1);
+        let unit = self.units.last_mut().expect("undeployed vehicle");
+        unit.hp = hp.max(1);
+        if let Some(((x, y), route)) = movement {
+            let centre = |v: u16| Fix::from_int(i32::from(v)) + Fix::from_raw(128);
+            unit.target = Some((centre(x), centre(y)));
+            unit.path = route.into();
+        }
         self.events.push(Event::Undeployed {
             id,
+            yard_id: (building.role == Role::ConstructionYard).then_some(building.id),
             vehicle_kind,
             building_kind,
         });
@@ -4044,6 +4068,7 @@ mod tests {
             building_kind,
             vehicle_kind,
             vehicle,
+            destination: None,
         }]);
         assert_eq!(sim.buildings().len(), 2);
         sim.step(&[Command::Remove { id: blocked }]);
@@ -4054,12 +4079,14 @@ mod tests {
                 building_kind,
                 vehicle_kind,
                 vehicle,
+                destination: None,
             },
             Command::Undeploy {
                 id,
                 building_kind,
                 vehicle_kind,
                 vehicle,
+                destination: None,
             },
         ]);
         assert!(sim.buildings().iter().all(|b| b.id != id));
