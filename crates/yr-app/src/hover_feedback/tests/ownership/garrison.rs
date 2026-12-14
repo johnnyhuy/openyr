@@ -192,8 +192,8 @@ fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
         app.compose(&mut pixels, size.0, size.1);
         capture(app, name);
         let pixel = |x: u32, y: u32| {
-            let at =
-                (((size.1 / 2 + y - 4) * size.0 + (size.0 - SIDEBAR_W) / 2 + x - 4) * 4) as usize;
+            let at = (((size.1 / 2 - 15 + y - 4) * size.0 + (size.0 - SIDEBAR_W) / 2 + x - 4) * 4)
+                as usize;
             &pixels[at..at + 3]
         };
         assert_eq!(pixel(4, 2), tint);
@@ -548,7 +548,7 @@ fn garrison_red_health_switches_hover_click_and_saved_rules_together() {
             let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
             app.compose(&mut frame, size.0, size.1);
             let pixels = frame.as_chunks::<4>().0;
-            let centre = ((size.1 / 2) * size.0 + (size.0 - SIDEBAR_W) / 2) as usize;
+            let centre = ((size.1 / 2 - 15) * size.0 + (size.0 - SIDEBAR_W) / 2) as usize;
             assert_eq!(pixels[centre - 4][0], if red { 255 } else { 20 });
             assert!(pixels.contains(&colour));
             if matches!(value, "25%" | "0.375") {
@@ -1193,7 +1193,9 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
     }
     let arrival = arrival.unwrap();
     assert_eq!(shot_ticks, [arrival, arrival + 18]);
-    // Check the actual composited window at age two, with the tooltip clear.
+    // The 3x3 canvas origin sits 45 pixels above the footprint centre.
+    // Check the composited window at age two with the tooltip clear.
+    assert_eq!(b.size, (3, 3));
     let (w, h) = size;
     let mut lit = vec![0; (w * h * 4) as usize];
     app.compose(&mut lit, w, h);
@@ -1210,7 +1212,7 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
             let x = *i % w as usize;
             let y = *i / w as usize;
             (594..609).contains(&x)
-                && (419..434).contains(&y)
+                && (374..389).contains(&y)
                 && on != off
                 && on[0] > 220
                 && on[1] > 190

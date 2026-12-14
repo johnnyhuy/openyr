@@ -1424,7 +1424,7 @@ mod tests {
             assert_eq!(s.units()[0].id, player);
             assert_eq!(s.buildings().len(), 1);
             let b = &s.buildings()[0];
-            assert_eq!((b.owner, b.kind, b.cell), (E, 5, (11, 11)));
+            assert_eq!((b.owner, b.kind, b.cell), (E, 5, (12, 12)));
             s.spawn_owned(4, &soldier(Loco::Track), (16, 16), E);
             s.step(&[]);
             assert_eq!(s.buildings().len(), 1);

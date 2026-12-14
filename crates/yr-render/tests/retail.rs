@@ -444,11 +444,10 @@ fn building_layers_match_retail_canvases() {
             (u32::from(shp.width), u32::from(shp.height)),
             "{file}"
         );
-        let (fx, fy) = foundation;
-        assert_eq!(sprite.ax, i32::from(shp.width) / 2 - (fx - fy) * 15);
         assert_eq!(
-            sprite.ay,
-            i32::from(shp.height) / 2 - (fx + fy - 2) * 15 / 2
+            (sprite.ax, sprite.ay),
+            (i32::from(shp.width) / 2, i32::from(shp.height) / 2 + 15),
+            "{file} on {foundation:?}"
         );
         let body = shp.decode_frame_canvas(frame).unwrap();
         let mask = shadow.then(|| {

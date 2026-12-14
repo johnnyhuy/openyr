@@ -257,11 +257,36 @@ The delivery event clears the unloading state.
 
 `BibShape=GAREFNBB` and `GAWEAPBB` resolve to generic sheets with four
 frames: normal/damaged bodies followed by their shadows. All the above
-attachments share their parent's canvas and anchor. Their art centre is
-offset from the top-left footprint cell by
-`((foundation_w-foundation_h)*15, (foundation_w+foundation_h-2)*15/2)`.
-Attachment `X`/`Y` offsets are added in native pixels. Filename lookup
-uses the theater variant, generic `G`, then the plain image name.
+attachments share their parent's anchor. Filename lookup uses the
+theater variant, generic `G`, then the plain image name.
+
+### Building canvas position (#1021)
+
+At native scale the centre of a building's canvas sits at the top
+vertex of its first foundation tile, 15 pixels above that tile's centre.
+The map renderer already projects the vertex. The live sprite bank takes
+the tile centre and applies `(0,-15)`. The same rule covers construction,
+body, bib and shadow frames. Add attachment `X`/`Y` and occupied window
+offsets to that point in native pixels. The full footprint still controls
+clearance and draw order.
+
+For the offline comparison, align the terrain first, then find the canvas
+position using visible body pixels. The top of the green placement preview
+gives a second check on rectangular sites. These are screen pixels at 1x.
+
+| Sample | Foundation | First tile centre | Canvas centre |
+| --- | --- | --- | --- |
+| West office | 3x3 | (372,290) | (372,275) |
+| East office | 3x3 | (912,290) | (912,275) |
+| Barracks | 3x2 | (1062,460) | (1062,445) |
+| War factory | 5x3 | (582,520) | (582,505) |
+| Deployed yard | 4x4 | (1014,285) | (1014,270) |
+
+The two offices are on a private test map. The other samples are from
+The Alamo. See [yard placement](skirmish-setup.md#yard-placement-1026)
+for the vehicle reference point.
+
+### Building playback
 
 The window and `--frames` now use the same building presentation policy:
 
@@ -279,8 +304,8 @@ The window and `--frames` now use the same building presentation policy:
 - A positive ARTMD `Rate` holds each frame for
   `max(1, floor(900 / Rate))` simulation ticks. Missing `Rate` holds
   for one tick. Looping layers wrap within their frame ranges.
-- Production uses whole ticks of queue progress at the sim's first
-  player factory of that role. Credit stalls freeze the frame, and a
+- Production uses whole ticks of queue progress at the owner's
+  production host for that role. Credit stalls freeze the frame, and a
   finished structure awaiting placement stops the production overlay.
 - Refinery `SpecialAnim` starts at elapsed tick zero of an actual
   harvester unloading operation. It plays once through the exclusive end,

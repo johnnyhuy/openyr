@@ -181,3 +181,50 @@ fn yard_turn_hash_restore_and_legacy_field_profile() {
     }
     assert_eq!(resumed.buildings().len(), 1);
 }
+
+#[test]
+fn yard_anchor_keeps_the_vehicle_in_the_back_middle_cell() {
+    let (mut sim, mut order) = start(128, 5);
+    let Command::Deploy {
+        ref mut building, ..
+    } = order
+    else {
+        unreachable!()
+    };
+    building.w = 4;
+    building.h = 4;
+    // x=6 is outside. x=10 is the final column of the 4x4 yard at 7,7.
+    sim.step(&[spawn(6), order]);
+    let b = &sim.buildings()[0];
+    assert_eq!((b.cell, b.size), ((7, 7), (4, 4)));
+    let id = b.id;
+    let vehicle = crate::UnitSpec {
+        loco: Loco::Track,
+        speed: Fix::ONE,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+        role: Role::Combat,
+    };
+    sim.step(&[Command::Undeploy {
+        id,
+        building_kind: 1,
+        vehicle_kind: 0,
+        vehicle,
+    }]);
+    let u = sim.units().last().unwrap();
+    assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), (8, 8));
+    for late in [false, true] {
+        let (mut sim, _) = start(118, 5);
+        if late {
+            sim.step(&[order]);
+            assert!(sim.units()[0].deploying());
+            sim.step(&[spawn(10)]);
+        } else {
+            sim.step(&[spawn(10), order]);
+        }
+        assert!(sim.buildings().is_empty());
+        assert!(!sim.units()[0].deploying());
+        assert_eq!(sim.units().len(), 2);
+    }
+}

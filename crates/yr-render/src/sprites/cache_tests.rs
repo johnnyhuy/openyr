@@ -1146,3 +1146,38 @@ fn construction_replaces_all_layers_and_broken_frames_fall_back() {
     assert_eq!(complete, draw(Some(usize::MAX)));
     assert_eq!(first, draw(clip.frame(0)));
 }
+
+#[test]
+fn building_anchor_is_shared_by_construction_body_bib_overlays_and_shadows() {
+    for size in ["1x1", "4x4", "5x3", "2x3"] {
+        let mut b = bank();
+        b.art_ini.merge_from(&IniFile::parse(&format!(
+            "[BASE]\nFoundation={size}\nBuildup=WORK\nActiveAnimX=7\nActiveAnimY=-11\n"
+        )));
+        b.rules = Rules::load(&b.rules_ini, &b.art_ini);
+        let remap = [80, 160, 240];
+        let anchor = |s: &Sprite| (s.w as i32 / 2 - s.ax, s.h as i32 / 2 - s.ay);
+        assert_eq!(anchor(b.get("BASE", 0, remap).unwrap()), (0, -15));
+        for stage in [Some(0), Some(599), None] {
+            let frame = b
+                .get_building(
+                    "BASE",
+                    remap,
+                    BuildingAnimation {
+                        construction: stage,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(anchor(frame.layers[0]), (0, -15));
+            assert_eq!(frame.layers[0].rgba[3], SHADOW_ALPHA);
+            if stage.is_some() {
+                assert!(frame.bib.is_none());
+                assert_eq!(frame.layers.len(), 1);
+            } else {
+                assert_eq!(anchor(frame.bib.unwrap()), (0, -15));
+                assert_eq!(anchor(frame.layers[1]), (7, -26));
+            }
+        }
+    }
+}

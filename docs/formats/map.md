@@ -344,11 +344,11 @@ cell centre:
   defaulting to the type ID) with the unit palette, frame from facing
   (`facing / 32`). Infantry art sequences need `artmd.ini` sequence data
   for correct poses; frame selection here is approximate.
-- Structures are drawn as real SHPs: frame 0 plus its shadow frame
-  (the second half of the SHP), centred on the art `Foundation=`
-  footprint, with palette indices 16–31 (the player-colour ramp)
-  remapped to the owner house colour, the owner's `Color=` name
-  resolved through the `[Colors]` HSV table in `rulesmd.ini`.
+- For placed structures, frame 0 and its shadow in the second half of
+  the SHP share the [top vertex of the first tile](shp.md#building-canvas-position-1021).
+  The art `Foundation=` dimensions set drawing depth. Palette indices
+  16-31 use the owner's `Color=` name resolved through the `[Colors]` HSV
+  table in `rulesmd.ini`.
 - Voxel vehicles are drawn from their VXL body + `TUR`/`BARL` parts:
   orthographic iso projection rotated by facing, owner-colour remap,
   flat shading. Authored bounds and the first HVA pose now place each

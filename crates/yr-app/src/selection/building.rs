@@ -212,17 +212,29 @@ impl Session {
             .get(usize::from(b.kind))
             .map_or(1, |k| k.height);
         // A tile projects to 60 x 30. Height is a separate art setting.
-        let dx = (30.0 * f32::from(b.size.0) * scale).round() as i32;
-        let dy = (30.0 * f32::from(b.size.1) * scale).round() as i32;
-        let lift = (12.0 * f32::from(height) * scale).round() as i32;
+        let width = 30.0 * f32::from(b.size.0) * scale;
+        let depth = 30.0 * f32::from(b.size.1) * scale;
+        let dx = width.round() as i32;
+        let dy = depth.round() as i32;
+        // The sampled yards use the same outline as a barracks and factory,
+        // including the taller yard. Other structures keep the art height.
+        let factory = b.factory().is_some();
+        let rise = if factory {
+            60.0
+        } else {
+            12.0 * f32::from(height)
+        };
+        let lift = (rise * scale).round() as i32;
         if centre.0.abs() > (world + dx + dy + 1024) as f32
             || centre.1.abs() > (h as i32 + dx + dy + lift + 1024) as f32
         {
             return;
         }
-        let cx = centre.0.round() as i32;
-        let cy = centre.1.round() as i32;
-        let back = (cx + (dy - dx) / 2, cy - (dx + dy) / 4 - lift);
+        // A 3x2 foundation has a half-pixel centre at 1x. Round only the vertex.
+        let back = (
+            (centre.0 + (depth - width) / 2.0).round() as i32,
+            (centre.1 - (width + depth) / 4.0).round() as i32 - lift,
+        );
         let left = (back.0 - dy, back.1 + dy / 2);
         let right = (back.0 + dx, back.1 + dx / 2);
         let mut put = |x: i32, y: i32, c: Colour| {
@@ -233,17 +245,22 @@ impl Session {
         };
         let white = [255; 4];
         if selected {
+            let vertical = (lift / 3).min(if factory { 14 } else { 18 });
             for (x, y, sign) in [(left.0, left.1, 1), (right.0, right.1, -1)] {
                 for i in 0..=20.min(dx.min(dy) / 2) {
                     put(x + sign * i, y - i / 2, white);
-                    put(x + sign * i, y + lift + i / 2, white);
+                    if !factory {
+                        put(x + sign * i, y + lift + i / 2, white);
+                    }
                 }
-                for i in 0..=18.min(lift / 3) {
+                for i in 0..=vertical {
                     put(x, y + i, white);
-                    put(x, y + lift - i, white);
+                    if !factory {
+                        put(x, y + lift - i, white);
+                    }
                 }
             }
-            for i in 0..=18.min(lift / 3) {
+            for i in 0..=vertical {
                 put(back.0, back.1 + i, white);
             }
             for i in 0..=20.min(dx.min(dy) / 2) {
@@ -314,9 +331,8 @@ impl Session {
             && self.sight().building(b)
             && self.sim.is_primary_factory(b)
         {
-            // The badge sits below the top corner of the status outline.
-            // Its anchor follows the zoom while the lettering stays readable.
-            let anchor = (back.0, (back.1 + (66.0 * scale).round() as i32).min(cy));
+            // The centre is eight native pixels below the first tile's tip.
+            let anchor = (back.0, back.1 + lift + (8.0 * scale).round() as i32);
             self.draw_primary(frame, size, anchor);
         }
     }

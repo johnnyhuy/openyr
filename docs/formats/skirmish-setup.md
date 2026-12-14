@@ -194,6 +194,23 @@ the current footprint. A failed check leaves the vehicle in place. The
 interruption and late obstruction rules are native policies tested with
 authored fixtures. This measurement does not cover the mobile refinery.
 
+### Yard placement (#1026)
+
+On The Alamo the terrain around the second start put the centre of map
+cell (65,20) at screen pixel (1014,315) before and after deployment.
+The completed Allied, Soviet and Yuri yard canvases centred 45 pixels
+above the start. The [building measurements](shp.md#building-canvas-position-1021)
+put the first tile of each 4x4 yard at (64,19). The site extends through
+(67,22), inclusive.
+
+OpenYR reserves that site for the opening and checks it at the start
+and end of the turn. For each axis, subtract `(size - 1) / 2` rounded
+down from the vehicle cell. Packing adds that same offset back.
+This inverse is a native rule. The offline samples cover deployment.
+Mobile refineries keep their existing offsets. A save made during the turn
+uses the new clearance check when it resumes. Placed buildings retain
+their saved cells.
+
 ### Primary production buildings (#1004)
 
 In an offline Allied opening on The Alamo at speed 3, the selected
@@ -214,8 +231,9 @@ The English installation resolves `TXT_PRIMARY` in `RA2MD.CSF`. The
 seven glyphs in `GAME.FNT` span 40 pixels including the six gaps.
 Both yard samples had a 49 by 21 black label with a one-pixel yellow
 border (RGB 240, 248, 64). Its centre was 66 pixels below the top of the
-bar at 1x. The barracks sample gave the same distance. The yard body
-still sits lower relative to the bar in OpenYR (#1021).
+bar at 1x. The barracks sample gave the same distance. In the three yard
+samples the white top corner was 60 pixels above the first tile's top
+vertex and the label centre was eight pixels below that vertex (#1021).
 
 OpenYR scales the anchor and keeps the text at native size. It applies
 the sale rule to packing, destruction and capture. It lets the first

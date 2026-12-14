@@ -232,7 +232,9 @@ fn map_lighting_tints_static_and_live_world_but_keeps_sidebar_and_saves() {
             }
             frames.push(frame);
         }
-        let center = ((size.1 as usize / 2) * size.0 as usize + viewport / 2) * 4;
+        // One tile projects its canvas 15 pixels above the cell centre at 1x.
+        // The three map scales here all draw at six screen pixels per art pixel.
+        let center = ((size.1 as usize / 2 - 15 * 6) * size.0 as usize + viewport / 2) * 4;
         assert_eq!(&frames[0][center..center + 4], &[0, 255, 0, 255]);
         assert_eq!(&frames[1][center..center + 4], &[0, 127, 0, 255]);
         let pitch = size.0 as usize * 4;
@@ -323,7 +325,7 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
             let hash = session.sim.state_hash();
             let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
             app.compose(&mut frame, size.0, size.1);
-            let center = ((size.1 / 2 * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
+            let center = (((size.1 / 2 - 15) * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
             assert_eq!(&frame[center..center + 4], &pixel);
             // The idle beacon moves while the active light holds its colour.
             let top = center - size.0 as usize * 4 * 2;
@@ -385,9 +387,11 @@ fn building_idle_neutral_layers_animate_without_production_or_saved_state_change
             .step(&[Command::Destroy { id }]);
         let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
         app.compose(&mut frame, size.0, size.1);
-        let center = ((size.1 / 2 * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
-        let (mx, my) =
-            app.window_to_map((f64::from(size.0 - SIDEBAR_W) * 0.5, f64::from(size.1) * 0.5));
+        let center = (((size.1 / 2 - 15) * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
+        let (mx, my) = app.window_to_map((
+            f64::from(size.0 - SIDEBAR_W) * 0.5,
+            f64::from(size.1) * 0.5 - 15.,
+        ));
         let map = app.map.as_ref().unwrap();
         let source = ((my as u32 * map.width + mx as u32) * 4) as usize;
         assert_eq!(
@@ -475,7 +479,7 @@ fn building_light_matches_preview_and_live_pixels_without_recolouring_terrain() 
         )
         .unwrap();
         let preview = yr_render::render_map(path, &name, 1).unwrap();
-        let (x, y) = preview.cell_to_px(20.5, 20.5);
+        let (x, y) = preview.cell_to_px(20., 20.);
         let at = (((y as usize - 1) * preview.width as usize) + x as usize) * 4;
         assert_eq!(
             &preview.rgba[at..at + 4],
@@ -493,7 +497,7 @@ fn building_light_matches_preview_and_live_pixels_without_recolouring_terrain() 
         app.invalidate_pointer();
         let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
         app.compose(&mut frame, size.0, size.1);
-        let center = (((size.1 / 2 - 1) * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
+        let center = (((size.1 / 2 - 15 - 1) * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
         assert_eq!(&frame[center..center + 4], &expected, "live at {distance}");
         assert_eq!(
             yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
