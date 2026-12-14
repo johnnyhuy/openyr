@@ -359,6 +359,11 @@ Johnny on 2026-10-31.
 - [x] Apply the configured infantry, vehicle and aircraft light before
       blending sprites with terrain in map previews and matches (#942).
       The measured fit and remaining limits are in `docs/formats/map.md`.
+- [x] Project vehicle shadows in map previews and live matches (#943).
+      The [ground measurements](formats/vxl.md#vehicle-ground-shadows)
+      cover two vehicles at five poses on XMP29U2.
+- [ ] Align vehicle edges at ground contact (#973). Compare opaque and
+      fractional coverage on a separate set of headings.
 - [x] Drive sprite team shades from the retail unit palettes (#532).
       Buildings, infantry and vehicles take their base hues from the rules
       and their bright-to-dark ordering from the source palette entries.

@@ -10,6 +10,8 @@ pub(super) fn light_table(vfs: &AssetFs) -> Option<VoxelLightTable<'_>> {
 use yr_formats::{hva::Transform, Palette, VxlFile};
 
 mod lighting;
+mod shadow;
+pub(crate) use shadow::vehicle_shadow_limb;
 
 struct Part {
     vxl: VxlFile,
@@ -142,7 +144,7 @@ pub(crate) fn sprite(
     pal: &Palette,
     remap: [u8; 3],
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite(model, facing, &[], pal, remap, None)
+    animated_sprite(model, facing, &[], pal, remap, None, None)
 }
 
 pub(crate) fn animated_sprite(
@@ -152,8 +154,9 @@ pub(crate) fn animated_sprite(
     pal: &Palette,
     remap: [u8; 3],
     table: Option<VoxelLightTable<'_>>,
+    shadow_limb: Option<usize>,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, Some(remap), table)
+    animated_sprite_remap(model, facing, frames, pal, Some(remap), table, shadow_limb)
 }
 
 /// Ownerless bodies (projectiles) keep their authored palette colours;
@@ -164,7 +167,7 @@ pub(crate) fn animated_sprite_unremapped(
     frames: &[usize],
     pal: &Palette,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, None, None)
+    animated_sprite_remap(model, facing, frames, pal, None, None, None)
 }
 
 fn animated_sprite_remap(
@@ -174,6 +177,7 @@ fn animated_sprite_remap(
     pal: &Palette,
     remap: Option<[u8; 3]>,
     table: Option<VoxelLightTable<'_>>,
+    shadow_limb: Option<usize>,
 ) -> Option<crate::sprites::Sprite> {
     let points = projected_points(model, facing, frames, table);
     if points.is_empty() {
@@ -186,6 +190,18 @@ fn animated_sprite_remap(
             min[axis] = min[axis].min(p[axis].floor() - 1.);
             max[axis] = max[axis].max(p[axis].ceil() + 2.);
         }
+    }
+    let shadow = model.shadow_pixels(facing, frames, shadow_limb);
+    // A large or elevated custom model must never lose its body to a shadow.
+    let (mut lo, mut hi) = (min, max);
+    for pixel in shadow.clone() {
+        for i in 0..2 {
+            lo[i] = lo[i].min(pixel[i] as f32);
+            hi[i] = hi[i].max(pixel[i] as f32);
+        }
+    }
+    if (0..2).all(|i| hi[i] - lo[i] + 1. <= MAX_SPRITE_SIDE) {
+        (min, max) = (lo, hi);
     }
     let [w, h] = std::array::from_fn(|i| max[i] - min[i] + 1.);
     if w > MAX_SPRITE_SIDE || h > MAX_SPRITE_SIDE {
@@ -205,6 +221,15 @@ fn animated_sprite_remap(
         None,
         |_, _, _| {},
     );
+    for [dx, dy] in shadow {
+        let (x, y) = ((ax + dx) as u32, (ay + dy) as u32);
+        if x < w && y < h {
+            let alpha = &mut rgba[((y * w + x) * 4 + 3) as usize];
+            if *alpha == 0 {
+                *alpha = crate::sprites::SHADOW_ALPHA;
+            }
+        }
+    }
     Some(crate::sprites::Sprite { w, h, ax, ay, rgba })
 }
 
@@ -665,6 +690,7 @@ mod tests {
                     &model.frames_at(ticks),
                     &pal,
                     [220, 30, 30],
+                    None,
                     None,
                 )
                 .unwrap();

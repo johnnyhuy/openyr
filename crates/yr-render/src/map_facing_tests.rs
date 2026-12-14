@@ -192,7 +192,8 @@ fn unit_headings_keep_voxel_detail_and_sheet_directions() {
         // Raw model rotation zero projects the long axis straight down.
         // In map coordinates that is (+x, +y), or heading 96.
         let rotation = (u16::from(heading) + 256 - 96) % 256;
-        let expected = voxels::sprite(&model, rotation, &pal, remap).unwrap();
+        let expected =
+            voxels::animated_sprite(&model, rotation, &[], &pal, remap, None, Some(0)).unwrap();
         let got = bank.get("VEH", heading, remap).unwrap();
         if (got.w, got.h, got.ax, got.ay) != (expected.w, expected.h, expected.ax, expected.ay)
             || got.rgba != expected.rgba
@@ -303,8 +304,9 @@ fn map_unit_facing_static_and_live_share_directional_shp_and_voxel_art() {
                 }
             }
             assert!(opaque > 0);
-            if kind != "VEH" {
-                assert!(shadows > 0);
+            // The narrow vehicle can entirely hide its footprint between octants.
+            if kind != "VEH" || expected.is_multiple_of(32) {
+                assert!(shadows > 0, "{kind} at {expected}");
             }
             images.push(sprite.rgba.clone());
             if let Some(out) = &proof {
@@ -577,7 +579,7 @@ fn unit_pixels_choose_a_lit_surface_colour_without_averaging() {
     for h in 0..=255 {
         let s = bank.get("VEH", h, [170; 3]).unwrap();
         for p in s.rgba.as_chunks::<4>().0 {
-            if p[3] == 0 {
+            if matches!(p[3], 0 | sprites::SHADOW_ALPHA) {
                 continue;
             }
             total += 1;
@@ -651,5 +653,65 @@ fn team_colours_match_in_live_and_preview_infantry() {
             png::encode_rgba(16, 3, &rows),
         )
         .unwrap();
+    }
+}
+
+#[test]
+fn vehicle_shadows_respect_overrides_and_never_stack_in_previews() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let render = |objects: &str| {
+        fs::write(dir.0.join("SHADOW.MAP"), map(objects)).unwrap();
+        render_map(root, "SHADOW.MAP", 1).unwrap()
+    };
+    let vehicle = "[Units]\n0=Neutral,VEH,256,20,20,96\n";
+    let base = render("");
+    let single = render(vehicle);
+    let double = render(&format!("{vehicle}1=Neutral,VEH,256,20,20,96\n"));
+    let mut bank = sprites::SpriteBank::open(root, "SHADOW.MAP").unwrap();
+    let sprite = bank.get("VEH", 96, [170; 3]).unwrap();
+    let (cx, cy) = single.cell_to_px(20.5, 20.5);
+    let shadows = sprite
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p[3] == sprites::SHADOW_ALPHA)
+        .map(|(i, _)| {
+            let x = cx as i32 - sprite.ax + (i % sprite.w as usize) as i32;
+            let y = cy as i32 - sprite.ay + (i / sprite.w as usize) as i32;
+            ((y as u32 * base.width + x as u32) * 4) as usize
+        })
+        .collect::<Vec<_>>();
+    assert!(!shadows.is_empty());
+    let mut body = single.rgba.clone();
+    for at in shadows {
+        for c in at..at + 3 {
+            assert!(base.rgba[c] > 0);
+            assert_eq!(single.rgba[c], base.rgba[c] / 2);
+            assert_eq!(double.rgba[c], single.rgba[c]);
+            body[c] = base.rgba[c];
+        }
+    }
+    let check_disabled = |objects: &str| {
+        assert_eq!(render(objects).rgba, body);
+        let mut bank = sprites::SpriteBank::open(root, "SHADOW.MAP").unwrap();
+        let sprite = bank.get("VEH", 96, [170; 3]).unwrap();
+        assert!(!sprite
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] == sprites::SHADOW_ALPHA));
+    };
+    check_disabled(&format!("{vehicle}[VEH]\nNoShadow=yes\n"));
+    for limb in ["-1", "9999999999999999999999", "1"] {
+        fs::write(
+            dir.0.join("ARTMD.INI"),
+            format!("[VEH]\nVoxel=yes\nShadowIndex={limb}\n"),
+        )
+        .unwrap();
+        check_disabled(vehicle);
     }
 }

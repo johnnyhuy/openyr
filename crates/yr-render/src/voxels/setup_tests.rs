@@ -219,7 +219,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                 );
                 assert_eq!(new, old);
             }
-            let sprite = animated_sprite(model, facing, &frames, pal, [220, 30, 30], None);
+            let sprite = animated_sprite(model, facing, &frames, pal, [220, 30, 30], None, None);
             if expected.is_empty() {
                 assert!(sprite.is_none());
             } else {

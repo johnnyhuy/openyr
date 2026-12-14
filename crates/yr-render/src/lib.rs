@@ -136,6 +136,12 @@ const HALF_H: i32 = 15;
 const LEVEL_H: i32 = 15;
 mod raster_bounds;
 
+fn darken_ground(rgba: &mut [u8], pixel: usize) {
+    for channel in &mut rgba[pixel * 4..pixel * 4 + 3] {
+        *channel /= 2;
+    }
+}
+
 fn cell_screen(x: u16, y: u16, level: u8) -> (i32, i32) {
     (
         (i32::from(x) - i32::from(y)) * HALF_W,
@@ -467,7 +473,7 @@ pub fn render_parsed_map_with_cancel(
         marker: Option<[u8; 4]>,
         shadow: bool,
         remap: Option<[u8; 3]>,
-        voxel: Option<(String, u16)>,
+        voxel: Option<(String, u16, Option<usize>)>,
         cell: (u16, u16),
         /// Overlay or terrain object. Its pixels keep that cell for shroud.
         scenery: bool,
@@ -574,7 +580,9 @@ pub fn render_parsed_map_with_cancel(
                     voxels::unit_rotation(obj.initial_facing())
                 };
                 job.kind = techno.map(|t| t.kind);
-                job.voxel = Some((image.to_ascii_uppercase(), facing));
+                let shadow =
+                    techno.and_then(|t| voxels::vehicle_shadow_limb(t, &rules_ini, &art_ini));
+                job.voxel = Some((image.to_ascii_uppercase(), facing, shadow));
                 job.remap = Some(house_color(&rules_ini, &obj.owner));
                 return;
             }
@@ -672,6 +680,30 @@ pub fn render_parsed_map_with_cancel(
     let drawn_jobs = jobs.iter().filter(|j| j.file.is_some()).count();
     let voxel_light = voxels::light_table(vfs);
     jobs.sort_by_key(|j| j.key);
+    // Static objects share the terrain raster. Remember which pixels already
+    // have a shadow or a body, including fractional edges. Live sprites use
+    // a separate shadow pass before drawing any bodies.
+    let mut covered = Vec::new();
+    if jobs
+        .iter()
+        .any(|job| job.shadow || matches!(job.voxel, Some((_, _, Some(_)))))
+    {
+        let words = (w * h).div_ceil(64);
+        covered
+            .try_reserve_exact(words)
+            .map_err(|e| format!("cannot allocate shadow mask: {e}"))?;
+        covered.resize(words, 0u64);
+    }
+    let mut claim_ground = |x: usize, y: usize| {
+        let i = y * w + x;
+        let Some(word) = covered.get_mut(i / 64) else {
+            return true;
+        };
+        let bit = 1 << (i % 64);
+        let free = *word & bit == 0;
+        *word |= bit;
+        free
+    };
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
@@ -683,7 +715,7 @@ pub fn render_parsed_map_with_cancel(
             Some(kind) => lights.get(kind),
             None => lights.world.as_deref(),
         };
-        if let Some((image, facing)) = &job.voxel {
+        if let Some((image, facing, shadow)) = &job.voxel {
             if let Some(Some(model)) = vxl_cache.get(image) {
                 voxels::draw_voxel(
                     &mut rgba,
@@ -698,6 +730,7 @@ pub fn render_parsed_map_with_cancel(
                     voxel_light,
                     light,
                     |x, y, source| {
+                        claim_ground(x, y);
                         let Some(coverage) = terrain_coverage.as_mut() else {
                             return;
                         };
@@ -715,6 +748,20 @@ pub fn render_parsed_map_with_cancel(
                         }
                     },
                 );
+                for [dx, dy] in model.shadow_pixels(*facing, &[], *shadow) {
+                    let (x, y) = (
+                        cx.saturating_add(dx) as usize,
+                        cy.saturating_add(dy) as usize,
+                    );
+                    if x < w && y < h && claim_ground(x, y) {
+                        darken_ground(&mut rgba, y * w + x);
+                        if let Some(coverage) = terrain_coverage.as_mut() {
+                            if x.is_multiple_of(stride) && y.is_multiple_of(stride) {
+                                darken_ground(&mut coverage.ground, y / stride * ow + x / stride);
+                            }
+                        }
+                    }
+                }
             }
             continue;
         }
@@ -755,6 +802,7 @@ pub fn render_parsed_map_with_cancel(
                     let (x, y) = (cx - width / 2 + dx, cy - HALF_H + row);
                     if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                         let at = (y as usize * w + x as usize) * 4;
+                        claim_ground(x as usize, y as usize);
                         rgba[at..at + 4].copy_from_slice(&lighting::lit(light, color));
                         mark(x, y);
                     }
@@ -802,11 +850,13 @@ pub fn render_parsed_map_with_cancel(
                             ox + (p % shp.width as usize) as i32,
                             oy + (p / shp.width as usize) as i32,
                         );
-                        if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
-                            let at = (y as usize * w + x as usize) * 4;
-                            rgba[at] /= 2;
-                            rgba[at + 1] /= 2;
-                            rgba[at + 2] /= 2;
+                        if x >= 0
+                            && y >= 0
+                            && (x as usize) < w
+                            && (y as usize) < h
+                            && claim_ground(x as usize, y as usize)
+                        {
+                            darken_ground(&mut rgba, y as usize * w + x as usize);
                             mark(x, y);
                         }
                     }
@@ -836,6 +886,7 @@ pub fn render_parsed_map_with_cancel(
             );
             if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                 let at = (y as usize * w + x as usize) * 4;
+                claim_ground(x as usize, y as usize);
                 rgba[at..at + 4].copy_from_slice(&colours.rgba(index));
                 mark(x, y);
             }
