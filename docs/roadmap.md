@@ -857,8 +857,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       See [occupied buildings](formats/shp.md#occupied-buildings-961).
 - [x] Block entry at red health. Evacuate civilian buildings and keep
       bunker occupants inside (#962). See [damage and garrisons](formats/rules.md#damage-and-garrisons).
-- [ ] Check voluntary evacuation through a single opening and a blocked
-      perimeter (#985).
+- [x] Empty an occupied building on a second click or D, even when
+      the only exit is blocked (#985). Keep a player-built bunker selected
+      and release a neutral office (#987). See
+      [voluntary evacuation](formats/rules.md#voluntary-evacuation).
 - [ ] Check opposing and allied access to occupied sites and automatic
       responses from inside (#963).
 - [ ] Check specialist infantry, transport boarding and deployment

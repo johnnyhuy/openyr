@@ -355,6 +355,96 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
 }
 
 #[test]
+fn garrison_exit_cursor_order_and_selection_follow_the_host_across_reload() {
+    let size = (800, 600);
+    for (name, owner, level) in [("office", OWNER_NEUTRAL, -1), ("bunker", OWNER_PLAYER, 1)] {
+        let rules = format!(
+            "[E1]\nOccupier=yes\n[GAPOWR]\nTechLevel={level}\nCanBeOccupied=yes\nMaxNumberOccupants=3\n"
+        );
+        let make = || session_with_rules("", &rules);
+        for blocked in [false, true] {
+            let mut session = make();
+            session.sim.set_ai(None);
+            let kind = session.kinds.iter().position(|k| k == "GAPOWR").unwrap() as u16;
+            let host = session.sim.next_id_peek();
+            session.sim.step(&[Command::PlaceBuilding {
+                kind,
+                x: 19,
+                y: 18,
+                w: 1,
+                h: 1,
+                hp: 100,
+                armor: 0,
+                power: 0,
+                owner,
+                role: yr_sim::Role::Combat,
+            }]);
+            let ids = [17, 18, 19].map(|y| spawn(&mut session, "E1", 18, y, Loco::Foot));
+            session
+                .sim
+                .step(&ids.map(|id| Command::EnterBuilding { id, building: host }));
+            assert_eq!(session.sim.occupants(host).len(), ids.len());
+            for x in 18..=20 {
+                for y in 17..=19 {
+                    if (x, y) != (19, 18) && (blocked || (x, y) != (18, 18)) {
+                        spawn(&mut session, "MTNK", x, y, Loco::Track);
+                    }
+                }
+            }
+            let saved = snapshot::encode(&session).unwrap();
+            let mut expected = None;
+            let gap = if blocked { "blocked" } else { "open" };
+            for keyboard in [false, true] {
+                let (mut app, _, _) = scene(size);
+                app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+                app.selected.clear();
+                let mut loaded = make();
+                snapshot::restore(&mut loaded, &saved).unwrap();
+                app.sprites = Some(std::cell::RefCell::new(house_bank()));
+                app.session = Some(loaded);
+                point_at(&mut app, host, size);
+                click(&mut app);
+                assert_eq!(app.selected, [host].into());
+                assert_eq!(app.cursor_kind(size), Kind::Evacuate);
+                if keyboard {
+                    press_key(&mut app, KeyCode::KeyD);
+                } else {
+                    capture(&app, &format!("exit-{name}-{gap}-before"));
+                    click(&mut app);
+                }
+                assert_eq!(app.pending, [Command::Evacuate { building: host }]);
+                app.tick_session();
+                let state = app.session.as_ref().unwrap();
+                assert!(state.sim.occupants(host).is_empty());
+                for id in ids {
+                    assert_eq!(state.sim.units().iter().any(|u| u.id == id), !blocked);
+                }
+                let bytes = snapshot::encode(state).unwrap();
+                if let Some(first) = &expected {
+                    assert_eq!(first, &bytes);
+                } else {
+                    expected = Some(bytes);
+                    capture(&app, &format!("exit-{name}-{gap}-after"));
+                }
+                if owner == OWNER_PLAYER {
+                    assert_eq!(app.selected, [host].into());
+                    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+                } else {
+                    assert!(app.selected.is_empty());
+                    assert_eq!(app.cursor_kind(size), Kind::Select);
+                }
+                click(&mut app);
+                assert!(app.pending.is_empty());
+                assert_eq!(app.selected, [host].into());
+                app.pending.push(Command::Destroy { id: host });
+                app.tick_session();
+                assert!(app.selected.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn garrison_red_health_switches_hover_click_and_saved_rules_together() {
     let size = (800, 600);
     for (value, limit) in [("25%", 64), ("0.375", 96), ("invalid", 64), ("101%", 64)] {

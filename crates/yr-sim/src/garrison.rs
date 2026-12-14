@@ -315,8 +315,9 @@ impl Sim {
             .find(|&p| beside_footprint(b.cell, b.size, p) && self.free_exit(p))
     }
 
+    /// An occupied host accepts the order even when nobody can get out.
     pub fn can_evacuate(&self, b: &Building) -> bool {
-        !self.occupants(b.id).is_empty() && self.exit_stand(b).is_some()
+        !self.occupants(b.id).is_empty() && self.garrison_capacity(b).is_some()
     }
 
     pub(crate) fn evacuate(&mut self, b: &Building, reason: Evacuation) {
@@ -337,10 +338,9 @@ impl Sim {
         let mut exits = std::collections::VecDeque::<(u16, u16)>::new();
         for mut u in group {
             let dest = self.exit_stand(b).or_else(|| match reason {
-                Evacuation::Ordered => None,
                 Evacuation::Removal => self.exit_cell(Loco::Foot, b.cell, b.size),
                 // Fan out through actual openings. Never jump a sealed ring.
-                Evacuation::Damage => {
+                Evacuation::Ordered | Evacuation::Damage => {
                     while let Some(&(x, y)) = exits.front() {
                         if let Some(next) = [
                             (x, y.saturating_add(1)),
@@ -359,14 +359,12 @@ impl Sim {
                 }
             });
             if let Some(dest) = dest {
-                if reason == Evacuation::Damage {
+                if reason != Evacuation::Removal {
                     exits.push_back(dest);
                 }
                 (u.x, u.y) = centre(dest);
                 let at = self.units.partition_point(|o| o.id < u.id);
                 self.units.insert(at, u);
-            } else if reason == Evacuation::Ordered {
-                self.garrisons.inside.entry(b.id).or_default().push(u);
             } else {
                 self.events.push(Event::Died { id: u.id });
             }
