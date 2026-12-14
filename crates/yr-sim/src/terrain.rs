@@ -336,6 +336,19 @@ impl TerrainGrid {
 
     /// Check the terrain under a planned structure, before checking mobile occupants.
     pub fn supports_foundation(&self, x: u16, y: u16, w: u16, h: u16) -> bool {
+        self.flat_track_area(x, y, w, h, |overlay| overlay == Overlay::None)
+    }
+
+    /// A mobile start can tolerate deposits where construction cannot.
+    /// Both checks require the same terrain, elevation and passability.
+    pub fn flat_track_area(
+        &self,
+        x: u16,
+        y: u16,
+        w: u16,
+        h: u16,
+        accepts: impl Fn(Overlay) -> bool,
+    ) -> bool {
         let (Some(x1), Some(y1), Some(origin)) =
             (x.checked_add(w), y.checked_add(h), self.cell(x, y))
         else {
@@ -348,7 +361,7 @@ impl TerrainGrid {
                     self.cell(cx, cy).is_some_and(|c| {
                         c.ramp == 0
                             && c.height == origin.height
-                            && c.overlay == Overlay::None
+                            && accepts(c.overlay)
                             && self.passable(Loco::Track, cx, cy)
                     })
                 })

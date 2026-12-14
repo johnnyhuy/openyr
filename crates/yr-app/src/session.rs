@@ -886,6 +886,7 @@ pub(crate) fn load_with_setup(
             SetupMode::Saved(_) => MatchRules::Current,
         },
         legacy_auto_starts: false,
+        legacy_mobile_start: false,
         shared_forces: options.shared_forces,
         engineer_slots: true,
         config: &config,
@@ -930,7 +931,9 @@ pub(crate) fn load_with_setup(
             for (match_rules, addon_vehicles, engineer_slots) in candidates
                 .into_iter()
                 .flatten()
-                .skip(usize::from(!legacy_auto_starts))
+                // Older mobile matches centred the vehicle on the reserved
+                // yard even when the waypoint itself was clear beside ore.
+                .skip(usize::from(!legacy_auto_starts && !config.mobile_start))
             {
                 match setup_profile(
                     &mut fs,
@@ -940,6 +943,7 @@ pub(crate) fn load_with_setup(
                     MatchSetup {
                         match_rules,
                         legacy_auto_starts,
+                        legacy_mobile_start: true,
                         addon_vehicles,
                         engineer_slots,
                         ..profile
@@ -1011,6 +1015,7 @@ pub fn setup(
             seed,
             match_rules: MatchRules::Current,
             legacy_auto_starts: false,
+            legacy_mobile_start: false,
             shared_forces: true,
             engineer_slots: true,
             config: &MatchConfig::default(),
@@ -1097,6 +1102,7 @@ struct MatchSetup<'a> {
     seed: u64,
     match_rules: MatchRules,
     legacy_auto_starts: bool,
+    legacy_mobile_start: bool,
     shared_forces: bool,
     engineer_slots: bool,
     config: &'a MatchConfig,
@@ -1114,6 +1120,7 @@ fn setup_profile(
         seed,
         match_rules,
         legacy_auto_starts,
+        legacy_mobile_start,
         shared_forces,
         engineer_slots,
         config,
@@ -1283,6 +1290,7 @@ fn setup_profile(
                 grid: &grid,
             },
             starts,
+            legacy_mobile_start,
             target_count,
             &mut cmds,
             cancelled,

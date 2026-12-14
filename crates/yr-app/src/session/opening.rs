@@ -30,12 +30,25 @@ fn nearby((x, y): StartCell) -> impl Iterator<Item = StartCell> {
     })
 }
 
+fn clear_except_deposits(
+    grid: &TerrainGrid,
+    taken: &[StartCell],
+    (x, y): StartCell,
+    (w, h): (u16, u16),
+) -> bool {
+    use yr_sim::terrain::Overlay;
+    grid.flat_track_area(x, y, w, h, |overlay| {
+        matches!(overlay, Overlay::None | Overlay::Ore | Overlay::Gem)
+    }) && (y..y + h).all(|cy| (x..x + w).all(|cx| !taken.contains(&(cx, cy))))
+}
+
 impl Start {
     fn reserve(
         ctx: &mut PlaceCtx<'_>,
         side: Side,
         owner: u8,
         start: StartCell,
+        legacy_mobile_start: bool,
     ) -> Result<Self, String> {
         let vehicle = side.force()[0];
         let building = side.buildings()[0];
@@ -60,12 +73,25 @@ impl Start {
             if cells.clone().any(|p| ctx.taken_cells.contains(&p)) {
                 continue;
             }
+            // Keep the clear yard reserved for the move after spawning. A
+            // human can start on another cell within it when deposits block
+            // deployment at the waypoint. Computers deploy on their first tick.
+            let keep_start = owner == PLAYER
+                && !legacy_mobile_start
+                && centre != start
+                && cells.clone().any(|p| p == start)
+                && yard
+                    .building
+                    .deployment_origin(start)
+                    .is_some_and(|origin| {
+                        clear_except_deposits(ctx.grid, ctx.taken_cells, origin, (w, h))
+                    });
             ctx.taken_cells.extend(cells);
             return Ok(Self {
                 owner,
                 yard,
                 side,
-                centre,
+                centre: if keep_start { start } else { centre },
             });
         }
         Err(format!(
@@ -144,12 +170,13 @@ impl Start {
 pub(super) fn place_forces(
     ctx: &mut PlaceCtx<'_>,
     starts: impl Iterator<Item = (u8, Side, StartCell)>,
+    legacy_mobile_start: bool,
     count: usize,
     commands: &mut Vec<Command>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<Opening>, String> {
     let bases = starts
-        .map(|(owner, side, cell)| Start::reserve(ctx, side, owner, cell))
+        .map(|(owner, side, cell)| Start::reserve(ctx, side, owner, cell, legacy_mobile_start))
         .collect::<Result<Vec<_>, _>>()?;
     bases
         .into_iter()
@@ -164,5 +191,33 @@ fn escorts(side: Side, count: usize) -> (usize, usize) {
         (Side::Soviet, 6) => (3, 2),
         (Side::Soviet, 10) => (4, 12),
         _ => (count / 2, count - count / 2),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use yr_sim::terrain::{Ground, Overlay};
+
+    #[test]
+    fn mobile_start_allows_deposits_but_still_checks_obstructions() {
+        let mut grid = TerrainGrid::new(0, 0, 10, 10);
+        let clear = |g: &TerrainGrid| clear_except_deposits(g, &[], (3, 3), (4, 4));
+        assert!(clear(&grid));
+        for overlay in [Overlay::Ore, Overlay::Gem] {
+            grid.set_resource(4, 6, overlay, 3);
+            assert!(clear(&grid));
+            assert!(!grid.supports_foundation(3, 3, 4, 4));
+            assert!(!clear_except_deposits(&grid, &[(6, 6)], (3, 3), (4, 4)));
+        }
+        assert!(!clear_except_deposits(&grid, &[], (u16::MAX, 0), (4, 4)));
+        grid.set_overlay(6, 5, Overlay::Wall);
+        assert!(!clear(&grid));
+        grid.set_overlay(6, 5, Overlay::None);
+        grid.cell_mut(3, 6).unwrap().ramp = 1;
+        assert!(!clear(&grid));
+        grid.cell_mut(3, 6).unwrap().ramp = 0;
+        grid.cell_mut(5, 6).unwrap().ground = Ground::Water;
+        assert!(!clear(&grid));
     }
 }

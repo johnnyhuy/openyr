@@ -165,6 +165,23 @@ selection algorithm remain unverified. Outside the two Soviet samples the
 native split gives half the slider value to vehicles, rounded down, and the
 remainder to infantry.
 
+### Mobile starts beside deposits
+
+Moving The Alamo's second waypoint to (64, 29) put ore under the last
+row of a prospective Allied yard at y=31. In private offline starts with
+zero escorts and sight five, six and nine, the exposed cells matched
+(64, 29) in all 1,129 samples per run. OpenYR had centred the vehicle
+on the nearest clear yard at (63, 28), shifting the sight boundary 30
+pixels up. In a separate offline run, pressing D at the waypoint left
+the vehicle mobile. After a move to clear ground, D opened a yard.
+
+OpenYR keeps the player's vehicle on the waypoint if the reserved yard
+contains that cell and only deposits obstruct the proposed footprint.
+The reserved site stays clear of escorts. Computers still need immediate
+deployment. On load the old starting position is retried only against the
+saved setup fingerprint (#1051). The same rule covers gems by inference.
+The measurements cover ore with fog off.
+
 ### Turning before deployment (#1006)
 
 Private offline captures on The Alamo at game speed 1 show all three
