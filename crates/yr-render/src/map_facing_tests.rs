@@ -201,10 +201,11 @@ fn unit_headings_keep_voxel_detail_and_sheet_directions() {
             &model,
             rotation,
             &[],
-            &pal,
-            remap,
-            None,
-            voxels::VoxelStyle::Vehicle { shadow: Some(0) },
+            voxels::VoxelPaint::plain(
+                &pal,
+                Some(remap),
+                voxels::VoxelStyle::Vehicle { shadow: Some(0) },
+            ),
         )
         .unwrap();
         let got = bank.get("VEH", heading, remap).unwrap();
@@ -735,4 +736,81 @@ fn vehicle_shadows_respect_overrides_and_never_stack_in_previews() {
         .unwrap();
         check_disabled(vehicle);
     }
+}
+
+#[test]
+fn vehicle_light_preserves_indexed_team_shades_and_preview_contact() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let mut vpl = vec![0; 784 + 32 * 256];
+    vpl[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
+    for row in vpl[784..].as_chunks_mut::<256>().0 {
+        row[40] = 40;
+        row[48] = 26;
+    }
+    fs::write(dir.0.join("VOXELS.VPL"), vpl).unwrap();
+    let mut masks = Vec::new();
+    // Keep the body over the fixture tile. Move the light for each preview.
+    for (offset, hull, paint) in [
+        (4, [41, 190, 90, 255], [115, 121, 8, 255]),
+        (3, [49, 210, 107, 255], [132, 134, 8, 255]),
+        (2, [58, 227, 115, 255], [140, 142, 8, 255]),
+        (1, [58, 247, 123, 255], [156, 154, 8, 255]),
+    ] {
+        let post = 20 + offset;
+        let lights = format!(
+            "[Structures]\n0=Neutral,LAMP,256,20,{post},0\n\
+            [LAMP]\nInvisibleInGame=yes\nLightVisibility=1024\nLightIntensity=.5\n\
+            [Neutral]\nColor=Yellow\n[Colors]\nYellow=43,239,255\n\
+            [Lighting]\nAmbient=1\nBlue=.6\n[AudioVisual]\nExtraUnitLight=.2\n"
+        );
+        let path = dir.0.join("POST.MAP");
+        fs::write(&path, map(&lights)).unwrap();
+        let ground = render_map(root, "POST.MAP", 1).unwrap();
+        fs::write(
+            &path,
+            map(&format!("{lights}[Units]\n0=Neutral,VEH,256,20,20,0\n")),
+        )
+        .unwrap();
+        let preview = render_map(root, "POST.MAP", 1).unwrap();
+        let mut bank = sprites::SpriteBank::open(root, "POST.MAP").unwrap();
+        let base = bank.house_color("Neutral");
+        let sprite = bank
+            .get_animated_in_cell("VEH", 0, base, Default::default(), 0, Some((20, 20)))
+            .unwrap();
+        let (x, y) = preview.cell_to_px(20.5, 20.5);
+        let pixels = sprite.rgba.as_chunks::<4>().0;
+        assert!(pixels.contains(&hull) && pixels.contains(&paint));
+        assert!(pixels.iter().any(|p| p[3] == sprites::SHADOW_ALPHA));
+        for (i, &pixel) in pixels.iter().enumerate() {
+            let dx = x as i32 - sprite.ax + (i % sprite.w as usize) as i32;
+            let dy = y as i32 - sprite.ay + (i / sprite.w as usize) as i32;
+            let at = (dy as usize * preview.width as usize + dx as usize) * 4;
+            let mut expected = <[u8; 4]>::try_from(&ground.rgba[at..at + 4]).unwrap();
+            match pixel[3] {
+                255 => {
+                    assert!(pixel == hull || pixel == paint);
+                    expected = pixel;
+                }
+                sprites::SHADOW_ALPHA => expected[..3].iter_mut().for_each(|c| *c /= 2),
+                0 => {}
+                _ => panic!("unexpected alpha"),
+            }
+            assert_eq!(
+                preview.rgba[at..at + 4],
+                expected,
+                "distance {offset}, pixel {i}"
+            );
+        }
+        masks.push(pixels.iter().map(|p| p[3]).collect::<Vec<_>>());
+        if let Some(dir) = std::env::var_os("OPENYR_VEHICLE_LIGHT_PROOF").map(PathBuf::from) {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join(format!("distance-{offset}.png")),
+                png::encode_rgba(sprite.w, sprite.h, &sprite.rgba),
+            )
+            .unwrap();
+        }
+    }
+    assert!(masks.windows(2).all(|p| p[0] == p[1]));
 }

@@ -91,11 +91,7 @@ fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
                 y as i32,
                 &model,
                 facing * 32,
-                &pal,
-                Some(house),
-                None,
-                VoxelStyle::Filtered,
-                None,
+                VoxelPaint::plain(&pal, Some(house), VoxelStyle::Filtered),
                 |_, _, _| {},
             );
             let mut local = vec![0; s.rgba.len()];
@@ -107,11 +103,7 @@ fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
                 s.ay,
                 &model,
                 facing * 32,
-                &pal,
-                Some(house),
-                None,
-                VoxelStyle::Filtered,
-                None,
+                VoxelPaint::plain(&pal, Some(house), VoxelStyle::Filtered),
                 |_, _, _| {},
             );
             assert_eq!(s.rgba, local, "map/live samples must use identical anchors");
@@ -206,11 +198,7 @@ fn unit_appearance_border_coverage_is_partial_and_preserves_the_ground_origin() 
             4,
             &model,
             facing,
-            &pal,
-            Some([240, 60, 60]),
-            None,
-            VoxelStyle::Filtered,
-            None,
+            VoxelPaint::plain(&pal, Some([240, 60, 60]), VoxelStyle::Filtered),
             |_, _, _| {},
         );
         for y in 0..s.h {
@@ -245,10 +233,7 @@ fn vehicle_edge_keeps_one_front_surface_and_clips_after_sampling() {
             ([2.625, 1., 0.], 43, 255),
             ([2., 1.625, 0.], 43, 255),
         ],
-        &palette,
-        None,
-        VoxelStyle::Vehicle { shadow: None },
-        None,
+        VoxelPaint::plain(&palette, None, VoxelStyle::Vehicle { shadow: None }),
         |x, y, rgba| emitted.push((x, y, rgba)),
     );
     let (edge, front) = (palette.rgba(43), palette.rgba(42));
@@ -303,10 +288,11 @@ fn vehicle_shadow_expands_the_canvas_without_shifting_or_recolouring_the_body() 
                 &model,
                 facing,
                 &[],
-                &pal,
-                [30, 185, 240],
-                None,
-                VoxelStyle::Vehicle { shadow: limb },
+                VoxelPaint::plain(
+                    &pal,
+                    Some([30, 185, 240]),
+                    VoxelStyle::Vehicle { shadow: limb },
+                ),
             )
             .unwrap();
             let mut canvas = vec![[0; 4]; 64 * 64];

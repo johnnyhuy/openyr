@@ -975,3 +975,55 @@ fn retail_team_colours_match_the_occupied_office_and_yard() {
         }
     }
 }
+
+#[test]
+fn retail_vehicle_light_changes_with_the_cell_and_restores_on_return() {
+    use yr_render::sprites::SpriteBank;
+    let Some(dir) = install_dir() else { return };
+    let assets = AssetFs::open(&dir).unwrap();
+    let rules = assets.read_ini("RULESMD.INI").unwrap();
+    let gold = yr_render::named_color(&rules, "Gold");
+    for (map, brighter, darker, same, expected) in [
+        ("XMP29U2.MAP", (69, 20), (61, 24), (61, 20), 8),
+        ("XHAILMARY.MAP", (93, 61), (93, 59), (85, 57), 3),
+    ] {
+        let mut bank = SpriteBank::open(dir.to_str().unwrap(), map).unwrap();
+        let mut draw = |cell| {
+            let sprite = bank
+                .get_animated_in_cell("MTNK", 0, gold, Default::default(), 0, Some(cell))
+                .unwrap();
+            (
+                sprite.w,
+                sprite.h,
+                sprite.ax,
+                sprite.ay,
+                sprite.rgba.clone(),
+            )
+        };
+        let a = draw(brighter);
+        let b = draw(darker);
+        assert_eq!(draw(same), a);
+        assert_eq!(draw(brighter), a);
+        assert_eq!((a.0, a.1, a.2, a.3), (b.0, b.1, b.2, b.3));
+        let mut delta = 0i64;
+        let mut samples = 0i64;
+        for (p, q) in a.4.as_chunks::<4>().0.iter().zip(b.4.as_chunks::<4>().0) {
+            assert_eq!(p[3], q[3]);
+            if p[3] != 255 {
+                assert_eq!(p, q);
+                continue;
+            }
+            for c in 0..3 {
+                assert!(p[c] >= q[c]);
+                delta += i64::from(p[c] - q[c]);
+                samples += 1;
+            }
+        }
+        // Mean channel changes measured across the same parked pose.
+        assert!(samples > 0);
+        assert!(
+            (delta - expected * samples).abs() <= samples,
+            "{map} channel delta {delta}/{samples}"
+        );
+    }
+}

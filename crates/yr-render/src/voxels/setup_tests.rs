@@ -199,10 +199,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     128,
                     128,
                     expected.clone(),
-                    pal,
-                    remap,
-                    VoxelStyle::Filtered,
-                    None,
+                    VoxelPaint::plain(pal, remap, VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
                 let mut new = vec![0; old.len()];
@@ -213,10 +210,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     128,
                     128,
                     actual.clone(),
-                    pal,
-                    remap,
-                    VoxelStyle::Filtered,
-                    None,
+                    VoxelPaint::plain(pal, remap, VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
                 assert_eq!(new, old);
@@ -225,10 +219,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                 model,
                 facing,
                 &frames,
-                pal,
-                [220, 30, 30],
-                None,
-                VoxelStyle::Filtered,
+                VoxelPaint::plain(pal, Some([220, 30, 30]), VoxelStyle::Filtered),
             );
             if expected.is_empty() {
                 assert!(sprite.is_none());
@@ -258,10 +249,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                         sprite.ax,
                         sprite.ay,
                         expected,
-                        pal,
-                        Some([220, 30, 30]),
-                        VoxelStyle::Filtered,
-                        None,
+                        VoxelPaint::plain(pal, Some([220, 30, 30]), VoxelStyle::Filtered),
                         |_, _, _| {},
                     );
                     assert_eq!(old, sprite.rgba);

@@ -203,7 +203,17 @@ fn frame(app: &App, size: (u32, u32), phase: &str, ids: &[u32]) -> Vec<u8> {
             session.owner_colors[usize::from(u.owner)]
         };
         assert_ne!(bank.house_color(house), bank.house_color(""));
-        let sprite = bank.get(kind, u.facing, remap).unwrap();
+        let cell = (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16);
+        let sprite = bank
+            .get_animated_in_cell(
+                kind,
+                u.facing,
+                remap,
+                Default::default(),
+                session.sim.tick(),
+                Some(cell),
+            )
+            .unwrap();
         let (mx, my) = yr_app::interaction::ground_point(
             app.map.as_ref().unwrap(),
             session.sim.terrain(),
@@ -486,4 +496,50 @@ fn vehicle_shadow_stops_at_the_sidebar_and_preserves_neighbouring_units() {
         }
     }
     assert!(protected > 0);
+}
+
+#[test]
+fn vehicle_light_follows_the_unit_out_of_range_and_back() {
+    let size = (640, 480);
+    let dir = fixture();
+    let mut app = app_for(
+        &dir,
+        "[Units]\n0=FixtureHouse,MTNK,256,20,20,128\n\
+         [Structures]\n0=Neutral,POST,256,20,19,0\n\
+         [POST]\nInvisibleInGame=yes\nLightVisibility=1024\nLightIntensity=.5\n\
+         [AudioVisual]\nExtraUnitLight=.2\n",
+        size,
+    );
+    let unit = |app: &App| {
+        let sim = &app.session.as_ref().unwrap().sim;
+        let u = sim.units().iter().find(|u| u.id == 1).unwrap();
+        u.y.to_int_floor()
+    };
+    let start = frame(&app, size, "lit-start", &[1]);
+    let mut current = 20;
+    for target in [23, 20] {
+        let sim = &mut app.session.as_mut().unwrap().sim;
+        sim.step(&[Command::Move {
+            id: 1,
+            x: Fix::from_raw(20 * 256 + 128),
+            y: Fix::from_raw(target * 256 + 128),
+        }]);
+        for _ in 0..160 {
+            let row = unit(&app);
+            if row != current {
+                assert_eq!(row.abs_diff(current), 1);
+                current = row;
+                let seen = frame(&app, size, &format!("lit-to-{target}-row-{row}"), &[1]);
+                let sidebar = (size.0 as usize - SIDEBAR_W as usize) * 4;
+                for (before, after) in start
+                    .chunks_exact(size.0 as usize * 4)
+                    .zip(seen.chunks_exact(size.0 as usize * 4))
+                {
+                    assert_eq!(&before[sidebar..], &after[sidebar..]);
+                }
+            }
+            app.session.as_mut().unwrap().sim.step(&[]);
+        }
+        assert_eq!(current, target);
+    }
 }

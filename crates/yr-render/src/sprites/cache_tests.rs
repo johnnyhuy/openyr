@@ -978,3 +978,41 @@ fn unit_model_byte_pressure_and_oversized_requests_preserve_exact_poses() {
     }
     println!("128 facing/pose/remap comparisons preserve complete RGBA and anchors under byte eviction and transient oversized-model requests.");
 }
+
+#[test]
+fn vehicle_light_cache_uses_brightness_instead_of_position() {
+    let mut bank = bank();
+    let map = MapFile::parse(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+         [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=Neutral,LAMP,256,8,8,0\n\
+         [LAMP]\nInvisibleInGame=yes\nLightVisibility=1024\nLightIntensity=.5\n\
+         [AudioVisual]\nExtraUnitLight=.2\n",
+    )
+    .unwrap();
+    bank.rules_ini =
+        IniFile::parse("[VehicleTypes]\n0=CAR\n1=BUS\n[CAR]\nStrength=100\n[BUS]\nStrength=100\n");
+    bank.art_ini = IniFile::parse("[CAR]\nVoxel=yes\n[BUS]\n");
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    bank.vfs = AssetFs::from_files(vec![
+        ("CAR.VXL".into(), voxel()),
+        ("BUS.SHP".into(), sheet(8)),
+    ]);
+    bank.unit_pal.entries[42] = (30, 23, 17);
+    bank.lights = crate::lighting::ObjectLights::for_map(&map, &map.ini, &|| false).unwrap();
+    for id in ["CAR", "BUS"] {
+        let draw = |bank: &mut SpriteBank, cell| {
+            unit_signature(
+                bank.get_animated_in_cell(id, 0, [145, 30, 40], Default::default(), 0, Some(cell))
+                    .unwrap(),
+            )
+        };
+        let count = bank.cache.len();
+        let bright = draw(&mut bank, (8, 7));
+        let dim = draw(&mut bank, (8, 12));
+        assert_ne!(bright, dim);
+        assert_eq!(bright, draw(&mut bank, (8, 9)));
+        assert_eq!(dim, draw(&mut bank, (24, 21)));
+        assert_eq!(bright, draw(&mut bank, (8, 7)));
+        assert_eq!(bank.cache.len(), count + 2);
+    }
+}

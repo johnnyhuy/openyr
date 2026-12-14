@@ -1,4 +1,4 @@
-//! SHP colours shared by map previews and live sprite decoding.
+//! Indexed sprite and vehicle colours shared by previews and live matches.
 
 use crate::lighting::{lit, MapLighting};
 use std::collections::HashMap;
@@ -58,7 +58,7 @@ const HOUSE_SHADES: [(u64, u64); 16] = [
     (6660, 9130),
     (6040, 9320),
     (5370, 9481),
-    (4650, 9640),
+    (4658, 9641),
     (3943, 9763),
     (3157, 9920),
     (2400, 9920),
@@ -106,13 +106,13 @@ impl HouseRamps {
     }
 }
 
-pub(super) struct ShpColours<'a> {
+pub(super) struct IndexedColours<'a> {
     palette: &'a Palette,
     light: Option<&'a MapLighting>,
     house: Option<[[u8; 4]; 16]>,
 }
 
-impl<'a> ShpColours<'a> {
+impl<'a> IndexedColours<'a> {
     pub fn new(palette: &'a Palette, light: Option<&'a MapLighting>, team: Option<Ramp>) -> Self {
         let house = team.map(|shades| {
             shades.map(|shade| {
@@ -138,6 +138,14 @@ impl<'a> ShpColours<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn team_colours_keep_the_vehicle_midtones_before_lighting() {
+        let rules = IniFile::parse("[Colors]\nGold=43,239,255\n");
+        let shades = HouseRamps::from_rules(&rules).shades(named_color(&rules, "Gold"));
+        assert_eq!(shades[9], [118, 119, 11]);
+        assert_eq!(shades[10], [99, 101, 9]);
+    }
 
     #[test]
     fn team_colours_preserve_rule_precision_and_support_plain_rgb() {

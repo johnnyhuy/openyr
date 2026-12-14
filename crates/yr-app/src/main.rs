@@ -1038,6 +1038,23 @@ impl App {
             death: Option<(u8, u64)>,
             map_remap: Option<[u8; 3]>,
         }
+        impl Marker<'_> {
+            fn unit_sprite<'a>(
+                &self,
+                bank: &'a mut yr_render::sprites::SpriteBank,
+                id: &str,
+                facing: u8,
+                remap: [u8; 3],
+                tick: u64,
+            ) -> Option<&'a yr_render::sprites::Sprite> {
+                if let Some((sequence, age)) = self.death {
+                    return bank.get_infantry_death(id, sequence, facing, remap, age);
+                }
+                // Use the same interpolated position as the ground anchor.
+                let cell = (self.footprint.x as u16, self.footprint.y as u16);
+                bank.get_animated_in_cell(id, facing, remap, self.animation, tick, Some(cell))
+            }
+        }
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
         let mut markers: Vec<Marker> = Vec::new();
         let mut building_status = Vec::new();
@@ -1349,12 +1366,7 @@ impl App {
                             );
                         }
                     }
-                } else if let Some(sprite) = match m.death {
-                    Some((sequence, age)) => {
-                        bank.get_infantry_death(id, sequence, *facing, remap, age)
-                    }
-                    None => bank.get_animated_at(id, *facing, remap, m.animation, tick),
-                } {
+                } else if let Some(sprite) = m.unit_sprite(bank, id, *facing, remap, tick) {
                     blit_sprite(
                         frame,
                         fw,
@@ -1440,12 +1452,7 @@ impl App {
                             false
                         }
                     } else {
-                        let sprite = match m.death {
-                            Some((sequence, age)) => {
-                                bank.get_infantry_death(id, sequence, *facing, remap, age)
-                            }
-                            None => bank.get_animated_at(id, *facing, remap, m.animation, tick),
-                        };
+                        let sprite = m.unit_sprite(bank, id, *facing, remap, tick);
                         if let Some(s) = sprite {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
                                 SpritePass::Effect(map.lighting.as_deref())
