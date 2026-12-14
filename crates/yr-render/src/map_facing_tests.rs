@@ -1098,3 +1098,76 @@ fn resource_overlay_drill_moves_its_body_and_shadow_together() {
         assert_eq!(frame.rgba[shadow + 1], ground[shadow + 1] / 2);
     }
 }
+
+#[test]
+fn ground_choices_survive_reordering_preview_and_background_scales() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let base = fs::read(dir.0.join("CLEAR01.TEM")).unwrap();
+    fs::write(dir.0.join("GRID.MAP"), map("")).unwrap();
+    let (mut vfs, mut grid) = load_map_with_cancel(root, "GRID.MAP", &|| false).unwrap();
+    let cell = grid.tiles[0];
+    grid.tiles = (8..16)
+        .flat_map(|y| {
+            (8..16).map(move |x| yr_formats::IsoTile {
+                x,
+                y,
+                tile: if x % 2 == 0 { None } else { Some(0) },
+                ..cell
+            })
+        })
+        .collect();
+    vfs.set_theater(Theater::Temperate);
+    let terrain = build_terrain(&mut vfs, &grid, &[], Theater::Temperate).unwrap();
+    for (i, letter) in ('A'..='G').enumerate() {
+        let mut alt = base.clone();
+        alt[72..].fill(40 + i as u8);
+        fs::write(dir.0.join(format!("CLEAR01{letter}.TEM")), alt).unwrap();
+    }
+    let mut first = None;
+    for scale in [1, 2, 4] {
+        let (mut vfs, _) = load_map_with_cancel(root, "GRID.MAP", &|| false).unwrap();
+        let preview = render_parsed_map_with_cancel(
+            &mut vfs,
+            &grid,
+            "GRID.MAP",
+            scale,
+            MapLayers::Full,
+            &|| false,
+        )
+        .unwrap();
+        grid.tiles.reverse();
+        let live = render_parsed_map_with_cancel(
+            &mut vfs,
+            &grid,
+            "GRID.MAP",
+            scale,
+            MapLayers::MatchBackground,
+            &|| false,
+        )
+        .unwrap();
+        assert!(live.rgba == preview.rgba);
+        let coverage = live.terrain_coverage.as_ref().unwrap();
+        assert!(coverage.ground() == live.rgba);
+        let world = build_terrain(&mut vfs, &grid, &[], Theater::Temperate).unwrap();
+        let mut samples = std::collections::BTreeMap::new();
+        for &t in &grid.tiles {
+            assert_eq!(world.cell(t.x, t.y), terrain.cell(t.x, t.y));
+            let (x, y) = live.terrain_center_pixel(t).unwrap();
+            let pixel = (y * live.width + x) as usize;
+            assert_eq!(
+                coverage.cells()[coverage.owners()[pixel] as usize - 1],
+                (t.x, t.y)
+            );
+            let colour = live.rgba.as_chunks::<4>().0[pixel];
+            let faded = coverage.shrouded_ground(pixel, colour, 68).unwrap();
+            samples.insert((t.x, t.y), (colour, faded));
+        }
+        let colours = samples
+            .values()
+            .map(|v| v.0)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(colours.len(), 8);
+        assert_eq!(&samples, first.get_or_insert_with(|| samples.clone()));
+    }
+}

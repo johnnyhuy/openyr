@@ -425,7 +425,8 @@ has no equivalent capture yet.
 The fully revealed samples also exposed a separate difference (#1077).
 At sight ten on EB1, 17 cells shared tile 418, subtile zero. Four matched
 the base file and 13 matched six lettered alternatives over all 900
-samples. The renderer currently uses the base file throughout.
+samples. See [repeated ground tiles](map.md#repeated-ground-tiles)
+for the selection rules and remaining differences.
 
 ## Validation and proof
 

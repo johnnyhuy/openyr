@@ -1041,8 +1041,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       previews and matches (#892). See [terrain light](formats/map.md#terrain-light).
 - [ ] Refine brightness changes between adjacent bands on The Alamo and
       Hail Mary, and compare stronger coloured lamps (#1031).
-- [ ] Measure how repeated ground tiles choose lettered alternatives
-      and keep the choice stable across scales and reloads (#1077).
+- [x] Vary [repeated ground tiles](formats/map.md#repeated-ground-tiles)
+      consistently across preview, radar, scales and reloads (#1077).
+- [ ] Refine placement on eight-choice ground and check the remaining
+      road mismatch on EB1 (#1079).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
 - [x] Let engineers capture or repair a scouted building with fog off
