@@ -1009,3 +1009,92 @@ fn terrain_light_matches_preview_and_live_ground_at_every_scale() {
         assert!(both[3][0] > raised[3][0]);
     }
 }
+
+#[test]
+fn resource_overlay_uses_the_cell_variant_density_and_unlit_colour() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let mut pal = [0u8; 768];
+    pal[120..123].copy_from_slice(&[30, 31, 20]);
+    pal[123..126].copy_from_slice(&[63, 63, 24]);
+    pal[126..129].copy_from_slice(&[11, 28, 63]);
+    fs::write(dir.0.join("TEMPERAT.PAL"), pal).unwrap();
+    for (base, variant) in [("TIB01", "TIB05"), ("GEM01", "GEM05")] {
+        let text = map(&format!(
+            "[OverlayTypes]\n0={base}\n[{base}]\nTiberium=yes\n[Lighting]\nGreen=.5\n"
+        ));
+        fs::write(dir.0.join("ORE.MAP"), text).unwrap();
+        fs::write(
+            dir.0.join("ARTMD.INI"),
+            format!("[{base}]\nTheater=yes\n[{variant}]\nTheater=yes\n"),
+        )
+        .unwrap();
+        fs::write(dir.0.join(format!("{base}.TEM")), shp(8)).unwrap();
+        let variant_file = dir.0.join(format!("{variant}.TEM"));
+        let mut alternative = shp(8);
+        // Only the centre of the second density frame differs.
+        alternative[8 + 24 * 16 + 81 + 40] = 42;
+        fs::write(&variant_file, &alternative).unwrap();
+        for (density, expected, available) in [
+            (1, [40, 112, 248, 255], true),
+            (0, [120, 124, 80, 255], true),
+            (1, [248, 252, 96, 255], false),
+        ] {
+            if !available {
+                fs::remove_file(&variant_file).unwrap();
+            }
+            let (mut vfs, mut map) = load_map_with_cancel(root, "ORE.MAP", &|| false).unwrap();
+            map.overlay[20 * 512 + 20] = 0;
+            map.overlay_data[20 * 512 + 20] = density;
+            for layers in [MapLayers::Full, MapLayers::MatchBackground] {
+                let frame =
+                    render_parsed_map_with_cancel(&mut vfs, &map, "ORE.MAP", 1, layers, &|| false)
+                        .unwrap();
+                let (x, y) = frame.terrain_center_pixel(map.tiles[0]).unwrap();
+                let at = |y| {
+                    let i = ((y * frame.width + x) * 4) as usize;
+                    &frame.rgba[i..i + 4]
+                };
+                assert_eq!(at(y - 12), expected, "{base} at density {density}");
+                assert_eq!(at(y), [32, 20, 32, 255]);
+            }
+        }
+    }
+}
+
+#[test]
+fn resource_overlay_drill_moves_its_body_and_shadow_together() {
+    let dir = fixture();
+    let mut pal = [0; 768];
+    pal[120..123].copy_from_slice(&[52, 52, 46]);
+    fs::write(dir.0.join("UNITTEM.PAL"), pal).unwrap();
+    fs::write(dir.0.join("ARTMD.INI"), "[TIBTRE01]\nTheater=yes\n").unwrap();
+    fs::write(dir.0.join("TIBTRE01.TEM"), shp(8)).unwrap();
+    for (ambient, expected) in [("1", [208, 208, 184, 255]), (".60", [112, 116, 104, 255])] {
+        let text=map(&format!("[Terrain]\n20020=TIBTRE01\n[TIBTRE01]\nSpawnsTiberium=yes\n[Lighting]\nAmbient={ambient}\nRed=.45\n"));
+        fs::write(dir.0.join("ORE.MAP"), text).unwrap();
+        let (mut fs, mut map) =
+            load_map_with_cancel(dir.0.to_str().unwrap(), "ORE.MAP", &|| false).unwrap();
+        let mut above = map.tiles[0];
+        above.x -= 1;
+        above.y -= 1;
+        map.tiles.push(above);
+        let frame = render_parsed_map_with_cancel(
+            &mut fs,
+            &map,
+            "ORE.MAP",
+            1,
+            MapLayers::MatchBackground,
+            &|| false,
+        )
+        .unwrap();
+        let (x, y) = frame.terrain_center_pixel(map.tiles[0]).unwrap();
+        let at = |x, y| ((y * frame.width + x) * 4) as usize;
+        let body = at(x, y - 16);
+        assert_eq!(frame.rgba[body..body + 4], expected);
+        let shadow = at(x - 4, y - 12);
+        let ground = frame.terrain_coverage.as_ref().unwrap().ground();
+        assert!(ground[shadow + 1] > 0);
+        assert_eq!(frame.rgba[shadow + 1], ground[shadow + 1] / 2);
+    }
+}

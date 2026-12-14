@@ -221,12 +221,25 @@ impl LocalLights {
         let level = intensity.saturating_add(extra).mul_int(26).clamp(0, 1640) as u16;
         self.palettes.entry(level).or_insert_with(|| {
             // Shared step measured on The Alamo and Hail Mary.
-            let gain = Decimal::from_int(i64::from(level))
-                .saturating_mul(Decimal::parse(".03844").unwrap());
-            Box::new(MapLighting::palette(gain))
+            Box::new(MapLighting::palette(level_gain(level)))
         });
         level
     }
+}
+
+fn level_gain(level: u16) -> Decimal {
+    Decimal::from_int(i64::from(level)).saturating_mul(Decimal::parse(".03844").unwrap())
+}
+
+// The drill follows ambient intensity without the terrain RGB tint. At
+// full light its original palette steps survive without rounding down.
+pub(super) fn drill_light(map: &IniFile, local: Option<u16>) -> MapLighting {
+    let level = local.unwrap_or_else(|| factor(map, "Ambient").mul_int(26).clamp(0, 1640) as u16);
+    MapLighting::palette(if level == 26 {
+        Decimal::ONE
+    } else {
+        level_gain(level)
+    })
 }
 
 fn factor(ini: &IniFile, key: &str) -> Decimal {

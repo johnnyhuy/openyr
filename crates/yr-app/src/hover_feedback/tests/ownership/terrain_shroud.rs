@@ -918,3 +918,122 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
     assert_eq!(paint(&frame, size, cam, 4.0, flat_core.buffer), flat);
     println!("Zoom 4 keeps the same shroud edge and clear centre.");
 }
+
+#[test]
+fn resource_overlay_depletion_keeps_ground_and_drill_across_reload() {
+    use yr_sim::terrain::Overlay;
+    let fixture = Scratch::new();
+    let dir = fixture.0.to_str().unwrap();
+    let entries: Vec<_> = (3..=5)
+        .flat_map(|y| (7..=9).map(move |x| iso_entry(x, y, 0, 0)))
+        .collect();
+    let cells = iso_pack(&entries);
+    let text = format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1={cells}\n[Terrain]\n4008=DRILL\n");
+    let mut palette = vec![0u8; 768];
+    palette[3..18].copy_from_slice(&[17, 29, 17, 16, 32, 20, 42, 28, 22, 45, 49, 51, 63, 60, 11]);
+    let mut deposit = wide_tree();
+    let mut drill = wide_tree();
+    drill[32..].fill(0);
+    deposit[32..].fill(0);
+    for y in 12..29 {
+        for x in 23..38 {
+            if (x + y) % 3 != 1 {
+                deposit[32 + y * 60 + x] = 5;
+            }
+        }
+    }
+    for y in 12..18 {
+        for x in 28..33 {
+            drill[32 + y * 60 + x] = 4;
+        }
+    }
+    let rules = b"[OverlayTypes]\n0=TIB01\n1=GEM01\n[TIB01]\nTiberium=yes\n\
+        [GEM01]\nTiberium=yes\n[DRILL]\nSpawnsTiberium=yes\n";
+    let art = b"[TIB01]\nTheater=yes\n[GEM01]\nTheater=yes\n[DRILL]\nImage=DRILL\n";
+    for (name, data) in [
+        ("ORE.MAP", text.into_bytes()),
+        (
+            "TEMPERATMD.INI",
+            b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".to_vec(),
+        ),
+        ("RULESMD.INI", rules.to_vec()),
+        ("ARTMD.INI", art.to_vec()),
+        ("ISOTEM.PAL", palette.clone()),
+        ("TEMPERAT.PAL", palette.clone()),
+        ("CLEAR01.TEM", tile(false)),
+        ("DRILL.SHP", drill),
+        ("TIB01.TEM", deposit.clone()),
+        ("GEM01.TEM", deposit),
+    ] {
+        std::fs::write(fixture.0.join(name), data).unwrap();
+    }
+    let palette = yr_formats::Palette::parse(&palette).unwrap();
+    let (mut vfs, mut data) = yr_render::load_map_with_cancel(dir, "ORE.MAP", &|| false).unwrap();
+    for (index, kind) in [Overlay::Ore, Overlay::Gem].into_iter().enumerate() {
+        data.overlay[4 * 512 + 8] = index as u8;
+        let map = yr_render::render_parsed_map_with_cancel(
+            &mut vfs,
+            &data,
+            "ORE.MAP",
+            1,
+            yr_render::MapLayers::MatchBackground,
+            &|| false,
+        )
+        .unwrap();
+        let size = (map.width, map.height);
+        let (cx, cy) = map.cell_to_px(8.5, 4.5);
+        let center = (cy as usize * map.width as usize + cx as usize) * 4;
+        let highlight = center - 12 * map.width as usize * 4;
+        let (mut app, _, _) = scene(size);
+        app.view.zoom = 1.;
+        app.view.cam_x = 0.;
+        app.view.cam_y = 0.;
+        let mut terrain = crate::terrain_frame::TerrainFrame::default();
+        let mut grid = yr_sim::TerrainGrid::new(0, 0, 16, 16);
+        grid.set_resource(8, 4, kind, 2);
+        let mut frame = vec![0; map.rgba.len()];
+        for phase in ["full", "partial", "empty", "reload", "hidden", "visible"] {
+            let session = app.session.as_mut().unwrap();
+            match phase {
+                "full" => {
+                    session.sim = yr_sim::Sim::new(123);
+                    session.sim.set_terrain(grid.clone());
+                }
+                "partial" | "empty" => {
+                    assert_eq!(grid.take_bail(8, 4), Some(kind));
+                    session.sim.set_terrain(grid.clone());
+                }
+                "reload" => {
+                    let bytes = session.sim.save_bytes().unwrap();
+                    session.sim = yr_sim::Sim::from_save_bytes(&bytes).unwrap();
+                }
+                "hidden" => session.sim.enable_exploration(vec![3]),
+                "visible" => place_unit(session, 8, 4, OWNER_PLAYER),
+                _ => unreachable!(),
+            }
+            terrain.draw(&app, &map, &mut frame, size);
+            let expected = match phase {
+                "full" | "partial" => [248, 240, 40, 255],
+                "hidden" => [0, 0, 0, 255],
+                _ => palette.rgba(1),
+            };
+            assert_eq!(
+                frame[highlight..highlight + 4],
+                expected,
+                "{kind:?} {phase}"
+            );
+            if phase != "hidden" {
+                assert_eq!(frame[center..center + 4], palette.rgba(4));
+            }
+            if let Some(path) = std::env::var_os("OPENYR_RESOURCE_PROOF") {
+                let path = PathBuf::from(path);
+                std::fs::create_dir_all(&path).unwrap();
+                std::fs::write(
+                    path.join(format!("{kind:?}-{phase}.png")),
+                    yr_render::png::encode_rgba(size.0, size.1, &frame),
+                )
+                .unwrap();
+            }
+        }
+    }
+}
