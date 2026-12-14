@@ -461,3 +461,89 @@ fn retail_mobile_opening_short_game_counts_packed_yards_but_not_escorts() {
         );
     }
 }
+
+#[test]
+fn retail_opening_sight_tracks_the_vehicle_then_the_first_yard_cell() {
+    use yr_sim::CellKnowledge::{Unexplored, Visible};
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    for country in [Country::America, Country::Russia, Country::Yuri] {
+        let vehicle = country.side().force()[0];
+        let mut s = match_on(root, country, 0);
+        let u = s
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.owner == OWNER_PLAYER)
+            .unwrap();
+        assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), (65, 20));
+        let deploy = s.deploy(u.id).unwrap();
+        let mut resumed = match_on(root, country, 0);
+        let out = std::env::var_os("OPENYR_VERGE_PRIVATE").map(|p| PathBuf::from(p).join(vehicle));
+        let (mobile, yard) = if country == Country::Yuri {
+            (8, 10)
+        } else {
+            (6, 8)
+        };
+        for tick in 1..=60 {
+            if tick > 1 {
+                s.step(if tick == 2 {
+                    std::slice::from_ref(&deploy)
+                } else {
+                    &[]
+                });
+                s.sim.drain_events();
+            }
+            if tick > 14 {
+                resumed.step(&[]);
+                resumed.sim.drain_events();
+            }
+            if !matches!(tick, 1 | 2 | 14 | 27 | 60) {
+                continue;
+            }
+            assert_eq!(s.sim.tick(), tick);
+            let (x, y, r) = if tick < 27 {
+                (65, 20, mobile)
+            } else {
+                let b = s
+                    .sim
+                    .buildings()
+                    .iter()
+                    .find(|b| b.owner == OWNER_PLAYER && b.role == Role::ConstructionYard)
+                    .unwrap();
+                assert_eq!((b.cell, b.size), ((64, 19), (4, 4)));
+                (64, 19, yard)
+            };
+            for (dx, dy) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                for (a, b, expected) in [
+                    (r, 1, Visible),
+                    (1, r, Visible),
+                    (r, 2, Unexplored),
+                    (2, r, Unexplored),
+                ] {
+                    let cell = ((x + dx * a) as u16, (y + dy * b) as u16);
+                    assert_eq!(
+                        s.sim.cell_knowledge(OWNER_PLAYER, cell.0, cell.1),
+                        Some(expected),
+                        "{vehicle} tick {tick} {cell:?}"
+                    );
+                }
+            }
+            if tick == 14 {
+                snapshot::restore(&mut resumed, &snapshot::encode(&s).unwrap()).unwrap();
+            }
+            if tick >= 14 {
+                assert_eq!(
+                    snapshot::encode(&s).unwrap(),
+                    snapshot::encode(&resumed).unwrap()
+                );
+            }
+            if let Some(path) = &out {
+                std::fs::create_dir_all(path).unwrap();
+                snapshot::save(&s, &path.join(format!("tick-{tick:03}.oyrsave"))).unwrap();
+            }
+        }
+    }
+}

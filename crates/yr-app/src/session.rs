@@ -1506,7 +1506,13 @@ fn setup_profile(
         .map(|id| rules.techno(id).and_then(|ty| ty.sight))
         .collect();
     if sight.iter().any(Option::is_some) {
-        sim.enable_exploration(
+        use yr_sim::exploration::SightGeometry;
+        let geometry = if match_rules == MatchRules::Current {
+            SightGeometry::Octagonal
+        } else {
+            SightGeometry::Circular
+        };
+        sim.enable_exploration_with_geometry(
             sight
                 .into_iter()
                 .map(|n| {
@@ -1515,6 +1521,7 @@ fn setup_profile(
                         as u8
                 })
                 .collect(),
+            geometry,
         );
     }
     let fallback_rules;

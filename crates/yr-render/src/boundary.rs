@@ -164,17 +164,21 @@ pub fn shade_toward_black(color: [u8; 4], index: u8) -> [u8; 4] {
     if index >= 127 {
         return color;
     }
-    let scale = u16::from(index);
+    // The edge captures have RGB565 steps. Scale in those channel
+    // widths so that the darkest samples reach zero together.
+    let scale = u16::from(index >> 1);
+    let shade =
+        |channel: u8, shift: u32| ((u16::from(channel >> shift) * scale / 63) as u8) << shift;
     [
-        ((u16::from(color[0]) * scale) / 127) as u8,
-        ((u16::from(color[1]) * scale) / 127) as u8,
-        ((u16::from(color[2]) * scale) / 127) as u8,
+        shade(color[0], 3),
+        shade(color[1], 2),
+        shade(color[2], 3),
         color[3],
     ]
 }
 
-/// The first four TMP pixels are on row 0. Both boundary sheets have a
-/// padding row above those same four pixels. Shift after undoing downscaling.
+/// Keep the interior gradient on its native row. Clamp the top sample
+/// in each column past the sheet's padding, including at reduced scale.
 pub fn boundary_mask_pixel(
     origin: (i32, i32),
     scale: u32,
@@ -187,7 +191,7 @@ pub fn boundary_mask_pixel(
     let full_y = origin.1.saturating_add(buffer.1.saturating_mul(scale));
     let (cx, cy) = super::cell_screen(cell.0, cell.1, level);
     let x = full_x.saturating_sub(cx - super::HALF_W);
-    let y = full_y.saturating_sub(cy - 1);
+    let y = full_y.saturating_sub(cy);
     if !(0..MASK_W).contains(&x) {
         return (x, y);
     }
@@ -288,7 +292,12 @@ mod tests {
         assert_eq!(shade_toward_black(color, 127), color);
         assert_eq!(shade_toward_black(color, 254), color);
         assert_eq!(shade_toward_black(color, 0), [0, 0, 0, 255]);
-        assert_eq!(shade_toward_black(color, 64), [7, 10, 12, 255]);
+        assert_eq!(shade_toward_black(color, 64), [0, 8, 8, 255]);
+        assert_eq!(
+            shade_toward_black([255, 255, 255, 77], 64),
+            [120, 128, 120, 77]
+        );
+        assert_eq!(shade_toward_black([119, 95, 63, 77], 2), [0, 0, 0, 77]);
     }
 
     #[test]
@@ -372,6 +381,18 @@ mod tests {
                 }
             }
             assert_eq!(missed, 0, "scale {scale}, {count} terrain pixels");
+        }
+    }
+
+    #[test]
+    fn opening_sight_keeps_interior_rows_aligned_after_downscaling() {
+        let (cx, cy) = super::super::cell_screen(65, 20, 2);
+        for scale in [1, 2, 4] {
+            let sample =
+                |y| boundary_mask_pixel((cx - 30, cy), scale, (65, 20), 2, (28 / scale as i32, y));
+            assert_eq!(sample(0), (28, 1));
+            assert_eq!(sample(12 / scale as i32), (28, 12));
+            assert_eq!(sample(24 / scale as i32), (28, 24));
         }
     }
 

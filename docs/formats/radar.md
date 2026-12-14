@@ -84,9 +84,10 @@ without sight tracking use the full map. Powered radar navigation still
 samples the underlying terrain.
 
 The simulation tracks each participant's visible and previously explored
-cells independently (#694). Sessions with authored `Sight=` rules use
-integer circles around live unit cells and the same distance from a building's
-footprint. Radii are bounded to 0 through 32 cells. A type without a radius
+cells independently (#694). New matches measure `Sight=` from each mobile
+unit's cell or a construction yard's first foundation cell. Other structures
+and garrisons still use circular distance from the nearest foundation cell.
+Radii are bounded to 0 through 32 cells. A type without a radius
 reveals its own occupied cells. Missing map cells never reveal. Current sight
 rebuilds after each simulation tick while the explored layer accumulates,
 independent of radar power. The authored radar test scouts a hostile unit,
@@ -115,8 +116,9 @@ also clips overhanging structures and explosions. Radar cells stay solid. The ba
 last opaque TMP tile at each sampled pixel, including its extras. This
 keeps shading aligned with raised terrain and transparent pixels at every
 render scale. Baked overlays and terrain objects record their own cell
-(#727). A sprite that overhangs a neighbour uses that object cell, including
-its shadow. An unexplored object reveals the terrain colour underneath.
+(#727). Unexplored ground hides even a known tree's overhang (#1039).
+On scouted ground a sprite and its shadow use the object's own cell.
+An unexplored object reveals the terrain colour underneath.
 Later non-scenery SHP and marker bakes clear the object cell. An opaque
 baked voxel sample also clears it. Partially covered voxel samples preserve
 the scenery cell and blend the voxel edge over the fallback colour for
@@ -175,14 +177,63 @@ foundation is still in sight, or has been explored when fog is off.
 The session supplies the same map policy after loading. Computer sight
 and automatic targeting keep their own checks.
 
+### Opening sight
+
+Two private offline starts on The Alamo placed a lone Allied vehicle at
+(65, 20) with no escorts. Before the first order, two samples 1.28 seconds
+apart agreed with the earlier capture. The exact offline tick is unknown.
+At native scale the grass at offsets -191 to -123 across and +100 to +138
+down had 537 non-black pixels out of 2,691. The old replay had 52 (#1033).
+
+To separate the shape from the fade, repeat the opening with only the
+vehicle's sight changed. Compare the ground within two cells of the
+nominal radius, excluding scenery and cells with fewer than 280 usable
+samples. For each sample divide the brightest captured component by the
+brightest unshaded component, skipping denominators below 48. The upper
+quartile was zero on covered cells and at least 27% on exposed cells.
+A 5% threshold gave the following counts.
+
+| Vehicle sight | Cells sampled | Exposed | Circular rule errors |
+| ---: | ---: | ---: | ---: |
+| 1 | 28 | 8 | 4 |
+| 2 | 48 | 20 | 8 |
+| 3 | 76 | 32 | 8 |
+| 5 | 120 | 60 | 8 |
+| 6 | 148 | 72 | 8 |
+| 7 | 166 | 80 | 12 |
+| 8 | 183 | 92 | 8 |
+| 10 | 187 | 95 | 18 |
+
+For absolute cell offsets `a` and `b`, all 956 observations agreed with
+`max(a, b) + floor(min(a, b) / 2) <= Sight`. At six cells this includes
+(6, 1) but excludes (6, 2). At ten cells it excludes (8, 6), which the
+circle included. OpenYR applies this rule to mobile units in new matches.
+The offline measurements cover the starting vehicle on this map.
+
+Deploying the vehicle with sight reduced to two isolated the yard's view
+from remembered ground (#1037). Two captures agreed with an unmodified
+start. Of 179 cells around the new edge, 90 were exposed. The same rule
+with sight eight at (64, 19) matched all 179. Measuring from the nearest
+part of the 4 by 4 footprint disagreed on 58. The yard always reveals its
+own foundation, even with a smaller range. Sight from other buildings,
+terrain obstruction and active fog still need separate measurements.
+
+The same three yard captures showed black shroud at offsets +120 through
++299 across and -224 through -191 down from (65, 20). At tick 60 the
+corrected sight shape alone left 917 non-black pixels there. A known tree
+had replaced the ground's unexplored state. Keeping the ground covered
+also preserves the mask for any moving object drawn over those pixels.
+
 ### Boundary sheets
 
 The installed `RA2.MIX/CONQUER.MIX` contains `SHROUD.SHP` and `FOG.SHP`.
 Each has 96 frames on a 60 by 30 canvas. On both sheets, the first four
 interior samples occupy row 1 at columns 28 through 31. The widest row
-is 15. TMP uses rows 0 and 14 for those spans. Sampling one row lower
-in the sheet, after restoring the native tile coordinates, covers all
-900 terrain pixels. Reading the same row missed 60 at scale 1 (#903).
+is 15. TMP uses rows 0 and 14 for those spans. Without clamping, reading
+the same row missed 60 samples at scale 1 (#903). Moving every sample down
+a row covered the diamond but displaced the interior gradient. Keeping the
+native row and clamping to the first and last valid rows of each column
+covers all 900 terrain pixels at the measured alignment (#1033).
 
 A TMP extra may extend above or below its diamond (#908). On EB2, cell
 (116, 154) uses `SLOPE12.TEM` at level 9. Its extra starts 15 rows above
@@ -209,8 +260,14 @@ darker sample at overlaps, once (#905). Index 127 keeps the colour, 254
 is outside the diamond and lower values scale RGB towards black. Missing
 or malformed sheets retain hard edges. A missing frame leaves the other
 sheet usable. The geometric terrain cell owns the mask, including ground
-beneath an undiscovered overhang. Unexplored ground stays black. Sight
-geometry and exact original blending remain unverified.
+beneath an undiscovered overhang. Unexplored ground stays black.
+
+For a partial fade, OpenYR reduces the input to RGB565, multiplies each
+component by `floor(index / 2)`, divides by 63 and discards the fraction.
+This is an estimate. With the new sight shape held fixed, the row and
+colour changes reduced mean absolute channel error from 7.02 to 4.93 on
+42,226 flat ground samples along the sight-six edge. Some shades still
+differ (#1038). The active fog gradient has no equivalent capture yet.
 
 ## Validation and proof
 

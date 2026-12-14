@@ -46,10 +46,27 @@ impl PlayerSight {
 /// Native reference bound for `Sight=`. It caps work for authored rules.
 pub const MAX_SIGHT: u8 = 32;
 
+/// Mobile units and construction yards in new matches use a single sight
+/// origin. A saved match without this field keeps its circular footprint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum SightGeometry {
+    #[default]
+    Circular,
+    Octagonal,
+}
+
+impl SightGeometry {
+    fn is_circular(&self) -> bool {
+        *self == Self::Circular
+    }
+}
+
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Exploration {
     sight: Vec<u8>,
+    #[serde(default, skip_serializing_if = "SightGeometry::is_circular")]
+    geometry: SightGeometry,
     players: [Knowledge; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     free_for_all: Option<FreeForAllKnowledge>,
@@ -71,7 +88,12 @@ struct Knowledge {
 }
 
 impl Exploration {
-    fn new(mut sight: Vec<u8>, grid: &TerrainGrid, computers: Option<[u8; 2]>) -> Self {
+    fn new(
+        mut sight: Vec<u8>,
+        grid: &TerrainGrid,
+        computers: Option<[u8; 2]>,
+        geometry: SightGeometry,
+    ) -> Self {
         sight.truncate(usize::from(u16::MAX) + 1);
         sight.iter_mut().for_each(|n| *n = (*n).min(MAX_SIGHT));
         let words = (grid.width() * grid.height()).div_ceil(64);
@@ -81,6 +103,7 @@ impl Exploration {
         };
         Self {
             sight,
+            geometry,
             players: std::array::from_fn(|_| fresh()),
             free_for_all: computers.map(|computers| FreeForAllKnowledge {
                 computers,
@@ -171,6 +194,9 @@ impl Exploration {
 
     pub(crate) fn hash(&self, h: &mut crate::hash::Hasher) {
         h.write_u64(0x5349474854);
+        if self.geometry == SightGeometry::Octagonal {
+            h.write_u64(0x4f435441474f4e);
+        }
         h.write_u64(self.sight.len() as u64);
         for &radius in &self.sight {
             h.write_u64(u64::from(radius));
@@ -191,7 +217,14 @@ impl Exploration {
         }
     }
 
-    fn reveal(&mut self, grid: &TerrainGrid, owner: u8, kind: u16, bounds: [(i32, i32); 2]) {
+    fn reveal(
+        &mut self,
+        grid: &TerrainGrid,
+        owner: u8,
+        kind: u16,
+        bounds: [(i32, i32); 2],
+        geometry: SightGeometry,
+    ) {
         let radius = self.sight(kind);
         let Some(index) = self.player_index(owner) else {
             return;
@@ -207,7 +240,17 @@ impl Exploration {
             let dy = (top - y).max(y - bottom).max(0);
             for x in xs.clone() {
                 let dx = (left - x).max(x - right).max(0);
-                if dx * dx + dy * dy > radius2 {
+                // A yard always knows its own foundation, even at Sight=0.
+                // Its sight extends from the first cell, not the far edge.
+                let in_range = match geometry {
+                    SightGeometry::Circular => dx * dx + dy * dy <= radius2,
+                    SightGeometry::Octagonal => {
+                        let ax = (x - left).abs();
+                        let ay = (y - top).abs();
+                        (dx == 0 && dy == 0) || ax.max(ay) + ax.min(ay) / 2 <= radius
+                    }
+                };
+                if !in_range {
                     continue;
                 }
                 if let Some(index) = grid.local_index(x as u16, y as u16) {
@@ -221,20 +264,34 @@ impl Exploration {
 }
 
 impl Sim {
-    /// Seed viewpoints from current positions and the configured skirmish opponents.
+    /// Seed the circular sight layers used by older matches.
     pub fn enable_exploration(&mut self, sight_by_kind: Vec<u8>) {
+        self.enable_exploration_with_geometry(sight_by_kind, SightGeometry::Circular);
+    }
+
+    /// Seed viewpoints from current positions and the configured skirmish opponents.
+    pub fn enable_exploration_with_geometry(
+        &mut self,
+        sight_by_kind: Vec<u8>,
+        geometry: SightGeometry,
+    ) {
         let computers = match self.ai_players() {
             [first, second] => Some([first.owner(), second.owner()]),
             _ => None,
         };
-        self.seed_exploration(sight_by_kind, computers);
+        self.seed_exploration(sight_by_kind, computers, geometry);
     }
 
-    fn seed_exploration(&mut self, sight_by_kind: Vec<u8>, computers: Option<[u8; 2]>) {
+    fn seed_exploration(
+        &mut self,
+        sight_by_kind: Vec<u8>,
+        computers: Option<[u8; 2]>,
+        geometry: SightGeometry,
+    ) {
         self.exploration = self
             .terrain
             .as_ref()
-            .map(|grid| Exploration::new(sight_by_kind, grid, computers));
+            .map(|grid| Exploration::new(sight_by_kind, grid, computers, geometry));
         self.refresh_exploration();
     }
 
@@ -273,7 +330,13 @@ impl Sim {
                 let cell = (unit.x.to_int_floor(), unit.y.to_int_floor());
                 if let (Ok(x), Ok(y)) = (u16::try_from(cell.0), u16::try_from(cell.1)) {
                     if grid.cell(x, y).is_some() {
-                        exploration.reveal(grid, unit.owner, unit.kind, [cell; 2]);
+                        exploration.reveal(
+                            grid,
+                            unit.owner,
+                            unit.kind,
+                            [cell; 2],
+                            exploration.geometry,
+                        );
                     }
                 }
             }
@@ -281,35 +344,32 @@ impl Sim {
         for b in &self.buildings {
             if b.hp > 0 {
                 let (x, y) = (i32::from(b.cell.0), i32::from(b.cell.1));
+                let bounds = [
+                    (x, y),
+                    (x + i32::from(b.size.0) - 1, y + i32::from(b.size.1) - 1),
+                ];
                 if let Some(group) = self.garrisons.inside.get(&b.id) {
                     for u in group {
-                        exploration.reveal(
-                            grid,
-                            u.owner,
-                            u.kind,
-                            [
-                                (x, y),
-                                (x + i32::from(b.size.0) - 1, y + i32::from(b.size.1) - 1),
-                            ],
-                        );
+                        exploration.reveal(grid, u.owner, u.kind, bounds, SightGeometry::Circular);
                     }
                 }
-                exploration.reveal(
-                    grid,
-                    b.owner,
-                    b.kind,
-                    [
-                        (x, y),
-                        (x + i32::from(b.size.0) - 1, y + i32::from(b.size.1) - 1),
-                    ],
-                );
+                let geometry = if b.role == crate::Role::ConstructionYard {
+                    exploration.geometry
+                } else {
+                    SightGeometry::Circular
+                };
+                exploration.reveal(grid, b.owner, b.kind, bounds, geometry);
             }
         }
     }
 
     pub(crate) fn replace_exploration_terrain(&mut self) {
         if let Some(state) = self.exploration.take() {
-            self.seed_exploration(state.sight, state.free_for_all.map(|extra| extra.computers));
+            self.seed_exploration(
+                state.sight,
+                state.free_for_all.map(|extra| extra.computers),
+                state.geometry,
+            );
         }
     }
 }
@@ -668,3 +728,6 @@ mod tests {
         println!("Invalid third-player owners, layer lengths, visibility, padding and versions were rejected.");
     }
 }
+
+#[cfg(test)]
+mod opening_sight;

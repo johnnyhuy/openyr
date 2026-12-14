@@ -342,6 +342,47 @@ fn baked_tree_uses_its_own_cell_when_it_overhangs_raised_terrain() {
         }
         println!("{phase}: tree cell and raised tile disagree, shown {expected:?}");
     }
+
+    // Scout in the opposite order. The crown must stop at the shroud
+    // until the raised cell beneath it has also been scouted.
+    let session = app.session.as_mut().unwrap();
+    session.sim.enable_exploration(vec![2; session.kinds.len()]);
+    spawn(session, 6, 4);
+    let saved = yr_app::snapshot::encode(session).unwrap();
+    let mut cache = crate::terrain_frame::TerrainFrame::default();
+    let sample = (sample_y * size.0 + sample_x) as usize;
+    let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+    for stage in ["covered", "scouted", "restored"] {
+        let session = app.session.as_mut().unwrap();
+        let scouted = stage == "scouted";
+        if scouted {
+            spawn(session, 11, 5);
+        } else if stage == "restored" {
+            yr_app::snapshot::restore(session, &saved).unwrap();
+        }
+        assert_eq!(
+            session.sim.cell_knowledge(OWNER_PLAYER, 8, 4),
+            Some(CellKnowledge::Visible)
+        );
+        assert_eq!(
+            session.sim.cell_knowledge(OWNER_PLAYER, 9, 5),
+            Some(if scouted {
+                CellKnowledge::Visible
+            } else {
+                CellKnowledge::Unexplored
+            })
+        );
+        let expected = if scouted { tree } else { [0, 0, 0, 255] };
+        for _ in 0..2 {
+            let mask = cache
+                .draw(&app, app.map.as_ref().unwrap(), &mut frame, size)
+                .unwrap();
+            assert_eq!(mask[sample], if scouted { 127 } else { 0 }, "{stage}");
+            assert_eq!(&frame[sample * 4..sample * 4 + 4], &expected, "{stage}");
+        }
+        app.compose(&mut frame, size.0, size.1);
+        assert_eq!(&frame[sample * 4..sample * 4 + 4], &expected, "{stage}");
+    }
 }
 
 fn iso_pack(entries: &[[u8; 11]]) -> String {
@@ -632,12 +673,7 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
     let flat = palette.rgba(1);
     let raised = palette.rgba(2);
     let shroud_black = [0, 0, 0, 255];
-    let fogged = [
-        ((u16::from(flat[0]) * 64) / 127) as u8,
-        ((u16::from(flat[1]) * 64) / 127) as u8,
-        ((u16::from(flat[2]) * 64) / 127) as u8,
-        255,
-    ];
+    let fogged = [24, 40, 48, 255];
     let dir = fixture.0.to_str().unwrap();
     let size = (640u32, 480u32);
     let rendered_tree = yr_render::render_map_background(dir, "OVERHANG.MAP", 1).unwrap();

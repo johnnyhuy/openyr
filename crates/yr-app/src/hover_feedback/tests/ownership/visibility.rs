@@ -154,3 +154,65 @@ fn battlefield_contacts_follow_current_sight_through_scouting_and_restore() {
         eprintln!("{phase}: {knowledge:?}, contact/target marker visible = {visible}");
     }
 }
+
+#[test]
+fn opening_sight_hides_contacts_and_orders_one_cell_past_the_edge() {
+    let size = (800, 500);
+    let (mut app, own, _) = scene(size);
+    let s = app.session.as_mut().unwrap();
+    s.sim.set_ai(None);
+    let clear: Vec<_> = s
+        .sim
+        .buildings()
+        .iter()
+        .map(|b| Command::Destroy { id: b.id })
+        .collect();
+    s.sim.step(&clear);
+    let mut contacts = Vec::new();
+    for y in [5, 6] {
+        let id = s.sim.next_id_peek();
+        s.sim.step(&[
+            Command::Spawn {
+                kind: 0,
+                x: Fix::from_int(10),
+                y: Fix::from_int(y),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        contacts.push(id);
+    }
+    s.sim.enable_exploration_with_geometry(
+        vec![6; s.kinds.len()],
+        yr_sim::exploration::SightGeometry::Octagonal,
+    );
+    let bytes = yr_app::snapshot::encode(s).unwrap();
+    for restore in [false, true] {
+        if restore {
+            yr_app::snapshot::restore(app.session.as_mut().unwrap(), &bytes).unwrap();
+        }
+        for (i, &target) in contacts.iter().enumerate() {
+            point_at(&mut app, target, size);
+            let visible = i == 0;
+            assert_eq!(
+                app.hover_target(size).map(|t| t.id),
+                visible.then_some(target)
+            );
+            let action = app.world_action(app.cursor).unwrap();
+            assert_eq!(action.cursor == Kind::Attack, visible);
+            assert_eq!(
+                action
+                    .commands
+                    .contains(&Command::Attack { id: own, target }),
+                visible
+            );
+        }
+    }
+}

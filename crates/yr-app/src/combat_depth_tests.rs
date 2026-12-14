@@ -519,18 +519,34 @@ fn retail_building_and_blast_stop_at_the_shroud() {
     }]);
     sim.drain_events();
     let partial = capture(&app, "partial");
+    // A dim ground sample can round to black while a brighter sprite
+    // still shows through the same partial shade. Check the actual mask.
+    let mut terrain = terrain_frame::TerrainFrame::default();
+    let mut background = vec![0; blank.len()];
+    let mask = terrain
+        .draw(
+            &app,
+            app.map.as_ref().unwrap(),
+            &mut background,
+            (WIN_W, WIN_H),
+        )
+        .unwrap();
     let check_mask = |frame: &[u8]| {
         let mut changed = 0;
+        let mut hidden = 0;
         for y in 240..540 {
             for x in 380..730 {
                 let i = (y * WIN_W as usize + x) * 4;
-                if blank[i..i + 3] == [0, 0, 0] {
+                if mask[i / 4] == 0 {
+                    hidden += 1;
+                    assert_eq!(blank[i..i + 3], [0, 0, 0]);
                     assert_eq!(frame[i..i + 3], [0, 0, 0], "art escaped shroud at {x},{y}");
                 } else if blank[i..i + 3] != frame[i..i + 3] {
                     changed += 1;
                 }
             }
         }
+        assert!(hidden > 0, "the fixture must cross the shroud");
         assert!(changed > 0, "the visible part must draw");
         changed
     };
