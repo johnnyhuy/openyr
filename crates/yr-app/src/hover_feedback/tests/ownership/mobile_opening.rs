@@ -37,6 +37,10 @@ pub(super) fn check_authored_start(root: &str, country: Country) {
 }
 
 pub(super) fn match_on(root: &str, country: Country, units: u16) -> Session {
+    match_on_map(root, MAP, country, units)
+}
+
+pub(super) fn match_on_map(root: &str, map: &str, country: Country, units: u16) -> Session {
     let mut config = MatchConfig {
         mobile_start: true,
         short_game: true,
@@ -48,7 +52,7 @@ pub(super) fn match_on(root: &str, country: Country, units: u16) -> Session {
     }
     session::load_with_config(
         root,
-        MAP,
+        map,
         42,
         StartOptions {
             units: Some(units),
