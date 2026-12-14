@@ -1138,6 +1138,7 @@ impl App {
         let shroud = terrain.draw(self, map, frame, (fw, fh));
         let k = self.view.zoom / map.scale.max(1) as f32;
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
+        let mut shadowed = vec![false; (fw * fh) as usize];
         let mut markers: Vec<Marker> = Vec::new();
         let mut building_status = Vec::new();
         // Placement ghost: window centres of the footprint cells.
@@ -1151,6 +1152,27 @@ impl App {
                 let (mx, my) = yr_app::interaction::ground_point(map, sim.terrain(), (cx, cy));
                 ((mx - self.view.cam_x) * zoom, (my - self.view.cam_y) * zoom)
             };
+            // Remains sit under live objects and never enter the building hit map.
+            if let Some(bank) = &self.sprites {
+                let mut bank = bank.borrow_mut();
+                for (kind, cell) in session.cleared_civilian_sites() {
+                    let Some(sprite) = bank.map_rubble(kind, cell) else {
+                        continue;
+                    };
+                    let (ax, ay) = to_win(f32::from(cell.0) + 0.5, f32::from(cell.1) + 0.5);
+                    blit_sprite(
+                        frame,
+                        fw,
+                        fh,
+                        sprite,
+                        ax,
+                        ay,
+                        k,
+                        SpritePass::Shadow(&mut shadowed),
+                    );
+                    blit_sprite(frame, fw, fh, sprite, ax, ay, k, SpritePass::Body);
+                }
+            }
             let kind_id = |k: u16| session.kinds.get(usize::from(k)).cloned();
             if let Some((slot, (ox, oy), ok)) = self.placement_target() {
                 let (w, h) = session.buildables[slot].footprint().unwrap_or((1, 1));
@@ -1444,7 +1466,6 @@ impl App {
         }
         // Union the shadow masks on the ground before drawing bodies.
         // Overlapping base/overlay shadows darken a pixel only once.
-        let mut shadowed = vec![false; (fw * fh) as usize];
         for m in &markers {
             // Generic death sheets contain effect pixels, not unit shadows.
             if m.death.is_some_and(|(sequence, _)| sequence > 2) {

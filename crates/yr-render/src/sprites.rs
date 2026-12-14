@@ -707,6 +707,67 @@ impl SpriteBank {
         )
     }
 
+    fn cache_building(&mut self, id: &str) {
+        if !self.buildings.contains_key(id) {
+            let art =
+                crate::live_building_art(&self.vfs, &self.rules, &self.art_ini, id, self.theater);
+            // Bound positive and negative definition history independently of
+            // decoded layers. Hits retain FIFO order; evicted art can reload.
+            if self.buildings.len() >= MAX_BUILDING_DEFINITIONS {
+                if let Some(old) = self.building_order.pop_front() {
+                    self.buildings.remove(&old);
+                }
+            }
+            self.building_order.push_back(id.to_owned());
+            self.buildings.insert(id.to_owned(), art);
+        }
+    }
+
+    fn cache_layer(&mut self, key: &LayerKey, protected: &[&LayerKey]) -> bool {
+        if let Some(sprite) = self.layers.get(key) {
+            return sprite.is_some();
+        }
+        let sprite = self.decode_shp(
+            &key.file,
+            key.frame,
+            key.shadow,
+            key.remap,
+            key.offset,
+            self.lights.building(key.light_level),
+        );
+        // Cache pressure can omit a valid frame without triggering fallback.
+        let decoded = sprite.is_some();
+        self.layers.insert(key.clone(), sprite, protected);
+        decoded && (!protected.is_empty() || self.layers.contains_key(key))
+    }
+
+    /// Return just the fourth body and its shadow. Never substitute a live
+    /// building, bib or animation for a missing or damaged debris frame.
+    pub fn map_rubble(&mut self, kind: &str, cell: (u16, u16)) -> Option<&Sprite> {
+        let remap = self.map_structure_color(kind, cell)?;
+        let id = kind.to_ascii_uppercase();
+        if !self.rules.buildings.get(&id)?.civilian_garrison()
+            || self.rules_ini.section(&id)?.get_bool("LeaveRubble") != Some(true)
+        {
+            return None;
+        }
+        self.cache_building(&id);
+        let base = &self.buildings.get(&id)?.as_ref()?.base;
+        if base.frames != 4 {
+            return None;
+        }
+        let key = LayerKey {
+            light_level: self.lights.building_level(cell),
+            file: base.file.clone(),
+            frame: 3,
+            shadow: base.shadow,
+            remap,
+            offset: base.offset,
+        };
+        self.cache_layer(&key, &[]);
+        self.layers.get(&key)?.as_ref()
+    }
+
     /// Retail building body, bib and animation overlays. Cache
     /// individual frames so unrelated overlay periods cannot multiply
     /// into an unbounded cache of composite images.
@@ -717,19 +778,7 @@ impl SpriteBank {
         mut animation: BuildingAnimation,
     ) -> Option<BuildingSprites<'_>> {
         let id = id.to_ascii_uppercase();
-        if !self.buildings.contains_key(&id) {
-            let art =
-                crate::live_building_art(&self.vfs, &self.rules, &self.art_ini, &id, self.theater);
-            // Bound positive and negative definition history independently of
-            // decoded layers. Hits retain FIFO order; evicted art can reload.
-            if self.buildings.len() >= MAX_BUILDING_DEFINITIONS {
-                if let Some(old) = self.building_order.pop_front() {
-                    self.buildings.remove(&old);
-                }
-            }
-            self.building_order.push_back(id.clone());
-            self.buildings.insert(id.clone(), art);
-        }
+        self.cache_building(&id);
         let art = self.buildings.get(&id)?.as_ref()?;
         if self
             .rules
@@ -821,26 +870,9 @@ impl SpriteBank {
         }
         // Reserve the base first, then retain every earlier layer in this
         // request. Later optional layers cannot evict the parent or each other.
-        let mut cache_frame = |key: &LayerKey, protected: &[&LayerKey]| {
-            if let Some(sprite) = self.layers.get(key) {
-                return sprite.is_some();
-            }
-            let sprite = self.decode_shp(
-                &key.file,
-                key.frame,
-                key.shadow,
-                remap,
-                key.offset,
-                self.lights.building(key.light_level),
-            );
-            // Cache pressure can omit a valid frame without triggering fallback.
-            let decoded = sprite.is_some();
-            self.layers.insert(key.clone(), sprite, protected);
-            decoded && (!protected.is_empty() || self.layers.contains_key(key))
-        };
         // A construction frame replaces the finished bib, roof and attachments.
         // An unreadable frame falls through to the ordinary layers.
-        if let Some(k) = construction.filter(|k| cache_frame(k, &[])) {
+        if let Some(k) = construction.filter(|k| self.cache_layer(k, &[])) {
             return Some(BuildingSprites {
                 bib: None,
                 layers: vec![self.layers.get(&k)?.as_ref()?],
@@ -850,18 +882,18 @@ impl SpriteBank {
             .iter()
             .chain(&health_keys)
             .flatten()
-            .find(|key| cache_frame(key, &[]))?;
+            .find(|key| self.cache_layer(key, &[]))?;
         let mut selected = vec![base];
         for (preferred, fallback) in &keys {
             let mut candidates = std::iter::once(preferred).chain(fallback.as_ref());
-            if let Some(key) = candidates.find(|key| cache_frame(key, &selected)) {
+            if let Some(key) = candidates.find(|key| self.cache_layer(key, &selected)) {
                 selected.push(key);
             }
         }
         let bib = bib_keys.as_ref().and_then(|keys| {
             keys.iter()
                 .flatten()
-                .find(|key| cache_frame(key, &selected))
+                .find(|key| self.cache_layer(key, &selected))
         });
         // A missing base must still trigger the caller's fallback marker.
         self.layers.get(base)?.as_ref()?;

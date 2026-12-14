@@ -7,6 +7,7 @@ use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 
 mod group_entry;
 mod roof;
+mod rubble;
 
 fn fixture(capacity: &str) -> Session {
     session_with_rules("[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
@@ -140,6 +141,23 @@ pub(super) fn house_bank() -> yr_render::sprites::SpriteBank {
                 _ => byte - b'0',
             };
         }
+    }
+    // A low pile of bricks. Only the fourth body and its paired shadow use it.
+    let start = 8 + 24 * 8 + 81 * 3;
+    let debris = [
+        b"000000000",
+        b"000000000",
+        b"000000000",
+        b"000000000",
+        b"002000000",
+        b"023100310",
+        b"013232120",
+        b"321113123",
+        b"011331110",
+    ];
+    for (i, &pixel) in debris.into_iter().flatten().enumerate() {
+        sheet[start + i] = pixel - b'0';
+        sheet[start + 4 * 81 + i] = u8::from(i == 53);
     }
     let mut spark = super::map_unit_lifetime::shp(1);
     let start = 8 + 24 * 2;
@@ -1301,6 +1319,7 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
             target: b.id
         }]
     );
+    rubble::check_office(&mut app, &b, proof.as_deref());
 }
 
 #[test]

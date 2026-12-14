@@ -236,6 +236,64 @@ fn garrison_body_tracks_occupancy_health_and_rubble_without_changing_the_bib() {
 }
 
 #[test]
+fn rubble_requires_a_configured_map_site_and_decodable_fourth_body() {
+    let mut bank = bank();
+    bank.rules_ini = IniFile::parse(
+        "[BuildingTypes]\n0=CIV\n1=BUNKER\n2=SHORT\n3=BROKEN\n4=OTHER\n\
+         [CIV]\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [BUNKER]\nTechLevel=1\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [SHORT]\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [BROKEN]\nCanBeOccupied=yes\nLeaveRubble=yes\n\
+         [OTHER]\nCanBeOccupied=yes\nLeaveRubble=no\n",
+    );
+    bank.art_ini = IniFile::parse(
+        "[CIV]\nFoundation=1x1\nBibShape=BIB\n[BUNKER]\nFoundation=1x1\n\
+         [SHORT]\nFoundation=1x1\n[BROKEN]\nFoundation=1x1\n[OTHER]\nFoundation=1x1\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let mut broken = sheet(4);
+    broken[8 + 3 * 24 + 8] = 4;
+    bank.vfs = AssetFs::from_files(vec![
+        ("CIV.SHP".into(), sheet(4)),
+        ("BIB.SHP".into(), sheet(2)),
+        ("BUNKER.SHP".into(), sheet(4)),
+        ("SHORT.SHP".into(), sheet(3)),
+        ("BROKEN.SHP".into(), broken),
+        ("OTHER.SHP".into(), sheet(4)),
+    ]);
+    let color = [50, 160, 230];
+    for id in ["CIV", "BUNKER", "SHORT", "BROKEN", "OTHER"] {
+        bank.map_structures.insert(
+            (id.into(), 2, 3),
+            MapStructure {
+                color,
+                idle_extent: (1, 1),
+            },
+        );
+    }
+    let fourth = bank
+        .decode_shp(
+            "CIV.SHP",
+            3,
+            true,
+            color,
+            crate::buildings::CANVAS_OFFSET,
+            None,
+        )
+        .unwrap();
+    assert!(bank.map_rubble("CIV", (2, 4)).is_none());
+    for _ in 0..2 {
+        assert_eq!(bank.map_rubble("civ", (2, 3)).unwrap().rgba, fourth.rgba);
+        for id in ["BUNKER", "SHORT", "BROKEN", "OTHER"] {
+            assert!(bank
+                .get_building(id, color, BuildingAnimation::default())
+                .is_some());
+            assert!(bank.map_rubble(id, (2, 3)).is_none(), "{id}");
+        }
+    }
+}
+
+#[test]
 fn damaged_building_body_and_bib_fall_back_to_normal_frames() {
     let make_bank = |invalid_base: &[usize], invalid_bib: &[usize]| {
         let mut bank = bank();

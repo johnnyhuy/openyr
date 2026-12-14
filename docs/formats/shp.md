@@ -436,7 +436,7 @@ to the shared sheets explicitly. `OPENYR_BUILDING_DUMP` also writes
 at the same tick, health and remap for comparison with the fixed output.
 
 Factory door/deployment animations, per-overlay
-`ZAdjust`/`YSort` depth, rubble, and the Wine side-by-side comparison
+`ZAdjust`/`YSort` depth and the Wine side-by-side comparison
 remain fidelity work under #6. Static map objects are still baked into
 the terrain image; the new layers and ordering apply to live objects.
 
@@ -747,6 +747,28 @@ The installed rules exclude that building from ordinary entry. An
 authored fixture exercises the alternate layer. The retail renderer test
 `garrison_uses_the_occupied_body_team_pixels_and_matching_shadow` checks
 the office, hotel, farm and bunker against their paired shadow masks.
+
+### Civilian rubble (#1093)
+
+A pre-placed civilian host with `LeaveRubble=yes` and four body frames
+uses frame 3 after destruction. On The Alamo, the office at (70, 37)
+has 5,911 opaque pixels in that frame. Its paired mask at frame 7 adds
+243 shadow pixels outside the body. The renderer test checks the alpha
+of every pixel. A missing or unreadable body leaves the ground clear.
+Buildable bunkers keep frame 3 for their damaged occupied exterior.
+
+The session remembers the original IDs and foundations of neutral
+civilian hosts that cannot be captured. These buildings cannot be sold
+or packed. If the ID is gone, the renderer checks that every foundation
+cell is clear and visible under the current fog policy. A replacement
+hides the rubble while its foundation overlaps the site. The original
+map supplies the house colour and local lighting. The debris draws under
+live sprites and has no hit target, movement cost or radar contact.
+
+Loading a save reconstructs the same sites from the map and live building
+IDs. No destruction log or new save field is needed. The lifetime and
+visibility policy are OpenYR choices. The exact timing relative to the
+destruction animation still needs observation.
 
 ## Team colours
 

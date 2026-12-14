@@ -895,6 +895,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show the occupied exterior and team colour on arrival, including
       after reload. Restore the map colour on the last exit (#961).
       See [occupied buildings](formats/shp.md#occupied-buildings-961).
+- [x] Draw [civilian rubble](formats/shp.md#civilian-rubble-1093) on
+      known, empty foundations after destruction and reload (#1093).
+      Keep the remains out of selection, movement and radar.
 - [x] Block entry at red health. Evacuate civilian buildings and keep
       bunker occupants inside (#962). See [damage and garrisons](formats/rules.md#damage-and-garrisons).
 - [x] Empty an occupied building on a second click or D, even when
