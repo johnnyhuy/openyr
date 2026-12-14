@@ -473,7 +473,7 @@ pub fn render_parsed_map_with_cancel(
         marker: Option<[u8; 4]>,
         shadow: bool,
         remap: Option<[u8; 3]>,
-        voxel: Option<(String, u16, Option<usize>)>,
+        voxel: Option<(String, u16, voxels::VoxelStyle)>,
         cell: (u16, u16),
         /// Overlay or terrain object. Its pixels keep that cell for shroud.
         scenery: bool,
@@ -580,9 +580,10 @@ pub fn render_parsed_map_with_cancel(
                     voxels::unit_rotation(obj.initial_facing())
                 };
                 job.kind = techno.map(|t| t.kind);
-                let shadow =
-                    techno.and_then(|t| voxels::vehicle_shadow_limb(t, &rules_ini, &art_ini));
-                job.voxel = Some((image.to_ascii_uppercase(), facing, shadow));
+                let style = techno.map_or(voxels::VoxelStyle::Filtered, |t| {
+                    voxels::VoxelStyle::for_type(t, &rules_ini, &art_ini)
+                });
+                job.voxel = Some((image.to_ascii_uppercase(), facing, style));
                 job.remap = Some(house_color(&rules_ini, &obj.owner));
                 return;
             }
@@ -681,10 +682,11 @@ pub fn render_parsed_map_with_cancel(
     let voxel_light = voxels::light_table(vfs);
     jobs.sort_by_key(|j| j.key);
     let mut objects = voxels::VehicleCoverage::default();
-    if jobs
-        .iter()
-        .any(|j| matches!(j.voxel, Some((_, _, Some(_)))))
-    {
+    if jobs.iter().any(|j| {
+        j.voxel
+            .as_ref()
+            .is_some_and(|(_, _, style)| style.shadow_limb().is_some())
+    }) {
         objects.reserve(w * h)?;
     }
     for job in &jobs {
@@ -698,7 +700,7 @@ pub fn render_parsed_map_with_cancel(
             Some(kind) => lights.get(kind),
             None => lights.world.as_deref(),
         };
-        if let Some((image, facing, shadow)) = &job.voxel {
+        if let Some((image, facing, style)) = &job.voxel {
             if let Some(Some(model)) = vxl_cache.get(image) {
                 voxels::draw_voxel(
                     &mut rgba,
@@ -711,6 +713,7 @@ pub fn render_parsed_map_with_cancel(
                     &unit_pal,
                     job.remap,
                     voxel_light,
+                    *style,
                     light,
                     |x, y, source| {
                         if job.kind == Some(yr_rules::TechnoKind::Vehicle) {
@@ -735,7 +738,7 @@ pub fn render_parsed_map_with_cancel(
                         }
                     },
                 );
-                for [dx, dy] in model.shadow_pixels(*facing, &[], *shadow) {
+                for [dx, dy] in model.shadow_pixels(*facing, &[], style.shadow_limb()) {
                     let (x, y) = (
                         cx.saturating_add(dx) as usize,
                         cy.saturating_add(dy) as usize,

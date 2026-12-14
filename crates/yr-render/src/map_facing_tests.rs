@@ -197,9 +197,25 @@ fn unit_headings_keep_voxel_detail_and_sheet_directions() {
         // Raw model rotation zero projects the long axis straight down.
         // In map coordinates that is (+x, +y), or heading 96.
         let rotation = (u16::from(heading) + 256 - 96) % 256;
-        let expected =
-            voxels::animated_sprite(&model, rotation, &[], &pal, remap, None, Some(0)).unwrap();
+        let expected = voxels::animated_sprite(
+            &model,
+            rotation,
+            &[],
+            &pal,
+            remap,
+            None,
+            voxels::VoxelStyle::Vehicle { shadow: Some(0) },
+        )
+        .unwrap();
         let got = bank.get("VEH", heading, remap).unwrap();
+        assert!(
+            got.rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| matches!(p[3], 0 | sprites::SHADOW_ALPHA | 255)),
+            "fractional vehicle body at heading {heading}"
+        );
         if (got.w, got.h, got.ax, got.ay) != (expected.w, expected.h, expected.ax, expected.ay)
             || got.rgba != expected.rgba
         {
@@ -703,12 +719,12 @@ fn vehicle_shadows_respect_overrides_and_never_stack_in_previews() {
         assert_eq!(render(objects).rgba, body);
         let mut bank = sprites::SpriteBank::open(root, "SHADOW.MAP").unwrap();
         let sprite = bank.get("VEH", 96, [170; 3]).unwrap();
-        assert!(!sprite
+        assert!(sprite
             .rgba
             .as_chunks::<4>()
             .0
             .iter()
-            .any(|p| p[3] == sprites::SHADOW_ALPHA));
+            .all(|p| matches!(p[3], 0 | 255)));
     };
     check_disabled(&format!("{vehicle}[VEH]\nNoShadow=yes\n"));
     for limb in ["-1", "9999999999999999999999", "1"] {

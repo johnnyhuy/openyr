@@ -925,7 +925,7 @@ impl SpriteBank {
             &self.unit_pal,
             remap,
             crate::voxels::light_table(&self.vfs),
-            crate::voxels::vehicle_shadow_limb(techno, &self.rules_ini, &self.art_ini),
+            crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini),
         )?;
         if let Some(light) = self.lights.get(techno.kind) {
             light.apply(&mut sprite.rgba);

@@ -201,6 +201,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     expected.clone(),
                     pal,
                     remap,
+                    VoxelStyle::Filtered,
                     None,
                     |_, _, _| {},
                 );
@@ -214,12 +215,21 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     actual.clone(),
                     pal,
                     remap,
+                    VoxelStyle::Filtered,
                     None,
                     |_, _, _| {},
                 );
                 assert_eq!(new, old);
             }
-            let sprite = animated_sprite(model, facing, &frames, pal, [220, 30, 30], None, None);
+            let sprite = animated_sprite(
+                model,
+                facing,
+                &frames,
+                pal,
+                [220, 30, 30],
+                None,
+                VoxelStyle::Filtered,
+            );
             if expected.is_empty() {
                 assert!(sprite.is_none());
             } else {
@@ -250,6 +260,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                         expected,
                         pal,
                         Some([220, 30, 30]),
+                        VoxelStyle::Filtered,
                         None,
                         |_, _, _| {},
                     );

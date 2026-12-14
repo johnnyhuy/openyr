@@ -130,7 +130,7 @@ The current sampling policy is
 sorts all parts together by camera depth. It keeps the authored origin as
 the ground anchor instead of normalizing every facing to 60 pixels wide.
 Live canvases grow around that origin, capped at 512x512 before allocation;
-subpixel coverage fills projection gaps (see #342 below). All six sampled retail models
+the body sampling rule depends on the object type. All six sampled retail models
 (MTNK, HTNK, CMIN, ROBO, SHAD, ZEP) fit without clipped body pixels at eight
 facings and match the map renderer at the same ground anchor.
 
@@ -227,8 +227,9 @@ This slice originally set the house ramp to 60-100% of the selected base
 colour. It also set the provisional geometry lighting to
 `0.78 + 0.22 * max(dot(normal, light), 0)` to reduce dark/light contrast.
 
-Voxel points now cover a 1.5-pixel square on a half-pixel sample grid instead
-of a hard integer 2x2 stamp. Four samples determine coverage at each output pixel.
+The filtered path covers a 1.5-pixel square on a half-pixel grid. Four samples
+determine coverage at each output pixel. Vehicles now use [solid body
+pixels](#vehicle-body-coverage).
 Unit pixels take the last covered colour in row-major order (#941). This
 keeps one surface shade where adjacent materials meet. Ownerless effects
 still average the covered colours. Sorting and
@@ -429,7 +430,8 @@ selection marks at the sampled positions.
 
 Align each sprite to the reference body by maximising overlapping opaque
 pixels within a few pixels of its centre. Hold that alignment fixed when
-comparing shadows. The counts below include only visible shadow pixels.
+comparing shadows. The counts below record the original #943 result
+with filtered vehicle bodies. They include only visible shadow pixels.
 The last column counts reference shadow positions occupied by an OpenYR
 body pixel, including fractional edges.
 
@@ -459,3 +461,56 @@ vehicle shadows use two bits per pixel to track prior objects and vehicle
 coverage. This keeps scenery-only overlaps unchanged. Both paths halve
 the destination RGB channels once and preserve alpha. The native frame
 keeps eight-bit channels.
+
+## Vehicle body coverage
+
+In an offline XMP29U2 match two standing Yellow MTNKs at the same heading
+had identical RGB565 colours at all 848 body pixels. After they moved,
+the exposed ground differed between the two sites at 838 positions.
+That includes 135 of the 140 body pixels that touch the background along
+a horizontal or vertical edge. This supports opaque body pixels. At a
+third site the same outline was darker. Local light is tracked in #976.
+
+Use the [ground comparison](#vehicle-ground-shadows) above. Changed
+pixels outside the half-bright shadow form the reference body. Register
+the old sprite by maximising the number of matching opaque pixels, then
+keep that origin for both versions. Score each position where exactly
+one mask contains a body pixel. The opaque score ignores fractional
+pixels. The full score counts them as part of the outline. Neither
+score includes the shadow marker.
+
+For the five poses above, test a common offset on both axes in steps
+of 1/16 pixel. Flooring projected centres gives 467 mismatches, rounding
+gives 301 and flooring after adding 3/8 gives 263. The last rule keeps
+the frontmost sample per pixel in depth order. It applies to voxel
+vehicles even with shadows disabled. The projection, model origin,
+canvas bounds and shadow calculation stay fixed.
+
+The eight other headings came from a separate offline match. The counts
+below compare the filtered path to solid pixels at the original alignment.
+
+| Poses | Reference body | Opaque pixels | Fractional pixels | Opaque mismatches | Full mismatches | Shadow positions under body |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Five used for fit | 6420 | 6472 to 6467 | 549 to 0 | 332 to 263 | 675 to 263 | 167 to 41 |
+| Eight reserved | 11921 | 12024 to 11973 | 808 to 0 | 569 to 556 | 1069 to 556 | 242 to 69 |
+
+| Reserved model | Heading | Old opaque mismatches | Old fractional pixels | Old full mismatches | Solid mismatches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTNK | 128 | 64 | 87 | 125 | 66 |
+| MTNK | 160 | 116 | 64 | 166 | 113 |
+| MTNK | 192 | 135 | 100 | 179 | 124 |
+| AMCV | 32 | 58 | 94 | 132 | 36 |
+| AMCV | 96 | 15 | 72 | 77 | 18 |
+| AMCV | 128 | 83 | 139 | 154 | 70 |
+| AMCV | 160 | 93 | 154 | 137 | 124 |
+| AMCV | 224 | 5 | 98 | 99 | 5 |
+
+Weighting each pixel by the absolute difference in opacity gives 794.2
+to 556 pixels on the reserved set. AMCV at 160 gets worse on this
+measure (108.7 to 124). Searching two pixels either side of each anchor
+favours a one-pixel shift left for that pose alone (124 to 72). The
+renderer makes no heading-specific shift.
+
+Across those eight poses, shared shadow pixels rise from 1087 to 1254
+of 1509. Extra shadow pixels also rise from 285 to 383. AMCV at heading
+128 accounts for 126 of the extras. See #977 for that projection error.

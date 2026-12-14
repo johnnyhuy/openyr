@@ -2,16 +2,51 @@
 //! Authored bounds and HVA poses place every part in model space.
 
 use yr_assets::AssetFs;
-use yr_formats::vpl::VoxelLightTable;
+use yr_formats::{hva::Transform, vpl::VoxelLightTable, IniFile, Palette, VxlFile};
+use yr_rules::{TechnoKind, TechnoType};
 
 pub(super) fn light_table(vfs: &AssetFs) -> Option<VoxelLightTable<'_>> {
     VoxelLightTable::parse(vfs.read("VOXELS.VPL")?)
 }
-use yr_formats::{hva::Transform, Palette, VxlFile};
 
 mod lighting;
 mod shadow;
-pub(crate) use shadow::{vehicle_shadow_limb, VehicleCoverage};
+pub(crate) use shadow::VehicleCoverage;
+
+/// Body sampling is independent of whether a vehicle casts a shadow.
+#[derive(Clone, Copy)]
+pub(crate) enum VoxelStyle {
+    Filtered,
+    Vehicle { shadow: Option<usize> },
+}
+
+impl VoxelStyle {
+    pub(crate) fn for_type(techno: &TechnoType, rules: &IniFile, art: &IniFile) -> Self {
+        if techno.kind != TechnoKind::Vehicle {
+            return Self::Filtered;
+        }
+        let shadow = if rules
+            .section(&techno.id)
+            .and_then(|s| s.get_bool("NoShadow"))
+            == Some(true)
+        {
+            None
+        } else {
+            match art.value(&techno.image, "ShadowIndex") {
+                None => Some(0),
+                Some(index) => index.trim().parse().ok(),
+            }
+        };
+        Self::Vehicle { shadow }
+    }
+
+    pub(crate) fn shadow_limb(self) -> Option<usize> {
+        match self {
+            Self::Vehicle { shadow } => shadow,
+            Self::Filtered => None,
+        }
+    }
+}
 
 struct Part {
     vxl: VxlFile,
@@ -144,7 +179,7 @@ pub(crate) fn sprite(
     pal: &Palette,
     remap: [u8; 3],
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite(model, facing, &[], pal, remap, None, None)
+    animated_sprite(model, facing, &[], pal, remap, None, VoxelStyle::Filtered)
 }
 
 pub(crate) fn animated_sprite(
@@ -154,9 +189,9 @@ pub(crate) fn animated_sprite(
     pal: &Palette,
     remap: [u8; 3],
     table: Option<VoxelLightTable<'_>>,
-    shadow_limb: Option<usize>,
+    style: VoxelStyle,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, Some(remap), table, shadow_limb)
+    animated_sprite_remap(model, facing, frames, pal, Some(remap), table, style)
 }
 
 /// Ownerless bodies (projectiles) keep their authored palette colours;
@@ -167,7 +202,7 @@ pub(crate) fn animated_sprite_unremapped(
     frames: &[usize],
     pal: &Palette,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, None, None, None)
+    animated_sprite_remap(model, facing, frames, pal, None, None, VoxelStyle::Filtered)
 }
 
 fn animated_sprite_remap(
@@ -177,7 +212,7 @@ fn animated_sprite_remap(
     pal: &Palette,
     remap: Option<[u8; 3]>,
     table: Option<VoxelLightTable<'_>>,
-    shadow_limb: Option<usize>,
+    style: VoxelStyle,
 ) -> Option<crate::sprites::Sprite> {
     let points = projected_points(model, facing, frames, table);
     if points.is_empty() {
@@ -191,7 +226,7 @@ fn animated_sprite_remap(
             max[axis] = max[axis].max(p[axis].ceil() + 2.);
         }
     }
-    let shadow = model.shadow_pixels(facing, frames, shadow_limb);
+    let shadow = model.shadow_pixels(facing, frames, style.shadow_limb());
     // A large or elevated custom model must never lose its body to a shadow.
     let (mut lo, mut hi) = (min, max);
     for pixel in shadow.clone() {
@@ -218,6 +253,7 @@ fn animated_sprite_remap(
         points,
         pal,
         remap,
+        style,
         None,
         |_, _, _| {},
     );
@@ -321,9 +357,8 @@ fn project(point: [f32; 3], facing: u16) -> [f32; 3] {
 }
 
 /// Draw the combined body/turret/barrel with one ground anchor and one
-/// depth ordering. Subpixel samples retain coverage in the projected grid;
-/// geometry-derived lighting approximates surface shading. Static map objects use
-/// frame zero; live sprites select their per-part frames separately.
+/// depth ordering. Static objects use frame zero. Live sprites select
+/// their per-part frames separately and share the same sampling rules.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_voxel(
     rgba: &mut [u8],
@@ -336,6 +371,7 @@ pub(crate) fn draw_voxel(
     pal: &Palette,
     remap: Option<[u8; 3]>,
     table: Option<VoxelLightTable<'_>>,
+    style: VoxelStyle,
     light: Option<&crate::MapLighting>,
     on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
@@ -348,6 +384,7 @@ pub(crate) fn draw_voxel(
         projected_points(model, facing, &[], table),
         pal,
         remap,
+        style,
         light,
         on_pixel,
     );
@@ -398,6 +435,7 @@ fn raster(
     mut points: Vec<Point>,
     pal: &Palette,
     remap: Option<[u8; 3]>,
+    style: VoxelStyle,
     light: Option<&crate::MapLighting>,
     mut on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
@@ -446,6 +484,31 @@ fn raster(
     let (width, height) = (right.saturating_sub(left), bottom.saturating_sub(top));
     // Allocate only the visible model footprint, never a supersampled map.
     if width == 0 || height == 0 || width > 512 || height > 512 {
+        return;
+    }
+    if matches!(style, VoxelStyle::Vehicle { .. }) {
+        // The same vehicle on two terrain colours retained identical edge
+        // colours. Resolve one depth winner per pixel before touching the map.
+        // The subpixel phase is fitted in docs/formats/vxl.md.
+        const PHASE: f64 = 0.375;
+        let mut pixels = vec![[0u8; 4]; width * height];
+        for (px, py, color) in points {
+            let x = (px + PHASE).floor();
+            let y = (py + PHASE).floor();
+            if x >= left as f64 && y >= top as f64 && x < right as f64 && y < bottom as f64 {
+                pixels[(y as usize - top) * width + x as usize - left] = color;
+            }
+        }
+        for (i, pixel) in pixels.into_iter().enumerate() {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let source = crate::lighting::lit(light, pixel);
+            let (x, y) = (left + i % width, top + i / width);
+            let at = (y * w + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&source);
+            on_pixel(x, y, source);
+        }
         return;
     }
     let (sw, sh) = (width * 2, height * 2);
@@ -691,7 +754,7 @@ mod tests {
                     &pal,
                     [220, 30, 30],
                     None,
-                    None,
+                    VoxelStyle::Filtered,
                 )
                 .unwrap();
                 assert_eq!(
@@ -850,6 +913,7 @@ mod tests {
             &pal,
             None,
             None,
+            VoxelStyle::Filtered,
             None,
             |_, _, _| {},
         );
@@ -878,6 +942,7 @@ mod tests {
             &pal,
             None,
             None,
+            VoxelStyle::Filtered,
             None,
             |_, _, _| {},
         );
@@ -898,6 +963,7 @@ mod tests {
             &pal,
             None,
             None,
+            VoxelStyle::Filtered,
             None,
             |_, _, _| {},
         );
@@ -920,6 +986,7 @@ mod tests {
             points.clone(),
             &pal,
             remap,
+            VoxelStyle::Filtered,
             None,
             |_, _, _| {},
         );
@@ -933,6 +1000,7 @@ mod tests {
             points.into_iter().map(|(p, c, _)| (p, c, 255)).collect(),
             &pal,
             remap,
+            VoxelStyle::Filtered,
             None,
             |_, _, _| {},
         );
@@ -1049,6 +1117,7 @@ mod tests {
                     &pal,
                     Some([220, 30, 30]),
                     None,
+                    VoxelStyle::Filtered,
                     None,
                     |_, _, _| {},
                 );
