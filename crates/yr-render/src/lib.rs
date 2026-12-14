@@ -282,8 +282,7 @@ pub fn render_parsed_map_with_cancel(
     let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
     let houses = colours::HouseRamps::from_rules(&rules_ini);
     let mut lights = lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?;
-    let ground_palette: [_; 256] =
-        std::array::from_fn(|i| lighting::lit(lights.world.as_deref(), pal.rgba(i as u8)));
+    let mut ground = lighting::GroundPalettes::new(map, &pal, &lights)?;
     let infantry = sprites::load_infantry_sequences(vfs, &rules, &art_ini, cancelled)?;
     check_render_cancel(cancelled)?;
     let live_units = if include_map_objects {
@@ -399,6 +398,7 @@ pub fn render_parsed_map_with_cancel(
             cell_slots.insert((t.x, t.y), slot);
             slot
         });
+        let ground_palette = ground.for_tile(*t, cancelled)?;
         let mut put = |x: i64, y: i64, index: u8| {
             if index == 0 || x < 0 || y < 0 || x as usize >= w || y as usize >= h {
                 return;

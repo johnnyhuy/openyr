@@ -1015,8 +1015,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Light building sprites from invisible map posts in previews and
       live games (#892). Hide the posts from map, radar and pointer input
       (#968). See [local building light](formats/map.md#local-building-light).
-- [ ] Compare elevation, ground lighting and coloured light sources across
-      more maps (#892).
+- [x] Apply height, ground offset and coloured light posts to terrain in
+      previews and matches (#892). See [terrain light](formats/map.md#terrain-light).
+- [ ] Refine brightness changes between adjacent bands on The Alamo and
+      Hail Mary, and compare stronger coloured lamps (#1031).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
 - [x] Let engineers capture or repair a scouted building with fog off
@@ -2034,6 +2036,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       dispatch tests verify temporary-save preservation, deliberate deletion,
       name/navigation guards and normal shortcuts (`docs/window-input.md`).
       Physical Mac/Retina delivery remains unverified.
+- [x] Give parallel save storage tests separate directories and preserve
+      existing fixtures when a name is taken (#1032).
 - [x] Save filesystem-valid long external filenames (#257, #96, #97): bounded
       exclusive sibling names no longer append to or lossily expand the target.
       Actual-file regressions cover ASCII/Unicode/Linux byte names, occupied

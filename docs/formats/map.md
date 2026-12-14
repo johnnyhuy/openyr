@@ -82,9 +82,53 @@ Missing, malformed and negative factors default independently to 1.
 Alpha and black shroud pixels retain their values.
 
 Map previews and matches light each layer before blending it. Terrain,
-effects and buildings without local light data use world light. The
+effects and buildings use world light where no local settings apply. The
 sidebar, health bars, order markers and supplied thumbnail colours stay
 independent. Authored tests cover map scales 1, 2 and 4.
+
+### Terrain light
+
+On Hail Mary, raised ground outside lamp range brightens by about one
+palette step per height level. The map sets `Level=.039`. On The Alamo
+the height is constant near the opening vehicles, but the paving gets
+brighter towards the post at (64, 13). Two private offline tests used
+the same terrain with ambient .68, RGB (.68, .8, 1) and `Level=.057`.
+At height 2, `Ground=.06` gave band 19. With `Ground=0` and a green
+post at (64, 78), the brightest channel grew to about 1.53 times its
+unlit value. The post used radius 4000, intensity .01 and tint
+(.01, 1.5, .01).
+
+OpenYR estimates tile brightness as `Ambient - Ground + Level * height`.
+Add the intensity and each tint from the [same falloff](#local-building-light)
+at the tile coordinate. Use signed offsets for `Ground` and `Level`,
+with zero for missing or malformed values. Accumulate tint in thousandths.
+Clamp the strongest channel to 1 through 2, multiply brightness by that
+peak and truncate to 26 steps per unit. Divide each channel by the peak
+and round down to multiples of .032, except for neutral white. Apply the
+result to the six-bit terrain palette and round the RGB565 values for display.
+
+The diamond, extra pixels and covered ground used by shroud share one
+palette per tile. Maps without posts or height and ground adjustments
+retain the map-wide palette. The renderer caches up to 256 terrain
+palettes and limits a map to 67,108,864 tile and post pairs.
+
+The comparison uses the same terrain coordinates before and after #892.
+For each cell with at least 400 ground samples, compare the green channel
+of the unlit texture with the offline image. Keep cells with Pearson
+correlation above .90 to reduce obstruction by units and shroud. Count
+pixels whose three channels match at RGB565 precision.
+
+| Offline sample | Cells | Pixels | Before | After |
+| --- | ---: | ---: | ---: | ---: |
+| The Alamo | 147 | 130,131 | 10,253 | 104,724 |
+| Hail Mary | 85 | 103,161 | 5,010 | 101,104 |
+| Green post test | 318 | 286,197 | 5,211 | 219,879 |
+| Ground offset test | 306 | 275,381 | 61,325 | 266,796 |
+
+Five of those Hail Mary cells are raised. Of their 7,424 samples, 941
+matched before and 7,070 after. The fit still misses some transitions
+between brightness bands (#1031). The measurements exclude the sidebar
+and do not establish the lighting of overlays, moving lights or scenery.
 
 ### Local building light
 
@@ -113,8 +157,9 @@ The preview and live SHP layers share that calculation. The layer cache
 includes brightness so identical buildings can share a decoded frame
 where the light matches. A post marked `InvisibleInGame` contributes light
 without drawing a sprite, fallback marker or radar contact (#968).
-The model uses map placements at load time. Elevation, ground lighting,
-coloured or moving lights and other ambient settings still need comparison.
+The model uses map placements at load time. Building light at other
+elevations, coloured or moving sources and other ambient settings still
+need comparison.
 
 ### Mobile unit lighting
 
