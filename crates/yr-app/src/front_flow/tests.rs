@@ -138,6 +138,35 @@ fn retail_main_menu_cancel_and_immediate_retry_enters_the_requested_match() {
 }
 
 #[test]
+fn retail_skirmish_restart_replays_previous_mobile_layouts() {
+    // Each folder has the original opening and a later save from the same build.
+    let Some(folders) = std::env::var_os("OPENYR_PREVIOUS_OPENINGS") else {
+        return;
+    };
+    let root = retail_directory();
+    for folder in std::env::split_paths(&folders) {
+        for mcv in ["AMCV", "SMCV", "PCV"] {
+            let path = folder.join(mcv);
+            let mut app = new_app(root.to_string_lossy().into(), "XMP29U2.MAP".into(), 1);
+            app.open_menu(Page::Pause);
+            app.start_menu_load(Some(path.join("turn-13.oyrsave")));
+            wait(&mut app);
+            assert_eq!(app.session.as_ref().unwrap().sim.tick(), 14);
+            app.open_menu(Page::Abort);
+            click(&mut app, Button::Restart);
+            wait(&mut app);
+            let game = app.session.as_ref().unwrap();
+            assert_eq!(game.sim.tick(), 1);
+            assert!(
+                yr_app::snapshot::encode(game).unwrap()
+                    == std::fs::read(path.join("start.oyrsave")).unwrap()
+            );
+            eprintln!("{mcv} restart restored the original tick 1 save");
+        }
+    }
+}
+
+#[test]
 fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     use yr_app::{menu::setup::Field, session::StartOptions};
     let directory = retail_directory();
@@ -209,6 +238,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     };
     assert_setup(&app);
     let initial_hash = app.session.as_ref().unwrap().sim.state_hash();
+    let seed = app.session.as_ref().unwrap().seed();
     proof(&app, "setup-configured-match-tick1");
     app.escape_command_or_pause();
     click(&mut app, Button::Save);
@@ -260,6 +290,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     wait(&mut app);
     assert_setup(&app);
     assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), initial_hash);
+    assert_eq!(app.session.as_ref().unwrap().seed(), seed);
     proof(&app, "setup-restarted-match-tick1");
     app.enter_front();
     click(&mut app, Button::SinglePlayer);
@@ -267,6 +298,11 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     wait(&mut app);
     assert_eq!(app.menu.setup.options, options);
     proof(&app, "setup-returned-controls");
+    click(&mut app, Button::Start);
+    wait(&mut app);
+    assert_setup(&app);
+    assert_ne!(app.session.as_ref().unwrap().seed(), seed);
+    app.enter_front();
     let legacy_options = StartOptions {
         shared_forces: false,
         ..Default::default()
@@ -2175,7 +2211,7 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     assert!(app.keys.is_empty() && !app.shift && !app.control);
     assert!(!app.menu.front && !app.menu.visible() && app.movie.is_none());
     let hash = app.session.as_ref().unwrap().sim.state_hash();
-    assert_eq!(app.session.as_ref().unwrap().seed(), 42);
+    let seed = app.session.as_ref().unwrap().seed();
     proof(&app, "06-match-tick1");
     app.save_menu_path(app.save_path.clone());
     let e = app.menu.escape();
@@ -2207,6 +2243,7 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     wait(&mut app);
     assert!(!app.menu.front && app.session.as_ref().unwrap().sim.state_hash() == hash);
     let session = app.session.as_ref().unwrap();
+    assert_eq!(session.seed(), seed);
     let mcv = session
         .sim
         .units()

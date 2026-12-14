@@ -815,10 +815,11 @@ pub fn load_with_map_and_rules(
     seed: u64,
     options: StartOptions,
     config: MatchConfig,
-    match_rules: MatchRules,
+    setup: impl Into<SetupMode>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<LoadedSession, String> {
-    load_with_setup(
+    let mode = setup.into();
+    let loaded = load_with_setup(
         || {
             AssetFs::open_with_cancel(std::path::Path::new(gamedir), cancelled)
                 .map_err(|e| e.to_string())
@@ -827,9 +828,15 @@ pub fn load_with_map_and_rules(
         seed,
         options,
         config,
-        SetupMode::Fresh(match_rules),
+        mode,
         cancelled,
-    )
+    )?;
+    if let Some(hash) = mode.saved_setup {
+        if loaded.session.setup_hash != hash {
+            return Err("The map or rules changed since this match started".into());
+        }
+    }
+    Ok(loaded)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -842,9 +849,32 @@ pub enum MatchRules {
     SplitMix,
 }
 
-pub(crate) enum SetupMode {
-    Fresh(MatchRules),
-    Saved(u64),
+/// The starting positions are fingerprinted. The barracks exit rule is
+/// stored in the terrain payload and must be carried separately on restart.
+#[derive(Clone, Copy)]
+pub struct SetupMode {
+    rules: MatchRules,
+    saved_setup: Option<u64>,
+    walk_out: bool,
+}
+
+impl From<MatchRules> for SetupMode {
+    fn from(rules: MatchRules) -> Self {
+        Self {
+            rules,
+            saved_setup: None,
+            walk_out: true,
+        }
+    }
+}
+
+impl SetupMode {
+    pub(crate) fn saved(hash: u64) -> Self {
+        Self {
+            saved_setup: Some(hash),
+            ..MatchRules::Current.into()
+        }
+    }
 }
 
 pub(crate) fn load_with_setup(
@@ -886,12 +916,10 @@ pub(crate) fn load_with_setup(
         .map_or_else(HashSet::new, |patch| addon_vehicle_ids(patch, &map.ini));
     let profile = MatchSetup {
         seed,
-        match_rules: match mode {
-            SetupMode::Fresh(rules) => rules,
-            SetupMode::Saved(_) => MatchRules::Current,
-        },
+        match_rules: mode.rules,
+        walk_out: mode.walk_out,
         legacy_auto_starts: false,
-        layout: opening::Layout::Field,
+        layout: opening::Layout::Varied,
         legacy_terrain: false,
         shared_forces: options.shared_forces,
         engineer_slots: true,
@@ -919,19 +947,20 @@ pub(crate) fn load_with_setup(
         )
     };
     let mut session = build(profile);
-    let saved_setup = match mode {
-        SetupMode::Saved(hash) => Some(hash),
-        _ => None,
-    };
+    let saved_setup = mode.saved_setup;
     // Spawn coordinates are part of the setup hash. Try the previous
-    // infantry spacing before falling back to older terrain and yard rules.
+    // ring and infantry layouts before the older terrain and yard rules.
     let mismatch = |candidate: &Result<Session, String>| {
         !stopped.get()
             && saved_setup
                 .is_some_and(|hash| !candidate.as_ref().is_ok_and(|s| s.setup_hash == hash))
     };
     if options.shared_forces && config.mobile_start {
-        for layout in [opening::Layout::Grouped, opening::Layout::Separate] {
+        for layout in [
+            opening::Layout::Field,
+            opening::Layout::Grouped,
+            opening::Layout::Separate,
+        ] {
             if !mismatch(&session) {
                 break;
             }
@@ -1057,8 +1086,9 @@ pub fn setup(
         MatchSetup {
             seed,
             match_rules: MatchRules::Current,
+            walk_out: true,
             legacy_auto_starts: false,
-            layout: opening::Layout::Field,
+            layout: opening::Layout::Varied,
             legacy_terrain: false,
             shared_forces: true,
             engineer_slots: true,
@@ -1145,6 +1175,7 @@ fn match_starts(
 struct MatchSetup<'a> {
     seed: u64,
     match_rules: MatchRules,
+    walk_out: bool,
     legacy_auto_starts: bool,
     layout: opening::Layout,
     legacy_terrain: bool,
@@ -1164,6 +1195,7 @@ fn setup_profile(
     MatchSetup {
         seed,
         match_rules,
+        walk_out,
         legacy_auto_starts,
         layout,
         legacy_terrain,
@@ -1186,7 +1218,7 @@ fn setup_profile(
     let mut grid =
         yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
     if shared_forces && match_rules == MatchRules::Current && !legacy_terrain {
-        grid.configure_land(&rules.globals.land);
+        grid.configure_land_with_exit(&rules.globals.land, walk_out);
     }
     let starts = match_starts(config, map, &grid, legacy_auto_starts)?;
     let player_at = starts[0].expect("the human always has a starting position");
@@ -2357,6 +2389,27 @@ impl Session {
     }
     pub fn seed(&self) -> u64 {
         self.seed
+    }
+
+    /// Keep the original starting positions as well as the simulation timing.
+    pub fn restart_mode(&self) -> SetupMode {
+        let rules = if self.sim.uses_legacy_kernels() {
+            MatchRules::SplitMix
+        } else if self.sim.vehicle_turn_rates().is_none() {
+            MatchRules::InstantTurns
+        } else if self.sim.uses_yard_turns() {
+            return SetupMode {
+                walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
+                ..SetupMode::saved(self.setup_hash)
+            };
+        } else if self.sim.uses_field_timing() {
+            MatchRules::InstantDeployment
+        } else if self.sim.calibrated_vehicle_timing() {
+            MatchRules::CalibratedTurns
+        } else {
+            MatchRules::UnscaledTurns
+        };
+        rules.into()
     }
 
     fn can_build(&self, slot: usize) -> bool {

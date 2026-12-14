@@ -144,6 +144,14 @@ The loader checks the table length against the session and compares the
 rates when the reconstructed simulation has them. A partially completed
 movement turn needs only the existing facing, position and route.
 
+For matches with yard turns, Restart checks the original setup key when
+choosing the [starting positions](skirmish-setup.md#which-starting-points-fill-first).
+It also carries the barracks exit rule from the loaded terrain. The
+`land.walk_out` flag affects the state hash but sits outside the setup key.
+On The Alamo, restarting from tick 14 reproduced the tick 1 bytes for
+three sides across three earlier opening layouts. The oldest set omitted
+the flag and placed recruits outside immediately (#1073).
+
 Field matches with `yard_turns` enabled (#1006) use a distinct state hash
 tag. The switch and the initial facing of the opening vehicles are applied
 after the setup fingerprint. Field saves without the switch still place

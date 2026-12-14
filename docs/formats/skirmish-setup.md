@@ -202,11 +202,45 @@ points on the ring. A displaced group tries the neighbouring tiles first.
 If the entire ring of neighbours is blocked, it tries the neighbours of
 its first free tile. Anyone still together uses distinct positions.
 
-A separate generator seeded at setup chooses the side of a pair, the
-position of a single and how many spare points to use. These are native
-choices. Loading a save checks its setup fingerprint against both earlier
-layouts, including the one with each person on a separate tile. The order
-of vehicles around the ring still needs calibration (#1070).
+### Which starting points fill first
+
+I compared another nine private starts on The Alamo with the seven
+clear starts above (#1070). The construction vehicle was at (65,20).
+Clockwise from the top of the screen, the eight points were (61,16),
+(65,16), (69,16), (69,20), (69,24), (65,24), (61,24) and (61,20).
+The partial obstruction used three neutral barricades at the top, lower
+right and left, leaving five points free.
+
+| Ground | Unit count | Starts | Observed positions |
+| --- | ---: | ---: | --- |
+| Clear | 6 | 5 | The three vehicles always occupied consecutive points. In one run the line crossed the top of the ring. |
+| Clear | 10 | 7 | The vehicles could form a single line, split into groups or alternate with infantry. All three Russian starts had four trios. |
+| Three blocked | 6 | 2 | Three vehicles and two occupied infantry points filled the five gaps. |
+| Three blocked | 10 | 2 | Four Russian vehicles and one trio filled the gaps. Nine infantry stood off the ring. Five American vehicles took all five gaps and the five infantry spread out. |
+
+Several displaced strips mapped closer to a vehicle than to a barricade.
+Two mapped to (61,21) in the Russian ten-unit start. OpenYR searches beside
+the obstruction first and separates the group when space permits. More
+captures are needed to check where displaced infantry gather (#1074).
+
+In a six-unit Russian opening, two strips at (1001,425) and (1031,425)
+shared a row. A pair can therefore use the left and right slots together
+as well as the two combinations with the front slot.
+
+OpenYR rotates the three vehicles on a clear six-unit start and shuffles
+the remaining points. It shuffles the whole ring for denser starts and
+partial obstructions. Vehicles take passable points first, then infantry
+groups take the remaining ones. These choices reproduce the observed
+patterns. The captures do not establish the order of individual vehicles,
+the probability of each arrangement or the original random sequence.
+
+The Skirmish menu chooses a seed when it queues a new mobile match
+(#1072). Preview and explicit starts keep their existing seeds. A separate
+generator uses the match seed to place both sides without advancing the
+simulation. Restart reuses the seed and checks the setup fingerprint.
+Older saves can still select the fixed ring, earlier group offsets or
+separate tiles for each person. For matches with terrain rates, the saved
+barracks exit rule also matters on restart (#1073).
 
 ### Mobile starts beside deposits
 

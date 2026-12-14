@@ -974,8 +974,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       infantry to free neighbours around blocked points and keep
       individuals selectable. Preserve both previous save layouts
       (#1002). See [starting positions](formats/skirmish-setup.md#infantry-groups-at-the-start).
-- [ ] Check which points on the starting ring hold vehicles and which
-      hold infantry across repeated skirmishes (#1070).
+- [x] Vary [vehicle and infantry positions](formats/skirmish-setup.md#which-starting-points-fill-first)
+      between skirmishes and use clear points before placing groups
+      beside obstructions (#1070). Choose a seed once for each new mobile
+      match from the menu. Preserve it on restart and reload (#1072).
+- [x] Restart older matches with their original opening layout and
+      barracks exit behaviour (#1073).
+- [ ] Check where displaced infantry gather beside vehicles and whether
+      they share tiles at partly blocked starts (#1074).
 - [x] Keep a side alive in Short Game with a construction vehicle (#1000).
       Cover an empty escort force, packing the last yard, destruction
       and a mixed three-player skirmish.
