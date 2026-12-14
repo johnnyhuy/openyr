@@ -10,7 +10,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// Fixed neighbour order: N, NE, E, SE, S, SW, W, NW (map cells, y down).
-const DIRS: [(i32, i32); 8] = [
+pub(crate) const DIRS: [(i32, i32); 8] = [
     (0, -1),
     (1, -1),
     (1, 0),

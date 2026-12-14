@@ -101,6 +101,7 @@ pub struct Session {
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
     /// Keep setup constraints even when the live simulation is replaced on restore.
     pub(crate) building_ui: crate::selection::BuildingUi,
+    pub(crate) transport_rules: Option<yr_sim::TransportRules>,
     pub(crate) engineer_rules: Option<yr_sim::EngineerRules>,
     pub(crate) garrison_rules: Vec<yr_sim::GarrisonType>,
     pub(crate) garrison_red: yr_rules::Decimal,
@@ -1600,6 +1601,7 @@ fn setup_profile(
                 .unwrap_or(yr_rules::Decimal::QUARTER),
         );
         sim.configure_garrison_fire(&kinds, rules);
+        sim.configure_transports(&kinds, rules);
         if engineer_slots {
             sim.configure_engineers(&kinds, rules);
         }
@@ -1655,6 +1657,7 @@ fn setup_profile(
         )?,
         initial_id_limit: sim.next_id_peek(),
         building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
+        transport_rules: sim.transport_rules().cloned(),
         engineer_rules: sim.engineer_rules().cloned(),
         garrison_rules: sim.garrison_types().to_vec(),
         garrison_fire: sim.garrison_fire_rules().cloned(),
@@ -3124,6 +3127,7 @@ pub(crate) mod save_tests {
             initial_id_limit: sim.next_id_peek(),
             civilian_sites: Vec::new(),
             building_ui: Default::default(),
+            transport_rules: None,
             engineer_rules: None,
             garrison_rules: Vec::new(),
             garrison_fire: None,

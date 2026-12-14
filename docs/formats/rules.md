@@ -345,7 +345,7 @@ by field. Counts describe this install. Several flags can apply to one type.
 | --- | --- | --- |
 | Capture and repair | 3 engineers, 38 capturable buildings, 8 with `NeedsEngineer` | [Engineer orders](#engineer-orders) use different targets from sidebar repair. Bridge huts remain open. |
 | Infiltration | 1 infiltrator, 27 buildings with `Spyable` | Separate order still needed. |
-| Boarding | 11 vehicle types with positive `Passengers` | Passenger loading and unloading remain open. |
+| Boarding | 11 vehicle types with positive `Passengers` | [Ground transports](#ground-transports) can take foot passengers. |
 | Deployment | 5 infantry and 1 vehicle with `Deployer`, 4 vehicles with `DeploysInto` | MCVs and the mobile refinery can convert to buildings. Infantry deployment remains open. |
 | Special structures | 1 each with `InfantryAbsorb`, `Bunker` or `Grinding`, 7 with `UnitRepair` | None of those fields grants ordinary entry. |
 | Harvesting | 3 vehicles with `ResourceGatherer` | Ore unloading and refinery work use the existing harvesting orders. |
@@ -354,6 +354,37 @@ Run `cargo test -p yr-app --test retail retail_garrison -- --nocapture`
 with `OPENYR_GAMEDIR` pointing at the installation to repeat the inventory.
 The native entry and exit checks use the same session and order resolver as
 the window.
+
+## Ground transports
+
+The installed rules give the two trainable ground carriers different
+capacities. These are the values for this installation.
+
+| Type | Passengers | SizeLimit | EnterTransportSound | LeaveTransportSound |
+| --- | ---: | ---: | --- | --- |
+| FV | 1 | 1 | IFVTransform | IFVTransform |
+| HTK | 5 | 2 | EnterTransport | ExitTransport |
+
+OpenYR counts each infantry unit's `Size` against the total and
+`SizeLimit` against the individual. Both E1 and E2 use one place.
+All three fields must be integers from 1 to 255. Naval, flying, harvesting
+and deployable vehicles use other orders. The check for ground travel
+accepts normal and CrusherAll movement zones, or an omitted zone.
+
+Select infantry and click a friendly carrier. The cursor shows whether
+any selected unit can reach it and fit. Shift keeps selection available.
+Orders reserve places in unit ID order. Walkers follow a moving vehicle
+until they reach an adjacent cell with a legal step. Only then do they
+leave the map and fill the indicators. Select the vehicle and click it
+again or press D to unload. Passengers use free neighbouring cells in
+arrival order. Blocked passengers wait inside for another unload order.
+
+These are OpenYR decisions. Losing the carrier currently removes its
+passengers. Survival, exact timing, changes to the carrier's abilities
+and firing from inside remain open under #955. Run
+`cargo test --release -p yr-app --bin openyr -- boarding --nocapture`
+with `OPENYR_GAMEDIR` set to check both carriers, sound cues, input and
+[save handling](save.md#ground-transports).
 
 ## Competing orders
 

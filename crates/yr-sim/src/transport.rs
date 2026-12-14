@@ -1,0 +1,470 @@
+//! Reservations follow a moving carrier. Only arrival takes a unit off the map.
+use crate::{
+    garrison::{cell, centre, stop_entry},
+    hash::{unit, Hasher},
+    path,
+    save::{require, SaveError},
+    terrain::{Loco, TerrainGrid},
+    Event, Fix, Role, Sim, Unit, OWNER_PLAYER,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use yr_rules::{Rules, TechnoKind};
+
+type Cell = (u16, u16);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Seats {
+    capacity: u8,
+    limit: u8,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransportRules {
+    sizes: BTreeMap<u16, u8>,
+    carriers: BTreeMap<u16, Seats>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Boarding {
+    carrier: u32,
+    goal: Cell,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Transports {
+    rules: Option<TransportRules>,
+    pub orders: BTreeMap<u32, Boarding>,
+    pub inside: BTreeMap<u32, Vec<Unit>>,
+}
+
+impl Transports {
+    pub(crate) fn empty(&self) -> bool {
+        self.rules.is_none() && self.orders.is_empty() && self.inside.is_empty()
+    }
+
+    pub(crate) fn same_carrier(&self, a: u32, b: u32) -> bool {
+        self.orders
+            .get(&a)
+            .is_some_and(|o| self.reserved(b, o.carrier))
+    }
+
+    fn reserved(&self, id: u32, carrier: u32) -> bool {
+        self.orders.get(&id).is_some_and(|o| o.carrier == carrier)
+    }
+
+    pub(crate) fn hash(&self, h: &mut Hasher) {
+        let Some(rules) = &self.rules else { return };
+        h.write_u64(0x5345_4154);
+        h.write_u64(rules.sizes.len() as u64);
+        for (&kind, &size) in &rules.sizes {
+            h.write_u64(kind.into());
+            h.write_u64(size.into());
+        }
+        h.write_u64(rules.carriers.len() as u64);
+        for (&kind, seats) in &rules.carriers {
+            h.write_u64(kind.into());
+            h.write_u64(seats.capacity.into());
+            h.write_u64(seats.limit.into());
+        }
+        h.write_u64(self.orders.len() as u64);
+        for (&id, o) in &self.orders {
+            h.write_u64(id.into());
+            h.write_u64(o.carrier.into());
+            h.write_u64(o.goal.0.into());
+            h.write_u64(o.goal.1.into());
+        }
+        h.write_u64(self.inside.len() as u64);
+        for (&id, group) in &self.inside {
+            h.write_u64(id.into());
+            h.write_u64(group.len() as u64);
+            for guest in group {
+                unit(h, guest);
+            }
+        }
+    }
+}
+
+fn beside(grid: &TerrainGrid, from: Cell, goal: Cell) -> bool {
+    from == goal
+        || (from.0.abs_diff(goal.0) <= 1
+            && from.1.abs_diff(goal.1) <= 1
+            && path::legal_step(grid, Loco::Foot, from, goal))
+}
+
+fn available(u: &Unit, loco: Loco) -> bool {
+    u.loco == loco
+        && u.owner == OWNER_PLAYER
+        && u.hp > 0
+        && u.role == Role::Combat
+        && u.master().is_none()
+        && u.pending_yard.is_none()
+        && u.speed > Fix::ZERO
+}
+
+impl Sim {
+    pub fn configure_transports(&mut self, kinds: &[String], rules: &Rules) {
+        if !self.transports.empty() {
+            return;
+        }
+        let positive = |n: Option<i64>| u8::try_from(n?).ok().filter(|&n| n > 0);
+        let mut table = TransportRules::default();
+        for (i, id) in kinds.iter().enumerate() {
+            let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(id).filter(|t| t.defined))
+            else {
+                continue;
+            };
+            if t.kind == TechnoKind::Infantry {
+                if let Some(size) = positive(t.passenger_size) {
+                    table.sizes.insert(kind, size);
+                }
+            } else if t.ground_vehicle && t.deploys_into.is_none() && t.harvester != Some(true) {
+                if let (Some(capacity), Some(limit)) =
+                    (positive(t.passengers), positive(t.size_limit))
+                {
+                    table.carriers.insert(kind, Seats { capacity, limit });
+                }
+            }
+        }
+        if !table.sizes.is_empty() && !table.carriers.is_empty() {
+            self.transports.rules = Some(table);
+        }
+    }
+
+    pub fn transport_rules(&self) -> Option<&TransportRules> {
+        self.transports.rules.as_ref()
+    }
+
+    pub fn restore_transports(&mut self, expected: Option<&TransportRules>) -> bool {
+        if self.transports.empty() {
+            self.transports.rules = expected.cloned();
+        }
+        self.transport_rules() == expected
+    }
+
+    fn ground_unit(&self, id: u32) -> Option<&Unit> {
+        self.units
+            .binary_search_by_key(&id, |u| u.id)
+            .ok()
+            .map(|i| &self.units[i])
+    }
+
+    pub fn passengers(&self, id: u32) -> &[Unit] {
+        self.transports.inside.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    fn seats(&self, host: &Unit) -> Option<Seats> {
+        if !available(host, Loco::Track) {
+            return None;
+        }
+        self.transport_rules()?.carriers.get(&host.kind).copied()
+    }
+
+    pub fn transport_capacity(&self, host: &Unit) -> Option<usize> {
+        Some(self.seats(host)?.capacity.into())
+    }
+
+    pub fn passenger_size(&self, u: &Unit) -> Option<usize> {
+        if !available(u, Loco::Foot) {
+            return None;
+        }
+        self.transport_rules()?
+            .sizes
+            .get(&u.kind)
+            .copied()
+            .map(usize::from)
+    }
+
+    pub fn free_seats(&self, host: &Unit) -> usize {
+        let Some(capacity) = self.transport_capacity(host) else {
+            return 0;
+        };
+        let walking = self
+            .transports
+            .orders
+            .iter()
+            .filter(|(_, o)| o.carrier == host.id)
+            .filter_map(|(&id, _)| self.ground_unit(id));
+        let used = self
+            .passengers(host.id)
+            .iter()
+            .chain(walking)
+            .filter_map(|u| self.passenger_size(u))
+            .sum();
+        capacity.saturating_sub(used)
+    }
+
+    fn boarding_cost(&self, u: &Unit, host: &Unit) -> Option<usize> {
+        let size = self.passenger_size(u)?;
+        if size > usize::from(self.seats(host)?.limit) {
+            return None;
+        }
+        Some(if self.transports.reserved(u.id, host.id) {
+            0
+        } else {
+            size
+        })
+    }
+
+    fn boarding_path(&self, u: &Unit, host: &Unit) -> Option<Vec<Cell>> {
+        let grid = self.terrain.as_ref()?;
+        let goal = cell(host);
+        let arrived = |p| beside(grid, p, goal);
+        if arrived(cell(u)) {
+            return Some(Vec::new());
+        }
+        let avoid: Vec<_> = self
+            .units
+            .iter()
+            .filter(|o| {
+                o.id != u.id && o.loco != Loco::Fly && !self.transports.reserved(o.id, host.id)
+            })
+            .map(cell)
+            .collect();
+        path::find_path_until(grid, Loco::Foot, cell(u), goal, &avoid, arrived)
+    }
+
+    /// Preview the selection in the same order as the command queue. A walker
+    /// already heading here keeps its reservation without spending it twice.
+    pub fn boarding_group<'a>(
+        &self,
+        host: &Unit,
+        walkers: impl Iterator<Item = &'a Unit>,
+    ) -> Vec<u32> {
+        let mut free = self.free_seats(host);
+        walkers
+            .filter_map(|u| {
+                let cost = self.boarding_cost(u, host)?;
+                if cost > free || (cost > 0 && self.boarding_path(u, host).is_none()) {
+                    return None;
+                }
+                free -= cost;
+                Some(u.id)
+            })
+            .collect()
+    }
+
+    pub(crate) fn order_boarding(&mut self, id: u32, carrier: u32) {
+        let (Ok(i), Some(host)) = (
+            self.units.binary_search_by_key(&id, |u| u.id),
+            self.ground_unit(carrier),
+        ) else {
+            return;
+        };
+        let u = &self.units[i];
+        if self.transports.reserved(id, carrier)
+            || self
+                .boarding_cost(u, host)
+                .is_none_or(|n| n > self.free_seats(host))
+        {
+            return;
+        }
+        let Some(route) = self.boarding_path(u, host) else {
+            return;
+        };
+        let goal = cell(host);
+        self.cancel_entry(id);
+        self.start_approach(i, route);
+        self.transports
+            .orders
+            .insert(id, Boarding { carrier, goal });
+    }
+
+    pub(crate) fn admit_passengers(&mut self) {
+        if self.transports.orders.is_empty() {
+            return;
+        }
+        // Keep reservations visible to other path searches during this pass.
+        let ids: Vec<_> = self.transports.orders.keys().copied().collect();
+        for id in ids {
+            let order = self.transports.orders[&id];
+            let carrier = order.carrier;
+            let (Ok(i), Some(host)) = (
+                self.units.binary_search_by_key(&id, |u| u.id),
+                self.ground_unit(carrier),
+            ) else {
+                self.cancel_entry(id);
+                continue;
+            };
+            let u = &self.units[i];
+            if self.boarding_cost(u, host).is_none() {
+                self.cancel_entry(id);
+                continue;
+            }
+            let goal = cell(host);
+            let kind = host.kind;
+            if u.leaving_barracks()
+                || !self
+                    .terrain
+                    .as_ref()
+                    .is_some_and(|grid| beside(grid, cell(u), goal))
+                || !u.path.is_empty()
+            {
+                if order.goal != goal || u.target.is_none() {
+                    if let Some(route) = self.boarding_path(u, host) {
+                        self.start_approach(i, route);
+                        self.transports
+                            .orders
+                            .insert(id, Boarding { carrier, goal });
+                    } else {
+                        self.cancel_entry(id);
+                    }
+                }
+                continue;
+            }
+            self.transports.orders.remove(&id);
+            let mut guest = self.units.remove(i);
+            if let (Some(grid), Some(sight)) = (&self.terrain, &mut self.exploration) {
+                sight.remember_entry(grid, &guest, None);
+            }
+            stop_entry(&mut guest);
+            self.transports
+                .inside
+                .entry(carrier)
+                .or_default()
+                .push(guest);
+            self.events.push(Event::Passenger {
+                carrier,
+                kind,
+                entered: true,
+            });
+            for other in &mut self.units {
+                if other.attack == Some(id) {
+                    other.attack = None;
+                    stop_entry(other);
+                }
+            }
+        }
+    }
+
+    fn exits(&self, host: &Unit) -> impl Iterator<Item = Cell> + '_ {
+        let start = cell(host);
+        path::DIRS.into_iter().filter_map(move |(dx, dy)| {
+            let dest = (
+                start.0.checked_add_signed(dx as i16)?,
+                start.1.checked_add_signed(dy as i16)?,
+            );
+            (self.free_exit(dest)
+                && path::legal_step(self.terrain.as_ref()?, Loco::Foot, start, dest))
+            .then_some(dest)
+        })
+    }
+
+    pub fn can_unload(&self, host: &Unit) -> bool {
+        !self.passengers(host.id).is_empty()
+            && self.seats(host).is_some()
+            && self.exits(host).next().is_some()
+    }
+
+    pub(crate) fn unload(&mut self, id: u32) {
+        let Some(host) = self.ground_unit(id).filter(|h| self.can_unload(h)) else {
+            return;
+        };
+        let kind = host.kind;
+        let exits: Vec<_> = self.exits(host).take(self.passengers(id).len()).collect();
+        let host = self.interrupt_unit(id).unwrap();
+        stop_entry(host);
+        host.attack = None;
+        host.guard = None;
+        let group = self.transports.inside.get_mut(&id).unwrap();
+        for (mut guest, dest) in group.drain(..exits.len()).zip(exits) {
+            (guest.x, guest.y) = centre(dest);
+            let i = self.units.partition_point(|u| u.id < guest.id);
+            self.units.insert(i, guest);
+        }
+        if group.is_empty() {
+            self.transports.inside.remove(&id);
+        }
+        self.events.push(Event::Passenger {
+            carrier: id,
+            kind,
+            entered: false,
+        });
+    }
+
+    pub(crate) fn lose_transport(&mut self, id: u32) {
+        if let Some(group) = self.transports.inside.remove(&id) {
+            self.events
+                .extend(group.into_iter().map(|u| Event::Died { id: u.id }));
+        }
+        let walkers: Vec<_> = self
+            .transports
+            .orders
+            .iter()
+            .filter_map(|(&u, o)| (o.carrier == id).then_some(u))
+            .collect();
+        for u in walkers {
+            self.cancel_entry(u);
+        }
+    }
+}
+
+impl Sim {
+    pub(crate) fn validate_transports(&self) -> Result<(), SaveError> {
+        let state = &self.transports;
+        let Some(table) = self.transport_rules() else {
+            return require(state.empty(), "passengers without transport rules");
+        };
+        require(
+            !table.sizes.is_empty()
+                && !table.carriers.is_empty()
+                && table
+                    .sizes
+                    .iter()
+                    .all(|(k, &n)| n > 0 && !table.carriers.contains_key(k))
+                && table
+                    .carriers
+                    .values()
+                    .all(|s| s.capacity > 0 && s.limit > 0),
+            "invalid transport rules",
+        )?;
+        let mut used = BTreeMap::<u32, usize>::new();
+        let mut reserve = |id, u: &Unit| {
+            let host = self.ground_unit(id)?;
+            let cost = self.passenger_size(u)?;
+            let seats = self.seats(host)?;
+            let total = used.entry(id).or_default();
+            *total += cost;
+            (cost <= usize::from(seats.limit)
+                && *total <= usize::from(seats.capacity)
+                && u.attack.is_none()
+                && u.guard.is_none())
+            .then_some(cell(host))
+        };
+        for (&carrier, group) in &state.inside {
+            require(
+                !group.is_empty()
+                    && group.iter().all(|u| {
+                        !u.leaving_barracks()
+                            && u.target.is_none()
+                            && u.path.is_empty()
+                            && u.blocked == 0
+                            && reserve(carrier, u).is_some()
+                    }),
+                "invalid passenger",
+            )?;
+        }
+        for (&id, o) in &state.orders {
+            require(
+                !self.garrisons.orders.contains_key(&id)
+                    && !self.engineers.orders.contains_key(&id)
+                    && self.ground_unit(id).is_some_and(|u| {
+                        u.target.is_some() && reserve(o.carrier, u) == Some(o.goal)
+                    })
+                    && self
+                        .terrain
+                        .as_ref()
+                        .is_some_and(|g| g.cell(o.goal.0, o.goal.1).is_some()),
+                "invalid boarding order",
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

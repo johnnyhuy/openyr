@@ -139,14 +139,17 @@ impl Feedback {
                 destination: Some((x, y)),
                 ..
             } => Some(Target::Ground(f32::from(x) + 0.5, f32::from(y) + 0.5)),
-            Command::Attack { target, .. } => Some(Target::Entity(target)),
+            Command::Attack { target, .. }
+            | Command::Board {
+                carrier: target, ..
+            } => Some(Target::Entity(target)),
             _ => None,
         });
         let (text, marker) = if commands.is_empty() {
             (
                 match kind {
                     Kind::NoRepair => "Cannot repair here",
-                    Kind::NoEnter => "Cannot enter building",
+                    Kind::NoEnter => "Cannot enter here",
                     Kind::NoDeploy => "Cannot deploy here",
                     _ => "No selected unit can act here",
                 }
@@ -166,12 +169,17 @@ impl Feedback {
                 Kind::Enter if matches!(commands.first(), Some(Command::Engineer { .. })) => {
                     ("Capture building", PLAYER_COL)
                 }
+                Kind::Enter if matches!(commands.first(), Some(Command::Board { .. })) => {
+                    ("Board transport", PLAYER_COL)
+                }
                 Kind::Enter => ("Enter building", PLAYER_COL),
                 Kind::Evacuate => ("Evacuate", PLAYER_COL),
                 _ => ("Move", PLAYER_COL),
             };
             (
-                if kind == Kind::Evacuate {
+                if matches!(commands, [Command::Unload { .. }]) {
+                    "Unload ordered".into()
+                } else if kind == Kind::Evacuate {
                     "Evacuation ordered".into()
                 } else {
                     order_text(name, commands.len())
@@ -397,6 +405,7 @@ impl App {
         let harvest = code == KeyCode::KeyH;
         let mut blocked_deployment = false;
         let mut blocked_evacuation = false;
+        let mut blocked_unload = false;
         let mut commands: Vec<_> = session
             .sim
             .units()
@@ -410,6 +419,11 @@ impl App {
             .filter_map(|u| match code {
                 KeyCode::KeyH => Some(Command::Harvest { id: u.id }),
                 KeyCode::KeyD => {
+                    if !session.sim.passengers(u.id).is_empty() {
+                        let can_unload = session.sim.can_unload(u);
+                        blocked_unload |= !can_unload;
+                        return can_unload.then_some(Command::Unload { id: u.id });
+                    }
                     let command = session.deploy(u.id);
                     blocked_deployment |= command.is_none()
                         && u.loco == yr_sim::terrain::Loco::Track
@@ -455,6 +469,7 @@ impl App {
             }
             match code {
                 KeyCode::KeyH => "Select a harvester to harvest",
+                KeyCode::KeyD if blocked_unload => "No space to unload",
                 KeyCode::KeyD if blocked_evacuation => "Cannot evacuate this building",
                 KeyCode::KeyD => "No selected vehicle can deploy here",
                 _ => "Select a unit to stop",
@@ -470,6 +485,9 @@ impl App {
             }
             let order = match code {
                 KeyCode::KeyH => "Harvest",
+                KeyCode::KeyD if commands.iter().all(|c| matches!(c, Command::Unload { .. })) => {
+                    "Unload"
+                }
                 KeyCode::KeyD => "Deploy",
                 _ => "Stop",
             };

@@ -375,6 +375,7 @@ impl Sim {
         self.start_approach(index, path);
         let id = self.units[index].id;
         self.engineers.orders.remove(&id);
+        self.transports.orders.remove(&id);
         self.garrisons.orders.insert(id, building);
     }
 
@@ -391,6 +392,7 @@ impl Sim {
     pub(crate) fn cancel_entry(&mut self, id: u32) {
         if self.garrisons.orders.remove(&id).is_some()
             || self.engineers.orders.remove(&id).is_some()
+            || self.transports.orders.remove(&id).is_some()
         {
             if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                 stop_entry(u);
@@ -503,7 +505,7 @@ impl Sim {
         }
     }
 
-    fn free_exit(&self, p: (u16, u16)) -> bool {
+    pub(crate) fn free_exit(&self, p: (u16, u16)) -> bool {
         self.terrain
             .as_ref()
             .is_some_and(|g| g.passable(Loco::Foot, p.0, p.1))

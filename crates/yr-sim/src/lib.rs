@@ -23,6 +23,7 @@ mod hash;
 #[cfg(test)]
 mod impact_tests;
 mod movement;
+mod transport;
 use deployment::YardOrder;
 mod native;
 pub mod path;
@@ -44,6 +45,7 @@ pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, Unit
 pub use rng::Rng;
 pub use service::RepairSpec;
 pub use terrain::TerrainGrid;
+pub use transport::TransportRules;
 
 /// One cell in leptons: positions are in leptons (256 per cell), the
 /// original game's sub-cell unit.
@@ -85,6 +87,13 @@ pub enum Command {
     EnterBuilding {
         id: u32,
         building: u32,
+    },
+    Board {
+        id: u32,
+        carrier: u32,
+    },
+    Unload {
+        id: u32,
     },
     Evacuate {
         building: u32,
@@ -275,6 +284,11 @@ impl Shots {
 /// to. Deterministic, drained by the caller after each step.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
+    Passenger {
+        carrier: u32,
+        kind: u16,
+        entered: bool,
+    },
     RepairStarted {
         id: u32,
     },
@@ -566,6 +580,8 @@ pub struct Sim {
     garrisons: garrison::Garrisons,
     #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
     engineers: engineer::Engineers,
+    #[serde(default, skip_serializing_if = "transport::Transports::empty")]
+    transports: transport::Transports,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -626,6 +642,7 @@ impl Sim {
             vehicle_turn_rates: None,
             garrisons: Default::default(),
             engineers: Default::default(),
+            transports: Default::default(),
         }
     }
 
@@ -681,6 +698,8 @@ impl Sim {
                     action,
                 } => self.order_engineer(id, building, action, sight),
                 Command::EnterBuilding { id, building } => self.order_entry(id, building),
+                Command::Board { id, carrier } => self.order_boarding(id, carrier),
+                Command::Unload { id } => self.unload(id),
                 Command::Evacuate { building } => {
                     if let Some(b) = self
                         .buildings
@@ -807,6 +826,9 @@ impl Sim {
                 Command::AssignOwner { id, owner } => {
                     if let Some(u) = self.interrupt_unit(id) {
                         u.owner = owner;
+                        if owner != OWNER_PLAYER {
+                            self.lose_transport(id);
+                        }
                     }
                 }
                 Command::Destroy { id } => {
@@ -821,6 +843,9 @@ impl Sim {
                 Command::AssignRole { id, role } => {
                     if let Some(u) = self.interrupt_unit(id) {
                         u.role = role;
+                        if role != Role::Combat {
+                            self.lose_transport(id);
+                        }
                     }
                 }
                 Command::Harvest { id } => {
@@ -869,6 +894,7 @@ impl Sim {
                 }
                 Command::Remove { id } => {
                     self.cancel_entry(id);
+                    self.lose_transport(id);
                     self.units.retain(|u| u.id != id);
                 }
                 Command::Produce { .. }
@@ -1008,6 +1034,7 @@ impl Sim {
             }
         }
         self.admit_infantry();
+        self.admit_passengers();
         self.resolve_engineers(sight);
         self.fire_phase();
         self.projectile_phase();
@@ -1695,6 +1722,8 @@ impl Sim {
         for id in dead {
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
+            self.transports.orders.remove(&id);
+            self.lose_transport(id);
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {
@@ -1930,6 +1959,7 @@ impl Sim {
         building: &BuildingSpec,
     ) -> Option<(u16, u16)> {
         if unit.kind != kind
+            || self.transport_capacity(unit).is_some()
             || unit.owner != owner
             || unit.loco != terrain::Loco::Track
             || unit.hp <= 0
@@ -2355,7 +2385,10 @@ impl Sim {
             if let Some(holder) = self.units.iter().find(|o| {
                 o.id != walker.id && o.loco != terrain::Loco::Fly && garrison::cell(o) == (wx, wy)
             }) {
-                if walker.path.len() == 1 && self.garrisons.shares_entrance(walker, holder) {
+                if walker.path.len() == 1
+                    && (self.garrisons.shares_entrance(walker, holder)
+                        || self.transports.same_carrier(walker.id, holder.id))
+                {
                     return true;
                 }
                 let u = &mut self.units[i];

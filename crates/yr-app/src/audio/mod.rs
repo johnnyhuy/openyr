@@ -481,9 +481,9 @@ impl AudioScene {
                 action: yr_sim::EngineerAction::Capture,
                 ..
             } => Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..])),
-            Command::Engineer { id, .. } | Command::EnterBuilding { id, .. } => {
-                Some((id, &["VoiceEnter", "VoiceMove"][..]))
-            }
+            Command::Engineer { id, .. }
+            | Command::EnterBuilding { id, .. }
+            | Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
             Command::Move { id, .. } => Some((id, &["VoiceMove"][..])),
             Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
             Command::Attack { id, .. } | Command::AttackMove { id, .. } => {
@@ -534,6 +534,21 @@ impl AudioScene {
                 } => {
                     if attack_warning_due(&mut self.next_miner_warning, tick) {
                         self.event(tick, "EVA_OreMinerUnderAttack", Bus::Eva, 0);
+                    }
+                }
+                Event::Passenger { kind, entered, .. } => {
+                    let key = if entered {
+                        "EnterTransportSound"
+                    } else {
+                        "LeaveTransportSound"
+                    };
+                    if let Some(name) = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|id| self.bank.rules.value(id, key))
+                        .map(str::to_owned)
+                    {
+                        self.effect(tick, &name);
                     }
                 }
                 Event::BuildingDamaged { kind } => {

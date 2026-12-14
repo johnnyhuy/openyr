@@ -103,7 +103,7 @@ fn point(h: &mut Hasher, p: Option<(crate::Fix, crate::Fix)>) {
     }
 }
 
-fn unit(h: &mut Hasher, u: &crate::Unit) {
+pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
     h.write_u64(u64::from(u.id));
     h.write_u64(u64::from(u.kind));
     point(h, Some((u.x, u.y)));
@@ -180,6 +180,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         unit(&mut h, u);
     }
     sim.engineers.hash(&mut h);
+    sim.transports.hash(&mut h);
     if !sim.garrisons.empty() {
         h.write_u64(0x484f_5354);
         h.write_u64(sim.garrisons.types.len() as u64);
