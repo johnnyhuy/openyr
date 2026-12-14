@@ -6,6 +6,8 @@ use yr_app::{
 };
 use yr_sim::{Role, OWNER_ENEMY, OWNER_PLAYER};
 
+mod formation;
+
 const MAP: &str = "XMP29U2.MAP";
 
 pub(super) fn check_authored_start(root: &str, country: Country) {
@@ -34,6 +36,7 @@ pub(super) fn check_authored_start(root: &str, country: Country) {
         id: s.sim.buildings()[0].id,
     }]);
     assert_eq!(s.outcome, Outcome::Lost);
+    formation::check_cramped_start(root, country);
 }
 
 pub(super) fn match_on(root: &str, country: Country, units: u16) -> Session {

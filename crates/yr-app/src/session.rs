@@ -327,12 +327,17 @@ fn techno_speed(t: &yr_rules::TechnoType) -> Fix {
     Fix::from_raw((t.speed.unwrap_or(4) * 256 / 10) as i32)
 }
 
+fn cell_centre((x, y): StartCell) -> (Fix, Fix) {
+    let centre = |v| Fix::from_int(i32::from(v)) + Fix::from_raw(128);
+    (centre(x), centre(y))
+}
+
 fn place_unit(
     kinds: &mut Vec<String>,
     next_id: &mut u32,
     rules: &Rules,
     id: &str,
-    cell: (u16, u16),
+    (x, y): (Fix, Fix),
     owner: u8,
     commands: &mut Vec<Command>,
 ) -> Option<u32> {
@@ -345,8 +350,8 @@ fn place_unit(
     *next_id += 1;
     commands.push(Command::Spawn {
         kind: intern(kinds, id),
-        x: Fix::from_int(i32::from(cell.0)) + Fix::from_raw(128),
-        y: Fix::from_int(i32::from(cell.1)) + Fix::from_raw(128),
+        x,
+        y,
         loco: techno_loco(t.kind),
         speed: techno_speed(t),
         hp: t.strength.unwrap_or(100),
@@ -886,7 +891,7 @@ pub(crate) fn load_with_setup(
             SetupMode::Saved(_) => MatchRules::Current,
         },
         legacy_auto_starts: false,
-        legacy_mobile_start: false,
+        layout: opening::Layout::Grouped,
         legacy_terrain: false,
         shared_forces: options.shared_forces,
         engineer_slots: true,
@@ -898,32 +903,48 @@ pub(crate) fn load_with_setup(
     // Remember cancellation without asking the loader for another progress
     // checkpoint after it has already stopped.
     let stopped = std::cell::Cell::new(false);
-    let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, &|| {
+    let check_cancelled = || {
         let stop = cancelled();
         stopped.set(stop);
         stop
-    });
+    };
+    let mut build = |profile| {
+        setup_profile(
+            &mut fs,
+            &map,
+            &rules,
+            &overlay_types,
+            profile,
+            &check_cancelled,
+        )
+    };
+    let mut session = build(profile);
     let saved_setup = match mode {
         SetupMode::Saved(hash) => Some(hash),
         _ => None,
     };
-    // Movement rules can change the initial yard and escort cells, or
-    // leave a map with no usable start. Rebuild that layout for older saves.
+    // Spawn coordinates are part of the setup hash. Try the previous
+    // infantry spacing before falling back to older terrain and yard rules.
+    let mismatch = |candidate: &Result<Session, String>| {
+        !stopped.get()
+            && saved_setup
+                .is_some_and(|hash| !candidate.as_ref().is_ok_and(|s| s.setup_hash == hash))
+    };
+    let profile = MatchSetup {
+        layout: opening::Layout::Separate,
+        ..profile
+    };
+    if options.shared_forces && config.mobile_start && mismatch(&session) {
+        session = build(profile);
+    }
     let profile = MatchSetup {
         legacy_terrain: true,
         ..profile
     };
-    if saved_setup.is_some_and(|hash| !session.as_ref().is_ok_and(|s| s.setup_hash == hash))
-        && options.shared_forces
-        && !stopped.get()
-    {
-        session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled);
+    if options.shared_forces && mismatch(&session) {
+        session = build(profile);
     }
-    if let Some(hash) = saved_setup.filter(|&hash| {
-        !session
-            .as_ref()
-            .is_ok_and(|session| session.setup_hash == hash)
-    }) {
+    if let Some(hash) = saved_setup.filter(|_| mismatch(&session)) {
         let aliased_automatic_starts = config.second_computer.is_none()
             && config.players.iter().all(|player| player.start.is_none())
             && matches!(start_waypoints(&map).as_slice(), [first, second, ..] if first == second);
@@ -963,7 +984,7 @@ pub(crate) fn load_with_setup(
                     MatchSetup {
                         match_rules,
                         legacy_auto_starts,
-                        legacy_mobile_start: true,
+                        layout: opening::Layout::LegacyYard,
                         addon_vehicles,
                         engineer_slots,
                         ..profile
@@ -1035,7 +1056,7 @@ pub fn setup(
             seed,
             match_rules: MatchRules::Current,
             legacy_auto_starts: false,
-            legacy_mobile_start: false,
+            layout: opening::Layout::Grouped,
             legacy_terrain: false,
             shared_forces: true,
             engineer_slots: true,
@@ -1123,7 +1144,7 @@ struct MatchSetup<'a> {
     seed: u64,
     match_rules: MatchRules,
     legacy_auto_starts: bool,
-    legacy_mobile_start: bool,
+    layout: opening::Layout,
     legacy_terrain: bool,
     shared_forces: bool,
     engineer_slots: bool,
@@ -1142,7 +1163,7 @@ fn setup_profile(
         seed,
         match_rules,
         legacy_auto_starts,
-        legacy_mobile_start,
+        layout,
         legacy_terrain,
         shared_forces,
         engineer_slots,
@@ -1285,7 +1306,7 @@ fn setup_profile(
             &mut next_id,
             rules,
             &obj.kind,
-            (obj.x, obj.y),
+            cell_centre((obj.x, obj.y)),
             NEUTRAL,
             &mut extra,
         ) {
@@ -1317,7 +1338,7 @@ fn setup_profile(
                 grid: &grid,
             },
             starts,
-            legacy_mobile_start,
+            layout,
             target_count,
             &mut cmds,
             cancelled,
@@ -1367,7 +1388,7 @@ fn setup_profile(
                 &mut next_id,
                 rules,
                 id,
-                cell,
+                cell_centre(cell),
                 PLAYER,
                 &mut extra,
             );
@@ -1435,7 +1456,7 @@ fn setup_profile(
                         &mut next_id,
                         rules,
                         id,
-                        cell,
+                        cell_centre(cell),
                         *owner,
                         &mut extra,
                     );

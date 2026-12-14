@@ -159,11 +159,30 @@ and issues the computer order on the first live tick. It uses the same
 placement checks as the player. The refinery supplies its configured miner
 or workers. Vehicle centres on clear ground were 120 pixels vertically
 or 240 horizontally from the start at the corners of the formation. OpenYR
-uses a four-cell ring and gives each infantry member a separate cell near
-its group. The exact infantry offsets, computer timing and general force
-selection algorithm remain unverified. Outside the two Soviet samples the
-native split gives half the slider value to vehicles, rounded down, and the
-remainder to infantry.
+uses a four-cell ring. Outside the two Soviet samples the native split
+gives half the slider value to vehicles, rounded down, and the remainder to
+infantry. Computer timing and the general force selection algorithm remain
+unverified.
+
+### Infantry groups at the start
+
+At unit count 10 the Soviet opening had four tight groups of three (#1002).
+The American and Yuri observations also showed groups. These runs establish
+grouping only. OpenYR chooses the following positions within each reserved
+cell, measured from the cell origin in units of 1/256 of a tile.
+
+| People | Positions |
+| ---: | --- |
+| 1 | (128, 128) |
+| 2 | (64, 192), (192, 64) |
+| 3 | (64, 64), (96, 224), (224, 96) |
+
+The centre of each group stays at the tile centre. A blocked anchor moves
+the whole group to the first free walkable tile in the existing ring search.
+Each vehicle still needs its own tile. The app tests check the offsets for
+both sides on The Alamo and on a four by four patch with a three by three
+yard. Earlier saves retain their separate starting tiles through the setup
+hash. Exact reference offsets on clear and obstructed ground remain unverified.
 
 ### Mobile starts beside deposits
 
