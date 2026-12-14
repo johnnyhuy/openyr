@@ -4,7 +4,7 @@
 //! blitter halves whatever terrain lies underneath, matching the static
 //! map renderer's shadow pass.
 
-pub use crate::buildings::BuildingAnimation;
+pub use crate::buildings::{BuildingAnimation, ConstructionClip};
 use crate::buildings::{BuildingArt, Layer, Overlay};
 use crate::check_render_cancel;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -734,6 +734,11 @@ impl SpriteBank {
             remap,
             offset: layer.offset,
         };
+        let construction = animation
+            .construction
+            .zip(art.construction.as_ref())
+            .filter(|(frame, layer)| *frame < layer.frames)
+            .map(|(frame, layer)| key(layer, frame));
         let overlay_keys = |overlay: &Overlay, frame: &dyn Fn(&Layer) -> Option<usize>| {
             let mut candidates = overlay.layers(animation);
             let preferred = candidates.next()?;
@@ -815,8 +820,16 @@ impl SpriteBank {
             // Cache pressure can omit a valid frame without triggering fallback.
             let decoded = sprite.is_some();
             self.layers.insert(key.clone(), sprite, protected);
-            decoded
+            decoded && (!protected.is_empty() || self.layers.contains_key(key))
         };
+        // A construction frame replaces the finished bib, roof and attachments.
+        // An unreadable frame falls through to the ordinary layers.
+        if let Some(k) = construction.filter(|k| cache_frame(k, &[])) {
+            return Some(BuildingSprites {
+                bib: None,
+                layers: vec![self.layers.get(&k)?.as_ref()?],
+            });
+        }
         let base = base_keys
             .iter()
             .chain(&health_keys)

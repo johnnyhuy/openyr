@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 6 |
+| 8 | 4 | Match format version, 1 through 7 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -430,12 +430,27 @@ fit inside the input. Restore rejects invalid flags, unknown or duplicate
 IDs, non-foot units, impossible timestamps and shots from units with no
 shots recorded. It checks the history before replacing the current match.
 
-When there are no records the writer keeps the older layout. Older
+When neither history has records the writer keeps the older layout. Older
 readers cannot load version 6. For saves without history the initial
 infantry use setup tick 1. Later arrivals start at the load tick.
 An old save cannot recover a prior stop or shot that it never recorded.
 The simulation never reads these records. Interpolation fractions,
 previous positions and visibility are absent from the file.
+
+## Construction history
+
+While a building is going up, the match writer uses version 7. It keeps
+the version 6 profile byte and infantry block, allowing an empty infantry
+block. At offset `42 + N` a little-endian `u32` gives the byte length of
+the construction block. A nonzero multiple of 12 follows, with one
+`(building ID: u32, placement tick: u64)` pair per active building in
+ascending ID order. The original profile fields follow the last pair.
+
+The reader checks each ID against live buildings placed after setup and
+each age against the current art and rules before replacing the match.
+Packing, removal and completion drop the record. Versions 1 through 6
+load with all existing buildings complete. The simulation payload and
+state hash are unchanged.
 
 ## Engineer orders
 

@@ -2118,6 +2118,11 @@ impl Sim {
         self.ai.as_ref().map_or(&[], ai::ComputerPlayers::as_slice)
     }
 
+    /// Observe pending events without consuming them before audio playback.
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
     /// Events since the last drain (renderer/audio consume these).
     pub fn drain_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)

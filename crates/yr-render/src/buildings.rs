@@ -11,6 +11,8 @@ pub struct BuildingAnimation {
     /// Foundation origin for light sampling. Detached art has no map cell.
     pub cell: Option<(u16, u16)>,
     pub elapsed: u64,
+    /// Body frame within the one-shot construction sheet, before normal layers.
+    pub construction: Option<usize>,
     /// Build progress in whole ticks. Absent when this factory is idle.
     /// Stalled production keeps the same progress and therefore frame.
     pub production: Option<u64>,
@@ -83,6 +85,7 @@ impl Overlay {
 
 pub(crate) struct BuildingArt {
     pub base: Layer,
+    pub construction: Option<Layer>,
     pub bib: Option<Layer>,
     pub active: Vec<Overlay>,
     pub idle: [Overlay; 2],
@@ -94,6 +97,7 @@ pub(crate) struct BuildingArt {
 #[derive(Clone, Copy)]
 enum Playback {
     State,
+    Construction,
     Animated,
 }
 
@@ -142,6 +146,7 @@ impl BuildingArt {
         };
         Some(Self {
             base,
+            construction: construction_layer(vfs, ini, section, theater, offset),
             bib,
             active: [
                 "ActiveAnim",
@@ -170,6 +175,58 @@ impl BuildingArt {
     }
 }
 
+fn construction_layer(
+    vfs: &AssetFs,
+    ini: &IniFile,
+    section: &IniSection,
+    theater: Theater,
+    offset: (i32, i32),
+) -> Option<Layer> {
+    let name = section.get("Buildup")?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    load_layer(
+        vfs,
+        ini,
+        name,
+        theater,
+        offset,
+        true,
+        Playback::Construction,
+    )
+}
+
+/// Construction sheets pair each body frame with a shadow in the second half.
+/// Keep just the playback range and delay in the session, never the pixels.
+#[derive(Clone, Copy)]
+pub struct ConstructionClip(Clip);
+
+impl ConstructionClip {
+    pub fn load(vfs: &AssetFs, rules: &yr_rules::Rules, ini: &IniFile, id: &str) -> Option<Self> {
+        let minutes = rules.globals.buildup_time?.units();
+        if minutes <= 0 {
+            return None;
+        }
+        let building = rules.buildings.get(id)?;
+        let section = ini.section(&building.art.as_ref()?.section)?;
+        let layer = construction_layer(vfs, ini, section, vfs.theater()?, (0, 0))?;
+        // Estimate delay from the full SHP count, including shadow entries.
+        // Using just the bodies doubles the observed Yuri yard duration.
+        let ticks = u64::try_from(i128::from(minutes) * 900 / 1_000_000).ok()?;
+        let entries = 2 * layer.frames as u64;
+        let delay = NonZeroU64::new(ticks / entries).unwrap_or(NonZeroU64::MIN);
+        Some(Self(Clip {
+            delay,
+            ..layer.clip
+        }))
+    }
+
+    pub fn frame(self, age: u64) -> Option<usize> {
+        self.0.frame_once(age)
+    }
+}
+
 fn load_layer(
     vfs: &AssetFs,
     ini: &IniFile,
@@ -185,6 +242,9 @@ fn load_layer(
         .into_iter()
         .find(|file| vfs.read(file).is_some())?;
     let shp = ShpFile::parse(vfs.read(&file)?).ok()?;
+    if matches!(playback, Playback::Construction) && !shp.frames.len().is_multiple_of(2) {
+        return None;
+    }
     // Some flag clips use every frame for colour. Other attachments keep
     // their shadow half even when the game does not draw it.
     let full_clip = !shadow

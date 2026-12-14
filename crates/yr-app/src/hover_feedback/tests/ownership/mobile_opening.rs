@@ -36,7 +36,7 @@ pub(super) fn check_authored_start(root: &str, country: Country) {
     assert_eq!(s.outcome, Outcome::Lost);
 }
 
-fn match_on(root: &str, country: Country, units: u16) -> Session {
+pub(super) fn match_on(root: &str, country: Country, units: u16) -> Session {
     let mut config = MatchConfig {
         mobile_start: true,
         short_game: true,
@@ -220,6 +220,13 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
             .find_map(|cy| (x.saturating_sub(10)..=x + 10).find_map(|cx| s.place(index, (cx, cy))))
             .unwrap();
         s.step(&[place]);
+        let plant = s
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| b.owner == OWNER_PLAYER && s.kinds[usize::from(b.kind)] == power)
+            .unwrap();
+        assert_eq!(s.construction_frame(plant), Some(0));
         if let Some(path) = &output {
             snapshot::save(s, &path.join("power.oyrsave")).unwrap();
         }

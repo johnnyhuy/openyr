@@ -63,7 +63,17 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     session
         .animations
         .write_history(&session.sim, session.initial_id_limit, &mut history);
-    let version = if history.is_empty() { profile } else { 6 };
+    let mut construction = Vec::new();
+    session
+        .construction
+        .write_history(&session.sim, &mut construction);
+    let version = if !construction.is_empty() {
+        7
+    } else if !history.is_empty() {
+        6
+    } else {
+        profile
+    };
     out.extend(version.to_le_bytes());
     out.extend(session.seed.to_le_bytes());
     out.extend(session.setup_hash.to_le_bytes());
@@ -73,11 +83,16 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         Outcome::Won => 1,
         Outcome::Lost => 2,
     });
-    if version == 6 {
+    if version >= 6 {
         out.push(profile as u8);
         let length = u32::try_from(history.len()).map_err(|_| INVALID_SAVE)?;
         out.extend(length.to_le_bytes());
         out.append(&mut history);
+        if version == 7 {
+            let length = u32::try_from(construction.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(length.to_le_bytes());
+            out.append(&mut construction);
+        }
     }
     if configured || map.is_some() {
         let name = map.unwrap_or("");
@@ -113,6 +128,7 @@ struct Header<'a> {
     options: StartOptions,
     config: MatchConfig,
     history: &'a [u8],
+    construction: &'a [u8],
     payload_at: usize,
 }
 
@@ -121,28 +137,37 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         return Err(INVALID_SAVE.into());
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    let mut construction = &[][..];
     let (version, history, fields) = match version {
         1..=5 => (version, &[][..], HEADER),
-        6 => {
+        6 | 7 => {
             let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
             let profile = u32::from(prefix[0]);
             let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
             let end = (HEADER + 5).checked_add(len).ok_or(INVALID_SAVE)?;
             if !(1..=5).contains(&profile)
-                || len == 0
+                || (len == 0 && version == 6)
                 || !len.is_multiple_of(crate::animation::history::RECORD)
             {
                 return Err(INVALID_SAVE.into());
             }
-            (
-                profile,
-                bytes.get(HEADER + 5..end).ok_or(INVALID_SAVE)?,
-                end,
-            )
+            let history = bytes.get(HEADER + 5..end).ok_or(INVALID_SAVE)?;
+            let mut fields = end;
+            if version == 7 {
+                let start = end.checked_add(4).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(end..start).ok_or(INVALID_SAVE)?;
+                let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+                if length == 0 || !length.is_multiple_of(crate::animation::construction::RECORD) {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                construction = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
+            (profile, history, fields)
         }
         _ => {
             return Err(format!(
-                "unsupported match save version {version}; expected 1 through 6"
+                "unsupported match save version {version}; expected 1 through 7"
             ))
         }
     };
@@ -232,6 +257,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         options,
         config,
         history,
+        construction,
         payload_at,
     })
 }
@@ -315,6 +341,9 @@ fn restore_with_cancel(
         h.history,
         cancelled,
     )?;
+    session
+        .construction
+        .restore(&sim, session.initial_id_limit, h.construction, cancelled)?;
     session.sim = sim;
     session.animations = animations;
     session.radar.reset(&session.sim, &session.kinds);

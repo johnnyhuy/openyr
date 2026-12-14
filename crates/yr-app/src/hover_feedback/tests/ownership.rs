@@ -4,6 +4,7 @@ use yr_app::menu::Page;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
 
+mod construction;
 mod engineer;
 mod garrison;
 mod idle_reload;

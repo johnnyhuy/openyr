@@ -326,6 +326,48 @@ the installed SHP canvases, including both health states and the first
 frame after wrap. The original game's exact restart phase and sorting
 of overlapping attachments still need comparison under #6.
 
+## Construction after placement (#1003)
+
+On The Alamo at the slowest speed, the vehicle turned first. The
+platform then appeared and the roof rose before the completed building
+started its normal loop. The comparison aligned the completed buildings
+and measured brightness differences across the centre of each yard,
+excluding the label and cursor. These were the closest body frames in
+the private captures.
+
+| Yard | Matched zero-based frames | Seconds after first partial sample |
+| --- | --- | --- |
+| Allied | 1, 10, 20 | 0, 0.95, 2.03 |
+| Soviet | 5, 12, 19 | 0, 0.76, 1.53 |
+| Yuri | 4, 11, 18 | 0, 0.78, 1.57 |
+
+All three reached the completed state roughly three seconds after the
+first partial sample. This supports one frame per tick at ten ticks per
+second for all three. The screenshots do not establish the exact tick
+of placement, a queue delay or a rule for turning.
+
+The installed art section names the sheet in `Buildup`. The first half
+contains body frames and the second half contains the paired shadows.
+All six theatres produced the same counts. Yuri uses `YGCNSTMK` outside
+snow and `YACNSTMK` on snow. With `BuildupTime=.06`, OpenYR budgets 54
+ticks (900 per rules minute), divides by the total SHP count, rounds
+down and gives each body frame at least one tick. Dividing by the body
+count alone would hold each Yuri frame twice as long as observed. The
+formula for other rule values and shorter sheets remains an estimate.
+
+| Yard | SHP frames | Body frames | Ticks per frame | First normal tick if placed on tick 9 |
+| --- | ---: | ---: | ---: | ---: |
+| Allied | 58 | 29 | 1 | 38 |
+| Soviet | 62 | 31 | 1 | 40 |
+| Yuri | 54 | 27 | 1 | 36 |
+
+An accepted placement starts frame zero for that building, including
+structures placed from the sidebar. The construction frame replaces the
+finished body, bib and attachments. A missing sheet or unreadable frame
+uses the normal layers. The first tick after the last frame resumes the
+current health and work state. Map buildings and prebuilt bases start
+complete. Production and sight still follow the simulation.
+
 ## Static factory shells
 
 `UnderDoorAnim`, `UnderRoofDoorAnim`, `RoofDeployingAnim` and
