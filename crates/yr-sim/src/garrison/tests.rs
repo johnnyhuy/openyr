@@ -731,3 +731,112 @@ fn occupied_site_launches_a_saved_flight_that_outlives_the_host() {
     assert!(sim.projectiles.is_empty());
     assert_eq!(sim.units.iter().find(|u| u.id == target).unwrap().hp, 28);
 }
+
+#[test]
+fn occupied_sight_moves_from_the_walker_to_the_office_and_back() {
+    use crate::exploration::{CellKnowledge::*, SightGeometry::*};
+    let mut sim = house(2, OWNER_NEUTRAL);
+    let id = spawn(&mut sim, (8, 4), 1, OWNER_PLAYER);
+    sim.enable_exploration_with_geometry(vec![6, 2, 0], BuildingOrigin);
+    step_across_save(&mut sim, &[enter(id)]);
+    assert!(sim.occupants(1).is_empty());
+    assert_eq!(sim.free_garrison_slots(&sim.buildings()[0]), 1);
+    assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 14, 9), Some(Unexplored));
+    for _ in 0..20 {
+        step_across_save(&mut sim, &[]);
+        if !sim.occupants(1).is_empty() {
+            break;
+        }
+    }
+    assert_eq!(sim.occupants(1)[0].id, id);
+    assert_eq!(sim.buildings()[0].owner, OWNER_NEUTRAL);
+    assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 14, 9), Some(Visible));
+    assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 14, 10), Some(Unexplored));
+    assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 15, 9), Some(Unexplored));
+    assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 14, 9), Some(Unexplored));
+    step_across_save(&mut sim, &[LEAVE]);
+    assert_eq!(sim.units()[0].id, id);
+    assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 14, 9), Some(Explored));
+}
+
+#[test]
+fn occupied_sight_does_not_stack_infantry_ranges_or_change_older_saves() {
+    use crate::exploration::{CellKnowledge::*, SightGeometry::*};
+    for geometry in [Circular, Octagonal, BuildingOrigin] {
+        let mut sim = house(2, OWNER_NEUTRAL);
+        let a = spawn(&mut sim, (8, 7), 1, OWNER_ENEMY);
+        let b = spawn(&mut sim, (9, 7), 1, OWNER_ENEMY);
+        sim.enable_exploration_with_geometry(vec![2, 6, 0], geometry);
+        step_across_save(&mut sim, &[enter(a), enter(b)]);
+        assert_eq!(sim.occupants(1).len(), 2);
+        assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 8, 10), Some(Visible));
+        let edge = if geometry == BuildingOrigin {
+            Explored
+        } else {
+            Visible
+        };
+        assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 8, 12), Some(edge));
+        assert_eq!(
+            sim.cell_knowledge(OWNER_ENEMY, 8, 15),
+            Some(if geometry == BuildingOrigin {
+                Unexplored
+            } else {
+                Visible
+            })
+        );
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 8, 10), Some(Unexplored));
+    }
+}
+
+#[test]
+fn occupied_sight_checks_bunker_discovery_after_the_last_approach_step() {
+    use crate::exploration::{CellKnowledge::*, SightGeometry::BuildingOrigin};
+    for (soldier_sight, scouted, discovers) in
+        [(1, false, true), (1, true, false), (2, false, false)]
+    {
+        let mut sim = house(2, OWNER_NEUTRAL);
+        sim.garrisons.types[0] = GarrisonType::Bunker(2);
+        let id = spawn(&mut sim, (8, 6), 1, OWNER_PLAYER);
+        sim.enable_exploration_with_geometry(vec![9, soldier_sight, 0], BuildingOrigin);
+        if scouted {
+            let scout = spawn(&mut sim, (10, 9), 1, OWNER_PLAYER);
+            sim.step(&[Command::Remove { id: scout }]);
+        }
+        assert_eq!(
+            sim.cell_knowledge(OWNER_PLAYER, 9, 9),
+            Some(if scouted { Explored } else { Unexplored })
+        );
+        step_across_save(&mut sim, &[enter(id)]);
+        for _ in 0..12 {
+            if !sim.occupants(1).is_empty() {
+                break;
+            }
+            step_across_save(&mut sim, &[]);
+        }
+        assert!(sim.can_evacuate(&sim.buildings()[0]));
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 9, 9), Some(Visible));
+        let fringe = Some(if discovers { Explored } else { Unexplored });
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 12, 10), fringe);
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 12, 11), Some(Unexplored));
+        assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 9, 9), Some(Unexplored));
+        if soldier_sight == 2 {
+            assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 7, 9), Some(Explored));
+        }
+        step_across_save(&mut sim, &[LEAVE]);
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 12, 10), fringe);
+    }
+}
+
+#[test]
+fn occupied_sight_of_a_built_bunker_stays_with_its_owner() {
+    use crate::exploration::{CellKnowledge::*, SightGeometry::BuildingOrigin};
+    let mut sim = house(2, OWNER_PLAYER);
+    sim.garrisons.types[0] = GarrisonType::Bunker(2);
+    let guest = spawn(&mut sim, (8, 7), 1, OWNER_PLAYER);
+    sim.enable_exploration_with_geometry(vec![6, 2, 0], BuildingOrigin);
+    for commands in [vec![], vec![enter(guest)], vec![LEAVE]] {
+        step_across_save(&mut sim, &commands);
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 14, 9), Some(Visible));
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 15, 9), Some(Unexplored));
+    }
+}

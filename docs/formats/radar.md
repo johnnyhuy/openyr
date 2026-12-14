@@ -85,8 +85,9 @@ samples the underlying terrain.
 
 The simulation tracks each participant's visible and previously explored
 cells independently (#694). New matches measure `Sight=` from each mobile
-unit's cell or a construction yard's first foundation cell. Other structures
-and garrisons still use circular distance from the nearest foundation cell.
+unit's cell or a building's first foundation cell. The controller of an
+occupied civilian building gets the building's sight on arrival. Neutral
+bunkers have a separate [discovery rule](#sight-from-occupied-buildings).
 Radii are bounded to 0 through 32 cells. A type without a radius
 reveals its own occupied cells. Missing map cells never reveal. Current sight
 rebuilds after each simulation tick while the explored layer accumulates,
@@ -215,14 +216,58 @@ from remembered ground (#1037). Two captures agreed with an unmodified
 start. Of 179 cells around the new edge, 90 were exposed. The same rule
 with sight eight at (64, 19) matched all 179. Measuring from the nearest
 part of the 4 by 4 footprint disagreed on 58. The yard always reveals its
-own foundation, even with a smaller range. Sight from other buildings,
-terrain obstruction and active fog still need separate measurements.
+own foundation, even with a smaller range.
 
 The same three yard captures showed black shroud at offsets +120 through
 +299 across and -224 through -191 down from (65, 20). At tick 60 the
 corrected sight shape alone left 917 non-black pixels there. A known tree
 had replaced the ground's unexplored state. Keeping the ground covered
 also preserves the mask for any moving object drawn over those pixels.
+
+### Sight from occupied buildings
+
+Private offline matches on The Alamo used the same ground test as the
+opening vehicle, with 1,129 eligible cells in each view. The vehicle had
+sight six and the yard seven. Map overrides allowed early construction
+and varied the sight of each observer independently. Fog was off.
+Each comparison keeps ground exposed before the action.
+
+A 3 by 2 barracks at (62, 23) revealed 23, 60 and 88 more sampled cells
+at sight five, seven and eight respectively (#1042). Measuring from the
+nearest foundation cell with the old circle disagreed on 16, 27 and 35
+cells. The opening rule at (62, 23) matched every sample. A separate
+2 by 2 power plant at (63, 23) with sight seven added 56 cells, also an
+exact fit. OpenYR uses this rule for other owned buildings by extension.
+
+A GI entered a 3 by 3 neutral office at (64, 29) (#1041). The table
+compares the view before the order with the view once the exterior
+changed. The last row uses the installed ranges for all three types.
+
+| Barracks sight | GI sight | Office sight | New cells | GI circle errors | Office origin errors |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 7 | 2 | 6 | 62 | 39 | 0 |
+| 7 | 3 | 8 | 116 | 79 | 0 |
+| 5 | 5 | 6 | 64 | 26 | 0 |
+
+The office grants sight to the occupants' side once someone enters.
+Reserving a place grants none. Property ownership stays with the map.
+On evacuation the exterior reverted and scouted ground stayed uncovered.
+
+A neutral 2 by 2 bunker on the same cell behaved differently (#1043).
+With the GI stopped at (64, 28) and sight five, 221 cells were exposed
+both before and after entry. At sight one the centre (65, 30) was hidden.
+Entry raised the count from 187 to 210. The 23 extra cells fit sight
+three from the centre, even when the bunker's sight changed from six to
+nine. Raising only barracks sight from seven to eight uncovered the
+centre in advance. All 215 exposed cells stayed the same on entry.
+
+OpenYR remembers the infantry's last outdoor view before testing the
+bunker centre. It records the extra ground only if the centre is still
+unexplored. The occupied foundation stays visible for selection and
+evacuation. A player's own bunker keeps its normal building sight.
+The captures establish changes to explored ground. They leave the
+exact timing of the last step, terrain obstruction and live visibility
+with active fog unverified.
 
 ### Boundary sheets
 

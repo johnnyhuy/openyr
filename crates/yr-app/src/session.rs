@@ -1508,7 +1508,7 @@ fn setup_profile(
     if sight.iter().any(Option::is_some) {
         use yr_sim::exploration::SightGeometry;
         let geometry = if match_rules == MatchRules::Current {
-            SightGeometry::Octagonal
+            SightGeometry::BuildingOrigin
         } else {
             SightGeometry::Circular
         };

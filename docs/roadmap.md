@@ -1040,8 +1040,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       when a scout reveals the ground beneath it (#1039).
 - [ ] Check partial shroud shades on flat ground against a second map
       and isolate colour rounding from mask alignment (#1038).
-- [ ] Measure sight from other buildings and garrisons, terrain occlusion,
-      radar shades and the view before and after scouting (#694, #86).
+- [x] Measure sight from barracks, a power plant and an occupied office.
+      Preserve the final approach and check whether a neutral bunker was
+      already scouted on entry (#1041, #1042, #1043). See
+      [building sight](formats/radar.md#sight-from-occupied-buildings).
+- [ ] Measure terrain occlusion, radar shades and live sight from occupied
+      buildings with active fog (#694, #86, #949).
 
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:
