@@ -2,9 +2,9 @@
 
 use super::{Canvas, WIDTH};
 use crate::session::Session;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use yr_assets::{AssetFs, Theater};
-use yr_formats::{IniFile, MapFile, TileSetError, TileSetIndex, TmpFile};
+use yr_formats::{IniFile, MapFile, TileSetError, TileSetIndex};
 use yr_rules::Rules;
 use yr_sim::{CellKnowledge, Sim, OWNER_PLAYER};
 
@@ -110,20 +110,13 @@ impl Terrain {
             colors: vec![[0; 3]; width * height],
             cells: vec![None; width * height],
         };
-        let mut cache = BTreeMap::<u32, Option<TmpFile>>::new();
+        let art = yr_render::TerrainArt::load(fs, &index, &map.tiles, cancelled)
+            .map_err(|_| LOAD_CANCELLED)?;
         for (position, tile) in map.tiles.iter().enumerate() {
             if position.is_multiple_of(256) {
                 check_load_cancelled(cancelled)?;
             }
-            let id = tile.tile.unwrap_or(0);
-            let tmp = cache
-                .entry(id)
-                .or_insert_with(|| TmpFile::parse(fs.read(index.file_for(id)?)?).ok());
-            let Some(tile_art) = tmp
-                .as_ref()
-                .and_then(|t| t.tiles.get(tile.subtile as usize))
-                .and_then(Option::as_ref)
-            else {
+            let Some((_, tile_art)) = art.at(*tile) else {
                 continue;
             };
             let sx = i32::from(tile.x) - i32::from(tile.y) + out.map_width - 1 - out.offset.0;

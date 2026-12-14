@@ -89,7 +89,9 @@ impl TmpFile {
         Self::parse_with_budget(data, MAX_DECODED_BYTES)
     }
 
-    fn parse_with_budget(data: &[u8], mut remaining: usize) -> Result<Self, TmpError> {
+    /// Apply a caller's smaller payload limit before allocating pixel layers.
+    pub fn parse_with_budget(data: &[u8], budget: usize) -> Result<Self, TmpError> {
+        let mut remaining = budget.min(MAX_DECODED_BYTES);
         let mut c = Cursor::new(data);
         let cells_x = c.u32().ok_or(TmpError::BadHeader)?;
         let cells_y = c.u32().ok_or(TmpError::BadHeader)?;

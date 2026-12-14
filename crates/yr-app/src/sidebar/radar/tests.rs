@@ -700,6 +700,9 @@ fn radar_load_cancels_during_ini_index_and_painting_and_retries_cleanly() {
     tmp.extend([0; 52]);
     tmp[63..69].copy_from_slice(&[60, 100, 140, 100, 140, 180]);
     tmp.extend([1; 16]);
+    let mut alternate = tmp.clone();
+    alternate[63..69].copy_from_slice(&[80, 20, 40, 120, 60, 80]);
+    alternate[72..].fill(2);
     let ini = format!(
         "[TileSet0000]\nFileName=Clear\nTilesInSet=512\n{}",
         "; padding\n".repeat(61)
@@ -707,6 +710,7 @@ fn radar_load_cancels_during_ini_index_and_painting_and_retries_cleanly() {
     let fs = AssetFs::from_files(vec![
         ("TEMPERATMD.INI".into(), ini.into_bytes()),
         ("CLEAR01.TEM".into(), tmp),
+        ("CLEAR01B.TEM".into(), alternate),
     ]);
     let mut map = MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,16,16\nLocalSize=0,0,16,16\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
     map.tiles = (0..32)
@@ -723,12 +727,29 @@ fn radar_load_cancels_during_ini_index_and_painting_and_retries_cleanly() {
     let rules = Rules::default();
     let colors = [[127; 3]; 4];
     let open = |cancelled: &dyn Fn() -> bool| Radar::load(&fs, &map, &rules, colors, cancelled);
-    let expected = open(&|| false).unwrap();
-    assert!(expected.terrain.colors.contains(&[80, 120, 160]));
-    assert!(expected.terrain.cells.iter().any(Option::is_some));
+    let total = Cell::new(0);
+    let expected = open(&|| {
+        total.set(total.get() + 1);
+        false
+    })
+    .unwrap();
+    let terrain = &expected.terrain;
+    let colours = [[80, 120, 160], [100, 40, 60]];
+    for colour in colours {
+        assert!(terrain.colors.contains(&colour));
+    }
+    for (cell, colour) in terrain.cells.iter().zip(&terrain.colors) {
+        if let Some((x, y)) = cell {
+            assert_eq!(*colour, colours[usize::from((x ^ y) & 1)]);
+        }
+    }
 
-    // Entry check, one INI block, two filename batches, then tile batches.
-    for (stage, abort_at) in [("INI", 2), ("index", 3), ("tile painting", 6)] {
+    for (stage, abort_at) in [
+        ("INI", 2),
+        ("index", 3),
+        ("variants", 15),
+        ("tile painting", total.get() - 1),
+    ] {
         let checks = Cell::new(0);
         let cancelled = open(&|| {
             checks.set(checks.get() + 1);

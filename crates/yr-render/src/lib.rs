@@ -32,6 +32,8 @@ mod map_facing_tests;
 #[path = "../tests/retail_support/mod.rs"]
 mod retail_support;
 pub mod sprites;
+mod terrain_art;
+pub use terrain_art::TerrainArt;
 mod voxels;
 
 use std::collections::HashMap;
@@ -329,17 +331,12 @@ pub fn render_parsed_map_with_cancel(
     };
     let overlay_types = type_list(&rules_ini, "OverlayTypes");
 
-    // Load every template the map references (clear cells use tile 0).
-    let mut tmps: HashMap<u32, Option<TmpFile>> = HashMap::new();
-    for t in &map.tiles {
-        check_render_cancel(cancelled)?;
-        let id = t.tile.unwrap_or(0);
-        tmps.entry(id).or_insert_with(|| {
-            let name = index.file_for(id)?;
-            TmpFile::parse(vfs.read(name)?).ok()
-        });
-    }
-    let missing = tmps.values().filter(|t| t.is_none()).count();
+    let art = TerrainArt::load(vfs, &index, &map.tiles, cancelled)?;
+    let missing = art
+        .templates
+        .values()
+        .filter(|choices| choices.is_empty())
+        .count();
 
     // Canvas bounds over diamonds and extras.
     let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
@@ -351,10 +348,7 @@ pub fn render_parsed_map_with_cancel(
     };
     for t in &map.tiles {
         check_render_cancel(cancelled)?;
-        let Some(Some(tmp)) = tmps.get(&t.tile.unwrap_or(0)) else {
-            continue;
-        };
-        let Some(tile) = tmp.tiles.get(t.subtile as usize).and_then(Option::as_ref) else {
+        let Some((_, tile)) = art.at(*t) else {
             continue;
         };
         let (cx, cy) = cell_screen(t.x, t.y, t.level);
@@ -429,10 +423,7 @@ pub fn render_parsed_map_with_cancel(
     let mut cell_slots: HashMap<(u16, u16), u32> = HashMap::new();
     for t in sorted {
         check_render_cancel(cancelled)?;
-        let Some(Some(tmp)) = tmps.get(&t.tile.unwrap_or(0)) else {
-            continue;
-        };
-        let Some(tile) = tmp.tiles.get(t.subtile as usize).and_then(Option::as_ref) else {
+        let Some((tmp, tile)) = art.at(*t) else {
             continue;
         };
         let (cx, cy) = cell_screen(t.x, t.y, t.level);
@@ -1021,7 +1012,7 @@ pub fn render_parsed_map_with_cancel(
             "{map_name} ({}, {} tiles, {} templates, {missing} missing, {drawn_jobs} object SHPs, {markers} markers, {ow}x{oh} @ scale {scale})",
             map.theater,
             map.tiles.len(),
-            tmps.len()
+            art.templates.len()
         ),
     })
 }

@@ -354,6 +354,47 @@ test `tileset_index_resolves_a_real_map` resolves every tile of
 `EB1.MMX` to a readable TMP whose template contains the referenced
 subtile.
 
+### Repeated ground tiles
+
+An optional letter between the number and the extension selects another
+appearance of the same ground. It does not consume a global tile number.
+Across six installed theatres the numbered templates with alternatives
+had one, three or seven extra files. A suffix alone does not establish
+that two templates are interchangeable. Some have different heights,
+terrain classes or projecting pixels.
+
+OpenYR tries A through Z in order, skipping gaps and malformed files.
+The base must load. Only flat templates without projecting or damaged
+art qualify. Dimensions, occupied subtiles, positions, terrain classes,
+heights, depth and transparent pixels must agree. For optional files
+the decoded layer limit is the input length, with a further 16 MiB per
+load for input bytes and tile tables. Numbered files take precedence.
+The simulation uses the base terrain and ramp values.
+
+The [shroud checks](radar.md#partial-shroud-on-ground) supplied two
+independent starts per map. The ground repeated across starts. For file
+identification, use the fully revealed neutral view and require all 900
+RGB565 samples of a cell to match. The initial 96 cells and an additional
+278 across EB1 and The Alamo gave these counts (#1077). Another 27
+cells did not identify a file and are excluded.
+
+| Available files | Cells | Base alone matched | Selected file matched |
+| --- | ---: | ---: | ---: |
+| 1 | 136 | 136 | 136 |
+| 2 | 99 | 51 | 99 |
+| 4 | 40 | 10 | 39 |
+| 8 | 99 | 16 | 16 |
+
+Two choices alternate with the parity of the sum of the map coordinates.
+For four, columns cycle through A, base, C and B, starting at x = 0.
+That fit missed EB1 (34, 70). With eight choices, repeated observations
+at equal coordinates modulo eight agreed. OpenYR uses its own balanced
+permutation of an eight by eight block. Shifting the origin by one
+isometric column gave the closest fit on the initial sample. It removes
+the repeated base texture, but exact placement remains open (#1079).
+The preview, match and radar use the same world coordinates, independently
+of camera position, render scale and simulation seed.
+
 ## Rendering geometry (verified)
 
 `mix-dump render-map <gamedir> <map> <out.png> [scale]` draws terrain:

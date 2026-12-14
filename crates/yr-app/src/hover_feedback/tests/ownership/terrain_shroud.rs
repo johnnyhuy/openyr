@@ -638,6 +638,10 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
     let fixture = Scratch::new();
     let mut palette = vec![0; 768];
     palette[3..15].copy_from_slice(&[15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]);
+    // The two-choice template gives (9,4) the lettered ground and
+    // (6,2) the base. Both keep their colours through the camera changes.
+    let mut base = tile(false);
+    base[72..].fill(3);
     let packed = iso_pack(&[
         iso_entry(6, 2, 0, 0),
         iso_entry(8, 4, 0, 0),
@@ -663,7 +667,8 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
         ),
         ("ARTMD.INI", b"[TREE]\nImage=TREE\n".to_vec()),
         ("ISOTEM.PAL", palette.clone()),
-        ("CLEAR01.TEM", tile(false)),
+        ("CLEAR01.TEM", base),
+        ("CLEAR01A.TEM", tile(false)),
         ("CLEAR02.TEM", tile(true)),
         ("TREE.SHP", wide_tree()),
     ] {
@@ -703,7 +708,7 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
             (20..=40).contains(&local.0) && (8..=20).contains(&local.1)
         })
         .unwrap_or_else(|| panic!("no raised core at scale {scale}"));
-        let unknown = find_mask_pixel(&map, (6, 2), None, flat, |local| {
+        let unknown = find_mask_pixel(&map, (6, 2), None, palette.rgba(3), |local| {
             (20..=40).contains(&local.0) && (8..=20).contains(&local.1)
         })
         .unwrap_or_else(|| panic!("no unknown cell at scale {scale}"));
@@ -755,7 +760,13 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
                 yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
                 saved
             );
-            paint(&frame, size, cam, app.view.zoom, pixel)
+            paint(
+                &frame,
+                size,
+                (app.view.cam_x, app.view.cam_y),
+                app.view.zoom,
+                pixel,
+            )
         };
         // +X and the far left corner of (9,4) are dark, so the sheet uses frame 17.
         place_scouts(
@@ -801,6 +812,15 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
         );
         assert_eq!(show(&app, flat_core.buffer), flat, "scale {scale} clear");
         let partial = [24, 36, 48, 255];
+        app.view.cam_x += 11.0;
+        app.view.cam_y += 7.0;
+        assert_eq!(show(&app, flat_core.buffer), flat, "scale {scale} panned");
+        assert_eq!(
+            show(&app, flat_bottom.buffer),
+            partial,
+            "scale {scale} panned edge"
+        );
+        (app.view.cam_x, app.view.cam_y) = cam;
         assert_eq!(
             show(&app, flat_bottom.buffer),
             partial,
