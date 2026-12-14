@@ -558,3 +558,176 @@ fn guards_respond_to_a_visible_rival_and_release_an_emptied_site() {
         Some(1)
     );
 }
+
+fn window_rules(sim: &mut Sim, enabled: &str, extra: &str) {
+    use yr_formats::IniFile;
+    let mut data = IniFile::parse(&format!(
+        "[InfantryTypes]\n0=Foot\n[BuildingTypes]\n0=Office\n\
+        [Foot]\nOccupier=yes\nPrimary=Outside\nOccupyWeapon=Inside\n\
+        [Office]\nCanBeOccupied=yes\nCanOccupyFire={enabled}\n\
+        [CombatDamage]\nOccupyDamageMultiplier=1.2\nOccupyROFMultiplier=1.2\nOccupyWeaponRange=3\n\
+        [Outside]\nDamage=1\nROF=60\nRange=2\nWarhead=Test\n\
+        [Inside]\nDamage=10\nROF=5\nRange=1\nWarhead=Test\n\
+        [Test]\nVerses=100%,50%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n"
+    ));
+    data.merge_from(&IniFile::parse(extra));
+    sim.configure_garrison_fire(
+        &["Office".into(), "Foot".into(), "Other".into()],
+        &yr_rules::Rules::load(&data, &IniFile::parse("")),
+    );
+}
+
+#[test]
+fn response_needs_permission_a_resolved_weapon_and_an_enemy_in_view() {
+    for (enabled, extra, expected) in [
+        ("yes", "", 12),
+        ("no", "", 0),
+        ("broken", "", 0),
+        ("yes", "[Foot]\nOccupyWeapon=Missing\n", 0),
+        ("yes", "[CombatDamage]\nOccupyWeaponRange=-1\n", 0),
+        (
+            "yes",
+            "[CombatDamage]\nOccupyDamageMultiplier=900000000\n",
+            0,
+        ),
+        ("yes", "[Foot]\nOccupyWeapon=none\n", 1),
+    ] {
+        let mut sim = house(2, OWNER_NEUTRAL);
+        window_rules(&mut sim, enabled, extra);
+        let id = spawn(&mut sim, (7, 9), 1, OWNER_ENEMY);
+        spawn(&mut sim, (10, 8), 2, OWNER_NEUTRAL);
+        spawn(&mut sim, (8, 7), 2, OWNER_ENEMY);
+        spawn(&mut sim, (12, 8), 2, OWNER_PLAYER);
+        spawn(&mut sim, (13, 8), 2, OWNER_PLAYER);
+        sim.enable_exploration(vec![0, 1, 0]);
+        step_across_save(&mut sim, &[enter(id)]);
+        assert!(sim.units.iter().all(|u| u.hp == 40));
+        sim.enable_exploration(vec![0, 6, 0]);
+        step_across_save(&mut sim, &[]);
+        assert_eq!(
+            sim.units.iter().map(|u| u.hp).collect::<Vec<_>>(),
+            [40, 40, 40 - expected, 40],
+            "{enabled} {extra}"
+        );
+        assert_eq!(sim.occupants(1)[0].shots, u32::from(expected != 0));
+    }
+}
+
+#[test]
+fn rotating_windows_replay_the_same_events_and_lose_the_order_on_exit() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    window_rules(&mut sim, "yes", "");
+    let a = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+    let b = spawn(&mut sim, (7, 9), 1, OWNER_PLAYER);
+    let target = spawn(&mut sim, (11, 8), 2, OWNER_ENEMY);
+    sim.units[2].armor = 1;
+    sim.drain_events();
+    sim.step(&[enter(b), enter(a)]);
+    let shots = |sim: &mut Sim| {
+        sim.drain_events()
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::GarrisonFired {
+                    building: 1,
+                    shooter,
+                    slot,
+                    target,
+                    ..
+                } => Some((shooter, slot, target)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shots(&mut sim), [(a, 0, target)]);
+    assert_eq!(sim.units[0].hp, 34);
+    let mut resumed = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    for tick in 1..=6 {
+        let expected = match tick {
+            3 => vec![(b, 1, target)],
+            6 => vec![(a, 0, target)],
+            _ => vec![],
+        };
+        for s in [&mut sim, &mut resumed] {
+            s.step(&[]);
+            assert_eq!(shots(s), expected);
+        }
+        assert_eq!(sim.state_hash(), resumed.state_hash());
+    }
+    let mut bad = sim.clone();
+    bad.garrisons.volleys.get_mut(&1).unwrap().next = 2;
+    assert!(bad.save_bytes().is_err());
+    assert_ne!(bad.state_hash(), sim.state_hash());
+    step_across_save(&mut sim, &[LEAVE]);
+    assert!(sim.garrisons.volleys.is_empty());
+    assert_eq!(sim.units[0].shots, 2);
+    assert_eq!(sim.units[1].shots, 1);
+    for _ in 0..12 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.units[2].hp, 22);
+}
+
+#[test]
+fn a_structure_requires_an_explicit_order_from_the_controlling_player() {
+    let mut sim = house(2, OWNER_PLAYER);
+    sim.garrisons.types[0] = GarrisonType::Bunker(2);
+    window_rules(&mut sim, "yes", "");
+    let id = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+    let target = sim.next_id_peek();
+    sim.step(&[
+        Command::PlaceBuilding {
+            kind: 2,
+            x: 11,
+            y: 8,
+            w: 1,
+            h: 1,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: OWNER_ENEMY,
+            role: Role::Combat,
+        },
+        enter(id),
+    ]);
+    for _ in 0..12 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.buildings[1].hp, 100);
+    assert!(!sim.can_order_garrison_attack(1, 1));
+    assert!(sim.can_order_garrison_attack(1, target));
+    step_across_save(&mut sim, &[Command::Attack { id: 1, target }]);
+    assert_eq!(sim.buildings[1].hp, 88);
+    for _ in 0..6 {
+        step_across_save(&mut sim, &[]);
+    }
+    assert_eq!(sim.buildings[1].hp, 76);
+    step_across_save(&mut sim, &[Command::Stop { id: 1 }]);
+    for _ in 0..6 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.buildings[1].hp, 76);
+}
+
+#[test]
+fn occupied_site_launches_a_saved_flight_that_outlives_the_host() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    window_rules(
+        &mut sim,
+        "yes",
+        "[Inside]\nProjectile=Slow\nSpeed=20\n[Slow]\nInviso=no\n",
+    );
+    let id = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+    let target = spawn(&mut sim, (12, 8), 2, OWNER_ENEMY);
+    sim.step(&[enter(id)]);
+    assert_eq!(sim.projectiles.len(), 1);
+    let origin = sim.projectiles[0].origin.unwrap();
+    assert_eq!((origin.shooter, origin.damage), (id, 12));
+    assert!(origin.weapon.is_some());
+    step_across_save(&mut sim, &[Command::Destroy { id: 1 }]);
+    assert!(sim.garrisons.volleys.is_empty());
+    for _ in 0..14 {
+        step_across_save(&mut sim, &[]);
+    }
+    assert!(sim.projectiles.is_empty());
+    assert_eq!(sim.units.iter().find(|u| u.id == target).unwrap().hp, 28);
+}

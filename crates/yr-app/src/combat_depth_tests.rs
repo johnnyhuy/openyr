@@ -285,6 +285,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     };
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        window: None,
         name: "S_CLSN22".into(),
         x,
         y,
@@ -330,6 +331,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     // Missing optional art must never fall back to a diamond or hide a body.
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        window: None,
         name: "NO_SUCH_OPTIONAL_EFFECT".into(),
         foundation: None,
         x: Fix::from_int(i32::from(cx)),

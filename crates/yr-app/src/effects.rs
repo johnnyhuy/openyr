@@ -50,6 +50,8 @@ pub struct Foundation {
 
 #[derive(Clone)]
 pub struct Effect {
+    /// Native pixels from the foundation centre for an occupied window.
+    pub window: Option<(i16, i16)>,
     pub name: String,
     pub x: Fix,
     pub y: Fix,
@@ -131,6 +133,40 @@ impl EffectScene {
         entities.extend(self.entities.iter().map(|(&id, e)| (id, e.clone())));
         let mut fatal_hits = BTreeMap::new();
         for event in events {
+            if let Event::GarrisonFired {
+                building,
+                kind,
+                slot,
+                ..
+            } = *event
+            {
+                let Some(host) = entities.get(&building) else {
+                    continue;
+                };
+                let Some(foundation) = host.foundation else {
+                    continue;
+                };
+                let Some(infantry) = session.kinds.get(usize::from(kind)) else {
+                    continue;
+                };
+                if !session.sight().point(host.x, host.y) {
+                    continue;
+                }
+                if let Some((name, offset)) = bank.occupant_effect(&host.kind, infantry, slot) {
+                    self.push(
+                        bank,
+                        Effect {
+                            name,
+                            window: Some(offset),
+                            x: host.x,
+                            y: host.y,
+                            born: tick,
+                            foundation: Some(foundation),
+                        },
+                    );
+                }
+                continue;
+            }
             if let Event::ProjectileMoved { from, to, origin } = *event {
                 if from != to {
                     if let Some(style) = origin
@@ -158,6 +194,7 @@ impl EffectScene {
                         self.push(
                             bank,
                             Effect {
+                                window: None,
                                 name: trailer.name,
                                 x: from.0,
                                 y: from.1,
@@ -209,6 +246,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            window: None,
                             name,
                             x,
                             y,
@@ -264,6 +302,7 @@ impl EffectScene {
                 self.push(
                     bank,
                     Effect {
+                        window: None,
                         name,
                         x: entity.x,
                         y: entity.y,
@@ -304,6 +343,7 @@ impl EffectScene {
             self.push(
                 bank,
                 Effect {
+                    window: None,
                     name: clips[rng.below(clips.len() as u64) as usize].clone(),
                     x,
                     y,

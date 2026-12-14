@@ -34,7 +34,7 @@ pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
 pub use exploration::CellKnowledge;
 pub use fix::Fix;
-pub use garrison::GarrisonType;
+pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
@@ -224,6 +224,37 @@ pub enum Command {
     },
 }
 
+/// Resolve every shooter before applying instant hits, including occupants.
+#[derive(Default)]
+struct Shots {
+    spawned: Vec<Projectile>,
+    instant: Vec<(ShotOrigin, u32, i64)>,
+}
+
+impl Shots {
+    fn fire(&mut self, shooter: u32, (x, y): (Fix, Fix), w: WeaponSpec, target: u32, armor: u8) {
+        let damage = w.damage_against(armor);
+        let origin = ShotOrigin {
+            shooter,
+            weapon: w.source,
+            damage: w.damage,
+        };
+        if w.projectile_speed == Fix::ZERO {
+            self.instant.push((origin, target, damage));
+        } else {
+            self.spawned.push(Projectile {
+                origin: Some(origin),
+                x,
+                y,
+                owner: shooter,
+                target,
+                damage,
+                speed: w.projectile_speed,
+            });
+        }
+    }
+}
+
 /// Things that happened during a tick, for the renderer/audio to react
 /// to. Deterministic, drained by the caller after each step.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +272,13 @@ pub enum Event {
     },
     Fired {
         shooter: u32,
+        target: u32,
+    },
+    GarrisonFired {
+        building: u32,
+        shooter: u32,
+        kind: u16,
+        slot: u8,
         target: u32,
     },
     /// Actual flight segment, including the final step to an impact. This
@@ -727,6 +765,8 @@ impl Sim {
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.attack = Some(target);
                         u.guard = None;
+                    } else if self.can_order_garrison_attack(id, target) {
+                        self.garrisons.volleys.entry(id).or_default().target = Some(target);
                     }
                 }
                 Command::AttackMove { id, x, y } => {
@@ -739,6 +779,7 @@ impl Sim {
                     }
                 }
                 Command::Stop { id } => {
+                    self.stop_garrison_attack(id);
                     self.cancel_entry(id);
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.attack = None;
@@ -1312,8 +1353,7 @@ impl Sim {
     }
 
     fn fire_phase(&mut self) {
-        let mut spawned: Vec<Projectile> = Vec::new();
-        let mut instant: Vec<(ShotOrigin, u32, i64)> = Vec::new();
+        let mut shots = Shots::default();
         for i in 0..self.units.len() {
             if self.units[i].cooldown > 0 {
                 self.units[i].cooldown -= 1;
@@ -1338,31 +1378,14 @@ impl Sim {
                 shooter: u.id,
                 target: enemy_id,
             });
-            let damage = w.damage_against(earmor);
-            let origin = ShotOrigin {
-                shooter: u.id,
-                weapon: w.source,
-                damage: w.damage,
-            };
-            if w.projectile_speed == Fix::ZERO {
-                instant.push((origin, enemy_id, damage));
-            } else {
-                spawned.push(Projectile {
-                    origin: Some(origin),
-                    x: u.x,
-                    y: u.y,
-                    owner: u.id,
-                    target: enemy_id,
-                    damage,
-                    speed: w.projectile_speed,
-                });
-            }
+            shots.fire(u.id, (u.x, u.y), w, enemy_id, earmor);
             let u = &mut self.units[i];
             u.shots += 1;
             u.cooldown = w.rof_ticks;
         }
-        self.projectiles.extend(spawned);
-        for (origin, target, damage) in instant {
+        self.garrison_fire_phase(&mut shots);
+        self.projectiles.extend(shots.spawned);
+        for (origin, target, damage) in shots.instant {
             self.apply_impact(target, damage, Some(origin));
         }
         self.reap_dead();

@@ -253,7 +253,32 @@ fn frame_orders(
             && !sight.hidden_building(b)
             && sight.cell(i32::from(cell.0), i32::from(cell.1))
     });
+    let enemy_at_pointer = || {
+        building
+            .filter(|b| b.owner != OWNER_PLAYER)
+            .map(|b| b.id)
+            .or_else(|| {
+                sim.units()
+                    .iter()
+                    .find(|u| {
+                        u.owner != OWNER_PLAYER
+                            && u.hp > 0
+                            && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
+                            && sight.unit(u)
+                    })
+                    .map(|u| u.id)
+            })
+    };
     let selected_building = selected_building(sim, selected);
+    if let Some(id) = selected_building {
+        if let Some(target) =
+            enemy_at_pointer().filter(|&target| sim.can_order_garrison_attack(id, target))
+        {
+            let mut action = Action::new(Kind::Attack);
+            action.commands.push(Command::Attack { id, target });
+            return action;
+        }
+    }
     if let Some(b) = building {
         let occupied = !sim.occupants(b.id).is_empty();
         if !attack_move && (selected.is_empty() || selected_building.is_some()) {
@@ -308,20 +333,7 @@ fn frame_orders(
             return Action::new(Kind::Blocked);
         }
     }
-    let enemy = building
-        .filter(|b| b.owner != OWNER_PLAYER)
-        .map(|b| b.id)
-        .or_else(|| {
-            sim.units()
-                .iter()
-                .find(|u| {
-                    u.owner != OWNER_PLAYER
-                        && u.hp > 0
-                        && frame.cell(u) == (i32::from(cell.0), i32::from(cell.1))
-                        && sight.unit(u)
-                })
-                .map(|u| u.id)
-        });
+    let enemy = enemy_at_pointer();
     let units: Vec<_> = sim
         .units()
         .iter()

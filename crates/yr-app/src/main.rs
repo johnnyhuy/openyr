@@ -1407,7 +1407,14 @@ impl App {
                             0.0,
                         ),
                         WorldArt::Effect(effect) => (
-                            bank.get_effect(&effect.name, tick.saturating_sub(effect.born)),
+                            if effect.window.is_some() {
+                                bank.get_window_effect(
+                                    &effect.name,
+                                    tick.saturating_sub(effect.born),
+                                )
+                            } else {
+                                bank.get_effect(&effect.name, tick.saturating_sub(effect.born))
+                            },
                             (effect.x.raw() as f32 / 256.0, effect.y.raw() as f32 / 256.0),
                             0.0,
                         ),
@@ -1420,6 +1427,11 @@ impl App {
                         WorldArt::Entity(_) | WorldArt::Trail(_) => unreachable!(),
                     };
                     if let Some(sprite) = sprite {
+                        let window = match art {
+                            WorldArt::Effect(e) => e.window,
+                            _ => None,
+                        };
+                        let (dx, dy) = window.unwrap_or_default();
                         let (mx, my) = yr_app::interaction::ground_point(
                             map,
                             self.session.as_ref().and_then(|s| s.sim.terrain()),
@@ -1430,10 +1442,12 @@ impl App {
                             fw,
                             fh,
                             sprite,
-                            (mx - self.view.cam_x) * self.view.zoom,
-                            (my - self.view.cam_y) * self.view.zoom - rise,
+                            (mx - self.view.cam_x) * self.view.zoom + f32::from(dx) * k,
+                            (my - self.view.cam_y) * self.view.zoom - rise + f32::from(dy) * k,
                             k,
-                            SpritePass::Effect(map.lighting.as_deref()),
+                            SpritePass::Effect(
+                                map.lighting.as_deref().filter(|_| window.is_none()),
+                            ),
                         );
                     }
                 }
@@ -2994,13 +3008,7 @@ mod render_tests {
                 app.effects.active = active
                     .iter()
                     .filter(|e| e.name != "S_CLSN22")
-                    .map(|e| yr_app::effects::Effect {
-                        name: e.name.clone(),
-                        x: e.x,
-                        y: e.y,
-                        born: e.born,
-                        foundation: e.foundation,
-                    })
+                    .cloned()
                     .collect();
                 let without = capture(&app, "impact-without-same-tick", true);
                 app.effects.active = active;

@@ -387,6 +387,15 @@ for bunkers too. Match restore upgrades those tags only if the saved table
 has no bunker tags and every kind and capacity otherwise agrees. An
 upgraded table changes the state hash.
 
+Where firing is available, the garrison table records eligible host
+kinds and each infantry kind's resolved attack. Each active host keeps
+its next slot, remaining reload time and optional target. The state hash
+covers these in host and kind order. Emptying a building removes its
+clock. Match restore rejects a different firing table. For saves with
+entry but no firing table, restore checks the earlier hash before
+installing the current rules. This upgrade changes the next state hash.
+One-shot sounds and window effects resume on the next shot.
+
 ## Held production
 
 Simulation version 4 adds optional `held: true` on a suspended build order.

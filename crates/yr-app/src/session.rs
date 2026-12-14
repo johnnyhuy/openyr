@@ -84,6 +84,7 @@ pub struct Session {
     pub(crate) building_ui: crate::selection::BuildingUi,
     pub(crate) garrison_rules: Vec<yr_sim::GarrisonType>,
     pub(crate) garrison_red: yr_rules::Decimal,
+    pub(crate) garrison_fire: Option<yr_sim::GarrisonFireRules>,
     deployments: Vec<Deployment>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
@@ -1441,6 +1442,7 @@ fn setup_profile(
                 .condition_red
                 .unwrap_or(yr_rules::Decimal::QUARTER),
         );
+        sim.configure_garrison_fire(&kinds, rules);
     }
     let sight: Vec<_> = kinds
         .iter()
@@ -1479,6 +1481,7 @@ fn setup_profile(
     Ok(Session {
         building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
         garrison_rules: sim.garrison_types().to_vec(),
+        garrison_fire: sim.garrison_fire_rules().cloned(),
         garrison_red: sim.condition_red(),
         map_unit_houses,
         match_config: config.clone(),
@@ -2715,6 +2718,7 @@ pub(crate) mod save_tests {
         Session {
             building_ui: Default::default(),
             garrison_rules: Vec::new(),
+            garrison_fire: None,
             garrison_red: yr_rules::Decimal::QUARTER,
             map_unit_houses: Default::default(),
             match_config: MatchConfig::default(),

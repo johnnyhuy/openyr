@@ -549,15 +549,28 @@ impl AudioScene {
                     self.audio_visual_effect(tick, "SellSound");
                     self.event(tick, "EVA_StructureSold", Bus::Eva, 15);
                 }
-                Event::Fired { shooter, .. } => {
-                    let report = self
-                        .entities
-                        .get(&shooter)
-                        .filter(|e| e.in_sight)
-                        .and_then(|e| self.bank.rules.value(&e.kind, "Primary"))
-                        .and_then(|w| self.bank.rules.value(w, "Report"))
-                        .map(str::to_string);
-                    if let Some(report) = report {
+                Event::Fired { shooter, .. }
+                | Event::GarrisonFired {
+                    building: shooter, ..
+                } => {
+                    let Some(entity) = self.entities.get(&shooter).filter(|e| e.in_sight) else {
+                        continue;
+                    };
+                    let rules = &self.bank.rules;
+                    let weapon = if let Event::GarrisonFired { kind, .. } = *event {
+                        let Some(infantry) = session.kinds.get(usize::from(kind)) else {
+                            continue;
+                        };
+                        rules
+                            .value(infantry, "OccupyWeapon")
+                            .or_else(|| rules.value(infantry, "Primary"))
+                    } else {
+                        rules.value(&entity.kind, "Primary")
+                    };
+                    if let Some(report) = weapon
+                        .and_then(|w| rules.value(w, "Report"))
+                        .map(str::to_owned)
+                    {
                         for name in report.split(',').map(str::trim) {
                             self.effect(tick, name);
                         }

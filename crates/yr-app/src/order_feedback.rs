@@ -388,6 +388,16 @@ impl App {
                 _ => Some(Command::Stop { id: u.id }),
             })
             .collect();
+        if code == KeyCode::KeyS {
+            commands.extend(
+                session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .filter(|b| self.selected.contains(&b.id) && session.sim.can_evacuate(b))
+                    .map(|b| Command::Stop { id: b.id }),
+            );
+        }
         if code == KeyCode::KeyD {
             for b in session
                 .sim

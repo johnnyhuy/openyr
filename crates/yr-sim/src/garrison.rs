@@ -6,6 +6,9 @@ use crate::{
 use std::collections::BTreeMap;
 use yr_rules::Decimal;
 
+mod fire;
+pub use fire::GarrisonFireRules;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GarrisonType {
     Ineligible,
@@ -32,6 +35,10 @@ pub(crate) struct Garrisons {
     // A slot is reserved while a unit walks to the perimeter.
     pub orders: BTreeMap<u32, u32>,
     pub inside: BTreeMap<u32, Vec<Unit>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire: Option<GarrisonFireRules>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub volleys: BTreeMap<u32, fire::Volley>,
 }
 
 impl Garrisons {
@@ -403,6 +410,7 @@ impl Sim {
                 self.cancel_entry(id);
             }
         }
+        self.garrisons.volleys.remove(&b.id);
         let Some(group) = self.garrisons.inside.remove(&b.id) else {
             return;
         };
@@ -509,7 +517,7 @@ impl Sim {
                 "missing or overfull garrison",
             )?;
         }
-        Ok(())
+        self.validate_garrison_fire()
     }
 }
 

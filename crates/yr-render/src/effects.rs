@@ -326,6 +326,26 @@ impl Effects {
         self.sprite(fs, name, frame, &file, alpha)
     }
 
+    // The observed window has a bright core. Preserve the palette intensity
+    // unless the clip specifies an explicit transparency percentage.
+    pub fn window(
+        &mut self,
+        fs: &AssetFs,
+        art: &IniFile,
+        name: &str,
+        ticks: u64,
+    ) -> Option<&Sprite> {
+        let clip = self.clip(fs, art, name)?;
+        let frame = clip.frame(ticks)?;
+        let file = clip.file.clone();
+        let alpha = if art.value(name, "Translucency").is_some() {
+            clip.alpha
+        } else {
+            255
+        };
+        self.sprite(fs, &format!("window:{name}"), frame, &file, alpha)
+    }
+
     fn smoke_clip(&mut self, fs: &AssetFs, rules: &IniFile, name: &str) -> Option<&Clip> {
         if !safe_name(name) {
             return None;
