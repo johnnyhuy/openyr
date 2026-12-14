@@ -11,7 +11,7 @@ use yr_formats::{hva::Transform, Palette, VxlFile};
 
 mod lighting;
 mod shadow;
-pub(crate) use shadow::vehicle_shadow_limb;
+pub(crate) use shadow::{vehicle_shadow_limb, VehicleCoverage};
 
 struct Part {
     vxl: VxlFile,

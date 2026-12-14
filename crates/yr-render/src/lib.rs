@@ -680,30 +680,13 @@ pub fn render_parsed_map_with_cancel(
     let drawn_jobs = jobs.iter().filter(|j| j.file.is_some()).count();
     let voxel_light = voxels::light_table(vfs);
     jobs.sort_by_key(|j| j.key);
-    // Static objects share the terrain raster. Remember which pixels already
-    // have a shadow or a body, including fractional edges. Live sprites use
-    // a separate shadow pass before drawing any bodies.
-    let mut covered = Vec::new();
+    let mut objects = voxels::VehicleCoverage::default();
     if jobs
         .iter()
-        .any(|job| job.shadow || matches!(job.voxel, Some((_, _, Some(_)))))
+        .any(|j| matches!(j.voxel, Some((_, _, Some(_)))))
     {
-        let words = (w * h).div_ceil(64);
-        covered
-            .try_reserve_exact(words)
-            .map_err(|e| format!("cannot allocate shadow mask: {e}"))?;
-        covered.resize(words, 0u64);
+        objects.reserve(w * h)?;
     }
-    let mut claim_ground = |x: usize, y: usize| {
-        let i = y * w + x;
-        let Some(word) = covered.get_mut(i / 64) else {
-            return true;
-        };
-        let bit = 1 << (i % 64);
-        let free = *word & bit == 0;
-        *word |= bit;
-        free
-    };
     for job in &jobs {
         check_render_cancel(cancelled)?;
         let (cx, cy) = (job.cx - x0, job.cy - y0);
@@ -730,7 +713,11 @@ pub fn render_parsed_map_with_cancel(
                     voxel_light,
                     light,
                     |x, y, source| {
-                        claim_ground(x, y);
+                        if job.kind == Some(yr_rules::TechnoKind::Vehicle) {
+                            objects.vehicle_body(y * w + x);
+                        } else {
+                            objects.other_body(y * w + x);
+                        }
                         let Some(coverage) = terrain_coverage.as_mut() else {
                             return;
                         };
@@ -753,7 +740,7 @@ pub fn render_parsed_map_with_cancel(
                         cx.saturating_add(dx) as usize,
                         cy.saturating_add(dy) as usize,
                     );
-                    if x < w && y < h && claim_ground(x, y) {
+                    if x < w && y < h && objects.vehicle_shadow(y * w + x) {
                         darken_ground(&mut rgba, y * w + x);
                         if let Some(coverage) = terrain_coverage.as_mut() {
                             if x.is_multiple_of(stride) && y.is_multiple_of(stride) {
@@ -802,7 +789,7 @@ pub fn render_parsed_map_with_cancel(
                     let (x, y) = (cx - width / 2 + dx, cy - HALF_H + row);
                     if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                         let at = (y as usize * w + x as usize) * 4;
-                        claim_ground(x as usize, y as usize);
+                        objects.other_body(at / 4);
                         rgba[at..at + 4].copy_from_slice(&lighting::lit(light, color));
                         mark(x, y);
                     }
@@ -854,7 +841,7 @@ pub fn render_parsed_map_with_cancel(
                             && y >= 0
                             && (x as usize) < w
                             && (y as usize) < h
-                            && claim_ground(x as usize, y as usize)
+                            && objects.other_shadow(y as usize * w + x as usize)
                         {
                             darken_ground(&mut rgba, y as usize * w + x as usize);
                             mark(x, y);
@@ -886,7 +873,7 @@ pub fn render_parsed_map_with_cancel(
             );
             if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                 let at = (y as usize * w + x as usize) * 4;
-                claim_ground(x as usize, y as usize);
+                objects.other_body(at / 4);
                 rgba[at..at + 4].copy_from_slice(&colours.rgba(index));
                 mark(x, y);
             }

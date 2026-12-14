@@ -55,3 +55,68 @@ impl VoxelModel {
         })
     }
 }
+
+/// In the preview, bodies and shadows share one raster in painter order.
+/// Keep the previous scenery layering wherever no vehicle is involved.
+#[derive(Default)]
+pub(crate) struct VehicleCoverage {
+    // Each pair covers 64 pixels. The first mask records any object and
+    // the second records vehicle bodies and their visible shadows.
+    words: Vec<(u64, u64)>,
+}
+
+impl VehicleCoverage {
+    pub(crate) fn reserve(&mut self, pixels: usize) -> Result<(), String> {
+        let count = pixels.div_ceil(64);
+        self.words
+            .try_reserve_exact(count)
+            .map_err(|e| format!("cannot allocate vehicle coverage: {e}"))?;
+        self.words.resize(count, (0, 0));
+        Ok(())
+    }
+
+    pub(crate) fn vehicle_body(&mut self, pixel: usize) {
+        if let Some((objects, vehicles)) = self.words.get_mut(pixel / 64) {
+            let bit = 1 << (pixel % 64);
+            *objects |= bit;
+            *vehicles |= bit;
+        }
+    }
+
+    pub(crate) fn vehicle_shadow(&mut self, pixel: usize) -> bool {
+        if self.words[pixel / 64].0 & (1 << (pixel % 64)) != 0 {
+            return false;
+        }
+        self.vehicle_body(pixel);
+        true
+    }
+
+    pub(crate) fn other_body(&mut self, pixel: usize) {
+        if let Some((objects, _)) = self.words.get_mut(pixel / 64) {
+            *objects |= 1 << (pixel % 64);
+        }
+    }
+
+    pub(crate) fn other_shadow(&mut self, pixel: usize) -> bool {
+        self.other_body(pixel);
+        self.words
+            .get(pixel / 64)
+            .is_none_or(|(_, vehicles)| vehicles & (1 << (pixel % 64)) == 0)
+    }
+}
+
+#[test]
+fn vehicle_shadows_respect_bodies_and_preserve_scenery_overlaps() {
+    let mut mask = VehicleCoverage::default();
+    mask.reserve(65).unwrap();
+    mask.other_body(0);
+    assert!(mask.other_shadow(0));
+    assert!(mask.other_shadow(0));
+    assert!(!mask.vehicle_shadow(0));
+    mask.vehicle_body(63);
+    assert!(!mask.other_shadow(63));
+    assert!(!mask.vehicle_shadow(63));
+    assert!(mask.vehicle_shadow(64));
+    assert!(!mask.other_shadow(64));
+    assert!(!mask.vehicle_shadow(64));
+}

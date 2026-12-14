@@ -454,7 +454,8 @@ The renderer uses the first limb of the main image unless the art
 specifies a zero-based ShadowIndex. The installed SHAD and SCHP art
 specifies 2. The rules set NoShadow on types including SQD. Invalid
 indices suppress the shadow. Separate attachments and ownerless effects
-do not contribute. Sprite alpha 128 marks ground only. The preview mask
-uses one bit per map pixel to prevent stacked shadows and protect already
-drawn objects. Both paths halve the destination RGB channels once and
-preserve alpha. The native frame keeps eight-bit channels.
+do not contribute. Sprite alpha 128 marks ground only. Previews with
+vehicle shadows use two bits per pixel to track prior objects and vehicle
+coverage. This keeps scenery-only overlaps unchanged. Both paths halve
+the destination RGB channels once and preserve alpha. The native frame
+keeps eight-bit channels.
