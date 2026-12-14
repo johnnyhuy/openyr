@@ -1,4 +1,6 @@
-//! Transient combat art follows actual simulation events, outside saved state.
+//! Combat art follows simulation events. Saves retain recent visible cues.
+
+pub(crate) mod history;
 
 use crate::session::Session;
 use std::collections::BTreeMap;

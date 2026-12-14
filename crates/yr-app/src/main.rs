@@ -196,6 +196,13 @@ struct App {
 }
 
 impl App {
+    fn install_session(&mut self, session: Session) {
+        self.effects = self.sprites.as_ref().map_or_else(Default::default, |bank| {
+            yr_app::effects::EffectScene::resume(&session, &mut bank.borrow_mut())
+        });
+        self.session = Some(session);
+    }
+
     fn load_session(&self) -> Result<Session, String> {
         match &self.load_path {
             Some(path) => yr_app::snapshot::load(&self.gamedir, &self.map_name, path),
@@ -2037,7 +2044,7 @@ impl ApplicationHandler for App {
                     Ok(audio) => self.set_match_audio(Some(audio)),
                     Err(e) => eprintln!("OpenYR: audio unavailable ({e}); continuing silently"),
                 }
-                self.session = Some(s);
+                self.install_session(s);
             }
             Err(e) => {
                 self.startup_error = Some(format!("session unavailable ({e})"));
@@ -2339,7 +2346,7 @@ fn headless_frames(
             dir,
         )?);
     }
-    app.session = Some(session);
+    app.install_session(session);
     app.pointer.inside = true;
     app.pointer.focused = true;
     let (fw, fh) = (WIN_W, WIN_H);

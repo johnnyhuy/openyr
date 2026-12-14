@@ -71,7 +71,10 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     // Preserve older envelopes whenever tick and balance suffice to
     // reconstruct the readout, including the ordinary opening count.
     let inferred = Counter::initial(&session.sim, session.match_config.mobile_start);
-    let version = if session.displayed_credits() != inferred.value(session.sim.credits()) {
+    let effects = session.effect_history.encode(&session.sim)?;
+    let version = if !effects.is_empty() {
+        9
+    } else if session.displayed_credits() != inferred.value(session.sim.credits()) {
         8
     } else if !construction.is_empty() {
         7
@@ -99,8 +102,13 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
             out.extend(length.to_le_bytes());
             out.append(&mut construction);
         }
-        if version == 8 {
+        if version >= 8 {
             out.extend(session.displayed_credits().to_le_bytes());
+        }
+        if version == 9 {
+            let len = u16::try_from(effects.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(effects);
         }
     }
     if configured || map.is_some() {
@@ -138,6 +146,7 @@ struct Header<'a> {
     config: MatchConfig,
     history: &'a [u8],
     construction: &'a [u8],
+    effects: &'a [u8],
     displayed_credits: Option<i64>,
     payload_at: usize,
 }
@@ -149,9 +158,10 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
     let mut construction = &[][..];
     let mut displayed_credits = None;
+    let mut effects = &[][..];
     let (version, history, fields) = match version {
         1..=5 => (version, &[][..], HEADER),
-        6..=8 => {
+        6..=9 => {
             let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
             let profile = u32::from(prefix[0]);
             let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
@@ -176,7 +186,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
                 fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
                 construction = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
             }
-            if version == 8 {
+            if version >= 8 {
                 let end = fields.checked_add(8).ok_or(INVALID_SAVE)?;
                 let raw = bytes.get(fields..end).ok_or(INVALID_SAVE)?;
                 let shown = i64::from_le_bytes(raw.try_into().unwrap());
@@ -186,11 +196,21 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
                 displayed_credits = Some(shown);
                 fields = end;
             }
+            if version == 9 {
+                let start = fields.checked_add(2).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
+                if length == 0 {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                effects = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
             (profile, history, fields)
         }
         _ => {
             return Err(format!(
-                "unsupported match save version {version}; expected 1 through 8"
+                "unsupported match save version {version}; expected 1 through 9"
             ))
         }
     };
@@ -281,6 +301,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         config,
         history,
         construction,
+        effects,
         displayed_credits,
         payload_at,
     })
@@ -376,12 +397,14 @@ fn restore_with_cancel(
         h.history,
         cancelled,
     )?;
+    let effects = crate::effects::history::History::decode(h.effects, &sim, session.kinds.len())?;
     session
         .construction
         .restore(&sim, session.initial_id_limit, h.construction, cancelled)?;
     session.sim = sim;
     session.credit_counter = credit_counter;
     session.animations = animations;
+    session.effect_history = effects;
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;
     session.start_options = h.options;

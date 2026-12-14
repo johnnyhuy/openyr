@@ -798,7 +798,6 @@ impl App {
                 }
                 self.menu.setup.options = session.start_options;
                 self.menu.setup.config = session.match_config.clone();
-                self.session = Some(*session);
                 self.sidebar_view = Default::default();
                 self.terrain_frame = Default::default();
                 self.building_hits = Default::default();
@@ -807,7 +806,7 @@ impl App {
                 self.menu.map_name = map_name.clone();
                 self.map_name = map_name;
                 self.sprites = sprites.map(|bank| *bank);
-                self.effects = Default::default();
+                self.install_session(*session);
                 self.selected.clear();
                 self.groups = Default::default();
                 self.type_press = None;

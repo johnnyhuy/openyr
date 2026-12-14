@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 8 |
+| 8 | 4 | Match format version, 1 through 9 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -382,7 +382,8 @@ filesystem limitation, not a bypass of the ASCII/Unicode replacement checks.
 An encoding/write failure leaves the old save intact.
 Failed loads leave the running match intact. A successful live load
 discards pending UI orders and rebuilds animation/audio state. Music
-restarts; camera, selection and effect playback positions are not saved.
+restarts. The camera and selection reset. Version 9 can resume recent
+visual effects at their saved age.
 
 `--ticks` and `--frames` use absolute sim ticks, including after loading.
 The headless demo queues units and power at tick 2 and a refinery at tick
@@ -433,7 +434,8 @@ covers these in host and kind order. Emptying a building removes its
 clock. Match restore rejects a different firing table. For saves with
 entry but no firing table, restore checks the earlier hash before
 installing the current rules. This upgrade changes the next state hash.
-One-shot sounds and window effects resume on the next shot.
+One-shot sounds resume on the next shot. A window flash already in
+progress can survive a version 9 reload.
 
 ## Infantry history
 
@@ -540,6 +542,30 @@ one nonnegative little-endian `i64` after that block, before the profile
 fields. The reader rejects a truncated or negative count. The simulation
 payload and hash still use the actual balance. Earlier builds cannot open
 a version 8 save.
+
+## Visible effects (#1091)
+
+Version 9 keeps the version 8 layout and inserts a little-endian u16 byte
+length and that many UTF-8 JSON bytes after the displayed credits. The
+profile follows the JSON. The overall file limit is unchanged. With no
+recent cues the writer still selects the earliest applicable format.
+Versions 1 through 8 load with an empty effect history. Older builds
+cannot read version 9.
+
+The array contains 1 to 256 records in tick order. Each has an emission
+tick (`born`), fixed-point position (`x`, `y`) and one `source` variant.
+
+| Variant | Fields |
+| --- | --- |
+| `Window` | Host ID, occupant kind and window slot |
+| `Unit` | Unit kind and facing at emission |
+| `Impact` | Target ID, weapon key and positive damage |
+
+Records must be less than 120 ticks old. The reader checks the byte range
+before decoding, then checks the order, ages, coordinates, type indices,
+IDs and surviving host centres and slots before replacing the session.
+The simulation payload and state hash are unchanged. See
+[effects.md](effects.md#resuming-visible-effects) for playback limits.
 
 ## Primary production buildings (#1004)
 
