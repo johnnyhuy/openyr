@@ -325,3 +325,26 @@ fn retail_primary_yard_follows_only_a_still_selected_vehicle() {
         }
     }
 }
+
+#[test]
+fn primary_yard_keeps_headless_frames_on_the_base_without_escorts() {
+    use crate::base_navigation::frame_focus;
+    let mut app = pair();
+    let s = app.session.as_mut().unwrap();
+    assert_eq!(frame_focus(&s.sim, Some((6, 9))), Some((6.5, 9.5)));
+    assert_eq!(frame_focus(&s.sim, None), Some((12., 17.)));
+    let saved = snapshot::encode(s).unwrap();
+    s.step(&[Command::Destroy { id: 1 }]);
+    assert_eq!(frame_focus(&s.sim, None), Some((17., 12.)));
+    s.step(&[Command::Destroy { id: 2 }]);
+    assert_eq!(frame_focus(&s.sim, None), None);
+    snapshot::restore(s, &saved).unwrap();
+    assert_eq!(frame_focus(&s.sim, None), Some((12., 17.)));
+    let id = super::garrison::spawn(s, "E1", 4, 8, yr_sim::terrain::Loco::Foot);
+    s.step(&[Command::AssignOwner {
+        id,
+        owner: OWNER_PLAYER,
+    }]);
+    assert_eq!(frame_focus(&s.sim, None), Some((4.5, 8.5)));
+    assert_eq!(frame_focus(&s.sim, Some((6, 9))), Some((6.5, 9.5)));
+}

@@ -920,6 +920,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the localised Primary label (#1004). Click the selected yard,
       barracks or war factory to change the host without losing paid work.
       See [the offline observations](formats/skirmish-setup.md#primary-production-buildings-1004).
+- [x] Centre headless captures on the owned base when the last local
+      unit deploys (#1022). Keep placement close-ups and army framing.
 - [ ] Move a selected yard with a ground order when repacking is enabled
       (#1020).
 

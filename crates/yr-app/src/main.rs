@@ -2339,30 +2339,11 @@ fn headless_frames(
             let session = app.session.as_ref().ok_or("no session")?;
             let map = app.map.as_ref().ok_or("no map")?;
             let sim = &session.sim;
-            let mine: Vec<_> = sim
-                .units()
-                .iter()
-                .filter(|u| u.owner == yr_sim::OWNER_PLAYER)
-                .collect();
             let held = focus.filter(|(_, until)| t <= *until).map(|(c, _)| c);
-            let centre = match held {
-                Some(c) => Some((f32::from(c.0), f32::from(c.1))),
-                None if !mine.is_empty() => {
-                    let n = mine.len() as f32;
-                    let cx = mine.iter().map(|u| u.x.to_int_floor() as f32).sum::<f32>() / n;
-                    let cy = mine.iter().map(|u| u.y.to_int_floor() as f32).sum::<f32>() / n;
-                    Some((cx, cy))
-                }
-                None => None,
-            };
-            if let Some((cx, cy)) = centre {
+            if let Some(centre) = base_navigation::frame_focus(sim, held) {
                 let (vw, vh) = ((fw - SIDEBAR_W) as f32 / 2.0, fh as f32 / 2.0);
-                app.view.center_on_ground(
-                    map,
-                    sim.terrain(),
-                    (cx + 0.5, cy + 0.5),
-                    (fw - SIDEBAR_W, fh),
-                );
+                app.view
+                    .center_on_ground(map, sim.terrain(), centre, (fw - SIDEBAR_W, fh));
                 // The ghost follows the cursor: park it mid-view.
                 app.cursor = (f64::from(vw), f64::from(vh));
             }
