@@ -80,6 +80,7 @@ impl Sim {
         setup.vehicle_turn_rates = None;
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
+        setup.transports = Default::default();
         for unit in &mut setup.units {
             unit.landing = None;
             if let Some(weapon) = &mut unit.weapon {
@@ -258,6 +259,7 @@ impl Sim {
             .units
             .iter()
             .chain(self.garrisons.inside.values().flatten())
+            .chain(self.transports.inside.values().flatten())
         {
             require(
                 u.id > 0 && u.id < self.next_id && ids.insert(u.id),
@@ -388,6 +390,7 @@ impl Sim {
         }
         self.validate_garrisons()?;
         self.validate_engineers()?;
+        self.validate_transports()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

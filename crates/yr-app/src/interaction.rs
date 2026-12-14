@@ -93,6 +93,7 @@ pub struct Action {
     pub select: Option<u32>,
     /// Visible structure under a selection, service or entry cursor.
     pub building_target: Option<u32>,
+    pub unit_target: Option<u32>,
 }
 
 impl Action {
@@ -102,6 +103,7 @@ impl Action {
             commands: Vec::new(),
             select: None,
             building_target: None,
+            unit_target: None,
         }
     }
 }
@@ -255,6 +257,48 @@ pub fn selected_building(
         .then_some(id)
 }
 
+fn transport_action(
+    sim: &yr_sim::Sim,
+    selected: &std::collections::BTreeSet<u32>,
+    id: u32,
+) -> Option<Action> {
+    let host = sim.units().iter().find(|u| u.id == id)?;
+    sim.transport_capacity(host)?;
+    let mut action = Action::new(Kind::NoEnter);
+    action.unit_target = Some(id);
+    if selected.len() == 1 && selected.contains(&id) && !sim.passengers(id).is_empty() {
+        action.cursor = if sim.can_unload(host) {
+            action.commands.push(Command::Unload { id });
+            Kind::Evacuate
+        } else {
+            Kind::NoDeploy
+        };
+        return Some(action);
+    }
+    let mut walkers = sim
+        .units()
+        .iter()
+        .filter(|u| {
+            selected.contains(&u.id)
+                && u.owner == OWNER_PLAYER
+                && u.loco == yr_sim::terrain::Loco::Foot
+        })
+        .peekable();
+    walkers.peek()?;
+    action.commands.extend(
+        sim.boarding_group(host, walkers)
+            .into_iter()
+            .map(|passenger| Command::Board {
+                id: passenger,
+                carrier: id,
+            }),
+    );
+    if !action.commands.is_empty() {
+        action.cursor = Kind::Enter;
+    }
+    Some(action)
+}
+
 fn frame_orders(
     sight: crate::visibility::Sight<'_>,
     frame: &crate::animation::UnitAnimations,
@@ -309,6 +353,11 @@ fn frame_orders(
     };
     if selection_only || !attack_move {
         if let Some(id) = nearest(true) {
+            if !selection_only && !selected.is_empty() {
+                if let Some(action) = transport_action(sim, selected, id) {
+                    return action;
+                }
+            }
             let mut action = Action::new(Kind::Select);
             action.select = Some(id);
             return action;

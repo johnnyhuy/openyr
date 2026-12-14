@@ -500,6 +500,20 @@ that slot. It must reproduce the saved setup key before restoring entities.
 An old save with the same tags can take the new rules after its state hash
 has been verified. The wrapper version is unchanged.
 
+## Ground transports
+
+A match with ground carriers and eligible infantry saves their size and
+capacity tables. A boarding order records the carrier ID and its last
+cell. Each carrier stores the units aboard in arrival order. Their IDs
+share the same namespace as active units and building occupants.
+The state hash includes the rules, orders and passengers.
+
+Loading checks the live carrier, each passenger's size, and total space
+including walkers. It rejects duplicate IDs, competing entry orders and
+stale destinations. The session compares the table with the active rules.
+Saves without the table acquire it after the saved hash matches. The
+setup fingerprint and wrapper version stay unchanged.
+
 ## Held production
 
 Simulation version 4 adds optional `held: true` on a suspended build order.

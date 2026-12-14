@@ -112,6 +112,80 @@ fn decode_icon(
 }
 
 impl Session {
+    fn draw_seat(
+        &self,
+        guest: Option<&yr_sim::Unit>,
+        x: i32,
+        y: i32,
+        put: &mut impl FnMut(i32, i32, Colour),
+    ) {
+        let person = guest.map_or(0, |u| {
+            self.building_ui
+                .kinds
+                .get(usize::from(u.kind))
+                .map_or(1, |k| k.person)
+        });
+        if let Some(pixels) = self.building_ui.people.get(person) {
+            for &(u, v, c) in pixels {
+                put(x + u, y + v, c);
+            }
+        } else {
+            let color = if person > 0 {
+                [96, 236, 100, 255]
+            } else {
+                [76, 82, 91, 255]
+            };
+            for j in 0..6 {
+                for k in 0..3 {
+                    put(x + k, y + j, color);
+                }
+            }
+        }
+    }
+
+    pub fn draw_passengers(
+        &self,
+        frame: &mut [u8],
+        size: (u32, u32),
+        id: u32,
+        centre: (f32, f32),
+        scale: f32,
+    ) {
+        if self.sim.transport_rules().is_none() || !valid(frame, size) {
+            return;
+        }
+        let units = self.sim.units();
+        let Ok(i) = units.binary_search_by_key(&id, |u| u.id) else {
+            return;
+        };
+        let Some(capacity) = self.sim.transport_capacity(&units[i]) else {
+            return;
+        };
+        let (w, h) = size;
+        let world = w.saturating_sub(WIDTH) as i32;
+        if centre.0.abs() > world as f32 + 256.0 || centre.1.abs() > h as f32 + 512.0 {
+            return;
+        }
+        let columns = capacity.min(12);
+        let left = centre.0.round() as i32 - 2 * columns as i32;
+        let top = centre.1.round() as i32 + (12.0 * scale.clamp(0.5, 8.0)).round() as i32 + 3;
+        let mut seats = self
+            .sim
+            .passengers(id)
+            .iter()
+            .flat_map(|u| std::iter::repeat_n(u, self.sim.passenger_size(u).unwrap_or(0)));
+        for slot in 0..capacity {
+            let x = left + 4 * (slot % columns) as i32;
+            let y = top + 15 * (slot / columns) as i32;
+            self.draw_seat(seats.next(), x, y, &mut |x, y, c| {
+                if x >= 0 && x < world && y >= 0 && y < h as i32 {
+                    let offset = (y as usize * w as usize + x as usize) * 4;
+                    frame[offset..offset + 4].copy_from_slice(&c);
+                }
+            });
+        }
+    }
+
     pub fn building_selectable(&self, id: u32) -> bool {
         self.sim
             .buildings()
@@ -281,30 +355,9 @@ impl Session {
             let guests = self.sim.occupants(b.id);
             let columns = (dx / 4).clamp(1, 255) as usize;
             for i in 0..capacity {
-                let person = guests.get(i).map_or(0, |u| {
-                    self.building_ui
-                        .kinds
-                        .get(usize::from(u.kind))
-                        .map_or(1, |k| k.person)
-                });
                 let x = left.0 + 2 + 4 * (i % columns) as i32;
                 let y = left.1 + lift + 8 + 2 * (i % columns) as i32 + 15 * (i / columns) as i32;
-                if let Some(pixels) = self.building_ui.people.get(person) {
-                    for &(u, v, c) in pixels {
-                        put(x + u, y + v, c);
-                    }
-                } else {
-                    let color = if person > 0 {
-                        [96, 236, 100, 255]
-                    } else {
-                        [76, 82, 91, 255]
-                    };
-                    for j in 0..6 {
-                        for k in 0..3 {
-                            put(x + k, y + j, color);
-                        }
-                    }
-                }
+                self.draw_seat(guests.get(i), x, y, &mut put);
             }
         }
         if selected

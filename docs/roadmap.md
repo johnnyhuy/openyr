@@ -928,8 +928,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Train each side's engineer and distinguish capture from repair
       (#993). Preserve damage on capture, apply oil income and restore
       orders in progress. See [engineer orders](formats/rules.md#engineer-orders).
-- [ ] Check specialist infantry, transport boarding and deployment
-      against skirmish observations (#955).
+- [x] Board infantry on friendly ground transports, follow a moving
+      carrier and unload into free cells (#1100). See
+      [ground transports](formats/rules.md#ground-transports).
+- [ ] Check specialist infantry, passenger abilities, carrier loss and
+      deployment against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.
 
 - [x] Deploy selected Allied and Soviet MCVs into working yards (#693).

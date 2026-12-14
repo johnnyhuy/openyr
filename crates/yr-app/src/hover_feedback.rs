@@ -100,7 +100,7 @@ impl App {
         if self.shift && !self.control {
             return None;
         }
-        if let Some(id) = action.building_target {
+        if let Some(id) = action.building_target.or(action.unit_target) {
             return Some(Target {
                 id,
                 color: PLAYER_COL,
@@ -174,6 +174,9 @@ impl App {
                     session.draw_building_name(frame, size, b.kind, self.cursor);
                 }
                 return;
+            }
+            if !self.selected.contains(&target.id) {
+                session.draw_passengers(frame, size, target.id, center, scale);
             }
             if let Some(indicator) = indicator {
                 indicator.draw(frame, size, center, scale, health, false);

@@ -1627,6 +1627,11 @@ impl App {
         for m in &markers {
             // Preserve the existing selected-or-damaged visibility policy.
             if m.building.is_none() && (m.selected || m.hp < 1.0) {
+                if m.selected {
+                    if let Some(session) = &self.session {
+                        session.draw_passengers(frame, (fw, fh), m.object_id, (m.wx, m.wy), k);
+                    }
+                }
                 if let Some(indicator) = m.indicator {
                     indicator.draw(frame, (fw, fh), (m.wx, m.wy), k, m.hp, m.selected);
                     continue;

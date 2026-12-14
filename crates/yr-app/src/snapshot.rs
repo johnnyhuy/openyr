@@ -391,6 +391,9 @@ fn restore_with_cancel(
     {
         return Err("save garrison fire rules do not match this setup".into());
     }
+    if !sim.restore_transports(session.transport_rules.as_ref()) {
+        return Err("save transport rules do not match this setup".into());
+    }
     if !sim.restore_engineers(session.engineer_rules.as_ref()) {
         return Err("save engineer rules do not match this setup".into());
     }

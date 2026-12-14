@@ -102,6 +102,10 @@ pub struct TechnoType {
     pub invisible_in_game: Option<bool>,
     pub occupy_pip: Option<String>,
     pub occupier: Option<bool>,
+    pub passengers: Option<i64>,
+    pub passenger_size: Option<i64>,
+    pub size_limit: Option<i64>,
+    pub ground_vehicle: bool,
     pub occupy_weapon: Option<String>,
     pub can_occupy_fire: Option<bool>,
     pub can_be_occupied: Option<bool>,
@@ -928,6 +932,17 @@ fn load_techno(
         occupy_weapon: reference(sec, "OccupyWeapon"),
         can_occupy_fire: sec.and_then(|x| x.get_bool("CanOccupyFire")),
         occupier: sec.and_then(|x| x.get_bool("Occupier")),
+        passengers: int(sec, "Passengers"),
+        passenger_size: int(sec, "Size"),
+        size_limit: int(sec, "SizeLimit"),
+        ground_vehicle: kind == TechnoKind::Vehicle
+            && sec.is_some_and(|s| {
+                s.get_bool("Naval") != Some(true)
+                    && s.get_bool("ConsideredAircraft") != Some(true)
+                    && s.get("MovementZone").is_none_or(|v| {
+                        v.eq_ignore_ascii_case("Normal") || v.eq_ignore_ascii_case("CrusherAll")
+                    })
+            }),
         can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),
         max_number_occupants: int(sec, "MaxNumberOccupants"),
         deploys_into: reference(sec, "DeploysInto"),
