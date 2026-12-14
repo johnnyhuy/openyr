@@ -76,6 +76,7 @@ impl Sim {
         setup.exploration = None;
         setup.vehicle_turn_rates = None;
         setup.garrisons = Default::default();
+        setup.engineers = Default::default();
         for unit in &mut setup.units {
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
@@ -317,6 +318,7 @@ impl Sim {
             }
         }
         self.validate_garrisons()?;
+        self.validate_engineers()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

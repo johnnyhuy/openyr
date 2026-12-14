@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use yr_assets::{AssetFs, Theater};
 use yr_formats::MapFile;
 use yr_rules::{Armor, Rules, TechnoKind};
+use yr_sim::building::building_role;
 use yr_sim::terrain::{Loco, TerrainGrid};
 use yr_sim::{BuildingSpec, Command, Factory, Fix, Product, Role, Sim, UnitSpec};
 
@@ -82,6 +83,7 @@ pub struct Session {
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
     /// Keep setup constraints even when the live simulation is replaced on restore.
     pub(crate) building_ui: crate::selection::BuildingUi,
+    pub(crate) engineer_rules: Option<yr_sim::EngineerRules>,
     pub(crate) garrison_rules: Vec<yr_sim::GarrisonType>,
     pub(crate) garrison_red: yr_rules::Decimal,
     pub(crate) garrison_fire: Option<yr_sim::GarrisonFireRules>,
@@ -347,18 +349,6 @@ fn intern(kinds: &mut Vec<String>, id: &str) -> u16 {
         kinds.len() - 1
     });
     u16::try_from(i).unwrap_or(u16::MAX)
-}
-
-/// `Factory=` decides which production queue a building hosts;
-/// `Refinery=yes` or `ResourceDestination=yes` takes resource deliveries.
-fn building_role(t: &yr_rules::TechnoType) -> Role {
-    match t.factory.as_deref() {
-        Some(f) if f.eq_ignore_ascii_case("BuildingType") => Role::ConstructionYard,
-        Some(f) if f.eq_ignore_ascii_case("UnitType") => Role::WarFactory,
-        Some(f) if f.eq_ignore_ascii_case("InfantryType") => Role::Barracks,
-        _ if t.refinery == Some(true) || t.resource_destination == Some(true) => Role::Refinery,
-        _ => Role::Combat,
-    }
 }
 
 fn bounded_rate(value: i64) -> Option<u32> {
@@ -881,6 +871,7 @@ pub(crate) fn load_with_setup(
         },
         legacy_auto_starts: false,
         shared_forces: options.shared_forces,
+        engineer_slots: true,
         config: &config,
         addon_vehicles: &addon_vehicles,
         rules_ini: Some(&rules_ini),
@@ -902,20 +893,24 @@ pub(crate) fn load_with_setup(
         // installed sidebar additions. Only aliased Auto starts need the old
         // start assignment. Accept a candidate only on an exact setup key.
         let empty = HashSet::new();
+        // The infantry catalogue sets the numeric kind tags for the entire
+        // match. Retry the old list only when its exact setup hash is requested.
         let candidates = [
-            Some((MatchRules::Current, &addon_vehicles)),
-            (!addon_vehicles.is_empty()).then_some((MatchRules::Current, &empty)),
-            Some((MatchRules::InstantTurns, &addon_vehicles)),
-            (!addon_vehicles.is_empty()).then_some((MatchRules::InstantTurns, &empty)),
-            Some((MatchRules::SplitMix, &addon_vehicles)),
-            (!addon_vehicles.is_empty()).then_some((MatchRules::SplitMix, &empty)),
+            Some((MatchRules::Current, &addon_vehicles, true)),
+            Some((MatchRules::Current, &addon_vehicles, false)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::Current, &empty, true)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::Current, &empty, false)),
+            Some((MatchRules::InstantTurns, &addon_vehicles, false)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::InstantTurns, &empty, false)),
+            Some((MatchRules::SplitMix, &addon_vehicles, false)),
+            (!addon_vehicles.is_empty()).then_some((MatchRules::SplitMix, &empty, false)),
         ];
         // Do not retry a cancelled load as an older movement profile.
         let start_policies = [(false, session.is_ok()), (true, aliased_automatic_starts)]
             .into_iter()
             .filter_map(|(legacy, supported)| supported.then_some(legacy));
         'compatibility: for legacy_auto_starts in start_policies {
-            for (match_rules, addon_vehicles) in candidates
+            for (match_rules, addon_vehicles, engineer_slots) in candidates
                 .into_iter()
                 .flatten()
                 .skip(usize::from(!legacy_auto_starts))
@@ -929,6 +924,7 @@ pub(crate) fn load_with_setup(
                         match_rules,
                         legacy_auto_starts,
                         addon_vehicles,
+                        engineer_slots,
                         ..profile
                     },
                     cancelled,
@@ -998,6 +994,7 @@ pub fn setup(
             match_rules: MatchRules::Current,
             legacy_auto_starts: false,
             shared_forces: true,
+            engineer_slots: true,
             config: &MatchConfig::default(),
             addon_vehicles: &HashSet::new(),
             rules_ini: None,
@@ -1082,6 +1079,7 @@ struct MatchSetup<'a> {
     match_rules: MatchRules,
     legacy_auto_starts: bool,
     shared_forces: bool,
+    engineer_slots: bool,
     config: &'a MatchConfig,
     addon_vehicles: &'a HashSet<String>,
     rules_ini: Option<&'a yr_formats::IniFile>,
@@ -1097,6 +1095,7 @@ fn setup_profile(
         match_rules,
         legacy_auto_starts,
         shared_forces,
+        engineer_slots,
         config,
         addon_vehicles,
         rules_ini,
@@ -1137,13 +1136,17 @@ fn setup_profile(
     let player_side = config.players[0].country.side();
     let [yard, power_plant, refinery, war_factory, barracks] = player_side.buildings();
     let names = crate::localization::SidebarNames::load_with_cancel(fs, cancelled)?;
+    let extras = CatalogExtras {
+        addon_vehicles,
+        engineers: engineer_slots && shared_forces && match_rules == MatchRules::Current,
+    };
     let (buildables, mut kinds) = catalog_buildables(
         fs,
         Some(&names),
         rules,
         Some(yard),
         config.players[0].country,
-        addon_vehicles,
+        extras,
         cancelled,
     )?;
     let mut computers = Vec::new();
@@ -1155,7 +1158,7 @@ fn setup_profile(
             rules,
             Some(side.buildings()[0]),
             player.country,
-            addon_vehicles,
+            extras,
             cancelled,
         )?;
         for id in &computer_kinds {
@@ -1443,6 +1446,9 @@ fn setup_profile(
                 .unwrap_or(yr_rules::Decimal::QUARTER),
         );
         sim.configure_garrison_fire(&kinds, rules);
+        if engineer_slots {
+            sim.configure_engineers(&kinds, rules);
+        }
     }
     let sight: Vec<_> = kinds
         .iter()
@@ -1480,6 +1486,7 @@ fn setup_profile(
     radar.reset(&sim, &kinds);
     Ok(Session {
         building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
+        engineer_rules: sim.engineer_rules().cloned(),
         garrison_rules: sim.garrison_types().to_vec(),
         garrison_fire: sim.garrison_fire_rules().cloned(),
         garrison_red: sim.condition_red(),
@@ -1901,6 +1908,12 @@ pub fn build_ticks(cost: i64, build_speed_units: i64) -> u32 {
     ticks.clamp(1, i128::from(u32::MAX)) as u32
 }
 
+#[derive(Clone, Copy)]
+struct CatalogExtras<'a> {
+    addon_vehicles: &'a HashSet<String>,
+    engineers: bool,
+}
+
 /// Sidebar slots and the session kind table they start. Add-on vehicles
 /// follow the built-in slots. Structures are every `[BuildingTypes]` entry
 /// the player's side can build: `Prerequisite=` names the side's construction
@@ -1916,7 +1929,10 @@ fn catalog_buildables(
     rules: &Rules,
     yard: Option<&str>,
     country: Country,
-    addon_vehicles: &HashSet<String>,
+    CatalogExtras {
+        addon_vehicles,
+        engineers,
+    }: CatalogExtras<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(Vec<Buildable>, Vec<String>), &'static str> {
     let check_batch = |index: usize| {
@@ -1972,7 +1988,24 @@ fn catalog_buildables(
                 .any(|id| id.eq_ignore_ascii_case(&t.id));
         (t.id.as_str(), Factory::Vehicle, eligible)
     });
-    for (index, (id, factory, eligible)) in units.chain(structures).chain(pack_vehicles).enumerate()
+    let specialists = rules
+        .infantry
+        .iter()
+        .filter(|t| engineers && t.engineer == Some(true))
+        .map(|t| {
+            let eligible = t.defined
+                && !side.infantry().contains(&t.id.as_str())
+                && t.tech_level.is_some_and(|v| (1..=tech_level).contains(&v))
+                && t.cost
+                    .is_some_and(|cost| (0..=i64::from(i32::MAX)).contains(&cost))
+                && t.owner.iter().any(|o| o.eq_ignore_ascii_case(country));
+            (t.id.as_str(), Factory::Infantry, eligible)
+        });
+    for (index, (id, factory, eligible)) in units
+        .chain(structures)
+        .chain(pack_vehicles)
+        .chain(specialists)
+        .enumerate()
     {
         check_batch(index)?;
         if !eligible {
@@ -2405,7 +2438,10 @@ mod starting_force_tests {
                 &rules,
                 None,
                 Country::America,
-                &addons,
+                CatalogExtras {
+                    addon_vehicles: &addons,
+                    engineers: true,
+                },
                 cancelled,
             )
         };
@@ -2468,7 +2504,10 @@ mod starting_force_tests {
             &rules,
             None,
             Country::America,
-            &addon_ids,
+            CatalogExtras {
+                addon_vehicles: &addon_ids,
+                engineers: true,
+            },
             &|| false,
         )
         .unwrap();
@@ -2480,7 +2519,10 @@ mod starting_force_tests {
             &rules,
             None,
             Country::America,
-            &HashSet::new(),
+            CatalogExtras {
+                addon_vehicles: &HashSet::new(),
+                engineers: true,
+            },
             &|| false,
         )
         .unwrap();
@@ -2717,6 +2759,7 @@ pub(crate) mod save_tests {
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
             building_ui: Default::default(),
+            engineer_rules: None,
             garrison_rules: Vec::new(),
             garrison_fire: None,
             garrison_red: yr_rules::Decimal::QUARTER,

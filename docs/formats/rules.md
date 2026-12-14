@@ -323,7 +323,7 @@ by field. Counts describe this install. Several flags can apply to one type.
 
 | Related order | Evidence in the installed rules | What OpenYR handles |
 | --- | --- | --- |
-| Capture and repair | 3 engineers, 38 capturable buildings, 8 with `NeedsEngineer` | Sidebar repair works separately. Engineer orders remain open. |
+| Capture and repair | 3 engineers, 38 capturable buildings, 8 with `NeedsEngineer` | [Engineer orders](#engineer-orders) use different targets from sidebar repair. Bridge huts remain open. |
 | Infiltration | 1 infiltrator, 27 buildings with `Spyable` | Separate order still needed. |
 | Boarding | 11 vehicle types with positive `Passengers` | Passenger loading and unloading remain open. |
 | Deployment | 5 infantry and 1 vehicle with `Deployer`, 4 vehicles with `DeploysInto` | MCVs and the mobile refinery can convert to buildings. Infantry deployment remains open. |
@@ -372,6 +372,43 @@ the entry order. With seed 42 the office changed hands on tick 52.
 Run `cargo test --release --workspace garrison` to include competing
 orders, forced exits, fog, radar and save restoration.
 
+## Engineer orders
+
+Two offline matches on The Alamo tested a single engineer per order.
+Map overrides placed structures near the start, adjusted the starting
+units, sight, strength and costs, and made both sides American. These
+observations establish the result of entry. They do not measure its
+duration or how the game picks one engineer from a group.
+
+| Target | Before entry | After entry |
+| --- | --- | --- |
+| Neutral power plant at 96/256 health | Gold chevrons | Yellow trim, same damage and a power reading |
+| Same plant, now owned | Green wrench | Full health, 200 power, no credit charge |
+| Intact owned plant | Slashed wrench | No entry |
+| Neutral civilian office at 48/256 | Green wrench | Intact exterior, still neutral |
+| Rival barracks at full health | Gold chevrons | Yellow trim and access to infantry production |
+
+In each successful case the engineer disappeared. The office permits
+occupation and disables `ClickRepairable`. That switch governs sidebar
+repair. An engineer can restore a repairable friendly building or a
+neutral civilian host with no opposing occupants.
+
+The neutral oil derrick paid 1,000 on capture. Taking it from a rival
+skipped the initial payment. Both continued in steps of 50. This map
+overrides the base amount of 20. OpenYR reads `ProduceCashStartup`,
+`ProduceCashAmount` and `ProduceCashDelay` from the merged rules. It
+counts 100 ticks from capture for this map and stops paying on sale or
+destruction. No timer precision is inferred from the credit display.
+
+OpenYR adds the eligible `Engineer=yes` infantry to each side's catalogue.
+A click sends the first reachable selected engineer in unit ID order.
+The order keeps the intended action and original owner. The simulation
+checks visibility, health, ownership and access again at the perimeter.
+An earlier arrival can invalidate another order. A capture grants the
+building's production role and preserves its health. A repair restores
+health and stops a paid repair. Computer orders, allied access, bridge
+huts and other special rewards still need separate checks.
+
 ## Damage and garrisons
 
 For #962 I ran offline skirmishes in a disposable installation. I placed
@@ -388,7 +425,7 @@ Both hosts refused entry at the boundary. After an engineer repaired the
 two 96-point hosts, both offered entry again. OpenYR tests the current
 health on every order. Missing or invalid thresholds use one quarter.
 The native test uses the existing repair service to cross the boundary
-one point at a time. Engineer orders remain separate work.
+one point at a time. An engineer restores the whole building on arrival.
 
 - The empty office showed its damaged exterior at 64 but looked intact
   at 65 and 128. Its first occupant changed the exterior and trim.

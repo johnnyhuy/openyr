@@ -393,6 +393,8 @@ Johnny on 2026-10-31.
       shadow ordering. Static previews and unsupported art stay baked. Authored
       background/idle/destruction checks preserve complete Session bytes,
       selected units and pending orders; original/retail calibration remains open.
+- [x] Animate the full flag loop on oil derricks and tint the shed
+      on capture (#994). See [building layers](formats/shp.md#building-layers).
 - [x] Play dedicated building idle layers between work orders (#959, #6).
       Active lights continue independently. The industrial plant and service
       depot return to their saved phase on EB1. See
@@ -869,6 +871,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the occupant. See [occupied sites](formats/rules.md#responses-from-occupied-sites).
 - [ ] Check allied access, the neutral bunker cursor and timing with
       multiple occupants (#963).
+- [x] Train each side's engineer and distinguish capture from repair
+      (#993). Preserve damage on capture, apply oil income and restore
+      orders in progress. See [engineer orders](formats/rules.md#engineer-orders).
 - [ ] Check specialist infantry, transport boarding and deployment
       against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.

@@ -396,6 +396,20 @@ entry but no firing table, restore checks the earlier hash before
 installing the current rules. This upgrade changes the next state hash.
 One-shot sounds and window effects resume on the next shot.
 
+## Engineer orders
+
+A match with engineers stores eligible type tags, building capabilities,
+the intended action and original owner for each pending order, and the
+remaining ticks for periodic income. The state hash includes these tables.
+Loading checks the saved rules against the reconstructed match and rejects
+missing targets, conflicting entry orders and invalid countdowns.
+
+The additional sidebar slot can shift later numeric type tags. When loading
+an earlier match from disk, setup can rebuild the earlier catalogue without
+that slot. It must reproduce the saved setup key before restoring entities.
+An old save with the same tags can take the new rules after its state hash
+has been verified. The wrapper version is unchanged.
+
 ## Held production
 
 Simulation version 4 adds optional `held: true` on a suspended build order.

@@ -295,6 +295,32 @@ fn frame_orders(
             }
             return action;
         }
+        if !attack_move {
+            if let Some(job) = sim.engineer_action(b) {
+                let mut engineers = sim
+                    .units()
+                    .iter()
+                    .filter(|u| selected.contains(&u.id) && sim.is_engineer(u))
+                    .peekable();
+                if engineers.peek().is_some() {
+                    let (ready, blocked) = match job {
+                        yr_sim::EngineerAction::Capture => (Kind::Enter, Kind::NoEnter),
+                        yr_sim::EngineerAction::Repair => (Kind::EngineerRepair, Kind::NoRepair),
+                    };
+                    let mut action = Action::new(blocked);
+                    action.building_target = Some(b.id);
+                    if let Some(u) = engineers.find(|u| sim.can_send_engineer(u, b, job)) {
+                        action.cursor = ready;
+                        action.commands.push(Command::Engineer {
+                            id: u.id,
+                            building: b.id,
+                            action: job,
+                        });
+                    }
+                    return action;
+                }
+            }
+        }
         // Even an occupied neutral bunker showed the target cursor in red health.
         if !attack_move
             && !sim.red_health(b)

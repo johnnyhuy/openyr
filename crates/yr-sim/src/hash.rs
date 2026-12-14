@@ -171,6 +171,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     for u in &sim.units {
         unit(&mut h, u);
     }
+    sim.engineers.hash(&mut h);
     if !sim.garrisons.empty() {
         h.write_u64(0x484f_5354);
         h.write_u64(sim.garrisons.types.len() as u64);

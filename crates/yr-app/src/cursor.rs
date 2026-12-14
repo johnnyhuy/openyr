@@ -65,6 +65,7 @@ pub enum Kind {
     Deploy,
     Evacuate,
     NoDeploy,
+    EngineerRepair,
     Repair,
     NoRepair,
     Sell,
@@ -74,7 +75,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Pointer,
         Self::Select,
         Self::Move,
@@ -87,6 +88,7 @@ impl Kind {
         Self::Deploy,
         Self::Evacuate,
         Self::NoDeploy,
+        Self::EngineerRepair,
         Self::Repair,
         Self::NoRepair,
         Self::Sell,
@@ -122,6 +124,7 @@ impl Kind {
             Self::Attack => (53, 5),
             Self::AttackMove => (404, 9),
             Self::Harvest => (90, 9),
+            Self::EngineerRepair => (150, 20),
             Self::Repair => (170, 20),
             Self::NoRepair => (190, 1),
             Self::Sell => (129, 10),

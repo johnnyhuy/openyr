@@ -8,7 +8,19 @@
 //! low-power speeds.
 
 use crate::production::{is_zero_u32, is_zero_u8, SlaveSpec};
-use crate::Fix;
+use crate::{Fix, Role};
+
+/// `Factory=` decides which production queue a building hosts.
+/// `Refinery=yes` or `ResourceDestination=yes` takes resource deliveries.
+pub fn building_role(t: &yr_rules::TechnoType) -> Role {
+    match t.factory.as_deref() {
+        Some(f) if f.eq_ignore_ascii_case("BuildingType") => Role::ConstructionYard,
+        Some(f) if f.eq_ignore_ascii_case("UnitType") => Role::WarFactory,
+        Some(f) if f.eq_ignore_ascii_case("InfantryType") => Role::Barracks,
+        _ if t.refinery == Some(true) || t.resource_destination == Some(true) => Role::Refinery,
+        _ => Role::Combat,
+    }
+}
 
 /// Live slave-miner clock. The roster comes from the rules; the counters
 /// are how many slaves are still regenerating and when the next one leaves.

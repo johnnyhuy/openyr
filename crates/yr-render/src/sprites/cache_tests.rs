@@ -1017,3 +1017,80 @@ fn vehicle_light_cache_uses_brightness_instead_of_position() {
         assert_eq!(bank.cache.len(), count + 2);
     }
 }
+
+#[test]
+fn engineer_flag_uses_a_full_colour_loop_only_for_an_explicit_unshadowed_clip() {
+    let mut b = bank();
+    let mut flag = sheet(2);
+    // Replace both shadow masks with unique, opaque frames.
+    let n = flag.len();
+    flag[n - 8..].copy_from_slice(&[16, 0, 0, 0, 0, 0, 16, 0]);
+    b.vfs = AssetFs::from_files(vec![
+        ("BASE.SHP".into(), sheet(2)),
+        ("FLAG.SHP".into(), flag),
+    ]);
+    b.art_ini=IniFile::parse("[BASE]\nFoundation=1x1\nActiveAnim=FLAG\nActiveAnimTwo=PAIRED\nActiveAnimThree=INVALID\nActiveAnimFour=SHORT\n\
+        [FLAG]\nLoopEnd=4\n[PAIRED]\nImage=FLAG\nLoopEnd=4\nShadow=yes\n[INVALID]\nImage=FLAG\nLoopEnd=5\n[SHORT]\nImage=FLAG\nLoopEnd=3\n");
+    let draw = |b: &mut SpriteBank, elapsed| {
+        let frame = b
+            .get_building(
+                "BASE",
+                [230, 46, 78],
+                BuildingAnimation {
+                    elapsed,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(frame.layers.len(), 2);
+        frame.layers[1]
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| c[3])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(draw(&mut b, 2), [255, 0, 0, 0]);
+    assert_eq!(draw(&mut b, 3), [0, 0, 255, 0]);
+    assert_eq!(draw(&mut b, 4), draw(&mut b, 0));
+}
+
+#[test]
+fn retail_engineer_oil_flag_loops_while_the_shed_changes_colour() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    let gray = [150; 3];
+    let team = [240, 200, 55];
+    let delay = crate::anim_clock::frame_delay(Some("300")).unwrap().get();
+    let draw = |bank: &mut SpriteBank, phase, color| {
+        let drawn = bank
+            .get_building(
+                "CAOILD",
+                color,
+                BuildingAnimation {
+                    elapsed: phase * delay,
+                    powered: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(drawn.layers.len(), 3, "base, pump and flag");
+        (drawn.layers[0].rgba.clone(), drawn.layers[2].rgba.clone())
+    };
+    let mut counts = Vec::new();
+    for phase in 0..16 {
+        let (shed, flag) = draw(&mut bank, phase, team);
+        let (neutral_shed, neutral_flag) = draw(&mut bank, phase, gray);
+        assert!(shed != neutral_shed);
+        assert!(flag == neutral_flag);
+        counts.push(flag.as_chunks::<4>().0.iter().filter(|c| c[3] != 0).count());
+    }
+    assert_eq!(
+        counts,
+        [526, 538, 534, 532, 533, 543, 538, 538, 522, 509, 514, 523, 537, 533, 523, 520]
+    );
+    assert!(draw(&mut bank, 16, team) == draw(&mut bank, 0, team));
+}

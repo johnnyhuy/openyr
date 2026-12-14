@@ -185,9 +185,19 @@ fn load_layer(
         .into_iter()
         .find(|file| vfs.read(file).is_some())?;
     let shp = ShpFile::parse(vfs.read(&file)?).ok()?;
-    // All probed building layers store an equal shadow half, including
-    // overlays that do not request shadow drawing in artmd.ini.
-    let frames = shp.frames.len() / 2;
+    // Some flag clips use every frame for colour. Other attachments keep
+    // their shadow half even when the game does not draw it.
+    let full_clip = !shadow
+        && matches!(playback, Playback::Animated)
+        && section
+            .and_then(|s| s.get("LoopEnd"))
+            .and_then(|v| v.parse::<usize>().ok())
+            == Some(shp.frames.len());
+    let frames = if full_clip {
+        shp.frames.len()
+    } else {
+        shp.frames.len() / 2
+    };
     if frames == 0 {
         return None;
     }
