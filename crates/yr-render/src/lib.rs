@@ -697,7 +697,10 @@ pub fn render_parsed_map_with_cancel(
                 let level = lights.building_level(job.cell);
                 lights.building(level)
             }
-            Some(kind) => lights.get(kind),
+            Some(kind) => {
+                let level = lights.vehicle_level(kind, job.cell);
+                lights.at_level(kind, level)
+            }
             None => lights.world.as_deref(),
         };
         if let Some((image, facing, style)) = &job.voxel {

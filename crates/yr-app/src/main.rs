@@ -1353,7 +1353,14 @@ impl App {
                     Some((sequence, age)) => {
                         bank.get_infantry_death(id, sequence, *facing, remap, age)
                     }
-                    None => bank.get_animated_at(id, *facing, remap, m.animation, tick),
+                    None => bank.get_animated_in_cell(
+                        id,
+                        *facing,
+                        remap,
+                        m.animation,
+                        tick,
+                        Some((m.footprint.x as u16, m.footprint.y as u16)),
+                    ),
                 } {
                     blit_sprite(
                         frame,
@@ -1444,7 +1451,14 @@ impl App {
                             Some((sequence, age)) => {
                                 bank.get_infantry_death(id, sequence, *facing, remap, age)
                             }
-                            None => bank.get_animated_at(id, *facing, remap, m.animation, tick),
+                            None => bank.get_animated_in_cell(
+                                id,
+                                *facing,
+                                remap,
+                                m.animation,
+                                tick,
+                                Some((m.footprint.x as u16, m.footprint.y as u16)),
+                            ),
                         };
                         if let Some(s) = sprite {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {

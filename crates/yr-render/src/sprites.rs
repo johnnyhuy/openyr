@@ -308,7 +308,7 @@ enum SpriteFrame {
     Voxel { heading: u8, poses: Vec<usize> },
 }
 
-type SpriteKey = (String, SpriteFrame, [u8; 3]);
+type SpriteKey = (String, SpriteFrame, [u8; 3], Option<u16>);
 
 /// Lazily decoded sprites for one map's theater.
 pub struct SpriteBank {
@@ -572,7 +572,7 @@ impl SpriteBank {
             return self.get_effect(&name, age);
         }
         let frame = self.infantry_death_frame(kind, sequence, facing, age)?;
-        self.cached_sprite(kind.to_ascii_uppercase(), SpriteFrame::Shp(frame), remap)
+        self.cached_sheet(kind.to_ascii_uppercase(), frame, remap, None)
     }
 
     pub fn effect_alive(&mut self, name: &str, ticks: u64) -> bool {
@@ -843,27 +843,36 @@ impl SpriteBank {
         animation: InfantryAnimation,
         tick: u64,
     ) -> Option<&Sprite> {
+        self.get_animated_in_cell(id, facing, remap, animation, tick, None)
+    }
+
+    /// Sample the displayed ground cell before looking up a cached pose.
+    /// Callers without a map position use the class lighting alone.
+    pub fn get_animated_in_cell(
+        &mut self,
+        id: &str,
+        facing: u8,
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<&Sprite> {
         let id = id.to_ascii_uppercase();
-        let frame = if self
-            .rules
-            .techno(&id)
-            .is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel))
-        {
-            return self.voxel_sprite(id, facing, remap, tick);
-        } else if self
-            .rules
-            .techno(&id)
-            .is_some_and(|t| t.kind == TechnoKind::Building)
-        {
-            SpriteFrame::Shp(0)
+        let techno = self.rules.techno(&id);
+        let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
+        if techno.is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
+            return self.voxel_sprite(id, facing, remap, tick, level);
+        }
+        let frame = if techno.is_some_and(|t| t.kind == TechnoKind::Building) {
+            0
         } else {
             let octant = screen_octant(facing);
-            SpriteFrame::Shp(self.infantry.get(&id).map_or_else(
+            self.infantry.get(&id).map_or_else(
                 || infantry_stand_frame(octant),
                 |s| s.frame(octant, animation),
-            ))
+            )
         };
-        self.cached_sprite(id, frame, remap)
+        self.cached_sheet(id, frame, remap, level)
     }
 
     fn voxel_sprite(
@@ -872,6 +881,7 @@ impl SpriteBank {
         heading: u8,
         remap: [u8; 3],
         tick: u64,
+        level: Option<u16>,
     ) -> Option<&Sprite> {
         // A model larger than the retention budget serves this request locally.
         // It must not become a cached failure or hide otherwise valid art.
@@ -899,9 +909,17 @@ impl SpriteBank {
                 poses: poses.clone(),
             },
             remap,
+            level,
         );
         if !self.cache.contains_key(&key) {
-            let sprite = self.render_voxel(model, self.rules.techno(&id)?, heading, &poses, remap);
+            let sprite = self.render_voxel(
+                model,
+                self.rules.techno(&id)?,
+                heading,
+                &poses,
+                remap,
+                level,
+            );
             self.cache.insert(key.clone(), sprite, &[]);
         }
         if let Some(loaded) = loaded {
@@ -917,6 +935,7 @@ impl SpriteBank {
         heading: u8,
         poses: &[usize],
         remap: [u8; 3],
+        level: Option<u16>,
     ) -> Option<Sprite> {
         let mut sprite = crate::voxels::animated_sprite(
             model,
@@ -927,7 +946,7 @@ impl SpriteBank {
             crate::voxels::light_table(&self.vfs),
             crate::voxels::VoxelStyle::for_type(techno, &self.rules_ini, &self.art_ini),
         )?;
-        if let Some(light) = self.lights.get(techno.kind) {
+        if let Some(light) = self.lights.at_level(techno.kind, level) {
             light.apply(&mut sprite.rgba);
         }
         Some(sprite)
@@ -935,26 +954,31 @@ impl SpriteBank {
 
     // Resolved frame keys and retained RGBA capacity bound history independently
     // of elapsed ticks, remap churn and sparse SHP canvas dimensions.
-    fn cached_sprite(&mut self, id: String, frame: SpriteFrame, remap: [u8; 3]) -> Option<&Sprite> {
-        let key = (id.clone(), frame.clone(), remap);
+    fn cached_sheet(
+        &mut self,
+        id: String,
+        frame: usize,
+        remap: [u8; 3],
+        level: Option<u16>,
+    ) -> Option<&Sprite> {
+        let key = (id.clone(), SpriteFrame::Shp(frame), remap, level);
         if !self.cache.contains_key(&key) {
-            let sprite = self.decode(&id, &frame, remap);
+            let sprite = self.decode_sheet(&id, frame, remap, level);
             self.cache.insert(key.clone(), sprite, &[]);
         }
         self.cache.get(&key).and_then(Option::as_ref)
     }
 
-    fn decode(&self, id: &str, frame: &SpriteFrame, remap: [u8; 3]) -> Option<Sprite> {
+    fn decode_sheet(
+        &self,
+        id: &str,
+        frame: usize,
+        remap: [u8; 3],
+        level: Option<u16>,
+    ) -> Option<Sprite> {
         let t = self.rules.techno(id)?;
         let art = t.art.as_ref();
         let image = t.image.to_ascii_uppercase();
-        let frame = match frame {
-            SpriteFrame::Voxel { heading, poses } => {
-                let model = self.voxels.get(id)?.as_ref()?;
-                return self.render_voxel(model, t, *heading, poses, remap);
-            }
-            SpriteFrame::Shp(frame) => *frame,
-        };
         let (file, frame, offset) = if t.kind == TechnoKind::Building {
             let file = crate::building_shp_candidates(&image, self.theater)
                 .into_iter()
@@ -969,7 +993,14 @@ impl SpriteBank {
             self.vfs.read(&file)?;
             (file, frame, (0, 0))
         };
-        self.decode_shp(&file, frame, true, remap, offset, self.lights.get(t.kind))
+        self.decode_shp(
+            &file,
+            frame,
+            true,
+            remap,
+            offset,
+            self.lights.at_level(t.kind, level),
+        )
     }
 
     fn decode_shp(

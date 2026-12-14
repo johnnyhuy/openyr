@@ -61,17 +61,21 @@ pub(crate) struct ObjectLights {
     infantry: Option<Box<MapLighting>>,
     vehicles: Option<Box<MapLighting>>,
     aircraft: Option<Box<MapLighting>>,
-    buildings: Option<BuildingLights>,
+    vehicle_extra: Option<Decimal>,
+    local: Option<LocalLights>,
 }
 
 impl ObjectLights {
     fn new(map: &IniFile, rules: &IniFile) -> Self {
         let ambient = factor(map, "Ambient");
-        let mobile = |key| {
-            let extra = rules
+        let extra = |key| {
+            rules
                 .value("AudioVisual", key)
                 .and_then(Decimal::parse)
-                .filter(|v| *v > Decimal::ZERO)?;
+                .filter(|v| *v > Decimal::ZERO)
+        };
+        let mobile = |key| {
+            let extra = extra(key)?;
             // An infantry sample at ambient 1 and extra light .2 fit a gain of 1.192.
             // Scale other boosts from that observation. See docs/formats/map.md.
             let gain = ambient.saturating_add(extra.saturating_mul(Decimal::parse(".96").unwrap()));
@@ -82,7 +86,8 @@ impl ObjectLights {
             infantry: mobile("ExtraInfantryLight"),
             vehicles: mobile("ExtraUnitLight"),
             aircraft: mobile("ExtraAircraftLight"),
-            buildings: None,
+            vehicle_extra: extra("ExtraUnitLight"),
+            local: None,
         }
     }
 
@@ -100,7 +105,7 @@ impl ObjectLights {
             }
         }
         if !posts.is_empty() {
-            lights.buildings = Some(BuildingLights {
+            lights.local = Some(LocalLights {
                 ambient: factor(&map.ini, "Ambient"),
                 posts,
                 sites: HashMap::new(),
@@ -111,35 +116,24 @@ impl ObjectLights {
     }
 
     pub fn building_level(&mut self, cell: (u16, u16)) -> Option<u16> {
-        let field = self.buildings.as_mut()?;
-        // The same site is sampled in the bib, shadow and body passes.
-        if let Some(&level) = field.sites.get(&cell) {
-            return Some(level);
+        Some(self.local.as_mut()?.level(cell, Decimal::ZERO))
+    }
+
+    pub fn vehicle_level(&mut self, kind: TechnoKind, cell: (u16, u16)) -> Option<u16> {
+        if kind != TechnoKind::Vehicle {
+            return None;
         }
-        let level = field.level(cell);
-        // Retain no more than a map's worth of normal 512 by 512 cells.
-        if cell.0 < 512 && cell.1 < 512 {
-            field.sites.insert(cell, level);
-        }
-        field.palettes.entry(level).or_insert_with(|| {
-            // Best common step across four measured sites on The Alamo.
-            let gain = Decimal::from_int(i64::from(level))
-                .saturating_mul(Decimal::parse(".03844").unwrap());
-            Box::new(MapLighting::palette(gain))
-        });
-        Some(level)
+        Some(self.local.as_mut()?.level(cell, self.vehicle_extra?))
     }
 
     pub fn building(&self, level: Option<u16>) -> Option<&MapLighting> {
+        self.at_level(TechnoKind::Building, level)
+    }
+
+    pub fn at_level(&self, kind: TechnoKind, level: Option<u16>) -> Option<&MapLighting> {
         level
-            .and_then(|level| {
-                self.buildings
-                    .as_ref()?
-                    .palettes
-                    .get(&level)
-                    .map(Box::as_ref)
-            })
-            .or(self.world.as_deref())
+            .and_then(|level| self.local.as_ref()?.palettes.get(&level).map(Box::as_ref))
+            .or_else(|| self.get(kind))
     }
 
     pub fn get(&self, kind: TechnoKind) -> Option<&MapLighting> {
@@ -190,20 +184,34 @@ impl LightPost {
     }
 }
 
-struct BuildingLights {
+struct LocalLights {
     ambient: Decimal,
     posts: Vec<LightPost>,
-    sites: HashMap<(u16, u16), u16>,
+    sites: HashMap<(u16, u16), Decimal>,
     palettes: HashMap<u16, Box<MapLighting>>,
 }
 
-impl BuildingLights {
-    fn level(&self, cell: (u16, u16)) -> u16 {
-        let intensity = self.posts.iter().fold(self.ambient, |sum, post| {
-            sum.saturating_add(post.contribution(cell))
+impl LocalLights {
+    fn level(&mut self, cell: (u16, u16), extra: Decimal) -> u16 {
+        // A building and a moving vehicle can share the same cell light.
+        // Add the class bonus before rounding to a palette level.
+        let intensity = self.sites.get(&cell).copied().unwrap_or_else(|| {
+            let value = self.posts.iter().fold(self.ambient, |sum, post| {
+                sum.saturating_add(post.contribution(cell))
+            });
+            if cell.0 < 512 && cell.1 < 512 {
+                self.sites.insert(cell, value);
+            }
+            value
         });
-        // At level 1640 even the smallest nonzero sample saturates.
-        intensity.mul_int(26).clamp(0, 1640) as u16
+        let level = intensity.saturating_add(extra).mul_int(26).clamp(0, 1640) as u16;
+        self.palettes.entry(level).or_insert_with(|| {
+            // Shared step measured on The Alamo and Hail Mary.
+            let gain = Decimal::from_int(i64::from(level))
+                .saturating_mul(Decimal::parse(".03844").unwrap());
+            Box::new(MapLighting::palette(gain))
+        });
+        level
     }
 }
 
