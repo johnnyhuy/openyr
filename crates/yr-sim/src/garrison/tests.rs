@@ -840,3 +840,83 @@ fn occupied_sight_of_a_built_bunker_stays_with_its_owner() {
         assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 15, 9), Some(Unexplored));
     }
 }
+
+fn single_entrance(follower_owner: u8) -> (Sim, u32, u32) {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    let grid = sim.terrain.as_mut().unwrap();
+    grid.configure_land(&yr_rules::LandRules::default());
+    grid.set_building(7, 7, 4, 4, true);
+    grid.set_building(7, 8, 1, 1, false);
+    let first = spawn(&mut sim, (6, 8), 1, OWNER_PLAYER);
+    let second = spawn(&mut sim, (5, 8), 1, follower_owner);
+    sim.units[0].speed = Fix::from_raw(64);
+    sim.step(&[enter(first), enter(second)]);
+    assert_eq!(sim.garrisons.orders.len(), 2);
+    (sim, first, second)
+}
+
+#[test]
+fn group_entry_waits_for_the_first_walker_to_clear_the_door() {
+    let (mut sim, first, second) = single_entrance(OWNER_PLAYER);
+    for step in 2..=20 {
+        step_across_save(&mut sim, &[]);
+        assert_eq!(sim.free_garrison_slots(&sim.buildings[0]), 0);
+        if step < 16 {
+            assert!(sim.occupants(1).is_empty());
+            assert_ne!(cell(&sim.units[0]), cell(&sim.units[1]));
+        } else if step < 20 {
+            assert_eq!(sim.occupants(1)[0].id, first);
+            assert_eq!(sim.garrisons.orders.get(&second), Some(&1));
+        }
+    }
+    assert_eq!(
+        sim.occupants(1).iter().map(|u| u.id).collect::<Vec<_>>(),
+        [first, second]
+    );
+}
+
+#[test]
+fn group_entry_stops_at_a_rival_or_a_cancelled_reservation() {
+    for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+        let (mut sim, first, second) = single_entrance(owner);
+        for _ in 1..11 {
+            sim.step(&[]);
+        }
+        let mut cancelled = sim.clone();
+        step_across_save(&mut cancelled, &[Command::Stop { id: first }]);
+        assert!(cancelled.garrisons.orders.is_empty());
+        assert!(cancelled.units.iter().all(|u| u.target.is_none()));
+
+        step_across_save(&mut sim, &[]);
+        assert_eq!(
+            sim.garrisons.orders.contains_key(&second),
+            owner == OWNER_PLAYER
+        );
+        step_across_save(&mut sim, &[Command::Stop { id: second }]);
+        for _ in 0..12 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.occupants(1).len(), 1);
+        assert_eq!(sim.occupants(1)[0].id, first);
+        assert!(sim.units[0].target.is_none());
+        assert_eq!(sim.free_garrison_slots(&sim.buildings[0]), 1);
+    }
+}
+
+#[test]
+fn group_entry_repeat_click_does_not_restart_a_final_step() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    sim.configure_infantry_movement(Decimal::ONE);
+    let first = spawn(&mut sim, (6, 8), 1, OWNER_PLAYER);
+    sim.step(&[enter(first)]);
+    sim.step(&[]);
+    assert_eq!(cell(&sim.units[0]), (7, 8));
+    assert!(!sim.can_enter(&sim.units[0], &sim.buildings[0]));
+    let mut uninterrupted = sim.clone();
+    step_across_save(&mut sim, &[enter(first)]);
+    uninterrupted.step(&[]);
+    assert!(sim.occupants(1).is_empty());
+    assert_eq!(sim.state_hash(), uninterrupted.state_hash());
+    sim.step(&[]);
+    assert_eq!(sim.occupants(1)[0].id, first);
+}

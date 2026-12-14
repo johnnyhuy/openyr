@@ -56,6 +56,17 @@ impl Garrisons {
         )
     }
 
+    /// Movement clears the leading unit's target when it reaches the
+    /// centre. Its reservation lasts until admission later in this tick.
+    pub(crate) fn shares_entrance(&self, walker: &Unit, ahead: &Unit) -> bool {
+        walker.owner == ahead.owner
+            && (ahead.target.is_none() || walker.target == ahead.target)
+            && self
+                .orders
+                .get(&walker.id)
+                .is_some_and(|host| self.orders.get(&ahead.id) == Some(host))
+    }
+
     pub(crate) fn empty(&self) -> bool {
         self.types.is_empty() && self.inside.is_empty() && self.orders.is_empty()
     }
@@ -291,7 +302,12 @@ impl Sim {
     }
 
     pub(crate) fn entry_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
-        if !self.can_occupy(u) || self.slots_for(b, u.owner) == 0 {
+        // Group orders spend only the remaining slots. A repeat click
+        // must leave an existing reservation and its route intact.
+        if self.garrisons.orders.get(&u.id) == Some(&b.id)
+            || !self.can_occupy(u)
+            || self.slots_for(b, u.owner) == 0
+        {
             return None;
         }
         self.approach_path(u, b)
