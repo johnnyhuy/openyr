@@ -440,6 +440,12 @@ setting `BuildingSlam` names the same effect. OpenYR reads the vehicle's
 `DeploySound` when deployment succeeds. A map can replace or silence it
 independently of ordinary structure placement.
 
+The placement must be visible on the step that creates the structure
+(#1018). In a staggered mobile opening on The Alamo, the computer placed
+its hidden yard at tick 27 and the player placed a visible yard at tick 34.
+The capture used to contain `PlaceBuilding` at both ticks. It now contains
+one cue at tick 34. Turning and restoring a turn do not play that cue.
+
 ## Simultaneous sound effects (#496)
 
 The retail `soundmd.ini` header defines `Limit` as the maximum number of

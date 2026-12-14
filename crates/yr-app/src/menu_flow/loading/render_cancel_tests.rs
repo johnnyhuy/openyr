@@ -432,6 +432,10 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         ("Random2 without turn rates", MatchRules::InstantTurns),
         ("Unscaled turns", MatchRules::UnscaledTurns),
         ("Calibrated turns", MatchRules::CalibratedTurns),
+        (
+            "Field timing without yard turns",
+            MatchRules::InstantDeployment,
+        ),
         ("Field timing", MatchRules::Current),
     ] {
         let legacy = rules == MatchRules::SplitMix;
@@ -450,7 +454,10 @@ fn restart_keeps_the_saved_match_simulation_rules() {
             initial.sim.vehicle_turn_rates().is_some(),
             matches!(
                 rules,
-                MatchRules::Current | MatchRules::CalibratedTurns | MatchRules::UnscaledTurns
+                MatchRules::Current
+                    | MatchRules::InstantDeployment
+                    | MatchRules::CalibratedTurns
+                    | MatchRules::UnscaledTurns
             )
         );
         assert_eq!(
@@ -459,8 +466,9 @@ fn restart_keeps_the_saved_match_simulation_rules() {
         );
         assert_eq!(
             initial.sim.uses_field_timing(),
-            rules == MatchRules::Current
+            matches!(rules, MatchRules::Current | MatchRules::InstantDeployment)
         );
+        assert_eq!(initial.sim.uses_yard_turns(), rules == MatchRules::Current);
         let start_bytes = yr_app::snapshot::encode(&initial).unwrap();
         initial.sim.next_random();
         initial.sim.step(&[]);

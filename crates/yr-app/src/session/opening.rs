@@ -4,6 +4,12 @@ use super::*;
 pub(super) struct Opening {
     pub owner: u8,
     pub yard: Deployment,
+    pub vehicle_id: u32,
+}
+
+struct Start {
+    owner: u8,
+    yard: Deployment,
     side: Side,
     centre: StartCell,
 }
@@ -24,7 +30,7 @@ fn nearby((x, y): StartCell) -> impl Iterator<Item = StartCell> {
     })
 }
 
-impl Opening {
+impl Start {
     fn reserve(
         ctx: &mut PlaceCtx<'_>,
         side: Side,
@@ -69,12 +75,13 @@ impl Opening {
     }
 
     fn place(
-        &self,
+        self,
         ctx: &mut PlaceCtx<'_>,
         count: usize,
         commands: &mut Vec<Command>,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<(), String> {
+    ) -> Result<Opening, String> {
+        let vehicle_id = *ctx.next_id;
         let [mcv, _, vehicle, infantry] = self.side.force();
         let (vehicles, foot) = escorts(self.side, count);
         let roster = std::iter::once(mcv)
@@ -127,7 +134,11 @@ impl Opening {
             )
             .ok_or_else(|| format!("Missing starting unit {kind}"))?;
         }
-        Ok(())
+        Ok(Opening {
+            owner: self.owner,
+            yard: self.yard,
+            vehicle_id,
+        })
     }
 }
 
@@ -139,12 +150,12 @@ pub(super) fn place_forces(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<Opening>, String> {
     let bases = starts
-        .map(|(owner, side, cell)| Opening::reserve(ctx, side, owner, cell))
+        .map(|(owner, side, cell)| Start::reserve(ctx, side, owner, cell))
         .collect::<Result<Vec<_>, _>>()?;
-    for base in &bases {
-        base.place(ctx, count, commands, cancelled)?;
-    }
-    Ok(bases)
+    bases
+        .into_iter()
+        .map(|base| base.place(ctx, count, commands, cancelled))
+        .collect()
 }
 
 // Observed escort counts on The Alamo. See docs/formats/skirmish-setup.md

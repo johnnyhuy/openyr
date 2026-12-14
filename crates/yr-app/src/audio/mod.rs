@@ -616,7 +616,12 @@ impl AudioScene {
                 Event::Ready { .. } => {
                     self.event(tick, "EVA_ConstructionComplete", Bus::Eva, 15);
                 }
-                Event::Placed { deployed_from, .. } => {
+                Event::Placed {
+                    id, deployed_from, ..
+                } => {
+                    if !self.entities.get(&id).is_some_and(|entity| entity.in_sight) {
+                        continue;
+                    }
                     let sound = match deployed_from {
                         Some(kind) => session
                             .kinds

@@ -14,6 +14,7 @@
 pub mod ai;
 pub mod building;
 pub mod combat;
+mod deployment;
 mod engineer;
 pub mod exploration;
 mod fix;
@@ -22,6 +23,7 @@ mod hash;
 #[cfg(test)]
 mod impact_tests;
 mod movement;
+use deployment::YardOrder;
 mod native;
 pub mod path;
 pub mod production;
@@ -459,6 +461,8 @@ pub struct Unit {
     /// Ticks to gather one bail. Zero uses the shared harvest interval.
     #[serde(default, skip_serializing_if = "production::is_zero_u32")]
     gather_ticks: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_yard: Option<Box<YardOrder>>,
 }
 
 impl Unit {
@@ -616,6 +620,13 @@ impl Sim {
         &self.units
     }
 
+    fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
+        self.cancel_entry(id);
+        let unit = self.units.iter_mut().find(|u| u.id == id)?;
+        unit.pending_yard = None;
+        Some(unit)
+    }
+
     pub fn projectiles(&self) -> &[Projectile] {
         &self.projectiles
     }
@@ -687,6 +698,7 @@ impl Sim {
                         enslaver: None,
                         capacity: 0,
                         gather_ticks: 0,
+                        pending_yard: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -757,8 +769,7 @@ impl Sim {
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
-                    self.cancel_entry(id);
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.owner = owner;
                     }
                 }
@@ -772,8 +783,7 @@ impl Sim {
                     self.reap_dead();
                 }
                 Command::AssignRole { id, role } => {
-                    self.cancel_entry(id);
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.role = role;
                     }
                 }
@@ -785,8 +795,7 @@ impl Sim {
                     }
                 }
                 Command::Attack { id, target } => {
-                    self.cancel_entry(id);
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.attack = Some(target);
                         u.guard = None;
                     } else if self.can_order_garrison_attack(id, target) {
@@ -794,8 +803,7 @@ impl Sim {
                     }
                 }
                 Command::AttackMove { id, x, y } => {
-                    self.cancel_entry(id);
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.attack = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
@@ -804,8 +812,7 @@ impl Sim {
                 }
                 Command::Stop { id } => {
                     self.stop_garrison_attack(id);
-                    self.cancel_entry(id);
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.attack = None;
                         u.guard = None;
                         u.target = None;
@@ -813,11 +820,11 @@ impl Sim {
                     }
                 }
                 Command::Move { id, x, y } => {
-                    self.cancel_entry(id);
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
+                    let clear_route = self.vehicle_turn_rates.is_some();
+                    if let Some(u) = self.interrupt_unit(id) {
                         u.attack = None;
                         u.guard = None;
-                        if self.vehicle_turn_rates.is_some() && u.target != Some((x, y)) {
+                        if clear_route && u.target != Some((x, y)) {
                             u.path.clear();
                             u.blocked = 0;
                         }
@@ -846,6 +853,7 @@ impl Sim {
             ai.step(self);
             self.ai = Some(ai);
         }
+        self.advance_yard_turns();
         self.production_phase();
         self.service_phase();
         self.cash_phase();
@@ -857,6 +865,7 @@ impl Sim {
         for i in 0..self.units.len() {
             let u = &self.units[i];
             if u.role != Role::Combat
+                || u.deploying()
                 || u.guard.is_some()
                 || u.attack.is_some()
                 || u.target.is_some()
@@ -1816,6 +1825,7 @@ impl Sim {
             enslaver: None,
             capacity: 0,
             gather_ticks: 0,
+            pending_yard: None,
         });
         id
     }
@@ -1908,6 +1918,17 @@ impl Sim {
         let Some((x, y)) = self.deploy_site(owner, unit, vehicle_kind, &building) else {
             return;
         };
+        if building.role == Role::ConstructionYard
+            && self.yard_turn_rate(unit) != 0
+            && unit.facing != deployment::YARD_FACING
+        {
+            self.units[index].begin_deployment(YardOrder {
+                vehicle: vehicle_kind,
+                yard: building_kind,
+                building,
+            });
+            return;
+        }
         building.hp = building.hp.clamp(1, i64::from(i32::MAX));
         let hp = i128::from(building.hp) * i128::from(unit.hp.min(unit.max_hp))
             / i128::from(unit.max_hp);

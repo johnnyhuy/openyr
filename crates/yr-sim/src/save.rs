@@ -258,6 +258,22 @@ impl Sim {
                 u.id > 0 && u.id < self.next_id && ids.insert(u.id),
                 "unit ids not ordered or next id stale",
             )?;
+            if let Some(order) = &u.pending_yard {
+                require(
+                    self.yard_turn_rate(u) > 0
+                        && u.kind == order.vehicle
+                        && order.vehicle != order.yard
+                        && order.building.role == crate::Role::ConstructionYard
+                        && u.loco == crate::terrain::Loco::Track
+                        && u.target.is_none()
+                        && u.guard.is_none()
+                        && u.attack.is_none()
+                        && u.path.is_empty()
+                        && u.facing != crate::deployment::YARD_FACING,
+                    "invalid pending yard deployment",
+                )?;
+                product(Product::Building(order.building))?;
+            }
             point((u.x, u.y))?;
             for p in [u.target, u.guard].into_iter().flatten() {
                 point(p)?;

@@ -830,6 +830,7 @@ pub fn load_with_map_and_rules(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MatchRules {
     Current,
+    InstantDeployment,
     CalibratedTurns,
     UnscaledTurns,
     InstantTurns,
@@ -1134,10 +1135,12 @@ fn setup_profile(
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();
     let target_count = starting_count(rules, &grid)?;
-    let use_turn_rates = matches!(
-        match_rules,
-        MatchRules::Current | MatchRules::CalibratedTurns | MatchRules::UnscaledTurns
-    );
+    let field = shared_forces
+        && matches!(
+            match_rules,
+            MatchRules::Current | MatchRules::InstantDeployment
+        );
+    let use_turn_rates = !matches!(match_rules, MatchRules::InstantTurns | MatchRules::SplitMix);
     let mut sim = if match_rules == MatchRules::SplitMix {
         Sim::new_with_legacy_kernels(seed)
     } else {
@@ -1158,7 +1161,7 @@ fn setup_profile(
     let names = crate::localization::SidebarNames::load_with_cancel(fs, cancelled)?;
     let extras = CatalogExtras {
         addon_vehicles,
-        engineers: engineer_slots && shared_forces && match_rules == MatchRules::Current,
+        engineers: engineer_slots && field,
     };
     let (buildables, mut kinds) = catalog_buildables(
         fs,
@@ -1476,13 +1479,16 @@ fn setup_profile(
             .collect();
         if match_rules == MatchRules::UnscaledTurns {
             sim.set_vehicle_turn_rates(Some(rates));
-        } else if shared_forces && match_rules == MatchRules::Current {
+        } else if field {
             sim.set_field_timing(rates);
+            if match_rules == MatchRules::Current {
+                sim.enable_yard_turns(openings.iter().map(|opening| opening.vehicle_id));
+            }
         } else {
             sim.set_calibrated_vehicle_timing(rates);
         }
     }
-    if shared_forces && match_rules == MatchRules::Current {
+    if field {
         sim.configure_garrisons_with_health(
             kinds.iter().map(|id| garrison_type(rules, id)).collect(),
             rules

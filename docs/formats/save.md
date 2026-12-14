@@ -137,7 +137,16 @@ simulation accepts at most 65,536 byte entries, one per possible kind tag.
 The rates enter the state hash and stay out of the initial setup key.
 The loader checks the table length against the session and compares the
 rates when the reconstructed simulation has them. A partially completed
-turn needs only the existing facing, position and route.
+movement turn needs only the existing facing, position and route.
+
+Field matches with `yard_turns` enabled (#1006) use a distinct state hash
+tag. The switch and the initial facing of the opening vehicles are applied
+after the setup fingerprint. Field saves without the switch still place
+yards immediately, including after restart. A turning vehicle stores
+`pending_yard` with the vehicle kind, yard kind and building specification.
+The heading supplies the remaining distance. Saving validates the vehicle
+and product and rejects conflicting orders. The order leaves the unit on
+cancellation or placement. No pending field is written for other units.
 
 The absence of the table preserves the earlier instant turns and grid
 steps on both resume and restart, including Random2 matches from before

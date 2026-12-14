@@ -7,8 +7,14 @@ use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum VehicleTiming {
     Unscaled(Vec<u8>),
-    Calibrated { rates: Vec<u8> },
-    Field { field_rates: Vec<u8> },
+    Calibrated {
+        rates: Vec<u8>,
+    },
+    Field {
+        field_rates: Vec<u8>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        yard_turns: bool,
+    },
 }
 
 impl Unit {
@@ -18,6 +24,10 @@ impl Unit {
             return true;
         }
         let goal = native::facing((x - self.x).raw(), (y - self.y).raw());
+        self.turn_towards(goal, rate)
+    }
+
+    pub(super) fn turn_towards(&mut self, goal: u8, rate: u8) -> bool {
         let clockwise = goal.wrapping_sub(self.facing);
         self.facing = if rate == 0 {
             goal
@@ -43,7 +53,34 @@ impl Sim {
     }
 
     pub fn set_field_timing(&mut self, field_rates: Vec<u8>) {
-        self.vehicle_turn_rates = Some(VehicleTiming::Field { field_rates });
+        self.vehicle_turn_rates = Some(VehicleTiming::Field {
+            field_rates,
+            yard_turns: false,
+        });
+    }
+
+    /// Current matches turn before deploying. Old field saves keep instant placement.
+    /// Only the vehicles supplied by a mobile start begin facing cell -y.
+    pub fn enable_yard_turns(&mut self, starting_vehicles: impl IntoIterator<Item = u32>) {
+        let Some(VehicleTiming::Field { yard_turns, .. }) = &mut self.vehicle_turn_rates else {
+            return;
+        };
+        *yard_turns = true;
+        for id in starting_vehicles {
+            if let Some(unit) = self.units.iter_mut().find(|u| u.id == id) {
+                unit.facing = 0;
+            }
+        }
+    }
+
+    pub fn uses_yard_turns(&self) -> bool {
+        matches!(
+            self.vehicle_turn_rates,
+            Some(VehicleTiming::Field {
+                yard_turns: true,
+                ..
+            })
+        )
     }
 
     pub fn uses_field_timing(&self) -> bool {
@@ -60,7 +97,7 @@ impl Sim {
     pub fn vehicle_turn_rates(&self) -> Option<&[u8]> {
         match self.vehicle_turn_rates.as_ref()? {
             VehicleTiming::Unscaled(rates) | VehicleTiming::Calibrated { rates } => Some(rates),
-            VehicleTiming::Field { field_rates } => Some(field_rates),
+            VehicleTiming::Field { field_rates, .. } => Some(field_rates),
         }
     }
 

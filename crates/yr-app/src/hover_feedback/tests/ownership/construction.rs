@@ -29,7 +29,10 @@ fn retail_construction_clocks_are_local_to_each_yard_and_survive_reload() {
         for _ in 0..7 {
             s.step(&[]);
         }
-        s.step(&[s.deploy(id).unwrap()]);
+        let deploy = s.deploy(id).unwrap();
+        super::mobile_opening::deploy_yard(&mut s, deploy);
+        let placed = s.sim.tick();
+        assert_eq!(placed, 34);
         let yard = country.side().buildings()[0];
         let at = |s: &Session| {
             s.sim
@@ -70,7 +73,7 @@ fn retail_construction_clocks_are_local_to_each_yard_and_survive_reload() {
             }
             s.step(&[]);
         }
-        println!("{yard} started on tick 9 with {frames} frames and a delay of {delay} tick. Normal layers returned at tick {}.",9+frames*delay);
+        println!("{yard} started on tick {placed} with {frames} frames and a delay of {delay} tick. Normal layers returned at tick {}.",placed as usize + frames*delay);
     }
 }
 
