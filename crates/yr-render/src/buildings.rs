@@ -14,6 +14,8 @@ pub struct BuildingAnimation {
     pub production: Option<u64>,
     /// Elapsed ticks of the current harvester unloading operation.
     pub unloading: Option<u64>,
+    /// Team colour comes from infantry already inside the building.
+    pub garrison_owner: Option<u8>,
     pub damaged: bool,
     pub powered: bool,
 }
@@ -61,14 +63,17 @@ impl Clip {
 pub(crate) struct Overlay {
     normal: Option<Layer>,
     damaged: Option<Layer>,
+    garrisoned: Option<Box<Layer>>,
 }
 
 impl Overlay {
-    pub fn layers(&self, damaged: bool) -> impl Iterator<Item = &Layer> {
-        self.damaged
-            .iter()
-            .filter(move |_| damaged)
-            .chain(self.normal.iter())
+    pub fn layers(&self, animation: BuildingAnimation) -> impl Iterator<Item = &Layer> {
+        let occupied = self
+            .garrisoned
+            .as_deref()
+            .filter(|_| animation.garrison_owner.is_some());
+        let damaged = self.damaged.as_ref().filter(|_| animation.damaged);
+        occupied.or(damaged).into_iter().chain(self.normal.iter())
     }
 }
 
@@ -125,6 +130,10 @@ impl BuildingArt {
             Overlay {
                 normal: section.get(key).and_then(load),
                 damaged: section.get(&format!("{key}Damaged")).and_then(load),
+                garrisoned: section
+                    .get(&format!("{key}Garrisoned"))
+                    .and_then(load)
+                    .map(Box::new),
             }
         };
         Some(Self {

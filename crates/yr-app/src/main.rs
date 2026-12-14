@@ -1088,6 +1088,8 @@ impl App {
                 {
                     continue;
                 }
+                let animation = building_animations.get(b);
+                let display_owner = animation.garrison_owner.unwrap_or(b.owner);
                 let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
                 markers.push(Marker {
                     indicator: None,
@@ -1102,12 +1104,12 @@ impl App {
                     wx,
                     wy,
                     half_w: half,
-                    col: selected_owner_col(self.session.as_ref(), b.owner),
+                    col: selected_owner_col(self.session.as_ref(), display_owner),
                     selected: false,
                     hp: hp_frac(b.hp, b.max_hp),
-                    art: kind_id(b.kind).map(|k| (k, 0, b.owner)),
+                    art: kind_id(b.kind).map(|k| (k, 0, display_owner)),
                     animation: Default::default(),
-                    building: Some(building_animations.get(b)),
+                    building: Some(animation),
                     death: None,
                     map_remap: None,
                 });

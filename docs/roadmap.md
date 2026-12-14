@@ -828,8 +828,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The Alamo checks all three sides through entry, save, reload and exit.
       Mixed selections reserve only the available places. See
       [building entry](formats/rules.md#infantry-and-building-entry).
-- [ ] Check specialist infantry, transport boarding, deployment and
-      occupied-building behaviour against skirmish observations (#955).
+- [x] Show the occupied exterior and team colour on arrival, including
+      after reload. Restore the map colour on the last exit (#961).
+      See [occupied buildings](formats/shp.md#occupied-buildings-961).
+- [ ] Check when damage blocks entry or forces occupants out (#962).
+- [ ] Check opposing and allied access to occupied sites and automatic
+      responses from inside (#963).
+- [ ] Check specialist infantry, transport boarding and deployment
+      against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.
 
 - [x] Deploy selected Allied and Soviet MCVs into working yards (#693).
@@ -1295,7 +1301,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep long Skirmish name edits visible (#636, #96, #97). Measured suffix
       fitting keeps the last character in view. Native typing and backspace
       checks cover both player rows (`docs/formats/front-menu.md`).
-- [ ] Complete broader Skirmish modes, Yuri mind control,
+- [ ] Complete broader Skirmish modes, Yuri mind control (#964),
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
       of #96.

@@ -147,6 +147,63 @@ fn building_idle_layers_share_the_clock_but_yield_to_work() {
 }
 
 #[test]
+fn garrison_body_tracks_occupancy_health_and_rubble_without_changing_the_bib() {
+    let mut bank = bank();
+    bank.rules_ini = IniFile::parse(
+        "[BuildingTypes]\n0=CIV\n1=BUNKER\n2=SHORT\n3=BROKEN\n\
+         [CIV]\nLeaveRubble=yes\n[BUNKER]\nTechLevel=1\nLeaveRubble=no\n[SHORT]\nStrength=20\n[BROKEN]\nStrength=20\n",
+    );
+    bank.art_ini = IniFile::parse(
+        "[CIV]\nFoundation=1x1\nBibShape=BIB\nActiveAnim=LIGHT\nActiveAnimGarrisoned=FLAG\n\
+         [BUNKER]\nFoundation=1x1\n[SHORT]\nFoundation=1x1\n[BROKEN]\nFoundation=1x1\n\
+         [LIGHT]\nImage=BIB\nLoopEnd=1\n[FLAG]\nImage=BIB\nLoopStart=1\nLoopEnd=2\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let mut broken = sheet(3);
+    broken[8 + 2 * 24 + 8] = 4;
+    bank.vfs = AssetFs::from_files(vec![
+        ("CIV.SHP".into(), sheet(4)),
+        ("BUNKER.SHP".into(), sheet(4)),
+        ("BIB.SHP".into(), sheet(2)),
+        ("SHORT.SHP".into(), sheet(2)),
+        ("BROKEN.SHP".into(), broken),
+    ]);
+    let mut draw = |id, occupied: bool, damaged| {
+        let sprites = bank
+            .get_building(
+                id,
+                [50, 160, 230],
+                BuildingAnimation {
+                    garrison_owner: occupied.then_some(0),
+                    damaged,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        sprites
+            .bib
+            .into_iter()
+            .chain(sprites.layers)
+            .map(|layer| layer.rgba.as_chunks::<4>().0[3])
+            .collect::<Vec<_>>()
+    };
+    // Frame i has palette entry 33+i as its last pixel.
+    let palette = Palette::parse(&(0..768).map(|n| (n % 64) as u8).collect::<Vec<_>>()).unwrap();
+    let [empty, hurt, full, fourth] = [33, 34, 35, 36].map(|i| palette.rgba(i));
+    assert_eq!(draw("CIV", false, false), [empty, empty, empty]);
+    assert_eq!(draw("CIV", true, false), [empty, full, hurt]);
+    assert_eq!(draw("CIV", true, true), [hurt, full, hurt]);
+    assert_eq!(draw("CIV", false, true), [hurt, hurt, empty]);
+    assert_eq!(draw("CIV", false, false), [empty, empty, empty]);
+    assert_eq!(draw("BUNKER", true, true), [fourth]);
+    assert_eq!(draw("BUNKER", true, false), [full]);
+    for id in ["SHORT", "BROKEN"] {
+        assert_eq!(draw(id, true, true), [hurt]);
+        assert_eq!(draw(id, true, false), [empty]);
+    }
+}
+
+#[test]
 fn damaged_building_body_and_bib_fall_back_to_normal_frames() {
     let make_bank = |invalid_base: &[usize], invalid_bib: &[usize]| {
         let mut bank = bank();
@@ -242,6 +299,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                 "BASE",
                 remap,
                 BuildingAnimation {
+                    garrison_owner: None,
                     elapsed: ticks,
                     production: Some(ticks),
                     unloading: Some(ticks),

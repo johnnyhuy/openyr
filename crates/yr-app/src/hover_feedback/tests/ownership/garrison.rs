@@ -7,7 +7,7 @@ use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 
 fn fixture(capacity: &str) -> Session {
     session_with_rules("[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
-       &format!("[E1]\nOccupier=yes\n[GAPOWR]\nCanBeOccupied=yes\nMaxNumberOccupants={capacity}\n[MTNK]\nOccupier=yes\n"))
+       &format!("[Colors]\nGold=34,220,255\n[E1]\nOccupier=yes\n[GAPOWR]\nCanBeOccupied=yes\nMaxNumberOccupants={capacity}\n[MTNK]\nOccupier=yes\n"))
 }
 
 #[test]
@@ -67,6 +67,140 @@ fn garrison_building_selection_is_exclusive_and_respects_selectable() {
     assert!(app.selected.is_empty());
 }
 
+fn spawn(session: &mut Session, name: &str, x: i32, y: i32, loco: Loco) -> u32 {
+    let kind = session.kinds.iter().position(|k| k == name).unwrap() as u16;
+    let id = session.sim.next_id_peek();
+    session.sim.step(&[
+        Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    id
+}
+
+#[test]
+fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
+    let size = (800, 600);
+    let (mut app, _, _) = scene(size);
+    app.selected.clear();
+    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+    let mut session = fixture("2");
+    session.sim.set_ai(None);
+    let id = spawn(&mut session, "E1", 14, 17, Loco::Foot);
+    let host = 1;
+    // Draw a coloured roof edge and replace open windows with shutters.
+    let mut pal = vec![0u8; 768];
+    for (i, rgb) in [
+        (1, [5, 9, 12]),
+        (2, [49, 45, 35]),
+        (3, [23, 36, 40]),
+        (4, [63, 42, 15]),
+        (16, [63, 0, 0]),
+    ] {
+        pal[i * 3..i * 3 + 3].copy_from_slice(&rgb);
+    }
+    let mut sheet = super::map_unit_lifetime::shp(4);
+    let house = [
+        b"001111100",
+        b"011333110",
+        b"1TTTTTTT1",
+        b"122222221",
+        b"12WW2WW21",
+        b"12WW2WW21",
+        b"122211221",
+        b"133211331",
+        b"111111111",
+    ];
+    for frame in [0, 2] {
+        let start = 8 + 24 * 8 + 81 * frame;
+        for (dest, &byte) in sheet[start..start + 81]
+            .iter_mut()
+            .zip(house.into_iter().flatten())
+        {
+            *dest = match byte {
+                b'T' => 16,
+                b'W' if frame == 2 => 4,
+                b'W' => 1,
+                _ => byte - b'0',
+            };
+        }
+    }
+    let rules = b"[Colors]\nHouseTint=160,255,200\n[FixtureHouse]\nColor=HouseTint\n\
+                  [BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\nCanBeOccupied=yes\nLeaveRubble=yes\n";
+    let fs = AssetFs::from_files(vec![
+        ("ISOTEM.PAL".into(), pal.clone()),
+        ("UNITTEM.PAL".into(), pal),
+        ("RULESMD.INI".into(), rules.to_vec()),
+        ("ARTMD.INI".into(), b"[GAPOWR]\nFoundation=1x1\n".to_vec()),
+        ("GAPOWR.SHP".into(), sheet),
+    ]);
+    let map = MapFile::parse(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+         [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=FixtureHouse,GAPOWR,256,19,18,0\n",
+    )
+    .unwrap();
+    let bank =
+        yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap();
+    let empty = bank.house_color("FixtureHouse");
+    let team = session.owner_colors[0];
+    assert_ne!(team, empty);
+    app.sprites = Some(std::cell::RefCell::new(bank));
+    app.session = Some(session);
+    point_at(&mut app, host, size);
+    app.invalidate_pointer();
+    let check = |app: &App, name: &str, tint: [u8; 3], occupied: bool| {
+        let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
+        app.compose(&mut pixels, size.0, size.1);
+        capture(app, name);
+        let pixel = |x: u32, y: u32| {
+            let at =
+                (((size.1 / 2 + y - 4) * size.0 + (size.0 - SIDEBAR_W) / 2 + x - 4) * 4) as usize;
+            &pixels[at..at + 3]
+        };
+        assert_eq!(pixel(4, 2), tint);
+        assert_eq!(pixel(2, 4)[0], if occupied { 255 } else { 20 });
+        let s = app.session.as_ref().unwrap();
+        let b = s.sim.buildings().iter().find(|b| b.id == host).unwrap();
+        assert_eq!(b.owner, OWNER_NEUTRAL);
+        assert_eq!(s.sim.occupants(host).len(), usize::from(occupied));
+        for mode in [sidebar::ServiceMode::Repair, sidebar::ServiceMode::Sell] {
+            assert!(mode.command(s, (19, 18)).is_none());
+        }
+    };
+    app.session
+        .as_mut()
+        .unwrap()
+        .sim
+        .step(&[Command::EnterBuilding { id, building: host }]);
+    check(&app, "garrison-approach", empty, false);
+    for _ in 0..20 {
+        app.tick_session();
+    }
+    check(&app, "garrison-inside", team, true);
+    let bytes = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let mut fresh = fixture("2");
+    snapshot::restore(&mut fresh, &bytes).unwrap();
+    app.session = Some(fresh);
+    check(&app, "garrison-reload", team, true);
+    app.session
+        .as_mut()
+        .unwrap()
+        .sim
+        .step(&[Command::Evacuate { building: host }]);
+    check(&app, "garrison-exit", empty, false);
+}
+
 #[test]
 fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
     let size = (800, 600);
@@ -88,25 +222,7 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
         ("MTNK", 16, 21, Loco::Track),
         ("E1", 14, 21, Loco::Foot),
     ] {
-        let kind = session.kinds.iter().position(|k| k == name).unwrap() as u16;
-        let id = session.sim.next_id_peek();
-        session.sim.step(&[
-            Command::Spawn {
-                kind,
-                x: Fix::from_int(x),
-                y: Fix::from_int(y),
-                loco,
-                speed: Fix::ONE,
-                hp: 100,
-                armor: 0,
-                weapon: None,
-            },
-            Command::AssignOwner {
-                id,
-                owner: OWNER_PLAYER,
-            },
-        ]);
-        ids.push(id);
+        ids.push(spawn(&mut session, name, x, y, loco));
     }
     // Give the neutral footprint a static backdrop, as it would have on a baked map.
     let map = app.map.as_mut().unwrap();
@@ -288,13 +404,21 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
         return;
     };
     let map = "XMP29U2.MAP";
-    for (country, infantry) in [
-        (Country::America, "E1"),
-        (Country::Russia, "E2"),
-        (Country::Yuri, "INIT"),
+    for (country, infantry, office) in [
+        (Country::America, "E1", false),
+        (Country::Russia, "E2", false),
+        (Country::Yuri, "INIT", false),
+        (Country::America, "E1", true),
     ] {
         let mut config = MatchConfig::default();
         config.players[0].country = country;
+        // Match the blue player and the office beside the oil derrick in
+        // the offline recording. The map contains three identical offices.
+        if office {
+            config.players[0].color = 2;
+            config.players[0].start = Some(1);
+            config.players[1].start = Some(0);
+        }
         let mut s = yr_app::session::load_with_config(
             dir.to_str().unwrap(),
             map,
@@ -322,6 +446,9 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
         assert_eq!(hosts.len(), 38);
         let host = hosts
             .into_iter()
+            .filter(|b| {
+                !office || (b.cell == (70, 37) && s.kinds[usize::from(b.kind)] == "CATEXS07")
+            })
             .filter(|b| sim.can_enter(infantry_unit, b))
             .min_by_key(|b| {
                 let (x, y) = b.centre();
@@ -339,7 +466,21 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
                 s.step(&[]);
             }
         }
-        let private = std::env::var_os("OPENYR_GARRISON_PRIVATE").map(PathBuf::from);
+        let private = std::env::var_os("OPENYR_GARRISON_PRIVATE")
+            .map(PathBuf::from)
+            .map(|p| if office { p.join("office") } else { p });
+        let appearance = |session: &Session| {
+            let sim = &session.sim;
+            let b = sim.buildings().iter().find(|b| b.id == host.id).unwrap();
+            assert_eq!(b.owner, OWNER_NEUTRAL);
+            let sampled = yr_app::animation::BuildingAnimations::new(sim).get(b);
+            assert_eq!(
+                sampled.garrison_owner,
+                yr_app::animation::building_animation(sim, b).garrison_owner
+            );
+            sampled.garrison_owner
+        };
+        assert_eq!(appearance(&s), None);
         let keep = |session: &Session, stage: &str| {
             if let Some(path) = &private {
                 std::fs::create_dir_all(path).unwrap();
@@ -413,6 +554,7 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
         let s = app.session.as_ref().unwrap();
         assert_eq!(s.sim.occupants(host.id).first().map(|u| u.id), Some(id));
         assert!(app.selected.is_empty());
+        assert_eq!(appearance(s), Some(OWNER_PLAYER));
         let inside = s.sim.tick();
         let temp = PreferenceDirectory::new();
         let file = temp.0.join("inside.oyrsave");
@@ -422,6 +564,7 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
             snapshot::encode(&loaded).unwrap(),
             snapshot::encode(s).unwrap()
         );
+        assert_eq!(appearance(&loaded), Some(OWNER_PLAYER));
         keep(&loaded, "inside");
         app.session = Some(loaded);
         app.order_feedback.clear();
@@ -443,6 +586,7 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
         assert!(s.sim.units().iter().any(|u| u.id == id));
         assert!(s.sim.occupants(host.id).is_empty());
         assert!(app.selected.is_empty());
+        assert_eq!(appearance(s), None);
         keep(s, "outside");
         let building = &s.kinds[usize::from(host.kind)];
         let exit = s.sim.tick();

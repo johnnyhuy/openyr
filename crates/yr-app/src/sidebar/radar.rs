@@ -399,16 +399,14 @@ impl Radar {
             .iter()
             .filter(|b| self.shows_kind(session, b.kind))
         {
+            let owner = crate::animation::garrison_owner(&session.sim, b).unwrap_or(b.owner);
+            let color = self.object_color(owner);
             for y in 0..b.size.1 {
                 for x in 0..b.size.0 {
                     let x = i32::from(b.cell.0) + i32::from(x);
                     let y = i32::from(b.cell.1) + i32::from(y);
                     if sight.cell(x, y) {
-                        plot(
-                            canvas,
-                            (x as f32 + 0.5, y as f32 + 0.5),
-                            self.object_color(b.owner),
-                        );
+                        plot(canvas, (x as f32 + 0.5, y as f32 + 0.5), color);
                     }
                 }
             }
