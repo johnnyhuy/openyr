@@ -262,7 +262,7 @@ pub fn draw(
     let credit_y = if canvas.face.0.is_some() { 2 } else { 4 };
     canvas.text((cx, credit_y), &credits, art.layout.text, 18);
 
-    // SIDE2 includes the native two-pixel gutters and the left power channel.
+    // SIDE2 includes the row gap and the left power channel.
     for y in (TOP - 1..height as i32).step_by((SLOT_H + GAP) as usize) {
         if let Some(image) = &art.row {
             canvas.image((x0, y), image);
@@ -295,7 +295,7 @@ pub fn draw(
                 canvas.rect((x, y), (2, h), [0, 0, 0, 255]);
             }
         }
-        if ready_tab == Some(tab) {
+        if !selected && ready_tab == Some(tab) {
             canvas.rect((x + 3, y + h - 3), (w - 6, 2), [96, 255, 96, 255]);
         }
     }

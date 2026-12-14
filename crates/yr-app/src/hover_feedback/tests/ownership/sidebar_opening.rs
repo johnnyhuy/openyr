@@ -11,6 +11,18 @@ fn record(s: &Session, country: Country, label: &str) {
     snapshot::save(s, &path.join(format!("{label}.oyrsave"))).unwrap();
 }
 
+// Select the observed coverage without assuming a particular factory speed.
+fn reach_mask(s: &mut Session, slot: usize, mask: i64) {
+    for _ in 0..1000 {
+        let (done, total) = s.slot_status(slot).1.unwrap();
+        if 1 + 54 * done / total == mask {
+            return;
+        }
+        s.step(&[]);
+    }
+    panic!("production never reached mask {mask}");
+}
+
 fn tap(app: &mut App, code: KeyCode) {
     key(app, code, ElementState::Pressed);
     key(app, code, ElementState::Released);
@@ -67,11 +79,13 @@ fn retail_sidebar_mobile_tabs_follow_available_orders_and_keep_paid_work() {
         assert_eq!(app.pending.len(), 1);
         app.tick_session();
         let s = app.session.as_mut().unwrap();
-        for _ in 0..100 {
-            s.step(&[])
-        }
+        // Allied and Yuri reference captures. Exercise the shared gold
+        // panel at the same phases on the Soviet side.
+        let (paid_mask, held_mask) = if bunker { (17, 50) } else { (12, 33) };
+        reach_mask(s, slot, paid_mask);
         assert!(s.slot_head(slot).unwrap().paid > 0);
         record(s, country, "paid");
+        reach_mask(s, slot, held_mask);
         app.sidebar_right_click(slot);
         app.tick_session();
         let s = app.session.as_mut().unwrap();

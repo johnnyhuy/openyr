@@ -35,8 +35,8 @@ sidebar compositor and complete save bytes match the full-canvas path.
 
 Authored MIX/SHP/PAL fixtures check all three sides at two sizes. They
 cover shared names, independent overrides, missing or corrupt archives
-and oversized sheets. Replacing
-sidebar art preserves complete encoded Session bytes. Set
+and oversized sheets. Replacing sidebar art preserves complete encoded
+Session bytes. Set
 `OPENYR_SIDEBAR_OVERRIDES_PROOF=<directory>` with
 `cargo test -p yr-app --bin openyr sidebar_overrides -- --nocapture`
 to export shared-compositor frames. These verify native resolution policy,
@@ -149,8 +149,9 @@ seven authored compositor frames. No retail bytes are used. The pre-press
 variant choice, immediate activation and reentry policy are native policies;
 hover transitions, timing and physical input remain open.
 
-A green underline marks a paid structure on a hidden category. This marker
-and the placement outline remain provisional.
+The visible category shows ~Ready~ on the icon alone. A green underline
+marks a paid structure on a hidden category. The hidden marker, tab
+animation and placement outline remain provisional.
 
 Picking up a ready structure ends any earlier A attack-move action (#302),
 so placing or cancelling that structure cannot leak the action into the next
@@ -269,8 +270,7 @@ The shared sidebar handlers follow that sequence for the current factory
 head. A held head keeps its progress, paid credits and queue position.
 Its production clock stays fixed beneath `On Hold`. Hover text explains
 resume and cancellation. Drawing preserves complete saved match bytes.
-Category changes and focus/menu
-changes cannot release a hold because it belongs to simulation state.
+Switching tabs, losing focus or opening a menu leaves the hold intact.
 
 Pending queue controls use the same queue-edit function as simulation ticks,
 so rapid hold/resume/cancel clicks before the next tick see earlier intent

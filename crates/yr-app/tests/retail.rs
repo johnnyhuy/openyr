@@ -1129,7 +1129,11 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
                             && *p == [96, 255, 96, 255]
                     })
                     .count();
-                assert!(green > 20, "READY survives on every selected tab");
+                if category == ready {
+                    assert_eq!(green, 0, "the visible Ready label needs no tab marker");
+                } else {
+                    assert_eq!(green, 44, "hidden order keeps its two-row marker");
+                }
             }
         }
         assert_eq!(
