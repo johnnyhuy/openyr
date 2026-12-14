@@ -257,3 +257,49 @@ fn field_reversal_separates_turn_time_from_straight_travel() {
         assert_eq!(timings, if calibrated { (8, 24) } else { (26, 36) });
     }
 }
+
+#[test]
+fn field_speed_preserves_real_time_travel_across_a_mid_turn_save() {
+    let mut sim = setup(true, 160, 179);
+    let mut old = sim.clone();
+    old.set_calibrated_vehicle_timing(vec![0, 5]);
+    sim.set_field_timing(vec![0, 5]);
+    assert_ne!(sim.state_hash(), old.state_hash());
+    let order = [drive(8, 0)];
+    let mut first = None;
+    let mut resumed = None::<Sim>;
+    for tick in 1..=100 {
+        sim.step(if tick == 1 { &order } else { &[] });
+        if let Some(copy) = &mut resumed {
+            copy.step(&[]);
+            assert_eq!(copy.state_hash(), sim.state_hash());
+        }
+        if tick == 14 {
+            resumed = Some(Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap());
+        }
+        let u = &sim.units()[0];
+        if u.x != centre(3) {
+            first.get_or_insert(tick);
+        }
+        if u.target.is_none() {
+            assert_eq!((u.x, u.y), (centre(8), centre(0)));
+            println!("First movement at step {first:?}, arrival at step {tick}");
+            assert_eq!(first, Some(32));
+            assert_eq!(tick, 96);
+            return;
+        }
+    }
+    panic!("vehicle did not arrive");
+}
+
+#[test]
+fn field_timing_keeps_unmeasured_speeds_moving_without_adding_a_turn() {
+    for (speed, expected) in [(0, 0), (1, 1), (102, 26), (179, 45)] {
+        for (loco, rate) in [(Loco::Foot, 5), (Loco::Track, 0)] {
+            let mut sim = Sim::new(42);
+            sim.set_field_timing(vec![0, rate]);
+            sim.step(&[spawn(loco, speed)]);
+            assert_eq!(sim.drive_step(0), (0, Fix::from_raw(expected)));
+        }
+    }
+}

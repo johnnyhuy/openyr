@@ -42,8 +42,9 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     session.match_config.validate()?;
     let options = session.start_options;
     let configured = options.shared_forces;
+    let explicit_config = session.match_config != MatchConfig::implicit();
     out.extend(
-        (if session.match_config != MatchConfig::default() {
+        (if explicit_config {
             if !configured {
                 return Err("Legacy starting forces cannot use participant overrides".into());
             }
@@ -79,7 +80,7 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         out.extend(options.credits.unwrap_or(0).to_le_bytes());
         out.extend(options.units.unwrap_or(0).to_le_bytes());
     }
-    if session.match_config != MatchConfig::default() {
+    if explicit_config {
         let config = serde_json::to_vec(&session.match_config).map_err(|e| e.to_string())?;
         if config.len() > CONFIG_LIMIT {
             return Err("Match configuration exceeds 4 KiB".into());
@@ -178,7 +179,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         payload_at = end;
         config
     } else {
-        MatchConfig::default()
+        MatchConfig::implicit()
     };
     if bytes.len() - payload_at > yr_sim::save::MAX_SAVE_BYTES {
         return Err("OpenYR simulation payload exceeds 64 MiB".into());

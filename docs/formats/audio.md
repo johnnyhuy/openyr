@@ -248,8 +248,8 @@ attenuation remains open.
 The cue log records simulation ticks at which sounds are submitted; EVA
 playback can start later because speech is serialized. The WAV uses the
 same mixer as the device callback and lasts one fifteenth of a second per
-tick at Normal speed. Slow and Fast use 4,410 and 1,470 stereo frames per tick
-respectively (#877). Each preset produces 44,100 frames over one second of
+tick at Normal speed. Slow, Fast and Very Fast use 4,410, 1,470 and 735 stereo
+frames per tick (#877, #951). Each preset produces 44,100 frames over one second of
 its simulation ticks. The WAV is an offline mix.
 These outputs contain retail audio/art and must remain outside git.
 

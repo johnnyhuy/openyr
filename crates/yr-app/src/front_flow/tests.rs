@@ -214,7 +214,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     click(&mut app, Button::Save);
     let path = app.save_path.clone();
     let bytes = std::fs::read(&path).unwrap();
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 3);
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 4);
     app.menu_key_code(KeyCode::Escape, None, false);
     click(&mut app, Button::Abort);
     click(&mut app, Button::MainMenu);
@@ -2441,8 +2441,9 @@ fn retail_participant_controls_reach_loading_match_and_restart() {
     app.menu_key_code(KeyCode::ArrowDown, None, false);
     app.menu_key_code(KeyCode::Enter, None, false);
     field_click(&mut app, Field::ShortGame);
+    assert_eq!(app.menu.setup.config.speed, GameSpeed::VeryFast);
     field_click(&mut app, Field::Speed);
-    app.menu_key_code(KeyCode::ArrowDown, None, false);
+    app.menu_key_code(KeyCode::ArrowUp, None, false);
     app.menu_key_code(KeyCode::Enter, None, false);
     assert_eq!(app.menu.setup.config.speed, GameSpeed::Fast);
     field_click(&mut app, Field::Country(1));

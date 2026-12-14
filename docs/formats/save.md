@@ -22,7 +22,7 @@ All header integers are little-endian. A match file has this layout:
 | 39 | N | Version 2: installed map filename |
 | 39+N | remainder | Version 2: simulation snapshot |
 
-New sessions write version 3. It records the shared starting-force profile
+Version 3 records the shared starting-force profile
 (#166), a bounded optional map filename, and explicit credits/unit overrides.
 After the common 37-byte header:
 
@@ -56,8 +56,9 @@ and a simulation that has both computer controllers. The second computer uses
 owner 3. The app checks these owners before restoring. Both computers and the
 human must use independent teams, colours and starting cells.
 
-Non-default two-player configuration uses version 4. Default and legacy
-profiles retain their prior envelope versions and setup fingerprints. Menu
+Two-player matches at the new Very Fast default write version 4 (#951).
+Versions 1 through 3 imply Normal (15 Hz) and the original participants.
+They retain their prior envelope versions and setup fingerprints. Menu
 loads report validated map/configuration before expensive reconstruction, so
 the loading screen uses the saved country's artwork and player labels.
 Save/load and restart retain all settings. No additional simulation fields,
@@ -121,10 +122,10 @@ keeps the previous movement and projectile steps, SplitMix state and save
 encoding. Current Random2 matches keep their existing encoding. Mismatched
 setup keys, incompatible RNG formats and corrupted state hashes still fail.
 
-New sessions store `vehicle_turn_rates` as an object whose `rates` array
-follows unit-kind order (#933). The earlier bare array (#885) keeps its
-original turn and travel budgets through load and restart. A distinct hash
-tag separates the two profiles without changing older state hashes. The
+New skirmishes store `vehicle_turn_rates` as an object whose `field_rates`
+array follows unit-kind order (#951). Older snapshots with a `rates` array
+(#933) or a bare array (#885) keep their original turn and travel budgets
+through load and restart. Each profile has its own hash tag. The
 simulation accepts at most 65,536 byte entries, one per possible kind tag.
 The rates enter the state hash and stay out of the initial setup key.
 The loader checks the table length against the session and compares the

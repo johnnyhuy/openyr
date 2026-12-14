@@ -98,9 +98,9 @@ case differences, Unicode values and all fallback cases without retail data.
 168-pixel Allied panel uses retail chrome, category buttons and two columns
 of 60x48 cameos. Hovering a cameo shows its localized name, `Cost=` and
 full-power duration in a bounded tooltip over the map. The duration is the
-session's integer `BuildSpeed=` tick count at 15 ticks/s, rounded up to
-tenths. For example, the Grizzly is $700 and 441 ticks (29.4s); the refinery
-is $2000 and 1260 ticks (84s). Low power or credit starvation can delay
+session's integer `BuildSpeed=` tick count divided by the selected tick
+rate and rounded up to tenths. At Very Fast, the Grizzly is $700 and
+441 ticks (7.4s) and the refinery is $2000 and 1260 ticks (21s). Low power or credit starvation can delay
 completion. This does not change production formulas or gradual payment.
 
 All entries in each current category fit in the 800-pixel-high frame.

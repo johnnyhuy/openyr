@@ -197,7 +197,7 @@ impl Setup {
             Field::Start(_) => (0, 8, 1),
             Field::Team(_) => (0, 4, 1),
             Field::ShortGame | Field::FreeForAll => (0, 1, 1),
-            Field::Speed => (0, 2, 1),
+            Field::Speed => (0, GameSpeed::ALL.len() as i64 - 1, 1),
             Field::Name(_) => (0, 0, 1),
         }
     }

@@ -521,6 +521,7 @@ mod tests {
             (GameSpeed::Slow, "44.1s"),
             (GameSpeed::Normal, "29.4s"),
             (GameSpeed::Fast, "14.7s"),
+            (GameSpeed::VeryFast, "7.4s"),
         ] {
             session.match_config.speed = speed;
             let before = crate::snapshot::encode(&session).unwrap();

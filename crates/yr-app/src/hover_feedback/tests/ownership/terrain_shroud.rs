@@ -105,6 +105,7 @@ fn battlefield_terrain_shroud_tracks_raised_tiles_explored_fog_and_save_restore(
             ]
         };
 
+        let mut terrain = crate::terrain_frame::TerrainFrame::default();
         let black = [0, 0, 0, 255];
         let rear = palette.rgba(1);
         let dim = [rear[0] / 2, rear[1] / 2, rear[2] / 2, 255];
@@ -149,7 +150,18 @@ fn battlefield_terrain_shroud_tracks_raised_tiles_explored_fog_and_save_restore(
             let saved = yr_app::snapshot::encode(session).unwrap();
             let tick = session.sim.tick();
             let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
-            app.compose(&mut frame, size.0, size.1);
+            let mut live = vec![0; frame.len()];
+            let origin = app.view.cam_x;
+            for offset in [0.0, 0.0, 8.0, 0.0] {
+                app.view.cam_x = origin + offset;
+                let now = std::time::Instant::now();
+                app.draw_frame(&mut live, size.0, size.1, now, &mut terrain);
+                app.compose_at(&mut frame, size.0, size.1, now);
+                assert!(
+                    live == frame,
+                    "cached {phase} at scale {scale}, pan {offset}"
+                );
+            }
             for ((x, y), color) in pixels.into_iter().zip(expected) {
                 let sx = ((x as f32 - app.view.cam_x) * app.view.zoom) as usize;
                 let sy = ((y as f32 - app.view.cam_y) * app.view.zoom) as usize;
@@ -693,10 +705,15 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
             .step(&[Command::Remove { id: own }, Command::Remove { id: enemy }]);
         session.sim.enable_exploration(vec![1; session.kinds.len()]);
         let cam = (app.view.cam_x, app.view.cam_y);
-        let show = |app: &App, pixel: (i32, i32)| {
+        let mut terrain = crate::terrain_frame::TerrainFrame::default();
+        let mut show = |app: &App, pixel: (i32, i32)| {
             let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
             let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
-            app.compose(&mut frame, size.0, size.1);
+            let mut live = vec![0; frame.len()];
+            let now = std::time::Instant::now();
+            app.draw_frame(&mut live, size.0, size.1, now, &mut terrain);
+            app.compose_at(&mut frame, size.0, size.1, now);
+            assert!(live == frame, "cached boundary at scale {scale}");
             assert_eq!(
                 yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
                 saved

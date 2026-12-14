@@ -356,7 +356,10 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
     }
     let bytes = std::fs::read(out.join("audio.wav")).unwrap();
     let pcm = yr_formats::audio::decode_wav(&bytes).unwrap();
-    assert_eq!(pcm.samples.len(), 44100 / 15 * 2 * 4);
+    assert_eq!(
+        pcm.samples.len(),
+        44100 / session.match_config.speed.ticks_per_second() as usize * 2 * 4
+    );
     assert!(pcm.samples.iter().any(|&s| s != 0));
     std::fs::remove_dir_all(out).unwrap();
 }
