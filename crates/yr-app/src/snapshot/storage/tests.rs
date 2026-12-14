@@ -5,22 +5,45 @@ use std::path::PathBuf;
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "openyr-save-storage-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&dir).unwrap();
-        Self(dir)
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self::claim(&std::env::temp_dir(), &NEXT)
+    }
+
+    fn claim(parent: &Path, next: &AtomicU64) -> Self {
+        for _ in 0..32 {
+            let serial = next.fetch_add(1, Ordering::Relaxed);
+            let path = parent.join(format!(
+                "openyr-save-storage-{}-{serial}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("cannot create {}: {error}", path.display()),
+            }
+        }
+        panic!("no free save test directory after 32 attempts");
     }
 }
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn scratch_collision_keeps_the_other_storage_fixture_intact() {
+    let parent = Scratch::new();
+    let claim = || Scratch::claim(&parent.0, &AtomicU64::new(0));
+    let occupied = claim();
+    let marker = occupied.0.join("marker");
+    std::fs::write(&marker, b"keep").unwrap();
+    let other = claim();
+    let path = other.0.clone();
+    assert_ne!(occupied.0, path);
+    drop(other);
+    assert!(!path.exists());
+    assert_eq!(std::fs::read(marker).unwrap(), b"keep");
 }
 
 #[test]

@@ -2036,6 +2036,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       dispatch tests verify temporary-save preservation, deliberate deletion,
       name/navigation guards and normal shortcuts (`docs/window-input.md`).
       Physical Mac/Retina delivery remains unverified.
+- [x] Give parallel save storage tests separate directories and preserve
+      existing fixtures when a name is taken (#1032).
 - [x] Save filesystem-valid long external filenames (#257, #96, #97): bounded
       exclusive sibling names no longer append to or lossily expand the target.
       Actual-file regressions cover ASCII/Unicode/Linux byte names, occupied
