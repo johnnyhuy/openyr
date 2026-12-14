@@ -2,6 +2,25 @@
 
 use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 
+/// Use the same destination for the order cursor and the simulation.
+pub(super) fn move_goal(grid: &TerrainGrid, loco: Loco, cell: (u16, u16)) -> Option<(u16, u16)> {
+    if grid.passable(loco, cell.0, cell.1) {
+        Some(cell)
+    } else if grid.blocked_destination(loco, cell) {
+        None
+    } else {
+        crate::path::nearest_passable(grid, loco, cell, crate::GOAL_SEARCH_CELLS)
+    }
+}
+
+/// Distribute a fractional step over the 256 phases of the fixed-point
+/// clock. Using the match tick keeps the phase across save and restore.
+fn scaled_step(delta: Fix, factor: Fix, tick: u64) -> Fix {
+    let phase = (tick % 256) as i64;
+    let step = i64::from(delta.raw()) * i64::from(factor.raw());
+    Fix::from_raw(((phase + 1) * step / 256 - phase * step / 256) as i32)
+}
+
 // Older matches store just the rates array and keep their original timing.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -89,7 +108,7 @@ impl Sim {
         let units = rough.units().clamp(0, 1_000_000);
         let raw = (units * 256 / 1_000_000).max(i64::from(units > 0));
         if let Some(grid) = &mut self.terrain {
-            grid.set_infantry_movement(Some(Fix::from_raw(raw as i32)));
+            grid.set_rough_foot(Fix::from_raw(raw as i32));
         }
     }
 
@@ -185,10 +204,22 @@ impl Sim {
             let next = grid
                 .speed_factor(u.loco, start.0, start.1)
                 .unwrap_or(Fix::ONE);
-            remaining = Fix::from_raw(
-                (i64::from(remaining.raw()) * i64::from(next.raw()) / i64::from(factor.raw()))
-                    as i32,
-            );
+            if !moved && next < Fix::ONE && grid.uses_land_rules() {
+                // Scale the projected stride. Halving the budget before a
+                // diagonal projection loses the same fraction on every tick.
+                let (x, y) = native::approach(u.x, u.y, px, py, remaining);
+                if (x, y) != (px, py) {
+                    u.x += scaled_step(x - u.x, next, self.tick);
+                    u.y += scaled_step(y - u.y, next, self.tick);
+                    return;
+                }
+                remaining = scaled_step(remaining, next, self.tick);
+            } else {
+                remaining = Fix::from_raw(
+                    (i64::from(remaining.raw()) * i64::from(next.raw()) / i64::from(factor.raw()))
+                        as i32,
+                );
+            }
             factor = next;
             (u.x, u.y) = native::approach(u.x, u.y, px, py, remaining);
             if (u.x, u.y) != (px, py) {

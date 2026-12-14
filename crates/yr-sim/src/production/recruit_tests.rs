@@ -181,7 +181,7 @@ fn recruited_infantry_respect_the_saved_profile_and_terrain_cost() {
         .passable_ignoring_buildings(Loco::Foot, 10, 11));
     assert!(path::find_path(custom.terrain().unwrap(), Loco::Foot, (10, 10), (12, 13)).is_none());
 
-    sim.terrain.as_mut().unwrap().set_infantry_movement(None);
+    sim.terrain.as_mut().unwrap().reset_movement();
     assert_eq!(sim.setup_fingerprint_bytes().unwrap(), key);
     let old = sim.save_bytes().unwrap();
     let mut legacy = Sim::from_save_bytes(&old).unwrap();

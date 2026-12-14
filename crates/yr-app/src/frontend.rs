@@ -205,7 +205,10 @@ fn preview_free_for_all_starts(
     // Keep thumbnails available even when the map's gameplay terrain cannot load.
     Ok(
         yr_render::build_terrain_with_cancel(fs, map, &overlays, theater, cancelled)
-            .map(|grid| passable_start_points(starts, &grid).map(|cell| cell.is_some()))
+            .map(|mut grid| {
+                grid.configure_land(&yr_rules::LandRules::load(rules));
+                passable_start_points(starts, &grid).map(|cell| cell.is_some())
+            })
             .unwrap_or([false; 8]),
     )
 }

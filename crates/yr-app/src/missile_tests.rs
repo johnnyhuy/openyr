@@ -269,7 +269,7 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
             "past trail history resets on load"
         );
         let mut found_turn = false;
-        let mut last_direction = None;
+        let mut initial_direction = None;
         let mut arrived = false;
         for age in 1..=32 {
             if age == 1 {
@@ -291,10 +291,12 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
                     (trail.to.0 - trail.from.0).raw(),
                     (trail.to.1 - trail.from.1).raw(),
                 );
-                let direction = (delta.0.signum(), delta.1.signum());
-                found_turn |= last_direction.is_some_and(|d| d != direction);
-                last_direction = Some(direction);
                 assert!(delta.0.abs() <= 160 && delta.1.abs() <= 160);
+                // A curved trail can stay in one quadrant. Require a lateral
+                // change of at least a tenth of a full step, above rounding noise.
+                let &mut (dx, dy) = initial_direction.get_or_insert(delta);
+                let cross = dx * delta.1 - dy * delta.0;
+                found_turn |= cross.abs() >= 160 * 16;
             }
             if session.sim.projectiles().is_empty() && !arrived {
                 arrived = true;

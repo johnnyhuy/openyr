@@ -634,3 +634,56 @@ fn retail_neutral_roof_sight_starts_at_the_waypoint_beside_ore() {
         );
     }
 }
+
+#[test]
+fn retail_land_rates_follow_map_overrides_and_preserve_old_matches() {
+    use yr_sim::terrain::Loco;
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let scratch = PreferenceDirectory::new();
+    let path = scratch.0.join("land.map");
+    let fs = AssetFs::open(&dir).unwrap();
+    let data = fs.read_map(MAP).unwrap();
+    let mut text = String::from_utf8_lossy(&data).into_owned();
+    text.push_str("\n[Rough]\nTrack=50%\n[Road]\nTrack=0.25\n[Clear]\nFoot=0%\n");
+    std::fs::write(&path, text).unwrap();
+    let map = path.to_str().unwrap();
+    let start = match_on_map(root, map, Country::America, 0);
+    let grid = start.sim.terrain().unwrap();
+    assert_eq!(
+        grid.speed_factor(Loco::Track, 65, 20),
+        Some(Fix::from_raw(128))
+    );
+    assert_eq!(grid.speed_factor(Loco::Foot, 65, 20), Some(Fix::ONE));
+    for y in [20, 23] {
+        assert_eq!(
+            grid.speed_factor(Loco::Track, 63, y),
+            Some(Fix::from_raw(64))
+        );
+    }
+    assert!(!grid.passable(Loco::Foot, 62, 27));
+    assert!(grid.passable(Loco::Track, 62, 27));
+
+    let previous = session::load_with_map_and_rules(
+        root,
+        map,
+        42,
+        start.start_options,
+        start.match_config.clone(),
+        session::MatchRules::InstantDeployment,
+        &|| false,
+    )
+    .unwrap()
+    .session;
+    for session in [start, previous] {
+        let save = scratch.0.join("land.oyrsave");
+        snapshot::save(&session, &save).unwrap();
+        let restored = snapshot::load(root, map, &save).unwrap();
+        assert_eq!(
+            snapshot::encode(&restored).unwrap(),
+            snapshot::encode(&session).unwrap()
+        );
+    }
+}

@@ -176,11 +176,17 @@ pixels up. In a separate offline run, pressing D at the waypoint left
 the vehicle mobile. After a move to clear ground, D opened a yard.
 
 OpenYR keeps the player's vehicle on the waypoint if the reserved yard
-contains that cell and only deposits obstruct the proposed footprint.
-The reserved site stays clear of escorts. Computers still need immediate
-deployment. On load the old starting position is retried only against the
+contains that cell and deposits or blocked dry ground obstruct the
+proposed footprint. The reserved site stays clear of escorts. Computers
+still need immediate deployment. On load the old starting position is retried only against the
 saved setup fingerprint (#1051). The same rule covers gems by inference.
 The measurements cover ore with fog off.
+
+On the [flat course](map.md#land-movement-on-a-flat-course), blocking
+rough ground from (62,62) to (64,64) left the player at (60,60).
+The cursor rejected deployment there. Moving to (60,59) allowed the
+yard to open. The same OpenYR trial reached the free site at tick 18
+and deployed on tick 44 (#1060).
 
 ### Turning before deployment (#1006)
 

@@ -6,8 +6,10 @@
 //! 9 water, 10 beach, 11 paved, 12 road, 13 clear, 14 rough, 15 cliff.
 //! Rarer values (tunnels, bridge pieces) fall back to clear for now.
 //!
-//! New skirmishes read the rough-ground multiplier for infantry. The
-//! remaining percentages and the legacy profile are approximations.
+//! New skirmishes share the merged land rules across starts, movement
+//! and path search. Older snapshots retain their original costs.
+
+mod land;
 
 use crate::Fix;
 
@@ -120,6 +122,8 @@ pub struct TerrainGrid {
     /// Earlier snapshots used a fixed rough cost and a single barracks exit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     infantry: Option<InfantryMovement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    land: Option<land::LandMovement>,
     #[serde(skip)]
     fingerprint: std::cell::Cell<Option<u64>>,
 }
@@ -131,13 +135,23 @@ struct InfantryMovement {
 }
 
 impl TerrainGrid {
-    pub(crate) fn set_infantry_movement(&mut self, rough: Option<Fix>) {
-        self.infantry = rough.map(|rough| InfantryMovement { rough });
+    pub(crate) fn reset_movement(&mut self) {
+        self.infantry = None;
+        self.land = None;
+        self.fingerprint.set(None);
+    }
+
+    pub(crate) fn set_rough_foot(&mut self, rough: Fix) {
+        if let Some(land) = &mut self.land {
+            land.set_rough_foot(rough);
+        } else {
+            self.infantry = Some(InfantryMovement { rough });
+        }
         self.fingerprint.set(None);
     }
 
     pub(crate) fn uses_infantry_routes(&self) -> bool {
-        self.infantry.is_some()
+        self.infantry.is_some() || self.land.is_some()
     }
 
     pub(crate) fn validate_save(&self) -> Result<(), crate::save::SaveError> {
@@ -146,6 +160,12 @@ impl TerrainGrid {
             self.infantry
                 .is_none_or(|i| (Fix::ZERO..=Fix::ONE).contains(&i.rough)),
             "invalid infantry terrain speed",
+        )?;
+        require(
+            self.land
+                .as_ref()
+                .is_none_or(|land| self.infantry.is_none() && land.valid()),
+            "invalid land movement profile",
         )?;
         let valid_axis = |origin: i32, size: usize| {
             origin >= 0 && size > 0 && size <= 65536 && i64::from(origin) + size as i64 <= 65536
@@ -177,6 +197,7 @@ impl TerrainGrid {
             height,
             cells: vec![Cell::default(); width * height],
             infantry: None,
+            land: None,
             fingerprint: std::cell::Cell::new(None),
         }
     }
@@ -339,6 +360,9 @@ impl TerrainGrid {
             h.write_u64(u64::from_be_bytes(*b"INFANTRY"));
             h.write_i64(i64::from(infantry.rough.raw()));
         }
+        if let Some(land) = &self.land {
+            land.hash(&mut h);
+        }
         let hash = h.finish();
         self.fingerprint.set(Some(hash));
         hash
@@ -359,6 +383,19 @@ impl TerrainGrid {
     }
 
     fn ground_speed(&self, ground: Ground, loco: Loco) -> Option<Fix> {
+        // A shoreline stays outside the land movement zone even with
+        // positive beach rates on the map.
+        if self.land.is_some() && ground == Ground::Beach && loco != Loco::Fly {
+            return None;
+        }
+        if let Some(speed) = self
+            .land
+            .as_ref()
+            .and_then(|l| l.surface(ground))
+            .and_then(|s| s.speed(loco))
+        {
+            return (speed > Fix::ZERO).then_some(speed);
+        }
         if let (Some(infantry), Ground::Rough, Loco::Foot) = (self.infantry, ground, loco) {
             return (infantry.rough > Fix::ZERO).then_some(infantry.rough);
         }
@@ -371,19 +408,33 @@ impl TerrainGrid {
 
     /// Check the terrain under a planned structure, before checking mobile occupants.
     pub fn supports_foundation(&self, x: u16, y: u16, w: u16, h: u16) -> bool {
-        self.flat_track_area(x, y, w, h, |overlay| overlay == Overlay::None)
+        self.flat_area(x, y, w, h, |c| {
+            c.overlay == Overlay::None
+                && self.ground_speed(c.ground, Loco::Track).is_some()
+                && self
+                    .land
+                    .as_ref()
+                    .and_then(|l| l.surface(c.ground))
+                    .is_none_or(|s| s.buildable)
+        })
     }
 
-    /// A mobile start can tolerate deposits where construction cannot.
-    /// Both checks require the same terrain, elevation and passability.
-    pub fn flat_track_area(
-        &self,
-        x: u16,
-        y: u16,
-        w: u16,
-        h: u16,
-        accepts: impl Fn(Overlay) -> bool,
-    ) -> bool {
+    /// The vehicle itself must stand on a passable cell in a reserved yard.
+    /// The outer cells at its preferred waypoint can include deposits or
+    /// dry ground that prevents immediate deployment.
+    pub fn supports_mobile_start(&self, x: u16, y: u16, w: u16, h: u16) -> bool {
+        self.flat_area(x, y, w, h, |c| {
+            matches!(c.overlay, Overlay::None | Overlay::Ore | Overlay::Gem)
+                && (self.ground_speed(c.ground, Loco::Track).is_some()
+                    || self
+                        .land
+                        .as_ref()
+                        .and_then(|l| l.surface(c.ground))
+                        .is_some())
+        })
+    }
+
+    fn flat_area(&self, x: u16, y: u16, w: u16, h: u16, accepts: impl Fn(&Cell) -> bool) -> bool {
         let (Some(x1), Some(y1), Some(origin)) =
             (x.checked_add(w), y.checked_add(h), self.cell(x, y))
         else {
@@ -394,10 +445,7 @@ impl TerrainGrid {
             && (y..y1).all(|cy| {
                 (x..x1).all(|cx| {
                     self.cell(cx, cy).is_some_and(|c| {
-                        c.ramp == 0
-                            && c.height == origin.height
-                            && accepts(c.overlay)
-                            && self.passable(Loco::Track, cx, cy)
+                        c.ramp == 0 && c.height == origin.height && !c.building && accepts(c)
                     })
                 })
             })

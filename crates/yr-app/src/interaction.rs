@@ -542,6 +542,36 @@ mod tests {
     }
 
     #[test]
+    fn movement_cursor_checks_the_bank_and_unreachable_land_beyond_it() {
+        let mut sim = scene();
+        let mut grid = TerrainGrid::new(0, 0, 8, 6);
+        for y in 0..6 {
+            grid.cell_mut(4, y).unwrap().ground = yr_sim::terrain::Ground::Beach;
+        }
+        grid.cell_mut(3, 3).unwrap().ground = yr_sim::terrain::Ground::Paved;
+        let mut rules = yr_rules::LandRules::default();
+        rules.road.track = Some(yr_rules::Decimal::ZERO);
+        grid.configure_land(&rules);
+        sim.set_terrain(grid);
+        let selected = [1].into();
+        let bank = orders(&sim, &selected, (4, 2), false, false);
+        assert_eq!(bank.cursor, Kind::Move);
+        assert_eq!(bank.commands.len(), 1);
+        for cell in [(5, 2), (3, 3)] {
+            for attack in [false, true] {
+                let blocked = orders(&sim, &selected, cell, attack, false);
+                assert_eq!(blocked.cursor, Kind::Blocked);
+                assert!(blocked.commands.is_empty());
+            }
+        }
+        sim.step(&bank.commands);
+        for _ in 0..10 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.units()[0].x.to_int_floor(), 3);
+    }
+
+    #[test]
     fn absent_tiles_produce_blocked_cursor_and_no_world_orders() {
         let mut sim = scene();
         sim.set_terrain(TerrainGrid::from_tiles(

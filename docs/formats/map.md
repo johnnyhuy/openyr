@@ -459,14 +459,52 @@ Dominant value per tile-set filename prefix on the retail corpus
 iso tile coordinates run past the map's `Size=` rectangle, so a sim
 grid must span the tile extents, not the rectangle.
 
-On The Alamo, the [barracks route](radar.md#infantry-leaving-the-barracks)
-crosses raw type 14 between paved and clear ground (#1056). The installed
-`[Rough] Foot=100%` gives it the same infantry cost as clear ground.
-New matches read the merged rule for both movement and path search.
-A map override of 50% halves the step budget and zero blocks foot traffic.
-Missing values and multipliers outside zero to one use full speed.
-Older snapshots keep their fixed 80% cost. Other movement classes and
-shoreline passability still need independent checks (#1058).
+### Land movement on a flat course
+
+The [barracks route](radar.md#infantry-leaving-the-barracks) first
+exposed a speed difference on rough ground (#1056). The installed
+rules contain an older, commented set of rough rates. The active
+sections give foot and track 100% on clear ground, rough ground and
+roads. Beach gives both zero.
+
+For #1058, private offline skirmishes used a level urban course with
+one starting vehicle, no escorts and game speed 5. Each run repeated
+one horizontal screen crossing on a single surface. The table uses
+the centre of the yellow vehicle pixels and the screenshot write times.
+A straight line fitted between screen x=740 and x=1240 excludes the
+initial turn and final stop. These short samples measure relative pace.
+
+| TMP byte | Urban sample | Rule | Samples | Pixels per second |
+| --- | --- | --- | ---: | ---: |
+| 13 | CLEAR01 | Clear | 4 | 139 |
+| 14 | ROUGH01 | Rough | 4 | 140 |
+| 11 | PAVE01 | Road | 4 | 145 |
+| 12 | DROADC01 | Road | 4 | 142 |
+| 14 | ROUGH01 | Rough at 50% | 7 | 72 |
+
+On a second course, orders to the centres of three-by-three patches
+of types 11 and 12 left the vehicle stationary with road movement
+disabled. It moved onto type 14. Disabling rough movement reversed
+that result. A move cursor appeared over both the shore (type 10)
+and water (type 9), but the vehicle stopped on land. Raising beach
+rates to 100% did not let it enter the shore. The precise choice of
+bank cell varied. The engine still uses its deterministic ring search
+for nearby ground. Infantry shore access follows the installed rules.
+The trials did not measure swimmers, ships or amphibious units.
+
+New matches resolve each dry surface's Foot, Track and Buildable
+keys after map overrides. A missing or invalid rate outside zero to
+one falls back to full speed. Zero blocks that movement class.
+Route search and travel use the same fixed-point rate. Slowed units
+distribute fractional strides over simulation ticks so a half-speed
+diagonal can alternate between five and six units per axis (#1061).
+On the ten-cell diagonal from (60,60) to (70,50), OpenYR reached
+all four default destinations on tick 242 and the half-speed one on
+tick 476. These are simulation ticks, independent of screenshot times.
+
+The saved grid owns its movement rules. Older snapshots keep the
+fixed costs or their infantry-only override. If initial placement
+differs, loading retries the old layout against the saved setup key.
 
 ## Hostile-input posture
 
