@@ -32,6 +32,9 @@ The player catalog caches the top-left 60x48 portion of each cameo canvas
 transparency are preserved, and malformed frames still omit optional
 art. An authored 4096x4096 canvas uses 11,520 cached RGBA bytes. The
 sidebar compositor and complete save bytes match the full-canvas path.
+Cropped SHP decoding writes directly to the index canvas (#1024). An
+authored 4096x4096 RLE frame uses a 2,880-byte decoded canvas before RGBA
+conversion. The decoder checks even the last row outside the crop.
 
 Authored MIX/SHP/PAL fixtures check all three sides at two sizes. They
 cover shared names, independent overrides, missing or corrupt archives
