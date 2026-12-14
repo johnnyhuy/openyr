@@ -218,6 +218,11 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     for (&owner, e) in &sim.economies {
         h.write_u64(u64::from(owner));
         h.write_i64(e.credits);
+        for (&factory, &id) in &e.primary {
+            h.write_u64(0x5052_494d);
+            h.write_u64(factory as u64);
+            h.write_u64(u64::from(id.unwrap_or(0)));
+        }
         h.write_u64(e.production.len() as u64);
         for o in &e.production {
             h.write_u64(o.factory as u64);

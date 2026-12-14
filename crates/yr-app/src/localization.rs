@@ -32,6 +32,18 @@ impl SidebarNames {
         self.resolve(techno, true)
     }
 
+    pub(crate) fn primary_label(&self) -> String {
+        self.0
+            .as_ref()
+            .and_then(|table| table.get("TXT_PRIMARY"))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Primary")
+            .chars()
+            .take(80)
+            .collect()
+    }
+
     pub(crate) fn building_label(&self, techno: &TechnoType) -> String {
         // Scenery may have no UIName. Avoid a diagnostic per map object type.
         self.resolve(techno, false)
@@ -67,6 +79,25 @@ mod tests {
     use super::*;
     use yr_formats::{CsfEntry, IniFile};
     use yr_rules::Rules;
+
+    #[test]
+    fn primary_label_uses_bounded_localised_text_with_a_fallback() {
+        let label = |value: &str| {
+            SidebarNames(Some(CsfFile {
+                version: 3,
+                entries: vec![CsfEntry {
+                    label: "txt_primary".into(),
+                    value: Some(value.into()),
+                    sound: None,
+                }],
+            }))
+            .primary_label()
+        };
+        assert_eq!(SidebarNames(None).primary_label(), "Primary");
+        assert_eq!(label("  "), "Primary");
+        assert_eq!(label(" Principal "), "Principal");
+        assert_eq!(label(&"x".repeat(100)), "x".repeat(80));
+    }
 
     #[test]
     fn csf_loaded_multi_values_keep_the_first_localized_name_and_reject_bad_counts() {

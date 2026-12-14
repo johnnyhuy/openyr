@@ -1,19 +1,45 @@
 //! Classic H navigation, separate from the native Ctrl+H harvest order.
 use super::*;
 
+fn owned_base(sim: &yr_sim::Sim) -> Option<(yr_sim::Fix, yr_sim::Fix)> {
+    sim.buildings()
+        .iter()
+        .filter(|b| b.owner == yr_sim::OWNER_PLAYER && b.hp > 0)
+        .min_by_key(|b| (b.role != yr_sim::Role::ConstructionYard, b.id))
+        .map(|b| b.centre())
+}
+
+/// Frame exports keep placement and unit close-ups. After the last vehicle
+/// deploys, use the same building as a fresh load in the window.
+pub(super) fn frame_focus(sim: &yr_sim::Sim, held: Option<(u16, u16)>) -> Option<(f32, f32)> {
+    if let Some((x, y)) = held {
+        return Some((f32::from(x) + 0.5, f32::from(y) + 0.5));
+    }
+    let mut count = 0_u32;
+    let (mut x, mut y) = (0., 0.);
+    for u in sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == yr_sim::OWNER_PLAYER)
+    {
+        x += u.x.to_int_floor() as f32;
+        y += u.y.to_int_floor() as f32;
+        count += 1;
+    }
+    if count > 0 {
+        return Some((x / count as f32 + 0.5, y / count as f32 + 0.5));
+    }
+    owned_base(sim).map(|(x, y)| (x.raw() as f32 / 256., y.raw() as f32 / 256.))
+}
+
 impl App {
     /// Frame installed matches without issuing input or changing saved state.
     pub(super) fn center_match_view(&mut self) {
         let target = self.session.as_ref().and_then(|session| {
             let sim = &session.sim;
-            let building = sim
-                .buildings()
-                .iter()
-                .filter(|b| b.owner == yr_sim::OWNER_PLAYER && b.hp > 0)
-                .min_by_key(|b| (b.role != yr_sim::Role::ConstructionYard, b.id));
             // A map without a yard still starts at its owned force. Stable IDs
             // avoid depending on entity storage order or consuming simulation RNG.
-            building.map(|b| b.centre()).or_else(|| {
+            owned_base(sim).or_else(|| {
                 sim.units()
                     .iter()
                     .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.hp > 0)

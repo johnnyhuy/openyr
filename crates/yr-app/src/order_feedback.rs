@@ -125,6 +125,11 @@ impl Feedback {
     }
 
     fn record(&mut self, kind: Kind, commands: &[Command], cell: (f32, f32), now: Instant) {
+        // The selected factory shows the localised result on the building.
+        if matches!(commands, [Command::SetPrimary { .. }]) {
+            self.clear();
+            return;
+        }
         let target = commands.first().and_then(|command| match *command {
             Command::Move { x, y, .. } | Command::AttackMove { x, y, .. } => Some(Target::Ground(
                 x.raw() as f32 / 256.0,

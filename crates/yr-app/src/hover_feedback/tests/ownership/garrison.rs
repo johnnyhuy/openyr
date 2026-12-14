@@ -15,20 +15,30 @@ fn garrison_building_selection_is_exclusive_and_respects_selectable() {
     let size = (800, 600);
     let (mut app, own, _) = scene(size);
     app.selected.clear();
-    let host = app
-        .session
-        .as_ref()
-        .unwrap()
-        .sim
-        .buildings()
-        .iter()
-        .find(|b| b.owner == OWNER_PLAYER)
-        .unwrap()
-        .id;
-    point_at(&mut app, host, size);
+    let buildings = app.session.as_ref().unwrap().sim.buildings();
+    let owned = |role| {
+        buildings
+            .iter()
+            .find(|b| b.owner == OWNER_PLAYER && b.role == role)
+            .unwrap()
+            .id
+    };
+    let refinery = owned(yr_sim::Role::Refinery);
+    let host = owned(yr_sim::Role::ConstructionYard);
+    point_at(&mut app, refinery, size);
     assert_eq!(app.cursor_kind(size), Kind::Select);
     click(&mut app);
     assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    assert!(app.world_action(app.cursor).unwrap().commands.is_empty());
+    point_at(&mut app, host, size);
+    assert_eq!(app.cursor_kind(size), Kind::Select);
+    click(&mut app);
+    assert_eq!(app.cursor_kind(size), Kind::Deploy);
+    assert_eq!(
+        app.world_action(app.cursor).unwrap().commands,
+        [Command::SetPrimary { id: host }]
+    );
+    assert!(app.pending.is_empty());
     app.tick_session();
     assert_eq!(app.selected, [host].into());
     for mode in [sidebar::ServiceMode::Repair, sidebar::ServiceMode::Sell] {

@@ -194,6 +194,36 @@ the current footprint. A failed check leaves the vehicle in place. The
 interruption and late obstruction rules are native policies tested with
 authored fixtures. This measurement does not cover the mobile refinery.
 
+### Primary production buildings (#1004)
+
+In an offline Allied opening on The Alamo at speed 3, the selected
+construction vehicle deployed after the pointer moved away. The first
+visible yard frame showed selection corners, a health bar and Primary.
+The label stayed through construction. Right-clicking cleared selection.
+Hover alone showed health and the building name. Selecting the yard
+brought the label back. The selected barracks and war factory each had
+their own label.
+
+A private test map provided a second construction vehicle. The first
+yard kept its label. Selecting the second yard showed the bar alone.
+Clicking the selected yard moved the label to it. Clicking it again
+kept the label. After selling it, selecting the surviving yard showed
+only the bar until another click made it primary.
+
+The English installation resolves `TXT_PRIMARY` in `RA2MD.CSF`. The
+seven glyphs in `GAME.FNT` span 40 pixels including the six gaps.
+Both yard samples had a 49 by 21 black label with a one-pixel yellow
+border (RGB 240, 248, 64). Its centre was 66 pixels below the top of the
+bar at 1x. The barracks sample gave the same distance. The yard body
+still sits lower relative to the bar in OpenYR (#1021).
+
+OpenYR scales the anchor and keeps the text at native size. It applies
+the sale rule to packing, destruction and capture. It lets the first
+surviving building host production while the label is vacant. These
+choices and the transfer of paid work to a different exit have coverage
+in the native tests. The offline comparison covered the label changes.
+Queue behaviour still needs an independent comparison.
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

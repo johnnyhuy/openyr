@@ -160,6 +160,20 @@ pub fn at_frame(
             if !session.building_selectable(id) {
                 return Action::new(Kind::Pointer);
             }
+            if !selection_only
+                && !attack_move
+                && selected.len() == 1
+                && selected.contains(&id)
+                && session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .any(|b| b.id == id && b.owner == OWNER_PLAYER && b.factory().is_some())
+            {
+                action.select = None;
+                action.cursor = Kind::Deploy;
+                action.commands.push(Command::SetPrimary { id });
+            }
         } else if !selection_only
             && !attack_move
             && selected.len() == 1

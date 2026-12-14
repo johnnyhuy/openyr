@@ -400,7 +400,18 @@ impl Sim {
                 "projectile damage out of range",
             )?;
         }
-        for e in self.economies.values() {
+        for (&owner, e) in &self.economies {
+            for (&factory, &id) in &e.primary {
+                require(
+                    factory == factory.setup_host()
+                        && self.buildings.iter().any(|b| {
+                            b.owner == owner
+                                && b.role == factory.role()
+                                && id.is_none_or(|id| b.id == id)
+                        }),
+                    "invalid primary factory",
+                )?;
+            }
             require((0..=MAX_STAT).contains(&e.credits), "credits out of range")?;
             let mut yard = [false; 2];
             for o in &e.production {

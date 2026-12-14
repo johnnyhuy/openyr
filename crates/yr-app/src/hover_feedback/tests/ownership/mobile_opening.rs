@@ -192,6 +192,10 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
                 .find(|b| b.owner == owner && b.role == Role::ConstructionYard)
                 .unwrap();
             assert_eq!(s.construction_frame(b), Some(0));
+            if owner == OWNER_PLAYER {
+                assert_eq!(app.selected, [b.id].into());
+                assert!(s.sim.is_primary_factory(b));
+            }
             assert_eq!(s.kinds[usize::from(b.kind)], yard);
             assert_eq!(b.hp, b.max_hp);
         }

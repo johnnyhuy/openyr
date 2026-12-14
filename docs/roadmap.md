@@ -465,6 +465,8 @@ Johnny on 2026-10-31.
       shadows and foundation-based adjacent-structure ordering (#6).
       Production frames follow queue progress and stop while ready for
       placement (`docs/formats/shp.md`).
+- [ ] Align deployed yard art, selection outlines and the terrain (#1021).
+      Check the body, shadows and attached layers throughout construction.
 - [x] Keep normal building attachments visible when a damaged body frame
       fails to decode (#512, #6). Authored checks cover active, production and
       one-shot frames, including a working damaged frame and clip completion
@@ -914,7 +916,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       computer check the footprint again before the first yard frame.
       Tests cover interruptions, blocked sites and saves during the turn.
       See [deployment measurements](formats/skirmish-setup.md#turning-before-deployment-1006).
-- [ ] Show the primary yard indicator after deployment (#1004).
+- [x] Follow the selected construction vehicle into its yard and display
+      the localised Primary label (#1004). Click the selected yard,
+      barracks or war factory to change the host without losing paid work.
+      See [the offline observations](formats/skirmish-setup.md#primary-production-buildings-1004).
+- [x] Centre headless captures on the owned base when the last local
+      unit deploys (#1022). Keep placement close-ups and army framing.
+- [ ] Move a selected yard with a ground order when repacking is enabled
+      (#1020).
 
 - [x] Run two computer controllers in the free-for-all simulation (#695).
       Each owner pays for its own production and can target either rival.

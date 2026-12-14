@@ -227,7 +227,7 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
         for restored in [false, true] {
             if restored {
                 app.session = Some(snapshot::load(root, MAP, &before).unwrap());
-                app.selected.insert(id);
+                app.selected = [id].into();
             }
             app.super_key = true;
             press_key(&mut app, KeyCode::KeyD);
@@ -248,10 +248,11 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             app.tick_session();
             let session = app.session.as_ref().unwrap();
             assert!(session.sim.units().is_empty());
-            assert!(app.selected.is_empty());
             let [building] = session.sim.buildings() else {
                 panic!("expected one deployed yard")
             };
+            assert_eq!(app.selected, [building.id].into());
+            assert!(session.sim.is_primary_factory(building));
             assert_eq!(session.kinds[usize::from(building.kind)], yard);
             assert_eq!(
                 (building.cell, building.size, building.role, building.owner),
@@ -294,7 +295,7 @@ fn deploy_key_creates_a_working_yard_and_survives_save_restore() {
             .unwrap()
             .id;
         capture(&mut app, proof.as_deref(), country, "power");
-        app.selected.insert(power_id);
+        app.selected = [power_id].into();
         press_key(&mut app, KeyCode::KeyD);
         assert!(app.pending.is_empty());
         app.audio.take().unwrap().finish().unwrap();

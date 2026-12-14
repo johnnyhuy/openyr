@@ -274,3 +274,16 @@ ignored clicks leave queued intents intact. Optional
 frames and cursor-kind receipts; there is no retail cursor sheet in this
 fixture. It does not establish retail snapshot reconstruction, original-game
 parity or physical Mac/Retina input behavior.
+
+## Selecting a primary building (#1004)
+
+The first click selects a friendly production building. Over that same
+selected building, the next click chooses it as primary. In two offline
+samples over the second yard at (1092, 605), the visible cursor matched
+the existing Deploy frame 111 at hotspot (27, 21). This comparison used
+opaque, non-dark pixels with a colour tolerance. It establishes a frame
+and position, leaving the full animation cadence open.
+
+In OpenYR the hover and click use the same action. A selection modifier,
+attack move, service tool or existing evacuation action takes precedence.
+The primary action updates the building label without a deployment message.

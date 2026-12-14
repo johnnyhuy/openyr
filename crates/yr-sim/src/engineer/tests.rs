@@ -212,3 +212,42 @@ fn engineer_uses_the_visible_edge_and_rechecks_sight_during_the_walk() {
         assert_eq!(s.units.is_empty(), sight == PlayerSight::Explored);
     }
 }
+
+#[test]
+fn capture_does_not_transfer_the_previous_owners_primary_choice() {
+    let mut s = setup(OWNER_ENEMY);
+    s.buildings[0].role = Role::ConstructionYard;
+    let id = worker(&mut s, 7, 8);
+    s.economies
+        .entry(OWNER_ENEMY)
+        .or_default()
+        .primary
+        .insert(crate::Factory::Building, Some(1));
+    step(&mut s, &[capture(id)]);
+    assert_eq!(s.buildings[0].owner, OWNER_PLAYER);
+    assert!(s.economies[&OWNER_ENEMY].primary.is_empty());
+    assert!(s.is_primary_factory(&s.buildings[0]));
+}
+
+#[test]
+fn capturing_an_older_yard_preserves_the_players_primary() {
+    let mut s = setup(OWNER_ENEMY);
+    s.buildings[0].role = Role::ConstructionYard;
+    s.step(&[Command::PlaceBuilding {
+        kind: 0,
+        x: 2,
+        y: 2,
+        w: 2,
+        h: 2,
+        hp: 256,
+        armor: 0,
+        power: 0,
+        role: Role::ConstructionYard,
+        owner: OWNER_PLAYER,
+    }]);
+    let id = worker(&mut s, 7, 8);
+    step(&mut s, &[capture(id)]);
+    assert_eq!(s.buildings[0].owner, OWNER_PLAYER);
+    assert!(!s.is_primary_factory(&s.buildings[0]));
+    assert!(s.is_primary_factory(&s.buildings[1]));
+}

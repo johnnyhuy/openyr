@@ -26,6 +26,7 @@ mod movement;
 use deployment::YardOrder;
 mod native;
 pub mod path;
+mod primary;
 pub mod production;
 mod rng;
 pub mod save;
@@ -183,6 +184,10 @@ pub enum Command {
         kind: u16,
         x: u16,
         y: u16,
+    },
+    /// Choose the local production building for its queue.
+    SetPrimary {
+        id: u32,
     },
     /// Convert a player-owned deployable vehicle into its rules-defined structure.
     Deploy {
@@ -365,6 +370,9 @@ pub enum Event {
         kind: u16,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deployed_from: Option<u16>,
+        /// The vehicle consumed by this placement. Used to follow selection.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vehicle_id: Option<u32>,
     },
     /// A deployed structure packed back into its vehicle.
     Undeployed {
@@ -544,6 +552,10 @@ pub struct Sim {
 struct Economy {
     credits: i64,
     production: Vec<BuildOrder>,
+    /// Missing keys use the first factory. A vacant choice after sale keeps
+    /// production available without marking a surviving factory as primary.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    primary: std::collections::BTreeMap<Factory, Option<u32>>,
 }
 
 /// Exterior one-cell ring around a footprint. The building's own cells
@@ -750,6 +762,7 @@ impl Sim {
                         (unit.hp, unit.max_hp) = initial_map_health(unit.max_hp, health);
                     }
                 }
+                Command::SetPrimary { id } => self.set_primary(id),
                 Command::PlaceProduced { kind, x, y } => {
                     self.place_produced(OWNER_PLAYER, kind, x, y);
                 }
@@ -1722,6 +1735,7 @@ impl Sim {
             id,
             kind,
             deployed_from: None,
+            vehicle_id: None,
         });
         if let Some((unit_kind, unit)) = spec.free_unit {
             if let Some(cell) = self.exit_cell(unit.loco, (x, y), (spec.w, spec.h)) {
@@ -1746,9 +1760,7 @@ impl Sim {
                     continue;
                 };
                 let Some(host) = self
-                    .buildings
-                    .iter()
-                    .find(|b| b.owner == owner && b.role == factory.role())
+                    .production_host(owner, factory.role())
                     .map(|b| (b.cell, b.size))
                 else {
                     continue;
@@ -1932,13 +1944,14 @@ impl Sim {
         building.hp = building.hp.clamp(1, i64::from(i32::MAX));
         let hp = i128::from(building.hp) * i128::from(unit.hp.min(unit.max_hp))
             / i128::from(unit.max_hp);
-        self.units.remove(index);
+        let vehicle_id = self.units.remove(index).id;
         let id = self.place_structure(building_kind, x, y, &building, owner);
         self.buildings.last_mut().unwrap().hp = (hp as i64).max(1);
         self.events.push(Event::Placed {
             id,
             kind: building_kind,
             deployed_from: Some(vehicle_kind),
+            vehicle_id: Some(vehicle_id),
         });
     }
 
