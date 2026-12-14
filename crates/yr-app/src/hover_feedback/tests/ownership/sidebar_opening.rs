@@ -41,6 +41,8 @@ fn retail_sidebar_mobile_tabs_follow_available_orders_and_keep_paid_work() {
         assert!(Category::ALL
             .into_iter()
             .all(|c| !sidebar::tab_enabled(&s, c)));
+        assert_eq!(s.displayed_credits(), 143);
+        assert_eq!(s.sim.credits(), 10_000);
         record(&s, country, "empty");
         let deploy = s.sim.units().iter().find_map(|u| s.deploy(u.id)).unwrap();
         s.step(&[deploy]);
@@ -52,6 +54,11 @@ fn retail_sidebar_mobile_tabs_follow_available_orders_and_keep_paid_work() {
         );
         let slot = sidebar::slots(&s, Structures).next().unwrap();
         assert_eq!(s.buildables[slot].id, power);
+        assert!(s.displayed_credits() < s.buildables[slot].cost);
+        assert!(
+            s.slot_available(slot),
+            "affordability uses the actual balance"
+        );
         let before = snapshot::encode(&s).unwrap();
         app.session = Some(s);
         let left = 640. - f64::from(sidebar::WIDTH);
@@ -111,6 +118,15 @@ fn retail_sidebar_mobile_tabs_follow_available_orders_and_keep_paid_work() {
         record(s, country, "ready");
         app.sidebar_right_click(slot);
         app.tick_session();
-        assert!(app.session.as_ref().unwrap().slot_head(slot).is_none());
+        let s = app.session.as_mut().unwrap();
+        assert!(s.slot_head(slot).is_none());
+        assert_eq!(s.sim.credits(), 10_000);
+        assert!(s.displayed_credits() < s.sim.credits());
+        record(s, country, "refund");
+        for _ in 0..60 {
+            s.step(&[]);
+        }
+        assert_eq!(s.displayed_credits(), s.sim.credits());
+        record(s, country, "settled");
     }
 }

@@ -149,9 +149,47 @@ seven authored compositor frames. No retail bytes are used. The pre-press
 variant choice, immediate activation and reentry policy are native policies;
 hover transitions, timing and physical input remain open.
 
-The visible category shows ~Ready~ on the icon alone. A green underline
-marks a paid structure on a hidden category. The hidden marker, tab
-animation and placement outline remain provisional.
+### Ready tab and credit counter (#1012, #1013)
+
+Private captures of The Alamo at speed settings 1 and 5 showed the
+Structures tab changing after the first power building completed. Matching
+the opaque pixels against the installed five-frame sheet gave these states.
+
+| State | Structures visible | Defences visible |
+|---|---|---|
+| Unfinished | 1 | 0 |
+| Waiting for placement | 1 and 0 | 0 and 3 |
+| After cancellation | 1 | 0 |
+
+The Allied tab kept changing with the placement outline active. Switching
+pages with Q and W in the Yuri match changed the pair without cancelling
+the order. The first icon retained its Ready label whenever visible.
+The more frequent captures at speed 1 show about 1.3 seconds between
+changes. Screenshot overhead and skipped frames limit the timing estimate.
+OpenYR uses a twelve-tick half-cycle on the match clock, so a paused match
+freezes and a restored match shows the same phase. A held press takes
+precedence. The precise interval and phase origin still need calibration.
+
+For the counter, the comparison matched the digit shapes in `GAME.FNT`
+to the credit strip. Each observed sequence was an ordered subsequence
+of the same integer calculation. Treat each tick as a step towards the
+current balance. Divide the absolute difference by eight, round down and
+clamp the step to 1 through 143. Stop at equality.
+
+| Starting display | Balance | Samples | Examples in capture order |
+|---|---|---|---|
+| 0 | 5,000 | 55 | 143, 429, 3,861, 4,331, 4,607, 4,997, 5,000 |
+| 0 | 10,000 | 20 | 286, 572, 1,001, 2,145, 7,150, 10,000 |
+| 8,978 | 9,200 | 16 | 9,170, 9,185, 9,188, 9,194, 9,199, 9,200 |
+| 9,400 | 10,000 | 34 | 9,597, 9,729, 9,817, 9,876, 9,926, 10,000 |
+
+Mobile skirmishes count from zero. Prebuilt sessions start at their existing
+balance. A refund immediately restores spendable credits while the digits
+catch up. During construction the displayed number fell behind payments
+and continued to change after Ready appeared. OpenYR applies the same step
+in both directions. The original downward rounding remains unconfirmed.
+[Audio](audio.md#credit-counter-576) follows the digits. The
+[save envelope](save.md#credit-counter-1013) preserves a partial count.
 
 Picking up a ready structure ends any earlier A attack-move action (#302),
 so placing or cancelling that structure cannot leak the action into the next

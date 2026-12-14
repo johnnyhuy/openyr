@@ -1229,3 +1229,41 @@ fn garrison_orders_acknowledge_once_with_enter_or_movement_voice() {
         );
     }
 }
+
+#[test]
+fn retail_sidebar_credit_cues_resume_with_the_visible_counter() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let root = install.to_str().unwrap();
+    let mut s = crate::session::load(root, "EB1.MMX", 42).unwrap();
+    s.sim.set_ai(None);
+    s.sim.set_credits(10_000);
+    s.credit_counter = crate::sidebar::credits::Counter::from_value(9997, 10_000);
+    let bytes = crate::snapshot::encode(&s).unwrap();
+    let mut restored = crate::session::load(root, "EB1.MMX", 42).unwrap();
+    crate::snapshot::restore(&mut restored, &bytes).unwrap();
+    let start = restored.sim.tick();
+    let dir = CaptureDir::new();
+    let mut scene =
+        AudioScene::capture(root, "EB1.MMX", &restored, dir.0.to_str().unwrap()).unwrap();
+    scene.update(&restored, &[]);
+    for value in [9998, 9999, 10_000, 10_000] {
+        restored.step(&[]);
+        assert_eq!(restored.sim.credits(), 10_000);
+        assert_eq!(restored.displayed_credits(), value);
+        let events = restored.sim.drain_events();
+        scene.update(&restored, &events);
+    }
+    scene.finish().unwrap();
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let cues: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("\tEffect\tCredit"))
+        .collect();
+    assert_eq!(
+        cues,
+        [1, 2, 3].map(|t| format!("{}\tEffect\tCreditUp\tucredup", start + t))
+    );
+}

@@ -2,6 +2,7 @@
 
 use crate::match_config::MatchConfig;
 use crate::session::{LoadedSession, Outcome, Session, StartOptions};
+use crate::sidebar::credits::Counter;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use yr_assets::AssetFs;
@@ -67,7 +68,12 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     session
         .construction
         .write_history(&session.sim, &mut construction);
-    let version = if !construction.is_empty() {
+    // Preserve older envelopes whenever tick and balance suffice to
+    // reconstruct the readout, including the ordinary opening count.
+    let inferred = Counter::initial(&session.sim, session.match_config.mobile_start);
+    let version = if session.displayed_credits() != inferred.value(session.sim.credits()) {
+        8
+    } else if !construction.is_empty() {
         7
     } else if !history.is_empty() {
         6
@@ -88,10 +94,13 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         let length = u32::try_from(history.len()).map_err(|_| INVALID_SAVE)?;
         out.extend(length.to_le_bytes());
         out.append(&mut history);
-        if version == 7 {
+        if version >= 7 {
             let length = u32::try_from(construction.len()).map_err(|_| INVALID_SAVE)?;
             out.extend(length.to_le_bytes());
             out.append(&mut construction);
+        }
+        if version == 8 {
+            out.extend(session.displayed_credits().to_le_bytes());
         }
     }
     if configured || map.is_some() {
@@ -129,6 +138,7 @@ struct Header<'a> {
     config: MatchConfig,
     history: &'a [u8],
     construction: &'a [u8],
+    displayed_credits: Option<i64>,
     payload_at: usize,
 }
 
@@ -138,9 +148,10 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
     let mut construction = &[][..];
+    let mut displayed_credits = None;
     let (version, history, fields) = match version {
         1..=5 => (version, &[][..], HEADER),
-        6 | 7 => {
+        6..=8 => {
             let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
             let profile = u32::from(prefix[0]);
             let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
@@ -153,21 +164,33 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
             }
             let history = bytes.get(HEADER + 5..end).ok_or(INVALID_SAVE)?;
             let mut fields = end;
-            if version == 7 {
+            if version >= 7 {
                 let start = end.checked_add(4).ok_or(INVALID_SAVE)?;
                 let size = bytes.get(end..start).ok_or(INVALID_SAVE)?;
                 let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
-                if length == 0 || !length.is_multiple_of(crate::animation::construction::RECORD) {
+                if (length == 0 && version == 7)
+                    || !length.is_multiple_of(crate::animation::construction::RECORD)
+                {
                     return Err(INVALID_SAVE.into());
                 }
                 fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
                 construction = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
             }
+            if version == 8 {
+                let end = fields.checked_add(8).ok_or(INVALID_SAVE)?;
+                let raw = bytes.get(fields..end).ok_or(INVALID_SAVE)?;
+                let shown = i64::from_le_bytes(raw.try_into().unwrap());
+                if shown < 0 {
+                    return Err(INVALID_SAVE.into());
+                }
+                displayed_credits = Some(shown);
+                fields = end;
+            }
             (profile, history, fields)
         }
         _ => {
             return Err(format!(
-                "unsupported match save version {version}; expected 1 through 7"
+                "unsupported match save version {version}; expected 1 through 8"
             ))
         }
     };
@@ -258,6 +281,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         config,
         history,
         construction,
+        displayed_credits,
         payload_at,
     })
 }
@@ -335,6 +359,10 @@ fn restore_with_cancel(
             sim.enable_exploration(sight.to_vec());
         }
     }
+    let credit_counter = match h.displayed_credits {
+        Some(shown) => Counter::from_value(shown, sim.credits()),
+        None => Counter::initial(&sim, h.config.mobile_start),
+    };
     let animations = crate::animation::UnitAnimations::from_history(
         crate::visibility::Sight::new(&sim, session.explored_terrain_fog),
         session.initial_id_limit,
@@ -345,6 +373,7 @@ fn restore_with_cancel(
         .construction
         .restore(&sim, session.initial_id_limit, h.construction, cancelled)?;
     session.sim = sim;
+    session.credit_counter = credit_counter;
     session.animations = animations;
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;

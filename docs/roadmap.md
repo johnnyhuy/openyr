@@ -570,8 +570,8 @@ Johnny on 2026-10-31.
       structures stay bright until placed. Names and hit boxes share the
       window/headless panel (`docs/formats/csf.md`).
 - [x] Sidebar category tabs (#65): structures, defences, infantry and vehicles
-      filter all 22 entries without changing production ids. Tabs show
-      a green marker for paid structures on hidden pages.
+      filter all 22 entries without changing production ids. A ready order
+      cycles its own tab even on a different page (#1012).
       Window and headless frames share card/tab hit boxes and drawing;
       switching tabs backs out of the ghost while keeping the paid structure.
 
@@ -593,6 +593,10 @@ Johnny on 2026-10-31.
       slots and show On Hold and Ready over the first row of the icon (#1011).
       See [sidebar measurements](formats/sidebar.md#retail-observations).
       Remaining timing and control work stays in #86.
+- [x] Animate the ready tab on visible and hidden pages (#1012). Count
+      opening credits, spending and refunds separately from the spendable
+      balance and resume a partial count on load (#1013).
+      See [the measured sequences](formats/sidebar.md#ready-tab-and-credit-counter-1012-1013).
 - [x] Retail Unicode text (#88): validated `GAME.FNT` parser and native
       sidebar glyphs for credits, queue counts, READY and hover tooltips.
       Text measures variable widths and wraps wide characters; all 29,655
@@ -1075,8 +1079,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       existing outage keeps EVA quiet (#586).
 - [x] Play the configured radar sound when the local sidebar starts opening
       or closing (#581). Restoring powered radar starts quietly.
-- [x] Play the configured credit counter sounds when the local sidebar
-      balance rises or falls (#576).
+- [x] Play the configured credit counter sounds when the displayed
+      balance rises or falls (#576, #1013).
 - [x] Play the retail crumble sound when a destroyed building has no
       type-specific death sound (#572).
 - [x] Play the configured repair sound when a player building reaches full

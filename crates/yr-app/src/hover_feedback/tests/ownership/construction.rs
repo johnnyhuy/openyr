@@ -232,7 +232,7 @@ fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {
     app.pending.push(s.deploy(s.sim.units()[0].id).unwrap());
     app.tick_session();
     let mut saved = Vec::new();
-    let mut captures = Vec::new();
+    let mut captures: Vec<Vec<u8>> = Vec::new();
     let proof = std::env::var_os("OPENYR_CONSTRUCTION_PROOF").map(PathBuf::from);
     for age in 0..=18 {
         let s = app.session.as_ref().unwrap();
@@ -253,11 +253,19 @@ fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {
                 )
                 .unwrap();
             }
-            if let Some(prev) = captures.last() {
-                assert!(prev != &pixels, "construction stage {age}");
-            }
-        } else {
-            assert!(captures.last() == Some(&pixels));
+        }
+        if let Some(prev) = captures.last() {
+            // The credit strip counts independently. Compare the battlefield
+            // across ticks and the complete screen on save/load below.
+            let world_changed = prev
+                .as_chunks::<{ 640 * 4 }>()
+                .0
+                .iter()
+                .zip(pixels.as_chunks::<{ 640 * 4 }>().0)
+                .any(|(a, b)| {
+                    a[..(640 - SIDEBAR_W as usize) * 4] != b[..(640 - SIDEBAR_W as usize) * 4]
+                });
+            assert_eq!(world_changed, age % 3 == 0, "construction stage {age}");
         }
         captures.push(pixels);
         assert_eq!(

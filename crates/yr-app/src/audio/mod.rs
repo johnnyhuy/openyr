@@ -228,7 +228,7 @@ impl AudioScene {
 
     fn for_match(bank: SoundBank, session: &Session, output: Output) -> Self {
         let mut scene = Self::empty(bank, output);
-        scene.credits = session.sim.credits();
+        scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
         scene.remember(session);
@@ -658,7 +658,7 @@ impl AudioScene {
                 _ => {}
             }
         }
-        self.update_credits(tick, session.sim.credits());
+        self.update_credits(tick, session.displayed_credits());
         let radar_enabled = session.radar.enabled();
         if radar_enabled != self.radar_enabled {
             self.audio_visual_effect(tick, if radar_enabled { "RadarOn" } else { "RadarOff" });

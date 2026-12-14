@@ -1115,25 +1115,19 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
                 .unwrap();
                 println!("{}: tick {}", path.display(), session.sim.tick());
             }
-            // A paid structure's tab retains its ready marker while hidden.
             if let Some(ready) = sidebar::ready_category(session) {
-                let (start_x, start_y) = sidebar::tab_origin(sidebar::WIDTH, ready);
-                let (start_x, start_y) = (start_x as usize, start_y as usize);
-                let green = frame
-                    .chunks(4)
-                    .enumerate()
-                    .filter(|(i, p)| {
-                        let (x, y) = (i % sidebar::WIDTH as usize, i / sidebar::WIDTH as usize);
-                        (start_x..start_x + 28).contains(&x)
-                            && (start_y..start_y + 27).contains(&y)
-                            && *p == [96, 255, 96, 255]
-                    })
-                    .count();
-                if category == ready {
-                    assert_eq!(green, 0, "the visible Ready label needs no tab marker");
-                } else {
-                    assert_eq!(green, 44, "hidden order keeps its two-row marker");
-                }
+                let (x, y) = sidebar::tab_origin(sidebar::WIDTH, ready);
+                assert!(
+                    (y..y + 27).all(|row| {
+                        let start = ((row * sidebar::WIDTH as i32 + x) * 4) as usize;
+                        frame[start..start + 28 * 4]
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .all(|p| *p != [96, 255, 96, 255])
+                    }),
+                    "ready uses sheet frames without a synthetic underline"
+                );
             }
         }
         assert_eq!(

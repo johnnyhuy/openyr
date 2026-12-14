@@ -216,3 +216,73 @@ fn sidebar_tab_press_fallback_recovers_exact_selected_pixels() {
     );
     println!("Missing optional tab art shows a bounded fallback inset and restores exact selected pixels on release without changing Session bytes.");
 }
+
+#[test]
+fn sidebar_ready_tab_cycles_across_pages_until_cancelled() {
+    use yr_app::match_config::Side;
+    for (side, w, h) in [
+        (Side::Allied, 28, 27),
+        (Side::Soviet, 32, 28),
+        (Side::Yuri, 32, 28),
+    ] {
+        let (mut app, _, _) = scene((640, 480));
+        app.pointer_moved((200., 200.));
+        let s = app.session.as_mut().unwrap();
+        s.sidebar_art = art(side, w, h);
+        let slot = sidebar::slots(s, Category::Structures).next().unwrap();
+        s.buildables[slot].ticks = 4;
+        app.sidebar_click(slot);
+        for _ in 0..20 {
+            app.tick_session();
+            if app.session.as_ref().unwrap().ready_structure() == Some(slot) {
+                break;
+            }
+        }
+        assert_eq!(app.session.as_ref().unwrap().ready_structure(), Some(slot));
+        let mut phases = std::collections::BTreeSet::new();
+        for _ in 0..25 {
+            let s = app.session.as_ref().unwrap();
+            let tick = s.sim.tick();
+            let saved = yr_app::snapshot::encode(s).unwrap();
+            let pulse = (12..24).contains(&(tick % 24));
+            phases.insert(pulse);
+            for (page, phase) in [
+                (Category::Structures, if pulse { 0 } else { 1 }),
+                (Category::Defences, if pulse { 3 } else { 0 }),
+            ] {
+                app.sidebar_view.select(page);
+                assert_tab(&app, 0, (w, h), phase, "ready");
+                if side == Side::Yuri {
+                    if let Some(path) = std::env::var_os("OPENYR_READY_PROOF") {
+                        let path = PathBuf::from(path);
+                        std::fs::create_dir_all(&path).unwrap();
+                        std::fs::write(
+                            path.join(format!("{}-{tick:03}.png", page.file_name())),
+                            yr_render::png::encode_rgba(640, 480, &frame(&app)),
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            assert_eq!(
+                saved,
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap()
+            );
+            let x = f64::from(tab_left(640, w, 0) + 10);
+            app.pointer_moved((x, 207.));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_tab(&app, 0, (w, h), 3, "press wins");
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_tab(&app, 0, (w, h), if pulse { 0 } else { 1 }, "released");
+            assert!(app.pending.is_empty());
+            app.pointer_moved((200., 200.));
+            app.tick_session();
+        }
+        assert_eq!(phases.len(), 2);
+        app.sidebar_right_click(slot);
+        app.tick_session();
+        assert_eq!(app.session.as_ref().unwrap().ready_structure(), None);
+        app.sidebar_view.select(Category::Defences);
+        assert_tab(&app, 0, (w, h), 0, "cancelled");
+    }
+}

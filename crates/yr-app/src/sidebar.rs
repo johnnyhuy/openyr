@@ -2,6 +2,7 @@
 
 pub(crate) mod art;
 mod controls;
+pub(crate) mod credits;
 pub use controls::{control_at, draw_controls, ServiceMode};
 mod power;
 mod scroll;
@@ -18,6 +19,8 @@ use font8x8::{UnicodeFonts, BASIC_FONTS, GREEK_FONTS, HIRAGANA_FONTS, LATIN_FONT
 pub const WIDTH: u32 = 168;
 const COLUMNS: [i32; 2] = [22, 85];
 const TAB_TOP: i32 = 197;
+// Estimated from the slow skirmish samples in docs/formats/sidebar.md.
+const READY_PHASE_TICKS: u64 = 12;
 const TOP: i32 = 228;
 pub(crate) const SLOT_W: i32 = 60;
 pub(crate) const SLOT_H: i32 = 48;
@@ -257,7 +260,7 @@ pub fn draw(
     }
     controls::paint(&mut canvas, session, ServiceMode::None);
     session.radar.draw(&mut canvas, session);
-    let credits = session.sim.credits().to_string();
+    let credits = session.displayed_credits().to_string();
     let cx = x0 + (WIDTH as i32 - canvas.face.width(&credits)) / 2;
     let credit_y = if canvas.face.0.is_some() { 2 } else { 4 };
     canvas.text((cx, credit_y), &credits, art.layout.text, 18);
@@ -273,20 +276,22 @@ pub fn draw(
     }
     power::draw(&mut canvas, session);
     let ready = session.ready_structure();
-    let ready_tab = ready_category(session);
+    // Sample the match clock, so pausing, saving and extra redraws do
+    // not advance the ready indicator.
+    let flash = ready_category(session).filter(|_| session.sim.tick() / READY_PHASE_TICKS % 2 == 1);
     for (i, tab) in Category::ALL.into_iter().enumerate() {
         let (x, y, w, h) = art.layout.tab(width, tab);
-        // Retail sheet order: up, selected, disabled, pressed-up, pressed-selected.
         let enabled = tab_enabled(session, tab);
-        let selected = enabled && tab == view.category;
-        let phase = if enabled { view.tab_frame(tab) } else { 2 };
-        if let Some(image) = art.tabs[i]
-            .get(phase)
-            .or_else(|| art.tabs[i].get(usize::from(selected)))
-        {
+        let phase = if enabled {
+            view.tab_frame(tab, flash == Some(tab))
+        } else {
+            2
+        };
+        if let Some(image) = art.tabs[i].get(phase) {
             canvas.image((x, y), image);
         } else {
-            canvas.rect((x, y), (w, h), if selected { GOLD } else { PANEL });
+            let highlighted = phase == 1 || phase >= 3;
+            canvas.rect((x, y), (w, h), if highlighted { GOLD } else { PANEL });
             if enabled {
                 canvas.text((x + 10, y + 10), &i.to_string(), TEXT, 1);
             }
@@ -294,9 +299,6 @@ pub fn draw(
                 canvas.rect((x, y), (w, 2), [0, 0, 0, 255]);
                 canvas.rect((x, y), (2, h), [0, 0, 0, 255]);
             }
-        }
-        if !selected && ready_tab == Some(tab) {
-            canvas.rect((x + 3, y + h - 3), (w - 6, 2), [96, 255, 96, 255]);
         }
     }
     let building_busy = session
