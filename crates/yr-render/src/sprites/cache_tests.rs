@@ -331,6 +331,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                 "BASE",
                 remap,
                 BuildingAnimation {
+                    construction: None,
                     cell: None,
                     garrison_owner: None,
                     elapsed: ticks,
@@ -1093,4 +1094,55 @@ fn retail_engineer_oil_flag_loops_while_the_shed_changes_colour() {
         [526, 538, 534, 532, 533, 543, 538, 538, 522, 509, 514, 523, 537, 533, 523, 520]
     );
     assert!(draw(&mut bank, 16, team) == draw(&mut bank, 0, team));
+}
+
+#[test]
+fn construction_replaces_all_layers_and_broken_frames_fall_back() {
+    let mut b = bank();
+    b.art_ini.merge_from(&IniFile::parse(
+        "[BASE]\nBuildup=UNFOLD\n[UNFOLD]\nImage=RISING\n",
+    ));
+    b.rules_ini = IniFile::parse(
+        "[General]\nBuildupTime=.01\n[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n",
+    );
+    b.rules = Rules::load(&b.rules_ini, &b.art_ini);
+    let mut stages = sheet(3);
+    stages[8 + 24 + 8] = 4;
+    b.vfs = AssetFs::from_files(vec![
+        ("BASE.SHP".into(), sheet(2)),
+        ("BIB.SHP".into(), sheet(2)),
+        ("WORK.SHP".into(), sheet(600)),
+        ("RTSING.SHP".into(), stages),
+    ]);
+    b.vfs.set_theater(Theater::Temperate);
+    let clip = ConstructionClip::load(&b.vfs, &b.rules, &b.art_ini, "BASE").unwrap();
+    let remap = [90, 123, 222];
+    let mut draw = |frame| {
+        signature(
+            b.get_building(
+                "BASE",
+                remap,
+                BuildingAnimation {
+                    construction: frame,
+                    damaged: true,
+                    production: Some(8),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+    };
+    let complete = draw(None);
+    assert_eq!(complete.len(), 3);
+    let first = draw(clip.frame(0));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].4[3], SHADOW_ALPHA);
+    assert_eq!(first, draw(clip.frame(2)));
+    assert_eq!(complete, draw(clip.frame(3)));
+    let last = draw(clip.frame(8));
+    assert_eq!(last.len(), 1);
+    assert_ne!(first, last);
+    assert_eq!(complete, draw(clip.frame(9)));
+    assert_eq!(complete, draw(Some(usize::MAX)));
+    assert_eq!(first, draw(clip.frame(0)));
 }

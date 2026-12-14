@@ -326,6 +326,36 @@ the installed SHP canvases, including both health states and the first
 frame after wrap. The original game's exact restart phase and sorting
 of overlapping attachments still need comparison under #6.
 
+## Construction after placement (#1003)
+
+On The Alamo at the slowest speed, the vehicle turned first. The
+platform then appeared and the roof rose before the completed building
+started its normal loop. Private screenshots roughly a second apart put
+the visible build near three seconds for the Allied and Soviet yards
+and five seconds for Yuri. These are estimates from the first partial
+building. The screenshots do not establish the exact simulation tick
+of placement, a queue delay or a rule for turning.
+
+The installed art section names the sheet in `Buildup`. The first half
+contains body frames and the second half contains the paired shadows.
+All six theatres produced the same counts. Yuri uses `YGCNSTMK` outside
+snow and `YACNSTMK` on snow. With `BuildupTime=.06`, OpenYR budgets 54
+ticks (900 per rules minute), divides by the body count, rounds down
+and gives each frame at least one tick. This is a timing estimate.
+
+| Yard | SHP frames | Body frames | Ticks per frame | First normal tick if placed on tick 9 |
+| --- | ---: | ---: | ---: | ---: |
+| Allied | 58 | 29 | 1 | 38 |
+| Soviet | 62 | 31 | 1 | 40 |
+| Yuri | 54 | 27 | 2 | 63 |
+
+An accepted placement starts frame zero for that building, including
+structures placed from the sidebar. The construction frame replaces the
+finished body, bib and attachments. A missing sheet or unreadable frame
+uses the normal layers. The first tick after the last frame resumes the
+current health and work state. Map buildings and prebuilt bases start
+complete. Production and sight still follow the simulation.
+
 ## Static factory shells
 
 `UnderDoorAnim`, `UnderRoofDoorAnim`, `RoofDeployingAnim` and

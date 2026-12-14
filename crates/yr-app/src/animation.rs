@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use yr_render::sprites::InfantryAnimation;
 use yr_sim::{Fix, Sim};
 
+pub(crate) mod construction;
 pub(crate) mod history;
 
 /// Only an admitted unit can supply the building and radar colours.
@@ -37,6 +38,7 @@ pub fn building_animation(
     yr_render::sprites::BuildingAnimation {
         cell: Some(building.cell),
         elapsed: sim.tick(),
+        construction: None,
         garrison_owner: garrison_owner(sim, building),
         production,
         unloading: sim.refinery_unloading(building.id).map(u64::from),
@@ -98,6 +100,7 @@ impl<'a> BuildingAnimations<'a> {
         yr_render::sprites::BuildingAnimation {
             cell: Some(b.cell),
             elapsed: self.sim.tick(),
+            construction: None,
             garrison_owner: garrison_owner(self.sim, b),
             production: host.and_then(|h| h.2),
             unloading: host

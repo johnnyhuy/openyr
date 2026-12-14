@@ -1103,7 +1103,8 @@ impl App {
                 {
                     continue;
                 }
-                let animation = building_animations.get(b);
+                let mut animation = building_animations.get(b);
+                animation.construction = session.construction_frame(b);
                 let display_owner = animation.garrison_owner.unwrap_or(b.owner);
                 let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
                 markers.push(Marker {

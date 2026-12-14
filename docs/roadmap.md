@@ -399,6 +399,9 @@ Johnny on 2026-10-31.
       Active lights continue independently. The industrial plant and service
       depot return to their saved phase on EB1. See
       [idle building layers](formats/shp.md#idle-building-layers-959).
+- [x] Play the construction sheet from placement until the normal building
+      layers take over (#1003). All three yards resume on the saved frame.
+      See [construction after placement](formats/shp.md#construction-after-placement-1003).
 - [x] Reuse voxel camera and pose lighting setup per decode (#434).
       One facing projection and one inverse-transpose setup per limb replace
       repeated per-voxel work. Previous-formula comparisons retain exact point,
@@ -890,6 +893,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       On The Alamo, a nearby unit blocked deployment. Moving clear gave
       each player a full-health primary yard at the vehicle's location.
       See `docs/formats/skirmish-setup.md` for the observations and limits.
+
+- [ ] Measure and apply the turn before a construction vehicle deploys
+      (#1006). Check blocked orders and saves during the turn separately
+      from the yard animation.
+- [ ] Show the primary yard indicator after deployment (#1004).
 
 - [x] Run two computer controllers in the free-for-all simulation (#695).
       Each owner pays for its own production and can target either rival.

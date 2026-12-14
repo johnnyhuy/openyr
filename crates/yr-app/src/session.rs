@@ -66,6 +66,7 @@ pub struct Session {
     pub start_options: StartOptions,
     pub sim: Sim,
     pub animations: crate::animation::UnitAnimations,
+    pub(crate) construction: crate::animation::construction::Construction,
     /// IDs below this boundary existed before the first player order.
     pub(crate) initial_id_limit: u32,
     pub outcome: Outcome,
@@ -880,6 +881,7 @@ pub(crate) fn load_with_setup(
         config: &config,
         addon_vehicles: &addon_vehicles,
         rules_ini: Some(&rules_ini),
+        art_ini: &art_ini,
     };
     let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled);
     let saved_setup = match mode {
@@ -989,6 +991,7 @@ pub fn setup(
     overlay_types: &[String],
     seed: u64,
 ) -> Result<Session, String> {
+    let art_ini = fs.read_ini("ARTMD.INI").unwrap_or_default();
     setup_profile(
         fs,
         map,
@@ -1003,6 +1006,7 @@ pub fn setup(
             config: &MatchConfig::default(),
             addon_vehicles: &HashSet::new(),
             rules_ini: None,
+            art_ini: &art_ini,
         },
         &|| false,
     )
@@ -1088,6 +1092,7 @@ struct MatchSetup<'a> {
     config: &'a MatchConfig,
     addon_vehicles: &'a HashSet<String>,
     rules_ini: Option<&'a yr_formats::IniFile>,
+    art_ini: &'a yr_formats::IniFile,
 }
 
 fn setup_profile(
@@ -1104,6 +1109,7 @@ fn setup_profile(
         config,
         addon_vehicles,
         rules_ini,
+        art_ini,
     }: MatchSetup<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Session, String> {
@@ -1516,6 +1522,9 @@ fn setup_profile(
     radar.reset(&sim, &kinds);
     Ok(Session {
         animations: Default::default(),
+        construction: crate::animation::construction::Construction::load(
+            fs, rules, art_ini, &kinds, cancelled,
+        )?,
         initial_id_limit: sim.next_id_peek(),
         building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
         engineer_rules: sim.engineer_rules().cloned(),
@@ -2142,6 +2151,10 @@ fn decode_cameo(
 }
 
 impl Session {
+    pub fn construction_frame(&self, building: &yr_sim::Building) -> Option<usize> {
+        self.construction.frame(building, self.sim.tick())
+    }
+
     fn sample_units(&mut self) {
         self.animations
             .update_with_sight(crate::visibility::Sight::new(
@@ -2441,8 +2454,10 @@ impl Session {
     /// Advance the match and re-judge win/lose on owned entities.
     pub fn step(&mut self, commands: &[Command]) {
         self.sample_units();
+        let first_event = self.sim.events().len();
         self.sim
             .step_with_player_sight(commands, self.sight().policy);
+        self.construction.update(&self.sim, first_event);
         self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
         if self.outcome != Outcome::Ongoing {
@@ -2853,6 +2868,7 @@ pub(crate) mod save_tests {
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
             animations: Default::default(),
+            construction: Default::default(),
             initial_id_limit: sim.next_id_peek(),
             building_ui: Default::default(),
             engineer_rules: None,

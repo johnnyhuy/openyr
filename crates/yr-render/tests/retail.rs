@@ -543,6 +543,7 @@ fn building_layers_match_retail_canvases() {
             ] {
                 for production in [None, Some(tick)] {
                     let state = BuildingAnimation {
+                        construction: None,
                         cell: None,
                         garrison_owner: None,
                         elapsed: tick,
