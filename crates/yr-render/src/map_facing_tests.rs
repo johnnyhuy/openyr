@@ -914,3 +914,98 @@ fn building_anchor_matches_the_first_tile_in_static_and_live_maps() {
         assert_eq!(still.rgba[index..index + 4], body.rgba[source..source + 4]);
     }
 }
+
+#[test]
+fn terrain_light_matches_preview_and_live_ground_at_every_scale() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let proof = std::env::var_os("OPENYR_GROUND_LIGHT_PROOF").map(PathBuf::from);
+    let mut pal = [0; 768];
+    pal[3..9].copy_from_slice(&[37, 37, 37, 26, 26, 26]);
+    fs::write(dir.0.join("ISOTEM.PAL"), pal).unwrap();
+    let tmp_path = dir.0.join("CLEAR01.TEM");
+    let mut tmp = fs::read(&tmp_path).unwrap();
+    let rows = TmpFile::parse(&tmp).unwrap().diamond_rows();
+    let mut pixels = tmp[72..].iter_mut();
+    // The grey border makes each authored tile visible in the comparison.
+    for (_, _, width) in rows {
+        for x in 0..width {
+            *pixels.next().unwrap() = if x < 2 || x + 2 >= width { 2 } else { 1 };
+        }
+    }
+    fs::write(tmp_path, tmp).unwrap();
+    let tint = "[Lighting]\nAmbient=.68\nRed=.68\nGreen=.8\nBlue=1\n";
+    let raised = format!("{tint}Ground=.06\nLevel=.075\n");
+    let lamp = format!(
+        "{raised}[LAMP]\nInvisibleInGame=yes\nLightIntensity=.06\n\
+        LightVisibility=1600\nLightGreenTint=1.5\n[Structures]\n0=Neutral,LAMP,256,14,20,0\n"
+    );
+    let both = format!(
+        "{lamp}1=Neutral,GLOW,256,20,14,0\n[GLOW]\nInvisibleInGame=yes\n\
+        LightVisibility=1600\nLightIntensity=.1\nLightRedTint=1.4\nLightGreenTint=.35\n"
+    );
+    for scale in [1, 2, 4] {
+        let mut samples = Vec::new();
+        for (name, settings) in [
+            ("base", tint),
+            ("raised", &raised),
+            ("lamp", &lamp),
+            ("both", &both),
+        ] {
+            fs::write(dir.0.join("GRID.MAP"), map(settings)).unwrap();
+            let (mut vfs, mut grid) = load_map_with_cancel(root, "GRID.MAP", &|| false).unwrap();
+            let tile = grid.tiles[0];
+            grid.tiles = (10..=24)
+                .flat_map(|x| {
+                    (10..=24).map(move |y| yr_formats::IsoTile {
+                        x,
+                        y,
+                        level: ((x + y - 18) / 5) as u8,
+                        ..tile
+                    })
+                })
+                .collect();
+            let mut render = |layers| {
+                render_parsed_map_with_cancel(&mut vfs, &grid, "GRID.MAP", scale, layers, &|| false)
+                    .unwrap()
+            };
+            let preview = render(MapLayers::Full);
+            let live = render(MapLayers::MatchBackground);
+            let coverage = live.terrain_coverage.as_ref().unwrap();
+            assert!(preview.rgba == live.rgba && coverage.ground() == live.rgba);
+            let sample = |x, y| {
+                let tile = grid.tiles.iter().find(|t| (t.x, t.y) == (x, y)).unwrap();
+                let (cx, cy) = live.terrain_center_pixel(*tile).unwrap();
+                let at = (cy * live.width + cx) as usize;
+                assert_eq!(coverage.cells()[coverage.owners()[at] as usize - 1], (x, y));
+                live.rgba.as_chunks::<4>().0[at]
+            };
+            samples.push([
+                sample(10, 10),
+                sample(24, 24),
+                sample(14, 20),
+                sample(20, 14),
+            ]);
+            if scale == 1 {
+                if let Some(out) = &proof {
+                    fs::create_dir_all(out).unwrap();
+                    fs::write(
+                        out.join(format!("{name}.png")),
+                        png::encode_rgba(live.width, live.height, &live.rgba),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        let [base, raised, lamp, both] = samples.as_slice() else {
+            unreachable!()
+        };
+        assert_eq!(base[0], base[1]);
+        assert!(raised[1][2] > raised[0][2]);
+        assert_eq!(raised[..2], both[..2]);
+        assert_eq!(raised[3], lamp[3]);
+        assert_eq!(lamp[2], both[2]);
+        assert!(both[2][1] > raised[2][1]);
+        assert!(both[3][0] > raised[3][0]);
+    }
+}

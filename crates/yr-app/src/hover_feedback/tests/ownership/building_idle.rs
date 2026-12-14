@@ -423,7 +423,7 @@ fn capture(app: &App, size: (u32, u32), tick: u64, frame: &[u8], id: u32, color:
 }
 
 #[test]
-fn building_light_matches_preview_and_live_pixels_without_recolouring_terrain() {
+fn building_light_matches_preview_and_live_pixels_over_tinted_terrain() {
     let dir = install();
     let path = dir.0.to_str().unwrap();
     let text = std::fs::read_to_string(dir.0.join("IDLE.MAP")).unwrap();
@@ -461,11 +461,10 @@ fn building_light_matches_preview_and_live_pixels_without_recolouring_terrain() 
         role: yr_sim::Role::Combat,
     }]);
     let saved = yr_app::snapshot::encode(session).unwrap();
-    let mut ground = None;
-    for (distance, expected) in [
-        (16, [107, 109, 82, 255]),
-        (14, [115, 117, 90, 255]),
-        (0, [165, 166, 132, 255]),
+    for (distance, expected, ground) in [
+        (16, [107, 109, 82, 255], [41, 49, 33, 255]),
+        (14, [115, 117, 90, 255], [49, 53, 33, 255]),
+        (0, [165, 166, 132, 255], [66, 77, 49, 255]),
     ] {
         let name = format!("POST{distance}.MAP");
         std::fs::write(
@@ -487,8 +486,15 @@ fn building_light_matches_preview_and_live_pixels_without_recolouring_terrain() 
             "preview at {distance}"
         );
         let background = yr_render::render_map_background(path, &name, 1).unwrap();
-        let sample = &background.rgba[at..at + 4];
-        assert_eq!(ground.get_or_insert_with(|| sample.to_vec()), sample);
+        let coverage = background.terrain_coverage.as_ref().unwrap();
+        let tile = coverage
+            .owners()
+            .iter()
+            .position(|owner| *owner != 0)
+            .unwrap()
+            * 4;
+        assert_eq!(&coverage.ground()[tile..tile + 4], &ground);
+        assert_eq!(&preview.rgba[tile..tile + 4], &ground);
         app.map = Some(background);
         app.sprites = Some(std::cell::RefCell::new(
             yr_render::sprites::SpriteBank::open(path, &name).unwrap(),
@@ -523,5 +529,18 @@ fn building_light_post_stays_hidden_even_when_its_art_exists() {
     let preview = yr_render::render_map(path, "HIDDEN.MAP", 1).unwrap();
     assert!(preview.rgba == background.rgba);
     let visible = yr_render::render_map_background(path, "IDLE.MAP", 1).unwrap();
-    assert!(preview.rgba == visible.rgba);
+    let coverage = background.terrain_coverage.as_ref().unwrap();
+    let unlit = visible.terrain_coverage.as_ref().unwrap();
+    assert!(coverage.owners() == unlit.owners());
+    assert!(coverage.ground() != unlit.ground());
+    // The light can change the tile, but cannot add a body or marker.
+    for (i, owner) in coverage.owners().iter().enumerate() {
+        let pixel = i * 4..i * 4 + 4;
+        let expected = if *owner == 0 {
+            &visible.rgba[pixel.clone()]
+        } else {
+            &coverage.ground()[pixel.clone()]
+        };
+        assert_eq!(&preview.rgba[pixel], expected);
+    }
 }

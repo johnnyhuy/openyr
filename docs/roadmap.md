@@ -1015,8 +1015,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Light building sprites from invisible map posts in previews and
       live games (#892). Hide the posts from map, radar and pointer input
       (#968). See [local building light](formats/map.md#local-building-light).
-- [ ] Compare elevation, ground lighting and coloured light sources across
-      more maps (#892).
+- [x] Apply height, ground offset and coloured light posts to terrain in
+      previews and matches (#892). See [terrain light](formats/map.md#terrain-light).
+- [ ] Refine brightness changes between adjacent bands on The Alamo and
+      Hail Mary, and compare stronger coloured lamps (#1031).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
 - [x] Let engineers capture or repair a scouted building with fog off

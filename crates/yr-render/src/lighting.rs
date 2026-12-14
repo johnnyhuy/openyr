@@ -1,5 +1,8 @@
 //! World lighting and palette adjustments for objects on the battlefield.
 
+mod ground;
+pub(super) use ground::GroundPalettes;
+
 use std::collections::HashMap;
 use yr_formats::{IniFile, MapFile};
 use yr_rules::{Decimal, TechnoKind};
@@ -26,7 +29,11 @@ impl MapLighting {
     // The same light applies to six-bit PAL entries and eight-bit team shades.
     // Drop the low bits of expanded PAL samples before looking up the result.
     fn palette(gain: Decimal) -> Self {
-        let channel = |bits: u32| {
+        Self::palette_rgb([gain; 3])
+    }
+
+    fn palette_rgb([r, g, b]: [Decimal; 3]) -> Self {
+        let channel = |bits: u32, gain: Decimal| {
             let maximum = (1_i64 << bits) - 1;
             std::array::from_fn(|sample| {
                 let value = gain.mul_int(sample as i64).min(255) >> (8 - bits);
@@ -34,7 +41,7 @@ impl MapLighting {
             })
         };
         Self {
-            channels: [channel(5), channel(6), channel(5)],
+            channels: [channel(5, r), channel(6, g), channel(5, b)],
             palette_mask: 0xfc,
         }
     }
@@ -153,6 +160,7 @@ struct LightPost {
     cell: (u16, u16),
     radius: u64,
     intensity: Decimal,
+    tint: [Decimal; 3],
 }
 
 impl LightPost {
@@ -167,10 +175,16 @@ impl LightPost {
             cell: (obj.x, obj.y),
             radius,
             intensity,
+            tint: ["LightRedTint", "LightGreenTint", "LightBlueTint"].map(|key| {
+                section
+                    .get(key)
+                    .and_then(Decimal::parse)
+                    .unwrap_or_default()
+            }),
         })
     }
 
-    fn contribution(&self, cell: (u16, u16)) -> Decimal {
+    fn falloff(&self, cell: (u16, u16)) -> Decimal {
         let dx = u64::from(self.cell.0.abs_diff(cell.0)) * 256;
         let dy = u64::from(self.cell.1.abs_diff(cell.1)) * 256;
         if dx >= self.radius || dy >= self.radius {
@@ -180,8 +194,7 @@ impl LightPost {
         if distance >= self.radius {
             return Decimal::ZERO;
         }
-        let falloff = Decimal::trunc_ratio(self.radius - distance, self.radius).unwrap();
-        self.intensity.saturating_mul(falloff)
+        Decimal::trunc_ratio(self.radius - distance, self.radius).unwrap()
     }
 }
 
@@ -198,7 +211,7 @@ impl LocalLights {
         // Add the class bonus before rounding to a palette level.
         let intensity = self.sites.get(&cell).copied().unwrap_or_else(|| {
             let value = self.posts.iter().fold(self.ambient, |sum, post| {
-                sum.saturating_add(post.contribution(cell))
+                sum.saturating_add(post.intensity.saturating_mul(post.falloff(cell)))
             });
             if cell.0 < 512 && cell.1 < 512 {
                 self.sites.insert(cell, value);
