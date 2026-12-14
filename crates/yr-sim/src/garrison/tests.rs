@@ -450,6 +450,63 @@ fn simultaneous_arrivals_resolve_by_id_and_bunkers_keep_their_owner() {
 }
 
 #[test]
+fn neutral_bunker_shares_places_and_foundation_sight_without_changing_hands() {
+    use crate::exploration::{CellKnowledge::*, SightGeometry::BuildingOrigin};
+    let mut sim = house(2, OWNER_NEUTRAL);
+    sim.garrisons.types[0] = GarrisonType::Bunker(2);
+    sim.enable_exploration_with_geometry(vec![8, 1, 0], BuildingOrigin);
+    let rival = spawn(&mut sim, (7, 8), 1, OWNER_ENEMY);
+    let local = spawn(&mut sim, (10, 9), 1, OWNER_PLAYER);
+    step_across_save(&mut sim, &[enter(rival)]);
+    assert_eq!(sim.free_garrison_slots(&sim.buildings[0]), 1);
+    step_across_save(&mut sim, &[enter(local)]);
+    step_across_save(&mut sim, &[LEAVE]);
+    let b = &sim.buildings[0];
+    assert_eq!(sim.building_controller(b), OWNER_NEUTRAL);
+    assert!(!sim.can_evacuate(b));
+    assert_eq!(sim.free_garrison_slots(b), 0);
+    assert_eq!(
+        sim.occupants(1).iter().map(|u| u.id).collect::<Vec<_>>(),
+        [rival, local]
+    );
+    for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+        assert_eq!(sim.cell_knowledge(owner, 8, 9), Some(Visible));
+        assert_ne!(sim.cell_knowledge(owner, 13, 9), Some(Visible));
+    }
+    let mut invalid = sim.clone();
+    invalid.garrisons.types[0] = GarrisonType::Bunker(1);
+    assert!(invalid.save_bytes().is_err());
+    invalid.garrisons.types[0] = GarrisonType::Building(2);
+    assert!(invalid.save_bytes().is_err());
+    sim.buildings[0].owner = OWNER_ENEMY;
+    assert!(sim.save_bytes().is_err());
+}
+
+#[test]
+fn neutral_bunker_keeps_only_the_walkers_who_still_fit_after_an_arrival() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    sim.garrisons.types[0] = GarrisonType::Bunker(2);
+    let first = spawn(&mut sim, (2, 8), 1, OWNER_PLAYER);
+    let second = spawn(&mut sim, (2, 10), 1, OWNER_PLAYER);
+    let rival = spawn(&mut sim, (10, 9), 1, OWNER_ENEMY);
+    step_across_save(&mut sim, &[enter(first), enter(second), enter(rival)]);
+    assert_eq!(sim.garrisons.orders, [(first, 1)].into());
+    assert!(sim
+        .units
+        .iter()
+        .find(|u| u.id == second)
+        .unwrap()
+        .target
+        .is_none());
+    assert_eq!(sim.free_garrison_slots(&sim.buildings[0]), 0);
+    for _ in 0..20 {
+        step_across_save(&mut sim, &[]);
+    }
+    assert_eq!(sim.occupants(1).len(), 2);
+    assert_eq!(sim.occupants(1)[1].id, first);
+}
+
+#[test]
 fn invalid_saves_cannot_mix_owners_or_plant_a_hostile_reservation() {
     let mut sim = house(3, OWNER_NEUTRAL);
     let a = spawn(&mut sim, (7, 8), 1, OWNER_ENEMY);
@@ -813,7 +870,7 @@ fn occupied_sight_checks_bunker_discovery_after_the_last_approach_step() {
             }
             step_across_save(&mut sim, &[]);
         }
-        assert!(sim.can_evacuate(&sim.buildings()[0]));
+        assert!(!sim.can_evacuate(&sim.buildings()[0]));
         assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 9, 9), Some(Visible));
         let fringe = Some(if discovers { Explored } else { Unexplored });
         assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 12, 10), fringe);
@@ -823,6 +880,7 @@ fn occupied_sight_checks_bunker_discovery_after_the_last_approach_step() {
             assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 7, 9), Some(Explored));
         }
         step_across_save(&mut sim, &[LEAVE]);
+        assert_eq!(sim.occupants(1)[0].id, id);
         assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 12, 10), fringe);
     }
 }

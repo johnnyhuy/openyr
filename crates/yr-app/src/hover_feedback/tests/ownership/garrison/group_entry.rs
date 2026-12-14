@@ -48,10 +48,167 @@ fn mixed_selection_skips_a_walker_who_already_has_a_place() {
     }
     assert_eq!(app.session.as_ref().unwrap().sim.occupants(host).len(), 2);
     assert_eq!(app.selected, [vehicle].into());
-    app.selected.clear();
+    assert_eq!(app.cursor_kind(size), Kind::Select);
     click(&mut app);
     assert_eq!(app.cursor_kind(size), Kind::Evacuate);
     capture(&app, "group-inside");
+}
+
+#[test]
+fn occupied_office_offers_selection_when_the_group_cannot_use_a_place() {
+    let size = (800, 600);
+    let (mut app, _, _) = scene(size);
+    let mut s = fixture("2");
+    s.sim.set_ai(None);
+    let host = 1;
+    let first = spawn(&mut s, "E1", 18, 18, Loco::Foot);
+    let walker = spawn(&mut s, "E1", 14, 19, Loco::Foot);
+    let spare = spawn(&mut s, "E1", 14, 21, Loco::Foot);
+    let vehicle = spawn(&mut s, "MTNK", 16, 21, Loco::Track);
+    s.sim.step(&[Command::EnterBuilding {
+        id: first,
+        building: host,
+    }]);
+    assert_eq!(s.sim.occupants(host).len(), 1);
+    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+    app.sprites = Some(std::cell::RefCell::new(house_bank()));
+    app.session = Some(s);
+    app.selected = [vehicle].into();
+    point_at(&mut app, host, size);
+    capture(&app, "office-vehicle");
+    assert_eq!(app.cursor_kind(size), Kind::Select);
+    click(&mut app);
+    assert_eq!(app.selected, [host].into());
+    assert!(app.pending.is_empty());
+
+    app.selected = [vehicle, walker].into();
+    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    capture(&app, "office-enter");
+    click(&mut app);
+    assert_eq!(
+        app.pending,
+        [Command::EnterBuilding {
+            id: walker,
+            building: host
+        }]
+    );
+    app.selected = [spare].into();
+    app.tick_session();
+    assert_eq!(app.cursor_kind(size), Kind::NoEnter);
+    assert_eq!(app.session.as_ref().unwrap().sim.occupants(host).len(), 1);
+    for _ in 0..30 {
+        app.tick_session();
+    }
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.occupants(host).len(), 2);
+    let saved = snapshot::encode(s).unwrap();
+    let mut restored = fixture("2");
+    snapshot::restore(&mut restored, &saved).unwrap();
+    app.session = Some(restored);
+    app.order_feedback.clear();
+    app.attack_move = true;
+    assert_ne!(app.cursor_kind(size), Kind::Select);
+    app.attack_move = false;
+    capture(&app, "office-full");
+    assert_eq!(app.cursor_kind(size), Kind::Select);
+    assert_eq!(app.hover_target(size).unwrap().id, host);
+    click(&mut app);
+    assert_eq!(app.selected, [host].into());
+    assert!(app.pending.is_empty());
+    assert_eq!(
+        snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        saved
+    );
+    assert_eq!(app.cursor_kind(size), Kind::Evacuate);
+    capture(&app, "office-selected");
+    click(&mut app);
+    assert_eq!(app.pending, [Command::Evacuate { building: host }]);
+    app.tick_session();
+    assert!(app.session.as_ref().unwrap().sim.occupants(host).is_empty());
+    app.selected = [spare].into();
+    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    capture(&app, "office-reenter");
+}
+
+#[test]
+fn neutral_bunker_accepts_a_second_side_but_never_offers_evacuation() {
+    let size = (800, 600);
+    let host = 1;
+    let make = || {
+        session_with_rules(
+            "[Structures]\n0=Neutral,GAPOWR,256,19,18,0\n",
+            "[E1]\nOccupier=yes\n[GAPOWR]\nTechLevel=1\nCanBeOccupied=yes\nMaxNumberOccupants=2\n",
+        )
+    };
+    let mut s = make();
+    s.sim.set_ai(None);
+    let rival = spawn(&mut s, "E1", 18, 18, Loco::Foot);
+    let walker = spawn(&mut s, "E1", 14, 20, Loco::Foot);
+    s.sim.step(&[
+        Command::AssignOwner {
+            id: rival,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+        Command::EnterBuilding {
+            id: rival,
+            building: host,
+        },
+    ]);
+    let spare = s.sim.next_id_peek();
+    let kind = s.kinds.iter().position(|k| k == "E1").unwrap() as u16;
+    s.sim.step(&armed_scout(kind, spare));
+    assert_eq!(s.sim.occupants(host).len(), 1);
+
+    let (mut app, _, _) = scene(size);
+    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+    app.sprites = Some(std::cell::RefCell::new(house_bank()));
+    app.session = Some(s);
+    app.selected = [walker].into();
+    point_at(&mut app, host, size);
+    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    capture(&app, "bunker-entry");
+    click(&mut app);
+    for _ in 0..30 {
+        app.tick_session();
+    }
+    let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let mut restored = make();
+    snapshot::restore(&mut restored, &saved).unwrap();
+    assert_eq!(restored.sim.occupants(host).len(), 2);
+    assert_eq!(
+        yr_app::animation::garrison_owner(&restored.sim, &restored.sim.buildings()[0]),
+        Some(OWNER_NEUTRAL)
+    );
+    app.session = Some(restored);
+    app.order_feedback.clear();
+    app.selected = [spare].into();
+    assert_eq!(app.cursor_kind(size), Kind::Attack);
+    capture(&app, "bunker-full");
+    click(&mut app);
+    assert_eq!(
+        app.pending,
+        [Command::Attack {
+            id: spare,
+            target: host
+        }]
+    );
+    app.pending.clear();
+    app.selected.clear();
+    click(&mut app);
+    assert_eq!(app.selected, [host].into());
+    assert_eq!(app.cursor_kind(size), Kind::Pointer);
+    capture(&app, "bunker-inspect");
+    click(&mut app);
+    press_key(&mut app, KeyCode::KeyD);
+    assert!(app.pending.is_empty());
+    assert_eq!(
+        app.order_feedback.message(Instant::now()),
+        Some("Cannot evacuate this building")
+    );
+    assert_eq!(
+        snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        saved
+    );
 }
 
 #[test]

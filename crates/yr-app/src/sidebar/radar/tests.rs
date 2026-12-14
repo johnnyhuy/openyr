@@ -108,8 +108,6 @@ fn garrison_radar_returns_to_neutral_after_exit_and_keeps_shroud() {
     s.kinds.push("HOUSE".into());
     s.radar = scout_radar([80, 144, 96]);
     s.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
-    s.sim
-        .configure_garrisons(vec![GarrisonType::Infantry, GarrisonType::Building(1)]);
     let building = |kind, x, y, owner| Command::PlaceBuilding {
         kind,
         x,
@@ -157,6 +155,15 @@ fn garrison_radar_returns_to_neutral_after_exit_and_keeps_shroud() {
         },
     ]);
     assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    let empty = s.sim.clone();
+    s.sim
+        .configure_garrisons(vec![GarrisonType::Infantry, GarrisonType::Bunker(1)]);
+    s.sim.step(&[Command::EnterBuilding { id, building: 2 }]);
+    assert_eq!(s.sim.occupants(2).len(), 1);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    s.sim = empty;
+    s.sim
+        .configure_garrisons(vec![GarrisonType::Infantry, GarrisonType::Building(1)]);
     s.sim.step(&[Command::EnterBuilding { id, building: 2 }]);
     assert_eq!(pixel(&s), s.radar.object_color(OWNER_PLAYER));
     assert_eq!(s.sim.buildings()[1].owner, OWNER_NEUTRAL);

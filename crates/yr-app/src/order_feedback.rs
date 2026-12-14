@@ -396,6 +396,7 @@ impl App {
         }
         let harvest = code == KeyCode::KeyH;
         let mut blocked_deployment = false;
+        let mut blocked_evacuation = false;
         let mut commands: Vec<_> = session
             .sim
             .units()
@@ -438,6 +439,8 @@ impl App {
                 if !session.sim.occupants(b.id).is_empty() {
                     if session.sim.can_evacuate(b) {
                         commands.push(Command::Evacuate { building: b.id });
+                    } else {
+                        blocked_evacuation = true;
                     }
                 } else if b.owner == yr_sim::OWNER_PLAYER {
                     commands.extend(session.undeploy(b.id));
@@ -452,6 +455,7 @@ impl App {
             }
             match code {
                 KeyCode::KeyH => "Select a harvester to harvest",
+                KeyCode::KeyD if blocked_evacuation => "Cannot evacuate this building",
                 KeyCode::KeyD => "No selected vehicle can deploy here",
                 _ => "Select a unit to stop",
             }

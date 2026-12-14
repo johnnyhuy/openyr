@@ -8,9 +8,9 @@ use yr_sim::{Fix, Sim};
 pub(crate) mod construction;
 pub(crate) mod history;
 
-/// Only an admitted unit can supply the building and radar colours.
+/// The occupied body can still use the neutral colour on the map and radar.
 pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
-    sim.occupants(building.id).first().map(|unit| unit.owner)
+    (!sim.occupants(building.id).is_empty()).then(|| sim.building_controller(building))
 }
 
 fn production_clock(sim: &Sim, building: &yr_sim::Building) -> Option<u64> {

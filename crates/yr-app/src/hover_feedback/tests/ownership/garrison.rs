@@ -10,7 +10,7 @@ mod roof;
 
 fn fixture(capacity: &str) -> Session {
     session_with_rules("[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
-       &format!("[Colors]\nGold=34,220,255\n[E1]\nOccupier=yes\n[GAPOWR]\nCanBeOccupied=yes\nMaxNumberOccupants={capacity}\n[MTNK]\nOccupier=yes\n"))
+       &format!("[Colors]\nGold=34,220,255\n[E1]\nOccupier=yes\n[GAPOWR]\nTechLevel=-1\nCanBeOccupied=yes\nMaxNumberOccupants={capacity}\n[MTNK]\nOccupier=yes\n"))
 }
 
 #[test]
@@ -613,6 +613,32 @@ fn garrison_rejects_bad_capacity_and_concealed_targets() {
         .all(|c| matches!(c, Command::Move { .. })));
 }
 
+fn armed_scout(kind: u16, id: u32) -> [Command; 2] {
+    [
+        Command::Spawn {
+            kind,
+            x: Fix::from_int(16),
+            y: Fix::from_int(18),
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: Some(yr_sim::WeaponSpec {
+                source: None,
+                damage: 1,
+                range: Fix::ONE,
+                rof_ticks: 1,
+                projectile_speed: Fix::ZERO,
+                verses: [yr_rules::Decimal::ONE; 11],
+            }),
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+    ]
+}
+
 #[test]
 fn garrison_rival_is_inspectable_but_only_targetable_while_visible() {
     use yr_sim::OWNER_ENEMY;
@@ -635,31 +661,7 @@ fn garrison_rival_is_inspectable_but_only_targetable_while_visible() {
     }]);
     let scout = s.sim.next_id_peek();
     let kind = s.kinds.iter().position(|k| k == "E1").unwrap() as u16;
-    let reveal = |id| {
-        [
-            Command::Spawn {
-                kind,
-                x: Fix::from_int(16),
-                y: Fix::from_int(18),
-                loco: Loco::Foot,
-                speed: Fix::ONE,
-                hp: 100,
-                armor: 0,
-                weapon: Some(yr_sim::WeaponSpec {
-                    source: None,
-                    damage: 1,
-                    range: Fix::ONE,
-                    rof_ticks: 1,
-                    projectile_speed: Fix::ZERO,
-                    verses: [yr_rules::Decimal::ONE; 11],
-                }),
-            },
-            Command::AssignOwner {
-                id,
-                owner: OWNER_PLAYER,
-            },
-        ]
-    };
+    let reveal = |id| armed_scout(kind, id);
     s.sim.step(&reveal(scout));
     let (mut app, _, _) = scene(size);
     app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);

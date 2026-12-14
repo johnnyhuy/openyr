@@ -319,16 +319,21 @@ fn frame_orders(
         }
     }
     if let Some(b) = building {
-        let occupied = !sim.occupants(b.id).is_empty();
-        if !attack_move && (selected.is_empty() || selected_building.is_some()) {
+        let occupants = sim.occupants(b.id);
+        let select = || {
             let mut action = Action::new(Kind::Select);
             action.building_target = Some(b.id);
-            if selected_building == Some(b.id) && sim.can_evacuate(b) {
-                action.cursor = Kind::Evacuate;
-                action.commands.push(Command::Evacuate { building: b.id });
-            } else {
-                action.select = Some(b.id);
-                if selected_building == Some(b.id) {
+            action.select = Some(b.id);
+            action
+        };
+        if !attack_move && (selected.is_empty() || selected_building.is_some()) {
+            let mut action = select();
+            if selected_building == Some(b.id) {
+                if sim.can_evacuate(b) {
+                    action.select = None;
+                    action.cursor = Kind::Evacuate;
+                    action.commands.push(Command::Evacuate { building: b.id });
+                } else {
                     action.cursor = Kind::Pointer;
                 }
             }
@@ -362,10 +367,12 @@ fn frame_orders(
                 }
             }
         }
-        // Even an occupied neutral bunker showed the target cursor in red health.
+        // Walkers reserve places, but only arrival changes a full site's cursor.
         if !attack_move
             && !sim.red_health(b)
-            && sim.garrison_capacity(b).is_some()
+            && sim
+                .garrison_capacity(b)
+                .is_some_and(|cap| occupants.len() < cap)
             && sim.allows_garrison(b, OWNER_PLAYER)
         {
             let mut eligible = sim
@@ -393,11 +400,15 @@ fn frame_orders(
                 return action;
             }
         }
-        if occupied
+        if !occupants.is_empty()
             && sim.building_controller(b) == OWNER_PLAYER
             && (b.owner == OWNER_PLAYER || !sim.red_health(b))
         {
-            return Action::new(Kind::Blocked);
+            return if attack_move {
+                Action::new(Kind::Blocked)
+            } else {
+                select()
+            };
         }
     }
     let enemy = enemy_at_pointer();
