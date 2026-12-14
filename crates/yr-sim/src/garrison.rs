@@ -348,7 +348,7 @@ impl crate::Routes<'_> {
             .map(cell)
             .collect();
         let route = path::find_path_until(grid, u.loco, cell(u), b.cell, &avoid, stand)?;
-        if grid.routes.is_none() && self.sim.walk_to_entrance(u, b) {
+        if matches!(grid.buildings, path::Buildings::All) && self.sim.walk_to_entrance(u, b) {
             if let Some(open) = entrance_route(grid.terrain, cell(u), b, &route, &avoid) {
                 return Some(open);
             }

@@ -305,3 +305,82 @@ fn field_timing_keeps_unmeasured_speeds_moving_without_adding_a_turn() {
 }
 
 mod land;
+
+#[test]
+fn enclosed_ground_accepts_moves_and_stops_at_the_outer_edge_across_reload() {
+    use crate::{PlayerSight, Role, OWNER_NEUTRAL, OWNER_PLAYER};
+    for gap in [false, true] {
+        for attack in [false, true] {
+            let mut sim = setup(true, 64, 133);
+            sim.step(&[Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            }]);
+            // Leave the direct path blocked in both layouts. The open layout
+            // has a detour around the corner to the top side of the enclosure.
+            for x in [6, 8, 10, 12] {
+                for y in [2, 4, 6, 8] {
+                    if (x != 6 && x != 12 && y != 2 && y != 8) || (gap && (x, y) == (8, 2)) {
+                        continue;
+                    }
+                    sim.step(&[Command::PlaceBuilding {
+                        kind: 0,
+                        x,
+                        y,
+                        w: 2,
+                        h: 2,
+                        hp: 100,
+                        armor: 0,
+                        power: 0,
+                        owner: OWNER_NEUTRAL,
+                        role: Role::Combat,
+                    }]);
+                }
+            }
+            let goal = (10, 5);
+            let order = if attack {
+                Command::AttackMove {
+                    id: 1,
+                    x: centre(10),
+                    y: centre(5),
+                }
+            } else {
+                drive(10, 5)
+            };
+            for sight in [1, 20] {
+                sim.enable_exploration(vec![sight; 2]);
+                assert!(sim.player_routes(PlayerSight::Current).can_move_to(
+                    1,
+                    centre(10),
+                    centre(5)
+                ));
+            }
+            sim.step(&[order]);
+            let stop = if gap { goal } else { (5, 5) };
+            assert_eq!(sim.units[0].path.back(), Some(&stop));
+            let mut resumed = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+            for _ in 0..240 {
+                sim.step(&[]);
+                resumed.step(&[]);
+                assert_eq!(sim.state_hash(), resumed.state_hash());
+                let (x, y) = crate::garrison::cell(&sim.units[0]);
+                assert!(sim.terrain().unwrap().passable(Loco::Track, x, y));
+            }
+            let u = &sim.units[0];
+            assert_eq!(crate::garrison::cell(u), stop);
+            assert!(u.path.is_empty() && u.target.is_none() && u.guard.is_none());
+            assert_eq!(sim.save_bytes().unwrap(), resumed.save_bytes().unwrap());
+        }
+    }
+}
+
+#[test]
+fn a_diagonal_approach_cannot_clip_a_building_corner() {
+    let mut sim = setup(true, 64, 133);
+    sim.units[0].owner = crate::OWNER_PLAYER;
+    let grid = sim.terrain.as_mut().unwrap();
+    grid.set_building(4, 5, 1, 1, true);
+    let unit = &mut sim.units[0];
+    assert_eq!(unit.approach_obstruction(grid, (3, 5), (5, 7)), None);
+    assert!(unit.path.is_empty());
+}

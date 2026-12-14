@@ -17,6 +17,47 @@ pub(super) fn move_goal(
     }
 }
 
+impl Unit {
+    /// Only after a full detour fails, follow the terrain route to the first
+    /// blocked edge. Check diagonal corners against the actual foundations.
+    pub(super) fn approach_obstruction(
+        &mut self,
+        grid: &TerrainGrid,
+        start: (u16, u16),
+        goal: (u16, u16),
+    ) -> Option<(u16, u16)> {
+        use crate::path;
+        if self.owner != crate::OWNER_PLAYER
+            || self.attack.is_some()
+            || self.harvest != crate::Harvest::Idle
+        {
+            return None;
+        }
+        let route =
+            path::find_path_until(path::Grid::ground(grid), self.loco, start, goal, &[], |p| {
+                p == goal
+            })?;
+        let mut stop = start;
+        for next in route {
+            if !path::legal_step(grid.into(), self.loco, stop, next) {
+                break;
+            }
+            self.path.push_back(next);
+            stop = next;
+        }
+        if stop == start {
+            self.guard = None;
+            return None;
+        }
+        let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
+        self.target = Some((centre(stop.0), centre(stop.1)));
+        if self.guard.is_some() {
+            self.guard = self.target;
+        }
+        Some(stop)
+    }
+}
+
 /// Distribute a fractional step over the 256 phases of the fixed-point
 /// clock. Using the match tick keeps the phase across save and restore.
 fn scaled_step(delta: Fix, factor: Fix, tick: u64) -> Fix {

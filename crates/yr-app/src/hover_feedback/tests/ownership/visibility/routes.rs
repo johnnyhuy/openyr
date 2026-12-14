@@ -81,9 +81,12 @@ fn route_cursors_do_not_disclose_a_hidden_building() {
             s.sim.cell_knowledge(OWNER_PLAYER, 15, 16),
             Some(CellKnowledge::Unexplored)
         );
+        assert!(s
+            .sim
+            .can_move_to(walker, Fix::from_int(19), Fix::from_int(16)));
         assert_eq!(
-            s.sim
-                .can_move_to(walker, Fix::from_int(19), Fix::from_int(16)),
+            yr_sim::path::find_path(s.sim.terrain().unwrap(), Loco::Foot, (12, 16), (19, 16))
+                .is_some(),
             !blocked
         );
         let name = if blocked { "hidden" } else { "clear" };
@@ -102,7 +105,7 @@ fn route_cursors_do_not_disclose_a_hidden_building() {
         }
         let sim = &app.session.as_ref().unwrap().sim;
         let unit = sim.units().iter().find(|u| u.id == walker).unwrap();
-        assert_eq!(unit.x.to_int_floor(), if blocked { 12 } else { 19 });
+        assert_eq!(unit.x.to_int_floor(), if blocked { 14 } else { 19 });
     }
 }
 
@@ -110,12 +113,12 @@ fn route_cursors_do_not_disclose_a_hidden_building() {
 fn route_cursors_follow_scouting_fog_and_reload() {
     let (mut app, walker) = setup(true);
     let mut scout = 0;
-    for (phase, knowledge, expected) in [
-        ("scout", CellKnowledge::Visible, Kind::Blocked),
-        ("fog", CellKnowledge::Explored, Kind::Move),
-        ("reload", CellKnowledge::Explored, Kind::Move),
-        ("fog-off", CellKnowledge::Explored, Kind::Blocked),
-        ("return", CellKnowledge::Visible, Kind::Blocked),
+    for (phase, knowledge, visible) in [
+        ("scout", CellKnowledge::Visible, true),
+        ("fog", CellKnowledge::Explored, false),
+        ("reload", CellKnowledge::Explored, false),
+        ("fog-off", CellKnowledge::Explored, true),
+        ("return", CellKnowledge::Visible, true),
     ] {
         app.order_feedback.clear();
         let s = app.session.as_mut().unwrap();
@@ -139,26 +142,22 @@ fn route_cursors_follow_scouting_fog_and_reload() {
         let saved = yr_app::snapshot::encode(s).unwrap();
         let attack =
             yr_app::interaction::at(s, &app.selected, (19, 16), true, false, ServiceMode::None);
-        let open = expected == Kind::Move;
-        assert_eq!(
-            attack.cursor,
-            if open {
-                Kind::AttackMove
-            } else {
-                Kind::Blocked
-            }
-        );
-        assert_eq!(
-            matches!(attack.commands.as_slice(), [Command::AttackMove{id,..}] if *id==walker),
-            open
-        );
-        assert_eq!(app.cursor_kind(SIZE), expected, "{phase}");
+        let obstacle = s
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| b.cell == (15, 16))
+            .unwrap();
+        assert_eq!(s.sight().building(obstacle), visible);
+        assert_eq!(attack.cursor, Kind::AttackMove);
+        assert!(matches!(attack.commands.as_slice(), [Command::AttackMove{id,..}] if *id==walker));
+        assert_eq!(app.cursor_kind(SIZE), Kind::Move, "{phase}");
         capture(&app, phase);
         click(&mut app);
         let orders = std::mem::take(&mut app.pending);
         app.radar_click(GOAL);
         assert_eq!(app.pending, orders, "{phase}");
-        assert_eq!(orders.len(), usize::from(open));
+        assert_eq!(orders.len(), 1);
         app.pending.clear();
         app.attack_move = true;
         app.radar_click(GOAL);

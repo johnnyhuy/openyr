@@ -2283,14 +2283,9 @@ impl Sim {
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         let start = (ux as u16, uy as u16);
         let requested = (tx.to_int_floor() as u16, ty.to_int_floor() as u16);
-        let Some(goal) = movement::move_goal(grid.into(), loco, requested) else {
+        let Some(mut goal) = movement::move_goal(grid.into(), loco, requested) else {
             self.units[i].target = None;
             return;
-        };
-        let (tx, ty) = if goal == requested {
-            (tx, ty)
-        } else {
-            (centre(goal.0), centre(goal.1))
         };
         let current = self.vehicle_turn_rates.is_some();
         let u = &mut self.units[i];
@@ -2298,15 +2293,25 @@ impl Sim {
             u.path.clear();
             u.blocked = 0;
         }
-        if self.units[i].path.is_empty() && start != goal {
-            match path::find_path(grid, loco, start, goal) {
-                Some(p) => self.units[i].path = p.into(),
-                None => {
-                    self.units[i].target = None;
+        if u.path.is_empty() && start != goal {
+            if let Some(route) = path::find_path(grid, loco, start, goal) {
+                u.path = route.into();
+            } else if !self.rng.is_legacy() && requested == goal {
+                let Some(stop) = u.approach_obstruction(grid, start, goal) else {
+                    u.target = None;
                     return;
-                }
+                };
+                goal = stop;
+            } else {
+                u.target = None;
+                return;
             }
         }
+        let (tx, ty) = if goal == requested {
+            (tx, ty)
+        } else {
+            (centre(goal.0), centre(goal.1))
+        };
         if current {
             self.follow_route(i, grid, goal, (tx, ty));
             return;

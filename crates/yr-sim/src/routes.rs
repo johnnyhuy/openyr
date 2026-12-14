@@ -38,7 +38,9 @@ impl Routes<'_> {
     pub(crate) fn grid<'a>(&'a self, terrain: &'a TerrainGrid) -> path::Grid<'a> {
         path::Grid {
             terrain,
-            routes: self.sight.map(|_| self),
+            buildings: self
+                .sight
+                .map_or(path::Buildings::All, |_| path::Buildings::Visible(self)),
         }
     }
 
@@ -87,13 +89,21 @@ impl Routes<'_> {
         let Some(start) = cell(unit.x, unit.y) else {
             return false;
         };
-        let Some(goal) = cell(tx, ty).filter(|&(x, y)| grid.cell(x, y).is_some()) else {
+        let Some(requested) = cell(tx, ty).filter(|&(x, y)| grid.cell(x, y).is_some()) else {
             return false;
         };
         let view = self.grid(grid);
-        let Some(goal) = movement::move_goal(view, unit.loco, goal) else {
+        let Some(goal) = movement::move_goal(view, unit.loco, requested) else {
             return false;
         };
+        // Clear ground inside an enclosure still offers a move. Terrain
+        // connectivity and bank substitution keep their usual rules.
+        let view =
+            if unit.owner == OWNER_PLAYER && !self.sim.uses_legacy_kernels() && goal == requested {
+                path::Grid::ground(grid)
+            } else {
+                view
+            };
         start == goal
             || path::find_path_until(view, unit.loco, start, goal, &[], |p| p == goal).is_some()
     }

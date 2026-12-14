@@ -24,22 +24,40 @@ pub(crate) const DIRS: [(i32, i32); 8] = [
 #[derive(Clone, Copy)]
 pub(crate) struct Grid<'a> {
     pub terrain: &'a TerrainGrid,
-    pub routes: Option<&'a crate::Routes<'a>>,
+    pub buildings: Buildings<'a>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Buildings<'a> {
+    All,
+    Visible(&'a crate::Routes<'a>),
+    Ignore,
 }
 
 impl<'a> From<&'a TerrainGrid> for Grid<'a> {
     fn from(terrain: &'a TerrainGrid) -> Self {
         Self {
             terrain,
-            routes: None,
+            buildings: Buildings::All,
         }
     }
 }
 
-impl Grid<'_> {
+impl<'a> Grid<'a> {
+    pub fn ground(terrain: &'a TerrainGrid) -> Self {
+        Self {
+            terrain,
+            buildings: Buildings::Ignore,
+        }
+    }
+
     fn speed_factor(self, loco: Loco, x: u16, y: u16) -> Option<crate::Fix> {
         self.terrain
-            .route_speed(loco, x, y, || self.routes.is_some_and(|r| r.hidden(x, y)))
+            .route_speed(loco, x, y, || match self.buildings {
+                Buildings::All => false,
+                Buildings::Visible(r) => r.hidden(x, y),
+                Buildings::Ignore => true,
+            })
     }
 
     pub fn passable(self, loco: Loco, x: u16, y: u16) -> bool {
