@@ -219,3 +219,84 @@ fn unit_appearance_border_coverage_is_partial_and_preserves_the_ground_origin() 
         }
     }
 }
+
+#[test]
+fn vehicle_shadow_tracks_one_animated_limb_and_keeps_screen_light_direction() {
+    let mut model = model();
+    let mut point = block("lift", [1; 3], [-0.5, -0.5, 11.5]);
+    let rest = point.transform;
+    let mut shifted = rest;
+    shifted[0][3] = 8.;
+    let body = &mut model.parts[0];
+    body.hva = Some(yr_formats::HvaFile {
+        name: String::new(),
+        limbs: vec![point.name.clone()],
+        frames: vec![vec![rest], vec![shifted]],
+    });
+    body.vxl.limbs.push(point.clone());
+    let trace = |m: &VoxelModel, facing, frame| {
+        m.shadow_pixels(facing, &[frame], Some(3))
+            .collect::<Vec<_>>()
+    };
+    for facing in [0, 64, 128, 192] {
+        assert_eq!(trace(&model, facing, 0), [[4, 0]]);
+    }
+    assert_eq!(trace(&model, unit_rotation(32), 1), [[12, 0]]);
+    assert_eq!(trace(&model, unit_rotation(160), 1), [[-4, 0]]);
+    point.voxels[0].color = 0;
+    model.parts[0].vxl.limbs[3] = point;
+    assert!(trace(&model, 0, 0).is_empty());
+}
+
+#[test]
+fn vehicle_shadow_expands_the_canvas_without_shifting_or_recolouring_the_body() {
+    let mut model = model();
+    for limb in &mut model.parts[0].vxl.limbs {
+        limb.transform[2][3] = 4.;
+    }
+    let mut pal = unit_palette();
+    pal.entries[42] = (42, 44, 46);
+    let proof = std::env::var_os("OPENYR_VEHICLE_SHADOW_PROOF").map(std::path::PathBuf::from);
+    let mut expanded = false;
+    for heading in (0..=255).step_by(32) {
+        let facing = unit_rotation(heading);
+        let mut body = Vec::new();
+        let mut bounds = (0, 0);
+        for limb in [None, Some(0)] {
+            let s = animated_sprite(&model, facing, &[], &pal, [30, 185, 240], None, limb).unwrap();
+            let mut canvas = vec![[0; 4]; 64 * 64];
+            for (i, &pixel) in s.rgba.as_chunks::<4>().0.iter().enumerate() {
+                let x = 32 - s.ax + (i as u32 % s.w) as i32;
+                let y = 38 - s.ay + (i as u32 / s.w) as i32;
+                canvas[(y * 64 + x) as usize] = pixel;
+            }
+            let label = if limb.is_some() { "shadow" } else { "body" };
+            if let Some(dir) = &proof {
+                std::fs::create_dir_all(dir).unwrap();
+                std::fs::write(
+                    dir.join(format!("{heading}-{label}.png")),
+                    crate::png::encode_rgba(64, 64, canvas.as_flattened()),
+                )
+                .unwrap();
+            }
+            if limb.is_none() {
+                body = canvas;
+                bounds = (s.w, s.h);
+                continue;
+            }
+            expanded |= s.w > bounds.0 || s.h > bounds.1;
+            let mut count = 0;
+            for (i, p) in canvas.into_iter().enumerate() {
+                if p[3] == crate::sprites::SHADOW_ALPHA {
+                    assert_eq!(body[i], [0; 4]);
+                    assert_eq!(&p[..3], &[0; 3]);
+                    count += 1;
+                } else {
+                    assert_eq!(p, body[i], "heading {heading} at {i}");
+                }
+            }
+            assert!(count > 0);
+        }
+    }
+    assert!(expanded);
+}

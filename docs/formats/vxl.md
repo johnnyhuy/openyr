@@ -417,3 +417,45 @@ These numbers include the [class lighting change](map.md#mobile-unit-lighting).
 The same four additional Grizzly positions improved individually.
 Vehicle highlights, tracks and ground shadows still differ. The light
 direction and row range are estimates from this scene.
+
+## Vehicle ground shadows
+
+On XMP29U2, the in-game screenshot key captured the same ground before
+and after moving two vehicles. The camera stayed fixed. In each crop,
+count changed pixels where the new colour is the old colour divided by
+two and truncated to RGB565. Reverse the comparison when the vehicle
+leaves the crop. The two captures must have the same visibility and no
+selection marks at the sampled positions.
+
+Align each sprite to the reference body by maximising overlapping opaque
+pixels within a few pixels of its centre. Hold that alignment fixed when
+comparing shadows. The counts below include only visible shadow pixels.
+The last column counts reference shadow positions occupied by an OpenYR
+body pixel, including fractional edges.
+
+| Rules ID | Heading | Reference | OpenYR | Shared | Under body |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTNK | 0 | 116 | 104 | 96 | 15 |
+| MTNK | 32 | 97 | 79 | 79 | 6 |
+| MTNK | 96 | 128 | 109 | 88 | 36 |
+| AMCV | 0 | 385 | 271 | 267 | 70 |
+| AMCV | 64 | 98 | 97 | 52 | 40 |
+| Total | | 824 | 660 | 582 | 167 |
+
+For a posed model point (x, y, z), project (x, y, 0) through the unit
+camera to (u, v). The estimated ground pixel relative to the anchor is
+(floor(u + z / 4) + 1, floor(v)). The lateral shift stays in screen
+space as the model turns. These five poses informed the fit. They are
+not independent validation. In particular, the construction vehicle at
+heading 64 has a similar count but only 52 shared pixels. A one-pixel
+alignment difference can change a long edge. See #973.
+
+The renderer uses the first limb of the main image unless the art
+specifies a zero-based ShadowIndex. The installed SHAD and SCHP art
+specifies 2. The rules set NoShadow on types including SQD. Invalid
+indices suppress the shadow. Separate attachments and ownerless effects
+do not contribute. Sprite alpha 128 marks ground only. Previews with
+vehicle shadows use two bits per pixel to track prior objects and vehicle
+coverage. This keeps scenery-only overlaps unchanged. Both paths halve
+the destination RGB channels once and preserve alpha. The native frame
+keeps eight-bit channels.

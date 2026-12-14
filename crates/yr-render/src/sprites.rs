@@ -901,8 +901,7 @@ impl SpriteBank {
             remap,
         );
         if !self.cache.contains_key(&key) {
-            let sprite =
-                self.render_voxel(model, self.rules.techno(&id)?.kind, heading, &poses, remap);
+            let sprite = self.render_voxel(model, self.rules.techno(&id)?, heading, &poses, remap);
             self.cache.insert(key.clone(), sprite, &[]);
         }
         if let Some(loaded) = loaded {
@@ -914,7 +913,7 @@ impl SpriteBank {
     fn render_voxel(
         &self,
         model: &crate::voxels::VoxelModel,
-        kind: TechnoKind,
+        techno: &yr_rules::TechnoType,
         heading: u8,
         poses: &[usize],
         remap: [u8; 3],
@@ -926,8 +925,9 @@ impl SpriteBank {
             &self.unit_pal,
             remap,
             crate::voxels::light_table(&self.vfs),
+            crate::voxels::vehicle_shadow_limb(techno, &self.rules_ini, &self.art_ini),
         )?;
-        if let Some(light) = self.lights.get(kind) {
+        if let Some(light) = self.lights.get(techno.kind) {
             light.apply(&mut sprite.rgba);
         }
         Some(sprite)
@@ -951,7 +951,7 @@ impl SpriteBank {
         let frame = match frame {
             SpriteFrame::Voxel { heading, poses } => {
                 let model = self.voxels.get(id)?.as_ref()?;
-                return self.render_voxel(model, t.kind, *heading, poses, remap);
+                return self.render_voxel(model, t, *heading, poses, remap);
             }
             SpriteFrame::Shp(frame) => *frame,
         };

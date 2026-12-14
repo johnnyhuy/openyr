@@ -93,16 +93,22 @@ fn vxl() -> Vec<u8> {
     assert!(yr_formats::VxlFile::parse(&bytes).is_ok());
     bytes
 }
+fn scratch() -> Fixture {
+    for n in 0..128 {
+        let path =
+            std::env::temp_dir().join(format!("openyr-unit-life-{}-{n}", std::process::id()));
+        match fs::create_dir(&path) {
+            Ok(()) => return Fixture(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("cannot create {}: {e}", path.display()),
+        }
+    }
+    panic!("no free unit-life fixture directory");
+}
+
 pub(super) fn fixture() -> Fixture {
-    let path = std::env::temp_dir().join(format!(
-        "openyr-unit-life-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(&path).unwrap();
+    let dir = scratch();
+    let path = &dir.0;
     let mut pal = [0u8; 768];
     pal[3..6].copy_from_slice(&[8, 10, 8]);
     for i in 16..=31 {
@@ -139,7 +145,7 @@ pub(super) fn fixture() -> Fixture {
     tmp[61] = 13;
     tmp.extend([1; 900]);
     fs::write(path.join("CLEAR01.TEM"), tmp).unwrap();
-    Fixture(path)
+    dir
 }
 pub(super) fn map(objects: &str) -> String {
     format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=uAC0AMUUABQAAAAAAAAAABUAFAAAAAAAAAAAFgAUAAAAAAAAAAAXABQAAAAAAAAAABQAFQAAAAAAAAAAFQAVAAAAAAAAAAAWABUAAAAAAAAAABcAFQAAAAAAAAAAFAAWAAAAAAAAAAAVABYAAAAAAAAAABYAFgAAAAAAAAAAFwAWAAAAAAAAAAAUABcAAAAAAAAAABUAFwAAAAAAAAAAFgAXAAAAAAAAAAAXABcAAAAAAAAAAAAAAAARAAA=\n{objects}")
@@ -243,9 +249,8 @@ fn frame(app: &App, size: (u32, u32), phase: &str, ids: &[u32]) -> Vec<u8> {
         assert!(body > previous.0, "visible body for {phase} {kind}");
         if kind == "MTNK" {
             assert!(coverage > previous.2);
-        } else {
-            assert!(shadow > previous.1);
         }
+        assert!(shadow > previous.1, "ground shadow for {phase} {kind}");
     }
     if !ids.is_empty() {
         assert!(body > 0);
@@ -420,4 +425,65 @@ fn map_unit_lifetime_missing_bank_uses_a_marker_without_mutating_state() {
     );
     assert_eq!(yr_app::snapshot::encode(session).unwrap(), before);
     println!("An unavailable live sprite bank degrades tracked map units to markers rather than hiding healthy bodies; Session bytes remain unchanged.");
+}
+
+#[test]
+fn vehicle_shadow_stops_at_the_sidebar_and_preserves_neighbouring_units() {
+    let size = (640, 480);
+    let dir = fixture();
+    let vehicle = "[Units]\n0=FixtureHouse,MTNK,256,20,20,96\n";
+    let draw = |extra: &str, offset: i32| {
+        let mut app = app_for(&dir, &format!("{vehicle}{extra}"), size);
+        app.view.cam_x -= offset as f32;
+        let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
+        app.compose(&mut pixels, size.0, size.1);
+        pixels
+    };
+    let edge = (size.0 - SIDEBAR_W) as i32;
+    let plain = "[MTNK]\nNoShadow=yes\n";
+    let normal = draw("", 0);
+    let without = draw(plain, 0);
+    let changed = normal
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(without.as_chunks::<4>().0)
+        .enumerate()
+        .filter_map(|(i, (a, b))| {
+            if a == b {
+                return None;
+            }
+            assert_eq!(*a, [b[0] / 2, b[1] / 2, b[2] / 2, 255]);
+            Some(i as i32 % size.0 as i32)
+        })
+        .collect::<Vec<_>>();
+    let shift = edge
+        - changed
+            .iter()
+            .min()
+            .expect("vehicle must cast a visible shadow");
+    assert!(
+        draw("", shift) == draw(plain, shift),
+        "shadow crossed the sidebar"
+    );
+    // A second facing puts opaque pixels across the first footprint.
+    let other = "1=FixtureHouse,MTNK,256,20,20,32\n";
+    let pair = draw(other, 0);
+    let bare = draw(&format!("{other}{plain}"), 0);
+    let mut protected = 0;
+    for (i, (a, b)) in normal
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(without.as_chunks::<4>().0)
+        .enumerate()
+    {
+        if a != b
+            && bare[4 * i..4 * i + 4] != *b
+            && pair[4 * i..4 * i + 4] == bare[4 * i..4 * i + 4]
+        {
+            protected += 1;
+        }
+    }
+    assert!(protected > 0);
 }
