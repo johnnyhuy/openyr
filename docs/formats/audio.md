@@ -301,9 +301,10 @@ the falling sound second. `SOUNDMD.INI` assigns `CreditUp` the sample
 `ucredup` at 20 percent volume and `CreditDown` the sample `ucreddn`
 at 30 percent. Both have a one-voice limit.
 
-OpenYR takes the initial sidebar balance from the fresh or restored match.
-After each tick it submits one effect for the net change in local credits.
-An unchanged balance or an empty entry for that direction stays silent.
+OpenYR initialises the audio scene with the displayed credit count from
+the fresh or restored match. Each tick that changes the digits submits
+one effect in the direction of the change, including while a refund counts
+up (#1013). Loading itself, unchanged digits and empty entries stay silent.
 The original counter's playback cadence remains unmeasured.
 
 ## Production payment warnings (#522)

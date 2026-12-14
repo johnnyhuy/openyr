@@ -74,6 +74,7 @@ pub struct Session {
     /// What the player's sidebar can queue, in slot order.
     pub buildables: Vec<Buildable>,
     pub sidebar_art: crate::sidebar::SidebarArt,
+    pub(crate) credit_counter: crate::sidebar::credits::Counter,
     pub radar: crate::sidebar::radar::Radar,
     /// Whether explored ground outside current sight is dimmed and hides live contacts.
     pub explored_terrain_fog: bool,
@@ -1521,6 +1522,7 @@ fn setup_profile(
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
     Ok(Session {
+        credit_counter: crate::sidebar::credits::Counter::initial(&sim, config.mobile_start),
         animations: Default::default(),
         construction: crate::animation::construction::Construction::load(
             fs, rules, art_ini, &kinds, cancelled,
@@ -2253,6 +2255,11 @@ impl Session {
                 .any(|o| usize::from(o.kind) == slot)
     }
 
+    /// Presentation only. Affordability and spending always use the simulation.
+    pub fn displayed_credits(&self) -> i64 {
+        self.credit_counter.value(self.sim.credits())
+    }
+
     /// Payment is gradual. A dim slot can still be queued with insufficient credits.
     pub fn slot_available(&self, slot: usize) -> bool {
         self.ready_structure() == Some(slot)
@@ -2455,8 +2462,10 @@ impl Session {
     pub fn step(&mut self, commands: &[Command]) {
         self.sample_units();
         let first_event = self.sim.events().len();
+        let displayed = self.displayed_credits();
         self.sim
             .step_with_player_sight(commands, self.sight().policy);
+        self.credit_counter.advance(displayed, self.sim.credits());
         self.construction.update(&self.sim, first_event);
         self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
@@ -2867,6 +2876,7 @@ pub(crate) mod save_tests {
         let kinds = vec!["E1".into()];
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
+            credit_counter: Default::default(),
             animations: Default::default(),
             construction: Default::default(),
             initial_id_limit: sim.next_id_peek(),

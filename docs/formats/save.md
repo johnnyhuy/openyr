@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 7 |
+| 8 | 4 | Match format version, 1 through 8 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -479,3 +479,18 @@ cannot resume it; explicit resume or cancellation is required. Hashing adds
 a tagged owner/queue-index suffix only when a held order exists, preserving
 historical hashes for matches that never hold production. Simulation tests
 compare uninterrupted and reloaded ticks, events, refunds and rollout.
+
+## Credit counter (#1013)
+
+The writer keeps the earlier envelope whenever the balance and match tick
+reproduce the displayed digits. This includes an ordinary mobile opening
+and a settled balance after the opening. Older saves reconstruct the
+opening count from the saved balance and tick for mobile skirmishes and
+start with the full balance in prebuilt sessions.
+
+Version 8 stores an in-progress counter when those fields are insufficient.
+It keeps the version 7 layout, permits an empty construction block and adds
+one nonnegative little-endian `i64` after that block, before the profile
+fields. The reader rejects a truncated or negative count. The simulation
+payload and hash still use the actual balance. Earlier builds cannot open
+a version 8 save.
