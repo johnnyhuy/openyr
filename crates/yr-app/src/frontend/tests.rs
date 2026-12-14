@@ -1577,3 +1577,105 @@ fn retail_options_and_keyboard_match_original_menu_regions() {
         }
     }
 }
+
+#[test]
+fn team_colours_follow_skirmish_order_without_reassigning_save_ids() {
+    use crate::menu::setup::Field;
+    let art = Art::load(&yr_assets::AssetFs::from_files(vec![(
+        "RULESMD.INI".into(),
+        b"[Colors]\nGold=43,239,255\nDarkRed=0,230,255\nDarkBlue=153,214,212\n\
+        DarkGreen=81,200,210\nOrange=25,230,255\nPurple=201,201,189\n\
+        DarkSky=131,200,230\nMagenta=221,102,255\n"
+            .to_vec(),
+    )]));
+    let custom = Art::load(&yr_assets::AssetFs::from_files(vec![(
+        "RULESMD.INI".into(),
+        b"[Colors]\nGold=0,0,80\nDarkBlue=0,0,35\n".to_vec(),
+    )]));
+    assert_eq!(custom.colors[0], [80; 3]);
+    assert_eq!(custom.colors[2], [35; 3]);
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let render = |state: &State| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(
+            &mut frame,
+            800,
+            600,
+            &art,
+            Scene {
+                state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        frame
+    };
+    let field = Field::Color(0);
+    let other = Field::Color(1);
+    assert_eq!(
+        state.setup.choices(field),
+        ["Yellow", "Red", "Blue", "Green", "Orange", "Cyan", "Purple", "Pink"]
+    );
+    // Sample the same point as the eight original selector captures.
+    for (slot, expected) in [
+        [216, 224, 8],
+        [248, 24, 24],
+        [40, 116, 224],
+        [56, 208, 40],
+        [248, 160, 24],
+        [48, 212, 224],
+        [144, 40, 184],
+        [248, 152, 232],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        state.setup.config.players[1].color = if slot == 1 { 0 } else { 1 };
+        state.setup.set(field, slot as i64);
+        let frame = render(&state);
+        let at = (70 * 800 + 436) * 4;
+        assert_eq!(frame[at..at + 3], expected, "slot {slot}");
+    }
+    state.setup.config.players[0].color = 5;
+    state.setup.press(field, 436);
+    assert_eq!(state.setup.popup.unwrap().selected, 6);
+    assert!(!state.setup.available(other, 6));
+    assert!(state.setup.available(other, 5));
+    // Selector swatches use the menu compositor's unexpanded RGB565 values.
+    let cyan = [48, 212, 224];
+    let purple = [144, 40, 184];
+    for (row, swatch) in [(6, purple), (5, cyan)] {
+        let frame = render(&state);
+        let pixel = |x: usize, y: usize| &frame[(800 * y + x) * 4..(800 * y + x) * 4 + 3];
+        assert_eq!(pixel(436, 70), swatch);
+        let (x, y, _, _) = state.setup.popup_rect().unwrap();
+        assert_eq!(pixel(x as usize + 10, y as usize + 5 * 22 + 10), cyan);
+        assert_eq!(pixel(x as usize + 10, y as usize + 6 * 22 + 10), purple);
+        assert_eq!(state.setup.popup.unwrap().selected, row);
+        if let Some(dir) = std::env::var_os("OPENYR_TEAM_PROOF") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                std::path::PathBuf::from(dir).join(format!("selector-{row}.png")),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+        if row == 6 {
+            state.setup.popup_move(-1);
+            state.setup.popup_accept();
+            assert_eq!(state.setup.config.players[0].color, 6);
+            assert!(!state.setup.available(other, 5));
+            assert!(state.setup.available(other, 6));
+            state.setup.press(field, 436);
+        }
+    }
+    let (x, y, _, _) = state.setup.popup_rect().unwrap();
+    state.setup.popup_hit(Some((x + 10, y + 6 * 22 + 8)));
+    assert_eq!(state.setup.config.players[0].color, 5);
+}

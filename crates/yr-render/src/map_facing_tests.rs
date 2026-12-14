@@ -590,3 +590,66 @@ fn unit_pixels_choose_a_lit_surface_colour_without_averaging() {
     assert!(total > 0);
     assert_eq!(mixed, 0);
 }
+
+#[test]
+fn team_colours_match_in_live_and_preview_infantry() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let rules = fs::read_to_string(dir.0.join("RULESMD.INI")).unwrap();
+    let mut sheet = shp(16);
+    // The body carries two rows of eight team indices and an ordinary pixel.
+    for frame in sheet[8 + 32 * 24..]
+        .as_chunks_mut::<81>()
+        .0
+        .iter_mut()
+        .take(16)
+    {
+        for shade in 0..16 {
+            frame[9 * (2 + shade / 8) + shade % 8] = 16 + shade as u8;
+        }
+    }
+    fs::write(dir.0.join("E1.SHP"), sheet).unwrap();
+    fs::write(
+        dir.0.join("TEAM.MAP"),
+        map("[Infantry]\n0=Neutral,E1,256,20,20,0,Guard,32\n"),
+    )
+    .unwrap();
+    let mut rows = vec![];
+    for (team, hsv, expected) in [
+        ("Blue", "153,214,212", [25, 69, 132, 255]),
+        ("Yellow", "43,239,255", [165, 162, 16, 255]),
+        ("Red", "0,230,255", [165, 20, 16, 255]),
+    ] {
+        fs::write(dir.0.join("RULESMD.INI"), format!("{rules}\n[Neutral]\nColor={team}\n[Colors]\n{team}={hsv}\n[AudioVisual]\nExtraInfantryLight=.2\n")).unwrap();
+        let preview = render_map(root, "TEAM.MAP", 1).unwrap();
+        let (x, y) = preview.cell_to_px(20.5, 20.5);
+        let mut bank = sprites::SpriteBank::open(root, "TEAM.MAP").unwrap();
+        let base = bank.house_color("Neutral");
+        let sprite = bank.get("E1", 32, base).unwrap();
+        for i in 0..16 {
+            let dx = i % 8;
+            let dy = 2 + i / 8;
+            let src = (dy * 9 + dx) * 4;
+            let left = x as i32 - sprite.ax;
+            let top = y as i32 - sprite.ay;
+            let dst = 4 * ((top as usize + dy) * preview.width as usize + left as usize + dx);
+            let pixel = &sprite.rgba[src..src + 4];
+            assert_eq!(pixel, &preview.rgba[dst..dst + 4], "{team} shade {i}");
+            if i == 8 {
+                assert_eq!(pixel, expected);
+            }
+            if i == 15 {
+                assert_eq!(pixel, [0, 0, 0, 255]);
+            }
+            rows.extend_from_slice(pixel);
+        }
+    }
+    if let Some(out) = std::env::var_os("OPENYR_TEAM_PROOF") {
+        fs::create_dir_all(&out).unwrap();
+        fs::write(
+            PathBuf::from(out).join("shades.png"),
+            png::encode_rgba(16, 3, &rows),
+        )
+        .unwrap();
+    }
+}

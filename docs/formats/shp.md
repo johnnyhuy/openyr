@@ -610,3 +610,42 @@ The installed rules exclude that building from ordinary entry. An
 authored fixture exercises the alternate layer. The retail renderer test
 `garrison_uses_the_occupied_body_team_pixels_and_matching_shadow` checks
 the office, hotel, farm and bunker against their paired shadow masks.
+
+## Team colours
+
+In offline skirmishes on The Alamo, all sixteen indices from 16 to 31
+were visible on both the occupied office at (70, 37) and the construction
+yard at (65, 20). The installed rules describe constant hue, with deeper
+saturation as brightness decreases. The darkest entry on each building
+was black, even though index 31 in the unit palette still has some red.
+
+For #534 I aligned body frame 2 of the office and frame 0 of the yard to
+private captures. I grouped visible pixels by their source index and took
+the most frequent RGB565 value in each group. For each index I fitted a
+single pair of value and saturation multipliers to the channel intervals
+allowed by the display words and the [two local light levels](map.md#local-building-light).
+The same coefficients apply to every team. The observations constrain
+the coefficients to ranges and do not uniquely identify the original
+arithmetic.
+
+Keep the fractional RGB channels from the rules HSV conversion. For each
+channel, interpolate from the peak channel towards that channel by the
+saturation multiplier, then multiply by the value factor. Round once to
+the nearest byte. Apply the map light to those bytes before reducing to
+RGB565. Ordinary PAL entries still use six-bit samples. For example,
+Cyan index 19 gives (64, 180, 190) before light. Starting with truncated
+RGB would give (63, 179, 190) and make the brighter yard too dark.
+
+| Sample | Comparison against the original |
+| --- | --- |
+| Office, light level 27 | All 817 team pixels per colour in the upper area matched for Yellow, Blue, Red and Cyan. |
+| Yard, level 33 | All 16 most frequent shades matched for each of the four teams. The Blue capture had tooltips over 133 of 1,709 positions. |
+| Standing Blue GI, heading 32 | All 29 team pixels and 219 ordinary opaque pixels matched at anchor (345, 470). |
+
+The office area covers x 81 to 181 and y 0 to 82 inclusive on the body
+canvas. The GI sample uses a separate class light of 1.192. An initial
+fit to Yellow, Blue and Red matched 705 of the 817 Cyan pixels. The final
+fit includes Cyan. All four teams are calibration samples on one map.
+The other teams have regression tests. They still need separate captures.
+See the [vehicle measurements](vxl.md#vehicle-comparison-on-the-alamo)
+for the limits of this comparison.

@@ -4,38 +4,52 @@ use std::collections::HashMap;
 use yr_formats::{IniFile, MapFile};
 use yr_rules::{Decimal, TechnoKind};
 
-pub struct MapLighting([[u8; 256]; 3]);
+pub struct MapLighting {
+    channels: [[u8; 256]; 3],
+    palette_mask: u8,
+}
 
 impl MapLighting {
     pub(crate) fn from_ini(ini: &IniFile) -> Option<Box<Self>> {
         let ambient = factor(ini, "Ambient");
         let factors = ["Red", "Green", "Blue"].map(|key| ambient.saturating_mul(factor(ini, key)));
         (factors != [Decimal::ONE; 3]).then(|| {
-            Box::new(Self(factors.map(|factor| {
-                std::array::from_fn(|sample| factor.mul_int(sample as i64).min(255) as u8)
-            })))
+            Box::new(Self {
+                channels: factors.map(|factor| {
+                    std::array::from_fn(|sample| factor.mul_int(sample as i64).min(255) as u8)
+                }),
+                palette_mask: 0xff,
+            })
         })
     }
 
-    // SHP lighting acts on six-bit palette samples before RGB565 conversion.
+    // The same light applies to six-bit PAL entries and eight-bit team shades.
+    // Drop the low bits of expanded PAL samples before looking up the result.
     fn palette(gain: Decimal) -> Self {
         let channel = |bits: u32| {
             let maximum = (1_i64 << bits) - 1;
             std::array::from_fn(|sample| {
-                let six = gain.mul_int((sample >> 2) as i64).min(63);
-                let value = six >> (6 - bits);
+                let value = gain.mul_int(sample as i64).min(255) >> (8 - bits);
                 ((value * 255 + maximum / 2) / maximum) as u8
             })
         };
-        Self([channel(5), channel(6), channel(5)])
+        Self {
+            channels: [channel(5), channel(6), channel(5)],
+            palette_mask: 0xfc,
+        }
+    }
+
+    pub(super) fn team_rgb(&self, [r, g, b]: [u8; 3]) -> [u8; 3] {
+        let [red, green, blue] = &self.channels;
+        [red[r as usize], green[g as usize], blue[b as usize]]
     }
 
     pub fn apply(&self, rgba: &mut [u8]) {
-        let [red, green, blue] = &self.0;
+        let [red, green, blue] = &self.channels;
         for pixel in rgba.as_chunks_mut::<4>().0 {
-            pixel[0] = red[usize::from(pixel[0])];
-            pixel[1] = green[usize::from(pixel[1])];
-            pixel[2] = blue[usize::from(pixel[2])];
+            pixel[0] = red[usize::from(pixel[0] & self.palette_mask)];
+            pixel[1] = green[usize::from(pixel[1] & self.palette_mask)];
+            pixel[2] = blue[usize::from(pixel[2] & self.palette_mask)];
         }
     }
 }
@@ -310,5 +324,30 @@ mod tests {
             .unwrap()
             .apply(&mut rgba);
         assert_eq!(rgba, [30, 40, 255, 97, 0, 0, 0, 255]);
+    }
+    #[test]
+    fn team_colours_keep_the_low_bits_without_changing_palette_lighting() {
+        let palette = yr_formats::Palette::parse(&[17; 768]).unwrap();
+        for text in ["0", "0.75", "1.03788", "1.192", "1.26852", "100"] {
+            let gain = Decimal::parse(text).unwrap();
+            let light = MapLighting::palette(gain);
+            for sample in 0..=255u8 {
+                let six = gain.mul_int(i64::from(sample >> 2)).min(63);
+                let red = (((six >> 1) * 255 + 15) / 31) as u8;
+                let green = ((six * 255 + 31) / 63) as u8;
+                assert_eq!(
+                    lit(Some(&light), [sample, sample, sample, 128]),
+                    [red, green, red, 128],
+                    "gain {text} sample {sample}"
+                );
+            }
+            let colours = crate::shp_colours::ShpColours::new(&palette, Some(&light), None);
+            for i in 16..=31 {
+                assert_eq!(colours.rgba(i), lit(Some(&light), palette.rgba(i)));
+            }
+        }
+        let light = MapLighting::palette(Decimal::parse("1.192").unwrap());
+        assert_eq!(light.team_rgb([0, 17, 34]), [0, 20, 41]);
+        assert_eq!(lit(Some(&light), [0, 17, 34, 255]), [0, 16, 33, 255]);
     }
 }
