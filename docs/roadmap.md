@@ -434,6 +434,9 @@ Johnny on 2026-10-31.
       Presentation clocks observe movement and shots at sim ticks;
       malformed sequences fall back to standing art. Playback cadence
       is provisional pending the Wine comparison (`docs/formats/shp.md`).
+- [x] Keep infantry gestures, walking and firing in sync across a match
+      reload (#995). Keep previous positions and sight out of the saved
+      [infantry history](formats/save.md#infantry-history).
 - [x] Interpolate visible unit motion between live ticks and align selection
       and follow with the displayed pose (#934).
 - [x] Honour configured retail installs in renderer integration checks (#455).

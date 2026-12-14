@@ -145,6 +145,10 @@ The live window and `--frames` share the following prototype policy:
   frames use the delays above.
 - Clocks live in `yr-app::animation`, outside the simulation hash.
   Repeated redraws without another simulation tick do not advance them.
+  A match retains [infantry history](save.md#infantry-history) across
+  reload. The first frame uses the restored position and action. A unit
+  emerging from shroud snaps to its visible position without blending
+  from a hidden cell.
 - Checked arithmetic validates the complete sequence, across all eight
   facings, against the actual SHP body-frame count. Invalid or absent
   action data falls back to Ready, then a safe standing frame. The

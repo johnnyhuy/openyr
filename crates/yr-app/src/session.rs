@@ -63,6 +63,9 @@ pub struct Session {
     color_palette: [[u8; 3]; 8],
     pub start_options: StartOptions,
     pub sim: Sim,
+    pub animations: crate::animation::UnitAnimations,
+    /// IDs below this boundary existed before the first player order.
+    pub(crate) initial_id_limit: u32,
     pub outcome: Outcome,
     had_enemy: bool,
     /// What the player's sidebar can queue, in slot order.
@@ -1485,6 +1488,8 @@ fn setup_profile(
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
     Ok(Session {
+        animations: Default::default(),
+        initial_id_limit: sim.next_id_peek(),
         building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
         engineer_rules: sim.engineer_rules().cloned(),
         garrison_rules: sim.garrison_types().to_vec(),
@@ -2093,6 +2098,14 @@ fn decode_cameo(
 }
 
 impl Session {
+    fn sample_units(&mut self) {
+        self.animations
+            .update_with_sight(crate::visibility::Sight::new(
+                &self.sim,
+                self.explored_terrain_fog,
+            ));
+    }
+
     pub fn unit_indicator(&self, kind: u16) -> Option<&crate::selection::Indicator> {
         let class = self
             .kind_classes
@@ -2365,7 +2378,9 @@ impl Session {
 
     /// Advance the match and re-judge win/lose on owned entities.
     pub fn step(&mut self, commands: &[Command]) {
+        self.sample_units();
         self.sim.step(commands);
+        self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
         if self.outcome != Outcome::Ongoing {
             return;
@@ -2621,6 +2636,10 @@ mod starting_force_tests {
             session.owner_colors[usize::from(ENEMY)],
             session.owner_colors[usize::from(SECOND_COMPUTER)]
         );
+        let initial = crate::snapshot::encode(&session).unwrap();
+        assert_eq!(&initial[8..12], &5u32.to_le_bytes());
+        crate::snapshot::restore(&mut session, &initial).unwrap();
+        assert!(crate::snapshot::encode(&session).unwrap() == initial);
         for _ in 0..180 {
             session.step(&[]);
         }
@@ -2628,7 +2647,11 @@ mod starting_force_tests {
         assert!(session.sim.credits_of(SECOND_COMPUTER) < 7_500);
         assert_eq!(session.outcome, Outcome::Ongoing);
         let save = crate::snapshot::encode(&session).unwrap();
-        assert_eq!(&save[8..12], &5u32.to_le_bytes());
+        assert_eq!(&save[8..12], &6u32.to_le_bytes());
+        assert_eq!(
+            save[37], 5,
+            "the activity record retains the three-player profile"
+        );
 
         let path = std::env::temp_dir().join(format!(
             "openyr-free-for-all-{}.oyrsave",
@@ -2758,6 +2781,8 @@ pub(crate) mod save_tests {
         let kinds = vec!["E1".into()];
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
+            animations: Default::default(),
+            initial_id_limit: sim.next_id_peek(),
             building_ui: Default::default(),
             engineer_rules: None,
             garrison_rules: Vec::new(),

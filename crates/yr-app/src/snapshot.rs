@@ -43,25 +43,28 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     let options = session.start_options;
     let configured = options.shared_forces;
     let explicit_config = session.match_config != MatchConfig::implicit();
-    out.extend(
-        (if explicit_config {
-            if !configured {
-                return Err("Legacy starting forces cannot use participant overrides".into());
-            }
-            if session.match_config.second_computer.is_some() {
-                5u32
-            } else {
-                4u32
-            }
-        } else if configured {
-            3u32
-        } else if map.is_some() {
-            2u32
+    let profile = if explicit_config {
+        if !configured {
+            return Err("Legacy starting forces cannot use participant overrides".into());
+        }
+        if session.match_config.second_computer.is_some() {
+            5u32
         } else {
-            1u32
-        })
-        .to_le_bytes(),
-    );
+            4u32
+        }
+    } else if configured {
+        3u32
+    } else if map.is_some() {
+        2u32
+    } else {
+        1u32
+    };
+    let mut history = Vec::new();
+    session
+        .animations
+        .write_history(&session.sim, session.initial_id_limit, &mut history);
+    let version = if history.is_empty() { profile } else { 6 };
+    out.extend(version.to_le_bytes());
     out.extend(session.seed.to_le_bytes());
     out.extend(session.setup_hash.to_le_bytes());
     out.extend(session.sim.state_hash().to_le_bytes());
@@ -70,6 +73,12 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         Outcome::Won => 1,
         Outcome::Lost => 2,
     });
+    if version == 6 {
+        out.push(profile as u8);
+        let length = u32::try_from(history.len()).map_err(|_| INVALID_SAVE)?;
+        out.extend(length.to_le_bytes());
+        out.append(&mut history);
+    }
     if configured || map.is_some() {
         let name = map.unwrap_or("");
         out.extend((name.len() as u16).to_le_bytes());
@@ -89,6 +98,9 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         out.extend(config);
     }
     out.extend(session.sim.save_bytes().map_err(|e| e.to_string())?);
+    if out.len() > LIMIT {
+        return Err(INVALID_SAVE.into());
+    }
     Ok(out)
 }
 
@@ -100,6 +112,7 @@ struct Header<'a> {
     map: Option<&'a str>,
     options: StartOptions,
     config: MatchConfig,
+    history: &'a [u8],
     payload_at: usize,
 }
 
@@ -108,23 +121,43 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         return Err(INVALID_SAVE.into());
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if !matches!(version, 1..=5) {
-        return Err(format!(
-            "unsupported match save version {version}; expected 1 through 5"
-        ));
-    }
+    let (version, history, fields) = match version {
+        1..=5 => (version, &[][..], HEADER),
+        6 => {
+            let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
+            let profile = u32::from(prefix[0]);
+            let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
+            let end = (HEADER + 5).checked_add(len).ok_or(INVALID_SAVE)?;
+            if !(1..=5).contains(&profile)
+                || len == 0
+                || !len.is_multiple_of(crate::animation::history::RECORD)
+            {
+                return Err(INVALID_SAVE.into());
+            }
+            (
+                profile,
+                bytes.get(HEADER + 5..end).ok_or(INVALID_SAVE)?,
+                end,
+            )
+        }
+        _ => {
+            return Err(format!(
+                "unsupported match save version {version}; expected 1 through 6"
+            ))
+        }
+    };
     let (map, mut payload_at) = if version >= 2 {
         let length = bytes
-            .get(HEADER..HEADER + 2)
+            .get(fields..fields + 2)
             .ok_or("truncated saved map length")?;
         let length = usize::from(u16::from_le_bytes(length.try_into().unwrap()));
         if (length == 0 && version == 2) || length > MAP_LIMIT {
             return Err("invalid saved map length".into());
         }
-        let end = HEADER + 2 + length;
+        let end = fields + 2 + length;
         let name = std::str::from_utf8(
             bytes
-                .get(HEADER + 2..end)
+                .get(fields + 2..end)
                 .ok_or("truncated saved map reference")?,
         )
         .map_err(|_| "invalid saved map encoding")?;
@@ -133,7 +166,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         }
         ((!name.is_empty()).then_some(name), end)
     } else {
-        (None, HEADER)
+        (None, fields)
     };
     let mut options = StartOptions {
         shared_forces: version >= 3,
@@ -198,6 +231,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         map,
         options,
         config,
+        history,
         payload_at,
     })
 }
@@ -275,7 +309,14 @@ fn restore_with_cancel(
             sim.enable_exploration(sight.to_vec());
         }
     }
+    let animations = crate::animation::UnitAnimations::from_history(
+        crate::visibility::Sight::new(&sim, session.explored_terrain_fog),
+        session.initial_id_limit,
+        h.history,
+        cancelled,
+    )?;
     session.sim = sim;
+    session.animations = animations;
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;
     session.start_options = h.options;

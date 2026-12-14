@@ -806,7 +806,6 @@ impl App {
                 self.menu.map_name = map_name.clone();
                 self.map_name = map_name;
                 self.sprites = sprites.map(|bank| *bank);
-                self.animations = Default::default();
                 self.effects = Default::default();
                 self.selected.clear();
                 self.groups = Default::default();
@@ -819,7 +818,6 @@ impl App {
                 self.cancel_pointer_action();
                 self.announced = false;
                 if let Some(session) = &self.session {
-                    self.animations.update_with_sight(session.sight());
                     match audio.and_then(|audio| {
                         audio
                             .map(|audio| {

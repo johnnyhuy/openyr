@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use yr_render::sprites::InfantryAnimation;
 use yr_sim::{Fix, Sim};
 
+pub(crate) mod history;
+
 /// Only an admitted unit can supply the building and radar colours.
 pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
     sim.occupants(building.id).first().map(|unit| unit.owner)

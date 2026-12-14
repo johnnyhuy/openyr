@@ -41,7 +41,6 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         app.session.as_mut().unwrap().sim.set_terrain(grid.clone());
         app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
         app.effects = Default::default();
-        app.animations = Default::default();
         let spawn = |x, y, hp, weapon| Command::Spawn {
             kind: tank,
             x: Fix::from_raw(x),
@@ -392,7 +391,7 @@ fn building_mask(app: &App) -> Vec<u8> {
             &session.kinds[usize::from(u.kind)],
             u.facing,
             remap,
-            app.animations.get(u.id),
+            session.animations.get(u.id),
             session.sim.tick(),
         ) {
             blit_sprite(

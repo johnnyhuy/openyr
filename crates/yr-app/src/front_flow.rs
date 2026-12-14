@@ -32,7 +32,6 @@ impl App {
         self.terrain_frame = Default::default();
         self.map = None;
         self.sprites = None;
-        self.animations = Default::default();
         self.effects = Default::default();
         self.selected.clear();
         self.groups = Default::default();

@@ -6,6 +6,7 @@ use yr_formats::{IniFile, MapFile};
 
 mod engineer;
 mod garrison;
+mod idle_reload;
 mod mobile_proc;
 mod terrain_shroud;
 mod visibility;
