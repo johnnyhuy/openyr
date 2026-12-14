@@ -80,7 +80,13 @@ impl TerrainArt {
 
     pub fn at(&self, cell: IsoTile) -> Option<(&TmpFile, &TmpTile)> {
         let choices = self.templates.get(&cell.tile.unwrap_or(0))?;
-        let tmp = choices.get(choice(cell.x, cell.y, choices.len()))?;
+        let base = choices.first()?;
+        let slot = match (choices.len(), base.cells_x, base.cells_y) {
+            (4, 1, 3) => strip_choice(cell.x, strip_position(cell.y, cell.subtile)),
+            (4, 3, 1) => strip_choice(strip_position(cell.x, cell.subtile), cell.y),
+            _ => choice(cell.x, cell.y, choices.len()),
+        };
+        let tmp = choices.get(slot)?;
         Some((tmp, tmp.tiles.get(usize::from(cell.subtile))?.as_ref()?))
     }
 }
@@ -114,6 +120,20 @@ fn compatible(base: &TmpFile, other: &TmpFile) -> bool {
                 }
                 _ => false,
             })
+}
+
+// The first cell uses its map position. The other two share the
+// three-cell band containing the start, even on a staggered strip.
+fn strip_position(axis: u16, subtile: u8) -> u16 {
+    if subtile == 0 {
+        axis
+    } else {
+        axis.saturating_sub(u16::from(subtile)) / 3
+    }
+}
+
+fn strip_choice(x: u16, y: u16) -> usize {
+    usize::from((x ^ y.wrapping_neg()) & 3)
 }
 
 fn choice(x: u16, y: u16, count: usize) -> usize {
@@ -180,6 +200,52 @@ mod tests {
         }
         assert_eq!([0, 1, 2, 3].map(|x| choice(x, 8, 4)), [1, 0, 3, 2]);
         assert_eq!([0, 1, 2, 3].map(|x| choice(x, 3, 2)), [1, 0, 1, 0]);
+    }
+
+    #[test]
+    fn ground_choice_uses_the_position_and_orientation_of_three_cell_strips() {
+        let strip = |width, height| {
+            let choices = (0..4)
+                .map(|slot| {
+                    let mut file = TmpFile::parse(&diamond(1 + slot)).unwrap();
+                    file.cells_x = width;
+                    file.cells_y = height;
+                    file.tiles.resize(3, file.tiles[0].clone());
+                    file
+                })
+                .collect();
+            TerrainArt {
+                templates: HashMap::from([(0, choices)]),
+            }
+        };
+        let across = strip(3, 1);
+        let down = strip(1, 3);
+        let slots = |art: &TerrainArt, x: u16, y: u16, dx: u16, dy: u16| {
+            [0u16, 1, 2].map(|i| {
+                let cell = IsoTile {
+                    subtile: i as u8,
+                    ..cell(x + i * dx, y + i * dy)
+                };
+                art.at(cell).unwrap().1.pixels[0] - 1
+            })
+        };
+        // Move the start of a strip through all three possible offsets.
+        for (start, expected) in [(6, [2, 2, 2]), (7, [1, 2, 2]), (8, [0, 2, 2])] {
+            assert_eq!(slots(&down, 4, start, 0, 1), expected);
+        }
+        for (start, expected) in [(6, [2, 2, 2]), (7, [3, 2, 2]), (8, [0, 2, 2])] {
+            assert_eq!(slots(&across, start, 4, 1, 0), expected);
+        }
+        assert_eq!(slots(&down, 3, 10, 0, 1), [1, 2, 2]);
+        assert_eq!(slots(&across, 10, 3, 1, 0), [3, 2, 2]);
+        // An incomplete strip at the map edge must not underflow.
+        assert_eq!(slots(&across, 0, 0, 0, 0), [0, 0, 0]);
+        assert!(across
+            .at(IsoTile {
+                subtile: 3,
+                ..cell(0, 0)
+            })
+            .is_none());
     }
 
     #[test]

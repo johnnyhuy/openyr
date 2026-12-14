@@ -417,14 +417,48 @@ cells did not identify a file and are excluded.
 | 8 | 99 | 16 | 16 |
 
 Two choices alternate with the parity of the sum of the map coordinates.
-For four, columns cycle through A, base, C and B, starting at x = 0.
-That fit missed EB1 (34, 70). With eight choices, repeated observations
-at equal coordinates modulo eight agreed. OpenYR uses its own balanced
-permutation of an eight by eight block. Shifting the origin by one
-isometric column gave the closest fit on the initial sample. It removes
-the repeated base texture, but exact placement remains open (#1079).
 The preview, match and radar use the same world coordinates, independently
 of camera position, render scale and simulation seed.
+
+### Four choices on three-cell strips
+
+The initial column cycle missed EB1 (34, 70). To separate the two axes,
+place flat strips in both orientations on a neutral map. Leave gaps at
+known positions so the strip starts can be located independently of the
+camera. Repeat with the starts staggered through all three offsets. Use
+the map number and subtile to disambiguate identical pixels shared by
+different templates. Require all 900 samples to agree on two captures.
+
+For a 1 by 3 strip, use the map coordinates on the first cell. For
+subtiles 1 and 2, replace y with the integer quotient of (y - subtile)
+by three. For a 3 by 1 strip, do the same on x instead. The file index
+is the low two bits of x XOR negative y, counting the base as zero.
+Only flat, compatible strips with four choices use this rule (#1079).
+
+| Sample | Column cycle | Strip rule |
+| --- | ---: | ---: |
+| 1 by 3 | 75 / 281 | 281 / 281 |
+| 3 by 1 | 76 / 287 | 287 / 287 |
+| Staggered 1 by 3 | 75 / 284 | 284 / 284 |
+| Staggered 3 by 1 | 64 / 286 | 286 / 286 |
+| Earlier EB1 and The Alamo roads | 39 / 40 | 40 / 40 |
+
+All 99 earlier two-choice controls still match. These counts compare
+the selected file for each cell. The final image also depends on light,
+shroud and any objects covering it.
+
+### Eight choices across launches
+
+Within one launch, sand, paving and grass shared an eight by eight
+repeat after aligning the views. Replaying the same neutral EB1 input
+in another process changed the file at 46 of 55 identified eight-choice
+positions. The 26 two-choice and 11 four-choice positions all repeated.
+The comparison used only positions with matching numbers and subtiles.
+
+This rules out a single fixed arrangement for both runs. The source of
+the variation remains unknown (#1079). OpenYR keeps its own balanced
+eight by eight repeat stable across reloads. Changes of the numbered
+template at boundaries between ground types are separate (#1085).
 
 ## Rendering geometry (verified)
 
