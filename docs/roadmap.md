@@ -362,6 +362,8 @@ Johnny on 2026-10-31.
 - [x] Project vehicle shadows in map previews and live matches (#943).
       The [ground measurements](formats/vxl.md#vehicle-ground-shadows)
       cover two vehicles at five poses on XMP29U2.
+- [x] Keep parallel map facing and unit lifetime fixtures in separate
+      temporary directories (#974).
 - [ ] Align vehicle edges at ground contact (#973). Compare opaque and
       fractional coverage on a separate set of headings.
 - [x] Drive sprite team shades from the retail unit palettes (#532).

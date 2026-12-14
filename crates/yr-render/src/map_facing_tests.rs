@@ -92,16 +92,21 @@ fn vxl() -> Vec<u8> {
     assert!(yr_formats::VxlFile::parse(&bytes).is_ok());
     bytes
 }
+fn scratch() -> Fixture {
+    for n in 0..128 {
+        let path = std::env::temp_dir().join(format!("openyr-facing-{}-{n}", std::process::id()));
+        match fs::create_dir(&path) {
+            Ok(()) => return Fixture(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("cannot create {}: {e}", path.display()),
+        }
+    }
+    panic!("no free facing fixture directory");
+}
+
 fn fixture() -> Fixture {
-    let path = std::env::temp_dir().join(format!(
-        "openyr-facing-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(&path).unwrap();
+    let dir = scratch();
+    let path = &dir.0;
     let mut pal = [0u8; 768];
     pal[3..6].copy_from_slice(&[8, 10, 8]);
     for i in 40..=48 {
@@ -135,7 +140,7 @@ fn fixture() -> Fixture {
     tmp[61] = 13;
     tmp.extend([1; 900]);
     fs::write(path.join("CLEAR01.TEM"), tmp).unwrap();
-    Fixture(path)
+    dir
 }
 fn map(objects: &str) -> String {
     format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=EwAPACAUABQAAAAAAAAAAAAAAAARAAA=\n{objects}")
