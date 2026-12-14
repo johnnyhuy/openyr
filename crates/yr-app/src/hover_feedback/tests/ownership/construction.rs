@@ -130,10 +130,10 @@ pub(super) fn tower(stages: &[i32]) -> Vec<u8> {
     bytes
 }
 
-#[test]
-fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {
+const MAP: &str = "TOWER.MAP";
+
+fn tower_install() -> super::map_unit_lifetime::Fixture {
     let dir = fixture();
-    let root = dir.0.to_str().unwrap();
     let side = Country::America.side();
     let mut rules = String::from(
         "[General]\nBuildupTime=.04\n[MultiplayerDialogSettings]\nUnitCount=0\n[VehicleTypes]\n0=AMCV\n1=CMIN\n2=MTNK\n[InfantryTypes]\n0=E1\n[BuildingTypes]\n",
@@ -186,8 +186,16 @@ fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {
     fs::write(dir.0.join("RISING.SHP"), tower(&[0, 1, 2, 3, 4, 5])).unwrap();
     fs::write(dir.0.join("RULESMD.INI"), rules).unwrap();
     fs::write(dir.0.join("ARTMD.INI"), art).unwrap();
-    const MAP: &str = "TOWER.MAP";
     fs::write(dir.0.join(MAP), map("[Waypoints]\n0=21021\n")).unwrap();
+    dir
+}
+
+mod powered;
+
+#[test]
+fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {
+    let dir = tower_install();
+    let root = dir.0.to_str().unwrap();
     let mut app = new_app(root.into(), MAP.into(), 1);
     app.frame_size = (640, 480);
     app.map = Some(yr_render::render_map_background(root, MAP, 1).unwrap());

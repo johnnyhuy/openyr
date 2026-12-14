@@ -4,7 +4,7 @@
 //! blitter halves whatever terrain lies underneath, matching the static
 //! map renderer's shadow pass.
 
-pub use crate::buildings::{BuildingAnimation, ConstructionClip};
+pub use crate::buildings::{has_powered_loop, BuildingAnimation, ConstructionClip};
 use crate::buildings::{BuildingArt, Layer, Overlay};
 use crate::check_render_cancel;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -850,9 +850,14 @@ impl SpriteBank {
             })
         };
         // Active attachments keep running during work. Idle attachments
-        // share the world clock and return when the work finishes.
+        // return when work finishes. Only explicit powered loops pause.
         let looping = |overlay: &Overlay| {
-            overlay_keys(overlay, &|layer| Some(phase(layer, animation.elapsed)))
+            overlay_keys(overlay, &|layer| {
+                Some(match (layer.powered, animation.powered_elapsed) {
+                    (true, Some(ticks)) => layer.clip.frame(ticks),
+                    _ => phase(layer, animation.elapsed),
+                })
+            })
         };
         keys.extend(art.active.iter().filter_map(looping));
         if animation.production.is_none() && animation.unloading.is_none() {

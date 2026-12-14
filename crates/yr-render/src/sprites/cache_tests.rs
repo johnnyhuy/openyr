@@ -134,6 +134,20 @@ fn building_idle_layers_share_the_clock_but_yield_to_work() {
         ..later
     });
     assert_eq!(dark, [moved[0], start[1], moved[2]]);
+    let paused = draw(BuildingAnimation {
+        elapsed: 8,
+        powered_elapsed: Some(4),
+        powered: false,
+        ..idle
+    });
+    let clock = draw(BuildingAnimation { elapsed: 8, ..idle });
+    assert_eq!(paused, [clock[0], moved[1], clock[2]]);
+    let restored = draw(BuildingAnimation {
+        elapsed: 9,
+        powered_elapsed: Some(5),
+        ..idle
+    });
+    assert_eq!(restored[1], moved[1]);
     let hurt = draw(BuildingAnimation {
         damaged: true,
         ..later
@@ -393,6 +407,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                     cell: None,
                     garrison_owner: None,
                     elapsed: ticks,
+                    powered_elapsed: None,
                     production: Some(ticks),
                     unloading: Some(ticks),
                     damaged,

@@ -15,6 +15,8 @@ pub struct BuildingAnimation {
     /// Foundation origin for light sampling. Detached art has no map cell.
     pub cell: Option<(u16, u16)>,
     pub elapsed: u64,
+    /// Local clock for loops that pause when the owner loses power.
+    pub powered_elapsed: Option<u64>,
     /// Body frame within the one-shot construction sheet, before normal layers.
     pub construction: Option<usize>,
     /// Build progress in whole ticks. Absent when this factory is idle.
@@ -106,6 +108,24 @@ enum Playback {
     Animated,
 }
 
+const ACTIVE: [&str; 4] = [
+    "ActiveAnim",
+    "ActiveAnimTwo",
+    "ActiveAnimThree",
+    "ActiveAnimFour",
+];
+const IDLE: [&str; 2] = ["IdleAnim", "IdleAnimTwo"];
+
+/// Sessions can advance building clocks without a renderer or decoded sprites.
+pub fn has_powered_loop(section: &IniSection) -> bool {
+    ACTIVE.into_iter().chain(IDLE).any(|key| {
+        section.get_bool(&format!("{key}Powered")) == Some(true)
+            && ["", "Damaged", "Garrisoned"]
+                .iter()
+                .any(|suffix| section.get(&format!("{key}{suffix}")).is_some())
+    })
+}
+
 impl BuildingArt {
     /// Maximum reach either side of the ground anchor, in native pixels.
     /// Include normal attachments without decoding their frames.
@@ -168,16 +188,11 @@ impl BuildingArt {
             base,
             construction: construction_layer(vfs, ini, section, theater, offset),
             bib,
-            active: [
-                "ActiveAnim",
-                "ActiveAnimTwo",
-                "ActiveAnimThree",
-                "ActiveAnimFour",
-            ]
-            .iter()
-            .map(|key| overlay(key, Playback::Animated))
-            .collect(),
-            idle: ["IdleAnim", "IdleAnimTwo"].map(|key| overlay(key, Playback::Animated)),
+            active: ACTIVE
+                .iter()
+                .map(|key| overlay(key, Playback::Animated))
+                .collect(),
+            idle: IDLE.map(|key| overlay(key, Playback::Animated)),
             production: overlay("ProductionAnim", Playback::Animated),
             special: overlay("SpecialAnim", Playback::Animated),
             // Back-to-front closed factory: interior, raised side, roof.

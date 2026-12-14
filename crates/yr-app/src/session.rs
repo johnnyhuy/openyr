@@ -75,6 +75,7 @@ pub struct Session {
     pub start_options: StartOptions,
     pub sim: Sim,
     pub animations: crate::animation::UnitAnimations,
+    pub(crate) powered_loops: crate::animation::power::PoweredLoops,
     pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
     /// IDs below this boundary existed before the first player order.
@@ -1648,6 +1649,7 @@ fn setup_profile(
         credit_counter: crate::sidebar::credits::Counter::initial(&sim, config.mobile_start),
         animations: Default::default(),
         effect_history: Default::default(),
+        powered_loops: crate::animation::power::PoweredLoops::new(&sim, rules, art_ini, &kinds),
         construction: crate::animation::construction::Construction::load(
             fs, rules, art_ini, &kinds, cancelled,
         )?,
@@ -2692,6 +2694,7 @@ impl Session {
             .step_with_player_sight(commands, self.sight().policy);
         self.credit_counter.advance(displayed, self.sim.credits());
         self.construction.update(&self.sim, first_event);
+        self.powered_loops.update(&self.sim);
         self.effect_history.update(
             crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog),
             self.kinds.len(),
@@ -3116,6 +3119,7 @@ pub(crate) mod save_tests {
             credit_counter: Default::default(),
             animations: Default::default(),
             effect_history: Default::default(),
+            powered_loops: Default::default(),
             construction: Default::default(),
             initial_id_limit: sim.next_id_peek(),
             civilian_sites: Vec::new(),

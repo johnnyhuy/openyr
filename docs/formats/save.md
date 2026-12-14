@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 9 |
+| 8 | 4 | Match format version, 1 through 10 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -546,7 +546,7 @@ a version 8 save.
 ## Visible effects (#1091)
 
 Version 9 keeps the version 8 layout and inserts a little-endian u16 byte
-length and that many UTF-8 JSON bytes after the displayed credits. The
+length and that many UTF-8 JSON bytes after the displayed credits. In version 9 the
 profile follows the JSON. The overall file limit is unchanged. With no
 recent cues the writer still selects the earliest applicable format.
 Versions 1 through 8 load with an empty effect history. Older builds
@@ -566,6 +566,25 @@ before decoding, then checks the order, ages, coordinates, type indices,
 IDs and surviving host centres and slots before replacing the session.
 The simulation payload and state hash are unchanged. See
 [effects.md](effects.md#resuming-visible-effects) for playback limits.
+
+## Powered building clocks (#1095)
+
+Version 10 follows version 9 through the effects block, which may now
+have zero length. Before the profile, a little-endian u32 byte length
+introduces a nonempty list of 12-byte records in increasing building ID
+order. Each contains the ID (u32) and elapsed powered ticks (u64), both
+little-endian. The reader checks the block fits the remaining input,
+the record count fits the live building count and each ID has a powered
+loop in the current setup. Elapsed ticks must be positive and below the
+match tick. A bad record leaves the running match unchanged.
+
+Only clocks that cannot be reconstructed need a record. Buildings with
+uninterrupted power use the match tick. A building still waiting for its
+first powered step starts at zero. Versions 1 through 9 use these same
+defaults. They cannot recover an earlier outage. Removing the last
+delayed building lets the writer choose the earlier layout again. Older
+builds cannot open version 10. The simulation payload and hash are
+unchanged.
 
 ## Primary production buildings (#1004)
 
