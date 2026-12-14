@@ -1103,7 +1103,7 @@ fn construction_replaces_all_layers_and_broken_frames_fall_back() {
         "[BASE]\nBuildup=UNFOLD\n[UNFOLD]\nImage=RISING\n",
     ));
     b.rules_ini = IniFile::parse(
-        "[General]\nBuildupTime=.01\n[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n",
+        "[General]\nBuildupTime=.02\n[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n",
     );
     b.rules = Rules::load(&b.rules_ini, &b.art_ini);
     let mut stages = sheet(3);

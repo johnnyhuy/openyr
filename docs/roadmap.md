@@ -402,6 +402,8 @@ Johnny on 2026-10-31.
 - [x] Play the construction sheet from placement until the normal building
       layers take over (#1003). All three yards resume on the saved frame.
       See [construction after placement](formats/shp.md#construction-after-placement-1003).
+- [ ] Restore the production controls around the Yuri radar, including
+      the two columns of slots and side-specific hit targets (#1007, #86).
 - [x] Reuse voxel camera and pose lighting setup per decode (#434).
       One facing projection and one inverse-transpose setup per limb replace
       repeated per-voxel work. Previous-formula comparisons retain exact point,

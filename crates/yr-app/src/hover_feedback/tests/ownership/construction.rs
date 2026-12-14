@@ -16,7 +16,7 @@ fn retail_construction_clocks_are_local_to_each_yard_and_survive_reload() {
     for (country, frames, delay) in [
         (Country::America, 29, 1),
         (Country::Russia, 31, 1),
-        (Country::Yuri, 27, 2),
+        (Country::Yuri, 27, 1),
     ] {
         let mut s = super::mobile_opening::match_on(root, country, 10);
         let id = s
@@ -70,7 +70,7 @@ fn retail_construction_clocks_are_local_to_each_yard_and_survive_reload() {
             }
             s.step(&[]);
         }
-        println!("{yard} started on tick 9 with {frames} frames at {delay} ticks each. Normal layers returned at tick {}.",9+frames*delay);
+        println!("{yard} started on tick 9 with {frames} frames and a delay of {delay} tick. Normal layers returned at tick {}.",9+frames*delay);
     }
 }
 
@@ -133,7 +133,7 @@ fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {
     let root = dir.0.to_str().unwrap();
     let side = Country::America.side();
     let mut rules = String::from(
-        "[General]\nBuildupTime=.02\n[MultiplayerDialogSettings]\nUnitCount=0\n[VehicleTypes]\n0=AMCV\n1=CMIN\n2=MTNK\n[InfantryTypes]\n0=E1\n[BuildingTypes]\n",
+        "[General]\nBuildupTime=.04\n[MultiplayerDialogSettings]\nUnitCount=0\n[VehicleTypes]\n0=AMCV\n1=CMIN\n2=MTNK\n[InfantryTypes]\n0=E1\n[BuildingTypes]\n",
     );
     let mut art = String::new();
     for (i, id) in side.buildings().iter().enumerate() {

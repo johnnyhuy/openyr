@@ -211,10 +211,11 @@ impl ConstructionClip {
         let building = rules.buildings.get(id)?;
         let section = ini.section(&building.art.as_ref()?.section)?;
         let layer = construction_layer(vfs, ini, section, vfs.theater()?, (0, 0))?;
-        // One rules minute is 900 ticks. Keep a whole number of ticks per
-        // frame, including for sheets longer than the configured duration.
+        // Estimate delay from the full SHP count, including shadow entries.
+        // Using just the bodies doubles the observed Yuri yard duration.
         let ticks = u64::try_from(i128::from(minutes) * 900 / 1_000_000).ok()?;
-        let delay = NonZeroU64::new(ticks / layer.frames as u64).unwrap_or(NonZeroU64::MIN);
+        let entries = 2 * layer.frames as u64;
+        let delay = NonZeroU64::new(ticks / entries).unwrap_or(NonZeroU64::MIN);
         Some(Self(Clip {
             delay,
             ..layer.clip
