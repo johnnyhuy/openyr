@@ -74,7 +74,7 @@ impl Sim {
     pub fn setup_fingerprint_bytes(&self) -> Result<Vec<u8>, SaveError> {
         let mut setup = self.clone();
         if let Some(grid) = &mut setup.terrain {
-            grid.set_infantry_movement(None);
+            grid.reset_movement();
         }
         setup.exploration = None;
         setup.vehicle_turn_rates = None;

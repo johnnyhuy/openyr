@@ -887,6 +887,7 @@ pub(crate) fn load_with_setup(
         },
         legacy_auto_starts: false,
         legacy_mobile_start: false,
+        legacy_terrain: false,
         shared_forces: options.shared_forces,
         engineer_slots: true,
         config: &config,
@@ -894,11 +895,30 @@ pub(crate) fn load_with_setup(
         rules_ini: Some(&rules_ini),
         art_ini: &art_ini,
     };
-    let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled);
+    // Remember cancellation without asking the loader for another progress
+    // checkpoint after it has already stopped.
+    let stopped = std::cell::Cell::new(false);
+    let mut session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, &|| {
+        let stop = cancelled();
+        stopped.set(stop);
+        stop
+    });
     let saved_setup = match mode {
         SetupMode::Saved(hash) => Some(hash),
         _ => None,
     };
+    // Movement rules can change the initial yard and escort cells, or
+    // leave a map with no usable start. Rebuild that layout for older saves.
+    let profile = MatchSetup {
+        legacy_terrain: true,
+        ..profile
+    };
+    if saved_setup.is_some_and(|hash| !session.as_ref().is_ok_and(|s| s.setup_hash == hash))
+        && options.shared_forces
+        && !stopped.get()
+    {
+        session = setup_profile(&mut fs, &map, &rules, &overlay_types, profile, cancelled);
+    }
     if let Some(hash) = saved_setup.filter(|&hash| {
         !session
             .as_ref()
@@ -1016,6 +1036,7 @@ pub fn setup(
             match_rules: MatchRules::Current,
             legacy_auto_starts: false,
             legacy_mobile_start: false,
+            legacy_terrain: false,
             shared_forces: true,
             engineer_slots: true,
             config: &MatchConfig::default(),
@@ -1103,6 +1124,7 @@ struct MatchSetup<'a> {
     match_rules: MatchRules,
     legacy_auto_starts: bool,
     legacy_mobile_start: bool,
+    legacy_terrain: bool,
     shared_forces: bool,
     engineer_slots: bool,
     config: &'a MatchConfig,
@@ -1121,6 +1143,7 @@ fn setup_profile(
         match_rules,
         legacy_auto_starts,
         legacy_mobile_start,
+        legacy_terrain,
         shared_forces,
         engineer_slots,
         config,
@@ -1137,7 +1160,11 @@ fn setup_profile(
     for (_, player) in config.participants() {
         validate_country_setup(fs, rules, theater, player.country)?;
     }
-    let grid = yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
+    let mut grid =
+        yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
+    if shared_forces && match_rules == MatchRules::Current && !legacy_terrain {
+        grid.configure_land(&rules.globals.land);
+    }
     let starts = match_starts(config, map, &grid, legacy_auto_starts)?;
     let player_at = starts[0].expect("the human always has a starting position");
     let free_for_all = config.second_computer.is_some();
@@ -1491,9 +1518,6 @@ fn setup_profile(
             sim.set_field_timing(rates);
             if match_rules == MatchRules::Current {
                 sim.enable_yard_turns(openings.iter().map(|opening| opening.vehicle_id));
-                sim.configure_infantry_movement(
-                    rules.globals.rough_foot.unwrap_or(yr_rules::Decimal::ONE),
-                );
             }
         } else {
             sim.set_calibrated_vehicle_timing(rates);

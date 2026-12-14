@@ -2209,7 +2209,7 @@ impl Sim {
         let Some(goal) = cell(tx, ty).filter(|&(x, y)| grid.cell(x, y).is_some()) else {
             return false;
         };
-        let Some(goal) = path::nearest_passable(grid, unit.loco, goal, GOAL_SEARCH_CELLS) else {
+        let Some(goal) = movement::move_goal(grid, unit.loco, goal) else {
             return false;
         };
         start == goal || path::find_path(grid, unit.loco, start, goal).is_some()
@@ -2222,18 +2222,16 @@ impl Sim {
         };
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         let start = (ux as u16, uy as u16);
-        let mut goal = (tx.to_int_floor() as u16, ty.to_int_floor() as u16);
-        let (mut tx, mut ty) = (tx, ty);
-        // A goal no unit can stand on (a building, a cliff) is replaced by
-        // the nearest standable cell; the approach ends at its centre.
-        if !grid.passable(loco, goal.0, goal.1) {
-            let Some(sub) = path::nearest_passable(grid, loco, goal, GOAL_SEARCH_CELLS) else {
-                self.units[i].target = None;
-                return;
-            };
-            goal = sub;
-            (tx, ty) = (centre(sub.0), centre(sub.1));
-        }
+        let requested = (tx.to_int_floor() as u16, ty.to_int_floor() as u16);
+        let Some(goal) = movement::move_goal(grid, loco, requested) else {
+            self.units[i].target = None;
+            return;
+        };
+        let (tx, ty) = if goal == requested {
+            (tx, ty)
+        } else {
+            (centre(goal.0), centre(goal.1))
+        };
         let current = self.vehicle_turn_rates.is_some();
         let u = &mut self.units[i];
         if current && u.path.back().is_some_and(|&cell| cell != goal) {

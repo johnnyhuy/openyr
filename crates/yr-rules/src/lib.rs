@@ -472,13 +472,52 @@ impl<T> Registry<T> {
     }
 }
 
+/// Movement and placement are separate keys in each land section.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LandRule {
+    pub foot: Option<Decimal>,
+    pub track: Option<Decimal>,
+    pub buildable: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LandRules {
+    pub clear: LandRule,
+    pub rough: LandRule,
+    pub road: LandRule,
+}
+
+impl LandRules {
+    /// Read from the merged rules so the map can change a single key.
+    pub fn load(ini: &IniFile) -> Self {
+        let land = |name| {
+            let section = ini.section(name);
+            let speed = |key| {
+                section?
+                    .get(key)
+                    .and_then(Decimal::parse)
+                    .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v))
+            };
+            LandRule {
+                foot: speed("Foot"),
+                track: speed("Track"),
+                buildable: section.and_then(|s| s.get_bool("Buildable")),
+            }
+        };
+        Self {
+            clear: land("Clear"),
+            rough: land("Rough"),
+            road: land("Road"),
+        }
+    }
+}
+
 /// Game-wide tuning from the general, combat and audiovisual sections.
 /// `None` means the retail file does not specify it (engine default,
 /// deliberately not guessed here).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Globals {
-    /// Terrain multiplier from the rough ground section. Zero blocks foot traffic.
-    pub rough_foot: Option<Decimal>,
+    pub land: LandRules,
     pub condition_red: Option<Decimal>,
     pub occupy_damage_multiplier: Option<Decimal>,
     pub occupy_rof_multiplier: Option<Decimal>,
@@ -1111,8 +1150,7 @@ fn load_globals(rules: &IniFile) -> Globals {
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
     Globals {
-        rough_foot: dec(rules.section("Rough"), "Foot")
-            .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
+        land: LandRules::load(rules),
         occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
         occupy_rof_multiplier: dec(c, "OccupyROFMultiplier"),
         occupy_weapon_range: dec(c, "OccupyWeaponRange"),
@@ -1331,7 +1369,25 @@ VShift=10
             ("invalid", None),
         ] {
             let ini = IniFile::parse(&format!("[Rough]\nFoot={raw}"));
-            assert_eq!(load_globals(&ini).rough_foot, expected);
+            assert_eq!(load_globals(&ini).land.rough.foot, expected);
+        }
+    }
+
+    #[test]
+    fn land_rates_keep_zero_separate_from_missing_or_invalid_keys() {
+        let ini = IniFile::parse(
+            "[Clear]\nTrack=0\nBuildable=no\n[Rough]\n;Track=60%\nTrack=100%\n[Road]\nFoot=25%\nTrack=0.5",
+        );
+        let land = load_globals(&ini).land;
+        assert_eq!(land.clear.track, Some(Decimal::ZERO));
+        assert_eq!(land.clear.foot, None);
+        assert_eq!(land.rough.track, Some(Decimal::ONE));
+        assert_eq!(land.road.foot, Some(Decimal::QUARTER));
+        assert_eq!(land.road.track, Some(Decimal::HALF));
+        assert_eq!(land.clear.buildable, Some(false));
+        for raw in ["101%", "-1%", "invalid"] {
+            let ini = IniFile::parse(&format!("[Rough]\nTrack={raw}"));
+            assert_eq!(LandRules::load(&ini).rough.track, None);
         }
     }
 

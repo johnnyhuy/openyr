@@ -1056,8 +1056,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       for infantry (#1046, #1055, #1056).
 - [ ] Measure the duration and subcell offsets of the first step out
       of the barracks and check a second layout (#1057).
-- [ ] Check tracked movement costs and shoreline passability on a
-      controlled crossing (#1058).
+- [x] Check [flat crossings and shoreline access](formats/map.md#land-movement-on-a-flat-course).
+      Apply dry terrain rates to route choice and movement, including
+      fractional diagonal steps (#1058, #1061).
+- [x] Keep the player's vehicle on its clear waypoint beside blocked
+      rough ground and reserve a nearby deployment site (#1060).
 - [ ] Measure terrain occlusion, radar shades and live sight from occupied
       buildings with active fog (#694, #86, #949).
 

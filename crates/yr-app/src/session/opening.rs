@@ -30,16 +30,14 @@ fn nearby((x, y): StartCell) -> impl Iterator<Item = StartCell> {
     })
 }
 
-fn clear_except_deposits(
+fn mobile_footprint(
     grid: &TerrainGrid,
     taken: &[StartCell],
     (x, y): StartCell,
     (w, h): (u16, u16),
 ) -> bool {
-    use yr_sim::terrain::Overlay;
-    grid.flat_track_area(x, y, w, h, |overlay| {
-        matches!(overlay, Overlay::None | Overlay::Ore | Overlay::Gem)
-    }) && (y..y + h).all(|cy| (x..x + w).all(|cx| !taken.contains(&(cx, cy))))
+    grid.supports_mobile_start(x, y, w, h)
+        && (y..y + h).all(|cy| (x..x + w).all(|cx| !taken.contains(&(cx, cy))))
 }
 
 impl Start {
@@ -74,7 +72,7 @@ impl Start {
                 continue;
             }
             // Keep the clear yard reserved for the move after spawning. A
-            // human can start on another cell within it when deposits block
+            // human can start on another cell within it when terrain blocks
             // deployment at the waypoint. Computers deploy on their first tick.
             let keep_start = owner == PLAYER
                 && !legacy_mobile_start
@@ -84,7 +82,7 @@ impl Start {
                     .building
                     .deployment_origin(start)
                     .is_some_and(|origin| {
-                        clear_except_deposits(ctx.grid, ctx.taken_cells, origin, (w, h))
+                        mobile_footprint(ctx.grid, ctx.taken_cells, origin, (w, h))
                     });
             ctx.taken_cells.extend(cells);
             return Ok(Self {
@@ -200,23 +198,33 @@ mod tests {
     use yr_sim::terrain::{Ground, Overlay};
 
     #[test]
-    fn mobile_start_allows_deposits_but_still_checks_obstructions() {
+    fn mobile_start_allows_deposits_and_blocked_dry_edges_but_checks_obstructions() {
         let mut grid = TerrainGrid::new(0, 0, 10, 10);
-        let clear = |g: &TerrainGrid| clear_except_deposits(g, &[], (3, 3), (4, 4));
+        let clear = |g: &TerrainGrid| mobile_footprint(g, &[], (3, 3), (4, 4));
         assert!(clear(&grid));
         for overlay in [Overlay::Ore, Overlay::Gem] {
             grid.set_resource(4, 6, overlay, 3);
             assert!(clear(&grid));
             assert!(!grid.supports_foundation(3, 3, 4, 4));
-            assert!(!clear_except_deposits(&grid, &[(6, 6)], (3, 3), (4, 4)));
+            assert!(!mobile_footprint(&grid, &[(6, 6)], (3, 3), (4, 4)));
         }
-        assert!(!clear_except_deposits(&grid, &[], (u16::MAX, 0), (4, 4)));
+        assert!(!mobile_footprint(&grid, &[], (u16::MAX, 0), (4, 4)));
         grid.set_overlay(6, 5, Overlay::Wall);
         assert!(!clear(&grid));
         grid.set_overlay(6, 5, Overlay::None);
         grid.cell_mut(3, 6).unwrap().ramp = 1;
         assert!(!clear(&grid));
         grid.cell_mut(3, 6).unwrap().ramp = 0;
+        let mut rules = yr_rules::LandRules::default();
+        rules.rough.track = Some(yr_rules::Decimal::ZERO);
+        grid.configure_land(&rules);
+        grid.set_overlay(4, 6, Overlay::None);
+        assert!(grid.supports_foundation(3, 3, 4, 4));
+        grid.cell_mut(5, 6).unwrap().ground = Ground::Rough;
+        assert!(clear(&grid));
+        assert!(!grid.supports_foundation(3, 3, 4, 4));
+        grid.cell_mut(5, 6).unwrap().ground = Ground::Beach;
+        assert!(!clear(&grid));
         grid.cell_mut(5, 6).unwrap().ground = Ground::Water;
         assert!(!clear(&grid));
     }
