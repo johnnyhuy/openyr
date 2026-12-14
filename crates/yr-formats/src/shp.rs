@@ -12,9 +12,11 @@ const FRAME_HEADER_LEN: usize = 24;
 const MAX_EXPANSION: usize = 128;
 /// Source canvas cap (retail maximum is 632x568).
 const MAX_CANVAS_PIXELS: usize = 4096 * 4096;
+const CANCEL_ROWS: usize = 16;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ShpError {
+    Cancelled,
     BadHeader,
     Truncated,
     BadFrame(usize),
@@ -24,6 +26,7 @@ pub enum ShpError {
 impl std::fmt::Display for ShpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ShpError::Cancelled => write!(f, "SHP decoding cancelled"),
             ShpError::BadHeader => write!(f, "not a TS/RA2 SHP file"),
             ShpError::Truncated => write!(f, "truncated SHP file"),
             ShpError::BadFrame(i) => write!(f, "SHP frame {i} is out of bounds"),
@@ -126,7 +129,7 @@ impl<'a> ShpFile<'a> {
         let (w, h) = (f.width as usize, f.height as usize);
         let input = self.frame_input(f)?;
         let mut out = vec![0u8; w * h];
-        decode_rows(i, f, input, out.chunks_exact_mut(w))?;
+        decode_rows(i, f, input, out.chunks_exact_mut(w), || false)?;
         Ok(out)
     }
 
@@ -155,6 +158,20 @@ impl<'a> ShpFile<'a> {
         max_width: u16,
         max_height: u16,
     ) -> Result<Vec<u8>, ShpError> {
+        self.decode_frame_canvas_cropped_with_cancel(i, max_width, max_height, &|| false)
+    }
+
+    /// Decode a cropped canvas and check for cancellation between row batches.
+    pub fn decode_frame_canvas_cropped_with_cancel(
+        &self,
+        i: usize,
+        max_width: u16,
+        max_height: u16,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, ShpError> {
+        if cancelled() {
+            return Err(ShpError::Cancelled);
+        }
         let f = *self.frames.get(i).ok_or(ShpError::BadFrame(i))?;
         if usize::from(self.width) * usize::from(self.height) > MAX_CANVAS_PIXELS {
             return Err(ShpError::BadHeader);
@@ -174,7 +191,7 @@ impl<'a> ShpFile<'a> {
             .skip(y)
             .take(usize::from(f.height))
             .map(|row| &mut row[range.clone()]);
-        decode_rows(i, f, input, rows)?;
+        decode_rows(i, f, input, rows, cancelled)?;
         Ok(canvas)
     }
 }
@@ -186,18 +203,27 @@ fn decode_rows<'a>(
     f: ShpFrame,
     mut input: Cursor<'_>,
     mut rows: impl Iterator<Item = &'a mut [u8]>,
+    cancelled: impl Fn() -> bool,
 ) -> Result<(), ShpError> {
     let (width, height) = (usize::from(f.width), usize::from(f.height));
+    let check = |row: usize| {
+        if row != 0 && row.is_multiple_of(CANCEL_ROWS) && cancelled() {
+            return Err(ShpError::Cancelled);
+        }
+        Ok(())
+    };
     match f.compression {
         0 | 1 => {
             let pixels = input.take(width * height).ok_or(ShpError::Truncated)?;
-            for (src, dst) in pixels.chunks_exact(width).zip(rows) {
+            for (y, (src, dst)) in pixels.chunks_exact(width).zip(rows).enumerate() {
+                check(y)?;
                 dst.copy_from_slice(&src[..dst.len()]);
             }
         }
         2 => {
             // Every retail row prefix equals width + 2.
-            for _ in 0..height {
+            for y in 0..height {
+                check(y)?;
                 if row_len(&mut input)? != width {
                     return Err(ShpError::BadFrame(frame));
                 }
@@ -208,7 +234,8 @@ fn decode_rows<'a>(
             }
         }
         3 => {
-            for _ in 0..height {
+            for y in 0..height {
+                check(y)?;
                 let len = row_len(&mut input)?;
                 let src = input.take(len).ok_or(ShpError::Truncated)?;
                 let dst = rows.next().unwrap_or(&mut []);
@@ -330,6 +357,15 @@ mod tests {
         row.extend([0, 16]); // One extra transparent pixel.
         data.extend(row.repeat(4096));
         let shp = ShpFile::parse(&data).unwrap();
+        let checks = std::cell::Cell::new(0);
+        let cancel_after_crop = || {
+            checks.set(checks.get() + 1);
+            checks.get() == 5 // Initial check, then rows 16, 32, 48 and 64.
+        };
+        assert_eq!(
+            shp.decode_frame_canvas_cropped_with_cancel(0, 60, 48, &cancel_after_crop),
+            Err(ShpError::Cancelled)
+        );
         let crop = shp.decode_frame_canvas_cropped(0, 60, 48).unwrap();
         assert_eq!(crop.len(), 2880);
         for row in crop.as_chunks::<60>().0 {

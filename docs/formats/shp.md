@@ -44,6 +44,8 @@ Cameo loading uses a top-left canvas crop (#965). The decoder applies the
 same source canvas limit and validates every row, including rows outside
 the crop. It writes visible pixels directly to the cropped canvas
 without allocating a full frame buffer (#1024).
+The cameo loader checks Cancel before allocating and between batches of
+16 decoded rows, including rows outside the crop (#1052).
 
 The #375 audit independently walked all type 3 row bytes in the 16 retail MIX
 archives, including nested archives. Of 5,778,273 rows, 624,940 ended exactly at

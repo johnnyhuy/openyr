@@ -1603,6 +1603,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Decode cameo crops directly into the sidebar canvas (#1024, #96, #86).
       Raw and compressed frames retain their pixels and validate the full
       source, including offscreen rows (`docs/formats/shp.md`).
+- [x] Check Cancel within production cameo decoding (#1052, #96, #86).
+      The worker stops between row batches and discards the partial
+      catalog. Authored retries preserve pixels and the setup fingerprint
+      (`docs/formats/sidebar.md`).
 - [x] Stop cancelled terrain renders during menu loads (#718, #96, #97).
       Authored tests stop generated previews and fresh and saved match
       backgrounds during rasterization, then verify complete retries.
