@@ -9,6 +9,7 @@ pub(super) fn light_table(vfs: &AssetFs) -> Option<VoxelLightTable<'_>> {
     VoxelLightTable::parse(vfs.read("VOXELS.VPL")?)
 }
 
+mod directions;
 mod lighting;
 mod shadow;
 pub(crate) use shadow::VehicleCoverage;
@@ -264,7 +265,7 @@ pub(crate) fn animated_sprite(
     frames: &[usize],
     paint: VoxelPaint<'_>,
 ) -> Option<crate::sprites::Sprite> {
-    let points = projected_points(model, facing, frames, paint.table);
+    let points = projected_points(model, facing, frames, paint.table, paint.style);
     if points.is_empty() {
         return None;
     }
@@ -424,7 +425,7 @@ pub(crate) fn draw_voxel(
         h,
         cx,
         cy,
-        projected_points(model, facing, &[], paint.table),
+        projected_points(model, facing, &[], paint.table, paint.style),
         paint,
         on_pixel,
     );
@@ -437,6 +438,7 @@ fn projected_points(
     facing: u16,
     frames: &[usize],
     table: Option<VoxelLightTable<'_>>,
+    style: VoxelStyle,
 ) -> Vec<Point> {
     let mut points = Vec::new();
     let projection = Projection::new(facing);
@@ -446,6 +448,7 @@ fn projected_points(
                 continue;
             };
             let light = lighting::Lighting::new(&m, projection);
+            let mut rows = lighting::VehicleRows::new(&light, style, limb.normals_mode);
             for (voxel_index, v) in limb.voxels.iter().enumerate() {
                 let Some(p) = model_point(limb, &m, v) else {
                     continue;
@@ -454,7 +457,13 @@ fn projected_points(
                 if p.iter().all(|v| v.is_finite()) {
                     let normal = part.normals[limb_index][voxel_index];
                     let (index, brightness) = match table {
-                        Some(table) => (light.lit_index(v.color, normal, table), 255),
+                        Some(table) => {
+                            let index = match rows.get(v.normal) {
+                                Some(row) => table.rows()[row][usize::from(v.color)],
+                                None => light.lit_index(v.color, normal, table),
+                            };
+                            (index, 255)
+                        }
                         None => (v.color, light.brightness(normal)),
                     };
                     points.push((p, index, brightness));
@@ -1161,3 +1170,6 @@ mod appearance_tests;
 
 #[cfg(test)]
 mod setup_tests;
+
+#[cfg(test)]
+mod normal_tests;

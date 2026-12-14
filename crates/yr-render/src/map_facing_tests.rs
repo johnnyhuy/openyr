@@ -51,6 +51,10 @@ fn shp(body: usize) -> Vec<u8> {
     bytes
 }
 fn vxl() -> Vec<u8> {
+    vxl_with_normal(0)
+}
+
+fn vxl_with_normal(normal: u8) -> Vec<u8> {
     // Authored asymmetric 16x3x3 body with a differently colored nose.
     let columns = 48usize;
     let mut spans = Vec::new();
@@ -60,7 +64,7 @@ fn vxl() -> Vec<u8> {
         starts.extend((spans.len() as i32).to_le_bytes());
         spans.extend([0, 3]);
         for _ in 0..3 {
-            spans.extend([if i % 16 < 12 { 40 } else { 48 }, 0]);
+            spans.extend([if i % 16 < 12 { 40 } else { 48 }, normal]);
         }
         spans.push(3);
         ends.extend(((spans.len() - 1) as i32).to_le_bytes());
@@ -813,4 +817,68 @@ fn vehicle_light_preserves_indexed_team_shades_and_preview_contact() {
         }
     }
     assert!(masks.windows(2).all(|p| p[0] == p[1]));
+}
+
+#[test]
+fn vehicle_normal_alone_changes_the_visible_shade_in_both_draw_paths() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    fs::write(
+        dir.0.join("TEST.MAP"),
+        map("[Units]\n0=Neutral,VEH,256,20,20,0\n"),
+    )
+    .unwrap();
+    let mut vpl = vec![0; 784 + 32 * 256];
+    vpl[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
+    for (i, row) in vpl[784..].as_chunks_mut::<256>().0.iter_mut().enumerate() {
+        row[40] = 40 + (i / 4) as u8;
+        row[48] = 48;
+    }
+    fs::write(dir.0.join("VOXELS.VPL"), vpl).unwrap();
+    let draw = |index| {
+        fs::write(dir.0.join("VEH.VXL"), vxl_with_normal(index)).unwrap();
+        let preview = render_map(root, "TEST.MAP", 1).unwrap();
+        let (cx, cy) = preview.cell_to_px(20.5, 20.5);
+        let mut bank = sprites::SpriteBank::open(root, "TEST.MAP").unwrap();
+        let sprite = bank.get("VEH", 0, [170; 3]).unwrap();
+        for (i, p) in sprite.rgba.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] != 255 {
+                continue;
+            }
+            let x = cx as i32 - sprite.ax + (i % sprite.w as usize) as i32;
+            let y = cy as i32 - sprite.ay + (i / sprite.w as usize) as i32;
+            let at = (y as usize * preview.width as usize + x as usize) * 4;
+            assert_eq!(&preview.rgba[at..at + 4], p);
+        }
+        if let Some(path) = std::env::var_os("OPENYR_NORMAL_PROOF").map(PathBuf::from) {
+            fs::create_dir_all(&path).unwrap();
+            fs::write(
+                path.join(format!("direction-{index}.png")),
+                png::encode_rgba(sprite.w, sprite.h, &sprite.rgba),
+            )
+            .unwrap();
+        }
+        (
+            (sprite.w, sprite.h, sprite.ax, sprite.ay),
+            sprite.rgba.clone(),
+        )
+    };
+    let (bounds, away) = draw(16);
+    let (same, towards) = draw(7);
+    assert_eq!(bounds, same);
+    let mut changed = 0;
+    for (a, b) in away
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(towards.as_chunks::<4>().0)
+    {
+        assert_eq!(a[3], b[3]);
+        if a != b {
+            assert_eq!(a[3], 255);
+            assert!(a[0] < b[0]);
+            changed += 1;
+        }
+    }
+    assert!(changed > 10);
 }

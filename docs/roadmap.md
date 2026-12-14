@@ -343,7 +343,6 @@ Johnny on 2026-10-31.
 - [x] Voxel vehicles on the map (VXL body/turret/barrel projection).
       Authored limb bounds, first HVA poses, fixed camera scale and a
       shared ground anchor replace guessed attachment placement (#73).
-      Normal-table lighting remains open
 - [x] Reduce unit color contrast and coarse voxel sampling (#342): bounded
       house ramps avoid clipped highlights, softer provisional lighting keeps
       dark faces readable, and subpixel voxel coverage preserves fractional
@@ -371,7 +370,12 @@ Johnny on 2026-10-31.
 - [x] Light vehicles at their displayed cell in previews and matches
       (#976). See the [two-map comparison](formats/map.md#local-vehicle-light).
 - [x] Preserve eight-bit team shades after the vehicle light table
-      selects a palette index (#979). Surface directions remain open in #945.
+      selects a palette index (#979).
+- [x] Use stored direction indices per vehicle limb in map previews and
+      matches (#945). The [direction estimates](formats/vxl.md#vehicle-surface-directions)
+      cover modes 2 and 4. Other codes keep geometry-based shading.
+- [ ] Check which vehicle surface supplies each visible colour (#981).
+      Some reference colours remain out of reach across all 32 light rows.
 - [ ] Reduce extra and missing ground shadows across headings (#977).
 - [x] Drive sprite team shades from the retail unit palettes (#532).
       Buildings, infantry and vehicles take their base hues from the rules
@@ -380,7 +384,7 @@ Johnny on 2026-10-31.
 - [x] Measure the team shades on buildings and infantry against offline
       Yellow, Blue, Red and Cyan matches (#534). The [SHP measurements](formats/shp.md#team-colours)
       cover two sites and one standing infantry frame. Voxel surface
-      lighting is tracked separately in #945.
+      lighting uses the measurements in #945.
 - [x] Animate pre-placed neutral building idle layers (#341, #6): omit
       reconstructable SHP structures from match backgrounds and reuse live
       body/bib/active layers, original map-house colors and existing foundation/
@@ -401,8 +405,8 @@ Johnny on 2026-10-31.
       follow HVA poses and facings under a fixed camera light. Palette and
       house colours share bounded ambient/diffuse shading; ambiguous surfaces
       retain their unlit colours. Six retail models keep identical silhouettes
-      at eight facings and share map/live shading. Retail indexed normals,
-      VPL lookup and Wine calibration remain fidelity work.
+      at eight facings and share map/live shading. This remains the fallback
+      for indexed vehicle lighting (#715, #945).
 - [x] Native window (`openyr`, winit+pixels/wgpu): rendered map with
       drag/WASD pan and wheel zoom; initial redraw after session loading (#50);
       screenshot-vs-PNG check still open
