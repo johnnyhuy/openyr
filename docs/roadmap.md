@@ -1045,8 +1045,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Hail Mary, and compare stronger coloured lamps (#1031).
 - [x] Vary [repeated ground tiles](formats/map.md#repeated-ground-tiles)
       consistently across preview, radar, scales and reloads (#1077).
-- [ ] Refine placement on eight-choice ground and check the remaining
-      road mismatch on EB1 (#1079).
+- [x] Choose [four-way road tiles](formats/map.md#four-choices-on-three-cell-strips)
+      by orientation and strip start, including staggered roads (#1079).
+- [ ] Determine what changes the [eight-choice repeat](formats/map.md#eight-choices-across-launches)
+      between launches while keeping reloads consistent (#1079).
+- [ ] Resolve edges between flat ground types in the preview, battlefield
+      and radar without displacing explicit roads or ramps (#1085).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
 - [x] Let engineers capture or repair a scouted building with fog off
