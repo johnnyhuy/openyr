@@ -508,6 +508,13 @@ cell. Each carrier stores the units aboard in arrival order. Their IDs
 share the same namespace as active units and building occupants.
 The state hash includes the rules, orders and passengers.
 
+During an unload, `unloading` holds the IDs of carriers waiting to release
+another passenger. A walker records the carrier ID in `exit_from` and
+reserves a cell in `landing`. Only one passenger can be stepping out of
+each carrier. The ID records where the walk began. The walker can finish
+that step after a stop order or the loss of its carrier. The new fields
+contribute to the hash only when present and are omitted when idle.
+
 Loading checks the live carrier, each passenger's size, and total space
 including walkers. It rejects duplicate IDs, competing entry orders and
 stale destinations. The session compares the table with the active rules.

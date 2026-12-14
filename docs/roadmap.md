@@ -931,6 +931,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Board infantry on friendly ground transports, follow a moving
       carrier and unload into free cells (#1100). See
       [ground transports](formats/rules.md#ground-transports).
+- [x] Show occupied and empty places beside the selected or hovered
+      vehicle (#1102). See [passenger indicators](formats/shp.md#vehicle-passenger-indicators-1102).
+- [x] Walk passengers out one at a time and resume unloading
+      after a reload (#1103). See [transport saves](formats/save.md#ground-transports).
+- [ ] Change the carrier's appearance when a passenger enters or leaves
+      and check how this looks while moving (#1104).
 - [ ] Check specialist infantry, passenger abilities, carrier loss and
       deployment against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.

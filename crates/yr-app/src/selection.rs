@@ -166,5 +166,89 @@ impl Indicator {
     }
 }
 
+impl crate::session::Session {
+    pub fn draw_passengers(&self, frame: &mut [u8], size: (u32, u32), id: u32, centre: (f32, f32)) {
+        if self.sim.transport_rules().is_none() {
+            return;
+        }
+        let units = self.sim.units();
+        let Ok(i) = units.binary_search_by_key(&id, |u| u.id) else {
+            return;
+        };
+        let Some(places) = self.sim.transport_capacity(&units[i]) else {
+            return;
+        };
+        let filled = self
+            .sim
+            .passengers(id)
+            .iter()
+            .filter_map(|u| self.sim.passenger_size(u))
+            .sum();
+        let (light, base) = self
+            .unit_indicator(units[i].kind)
+            .map_or(([255, 112, 60, 255], [238, 78, 38, 255]), |art| {
+                (art.pips[2][0], art.pips[2][2])
+            });
+        passenger_strip(frame, size, centre, places, filled, seat_tint(light, base));
+    }
+}
+
+// Give each place an independent bevel, since its neighbour may be empty.
+fn seat_tint(light: Colour, base: Colour) -> Pip {
+    let shade = |percent: u16| {
+        let mut c = base;
+        for v in &mut c[..3] {
+            *v = (u16::from(*v) * percent / 100) as u8;
+        }
+        c
+    };
+    [light, shade(85), shade(85), shade(70)]
+}
+
+/// The vehicle strip uses fixed screen pixels. Its first box sits one pixel
+/// left of the wide health outline. Open places leave the centre untouched.
+fn passenger_strip(
+    frame: &mut [u8],
+    (w, h): (u32, u32),
+    centre: (f32, f32),
+    places: usize,
+    filled: usize,
+    tint: Pip,
+) {
+    if !centre.0.is_finite()
+        || !centre.1.is_finite()
+        || (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|n| n.checked_mul(4))
+            != Some(frame.len())
+    {
+        return;
+    }
+    let left = i64::from(centre.0.round() as i32) - 19;
+    let top = i64::from(centre.1.round() as i32) + 3;
+    let world = i64::from(w.saturating_sub(crate::sidebar::WIDTH));
+    for slot in 0..places {
+        let x = left + 4 * (slot % 9) as i64;
+        let y = top + 4 * (slot / 9) as i64;
+        for dy in 0..4 {
+            for dx in 0..4 {
+                let (px, py) = (x + dx, y + dy);
+                if px < 0 || px >= world || py < 0 || py >= i64::from(h) {
+                    continue;
+                }
+                let colour = if dx == 0 || dx == 3 || dy == 0 || dy == 3 {
+                    [0, 0, 0, 255]
+                } else if slot < filled {
+                    tint[((dy - 1) * 2 + dx - 1) as usize]
+                } else {
+                    continue;
+                };
+                let at = (py as usize * w as usize + px as usize) * 4;
+                frame[at..at + 4].copy_from_slice(&colour);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

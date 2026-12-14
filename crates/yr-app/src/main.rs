@@ -1629,7 +1629,7 @@ impl App {
             if m.building.is_none() && (m.selected || m.hp < 1.0) {
                 if m.selected {
                     if let Some(session) = &self.session {
-                        session.draw_passengers(frame, (fw, fh), m.object_id, (m.wx, m.wy), k);
+                        session.draw_passengers(frame, (fw, fh), m.object_id, (m.wx, m.wy));
                     }
                 }
                 if let Some(indicator) = m.indicator {

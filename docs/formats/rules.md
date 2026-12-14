@@ -379,9 +379,23 @@ leave the map and fill the indicators. Select the vehicle and click it
 again or press D to unload. Passengers use free neighbouring cells in
 arrival order. Blocked passengers wait inside for another unload order.
 
-These are OpenYR decisions. Losing the carrier currently removes its
-passengers. Survival, exact timing, changes to the carrier's abilities
-and firing from inside remain open under #955. Run
+In a private offline skirmish a second click emptied the selected FV.
+In a separate run, pressing D with five passengers aboard the HTK gave
+successive counts of 5, 4, 3, 3, 2, 1, 1, 1, 1 and 0. The first passengers
+were already walking outside while later ones were still aboard. The
+samples cover uneven intervals and cannot establish a tick rate.
+
+OpenYR waits for each passenger to reach its reserved cell before
+releasing the next (#1103). Each walk starts at the vehicle's position
+and uses the passenger's speed on the exit terrain. Each release clears
+a place and triggers the configured sound. Repeating D cannot speed this
+up. Moving or stopping the carrier cancels further releases. A passenger
+who has started walking finishes that step.
+
+The FV also changed appearance while occupied (#1104). The turn before
+exit, choice of exit and interval still need measurement. Losing the
+carrier currently removes its remaining passengers. Survival, changes to the
+carrier's abilities and firing from inside remain open under #955. Run
 `cargo test --release -p yr-app --bin openyr -- boarding --nocapture`
 with `OPENYR_GAMEDIR` set to check both carriers, sound cues, input and
 [save handling](save.md#ground-transports).

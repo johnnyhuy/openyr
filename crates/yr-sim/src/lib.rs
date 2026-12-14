@@ -493,6 +493,10 @@ pub struct Unit {
     /// Reserved outdoor cell. Orders can change while this first step finishes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     landing: Option<(u16, u16)>,
+    /// Origin of the current step. A departing passenger finishes the step
+    /// even if the vehicle moves away or is lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exit_from: Option<u32>,
 }
 
 impl Unit {
@@ -506,6 +510,14 @@ impl Unit {
     }
 
     pub fn leaving_barracks(&self) -> bool {
+        self.walking_out() && self.exit_from.is_none()
+    }
+
+    pub fn disembarking(&self) -> bool {
+        self.exit_from.is_some()
+    }
+
+    fn walking_out(&self) -> bool {
         self.landing.is_some()
     }
 
@@ -671,6 +683,7 @@ impl Sim {
     }
 
     fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
+        self.transports.unloading.remove(&id);
         self.cancel_entry(id);
         let unit = self.units.iter_mut().find(|u| u.id == id)?;
         unit.pending_yard = None;
@@ -752,6 +765,7 @@ impl Sim {
                         gather_ticks: 0,
                         pending_yard: None,
                         landing: None,
+                        exit_from: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -929,7 +943,8 @@ impl Sim {
             let u = &self.units[i];
             if u.role != Role::Combat
                 || u.deploying()
-                || u.leaving_barracks()
+                || self.transports.unloading.contains(&u.id)
+                || u.walking_out()
                 || u.guard.is_some()
                 || u.attack.is_some()
                 || u.target.is_some()
@@ -943,7 +958,7 @@ impl Sim {
         // Attack-move: engage the nearest hostile in weapon range, else
         // keep (or resume) moving to the guarded destination.
         for i in 0..self.units.len() {
-            if self.units[i].leaving_barracks() {
+            if self.units[i].walking_out() {
                 continue;
             }
             let Some(dest) = self.units[i].guard else {
@@ -972,7 +987,7 @@ impl Sim {
         }
         // Attackers close to range; in-range attackers hold position.
         for i in 0..self.units.len() {
-            if self.units[i].leaving_barracks() {
+            if self.units[i].walking_out() {
                 continue;
             }
             let Some(enemy) = self.units[i].attack else {
@@ -1001,8 +1016,8 @@ impl Sim {
         let terrain = self.terrain.clone();
         for i in 0..self.units.len() {
             if let Some(landing) = self.units[i].landing {
-                // Show the door for the production tick. New commands take
-                // effect from the first open cell, even when Stop clears the path.
+                // Walkers keep their reserved landing until their first
+                // outdoor step is complete, even when Stop clears the route.
                 if self.units[i].id < first_new_id {
                     self.walk_out(i, landing);
                 }
@@ -1033,6 +1048,7 @@ impl Sim {
                 }
             }
         }
+        self.release_passengers();
         self.admit_infantry();
         self.admit_passengers();
         self.resolve_engineers(sight);
@@ -1476,7 +1492,7 @@ impl Sim {
             let (Some(w), Some(enemy_id)) = (u.weapon, u.attack) else {
                 continue;
             };
-            if u.cooldown > 0 || u.leaving_barracks() {
+            if u.cooldown > 0 || u.walking_out() {
                 continue;
             }
             let Some(((ex, ey), earmor)) =
@@ -1906,6 +1922,7 @@ impl Sim {
             gather_ticks: 0,
             pending_yard: None,
             landing: None,
+            exit_from: None,
         });
         id
     }

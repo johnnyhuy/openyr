@@ -176,7 +176,7 @@ impl App {
                 return;
             }
             if !self.selected.contains(&target.id) {
-                session.draw_passengers(frame, size, target.id, center, scale);
+                session.draw_passengers(frame, size, target.id, center);
             }
             if let Some(indicator) = indicator {
                 indicator.draw(frame, size, center, scale, health, false);

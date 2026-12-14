@@ -186,8 +186,7 @@ impl Sim {
     }
 
     pub(super) fn walk_out(&mut self, i: usize, landing: (u16, u16)) {
-        // The foundation under the door is impassable. Use the rate of
-        // the open cell and the same projected stride as an ordinary walk.
+        // Use the open cell's rate for both vehicle exits and barracks doors.
         let factor = self
             .terrain
             .as_ref()
@@ -199,6 +198,7 @@ impl Sim {
         u.advance_stride(target, speed, factor, self.tick);
         if (u.x, u.y) == target {
             u.landing = None;
+            u.exit_from = None;
         }
     }
 

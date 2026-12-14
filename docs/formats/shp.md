@@ -672,6 +672,24 @@ wide frame. Zoom moves the bar with the body while the pips and corners
 keep their pixel dimensions. The original executable's exact offsets,
 class mapping and rounding have not been measured.
 
+### Vehicle passenger indicators (#1102)
+
+In two private offline skirmishes the FV showed one small square and the
+HTK showed five. The first square started one pixel left and 35 pixels
+below the top left of the wide health outline. A second position after
+moving the HTK gave the same offset. Each square covers four by four
+pixels. Its black border surrounds a two by two centre. Empty centres
+show the scene underneath. Occupied places filled from the left in red
+for both infantry types tested.
+
+OpenYR draws the boxes with the active health colours and shades each
+occupied centre separately. Across 12 samples, the RGB565 comparison
+matched all 724 painted pixels. It excluded open centres and everything
+outside the row. The comparison used the health outline as the reference
+point. The absolute vehicle anchor remains unverified. Keeping the boxes
+at fixed pixel size across zoom levels and wrapping after nine places are
+OpenYR choices. Buildings use the taller occupant icons described below.
+
 ## Building status (#957)
 
 The occupied office in a private skirmish recording had a green sloping

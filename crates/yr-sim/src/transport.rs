@@ -8,7 +8,7 @@ use crate::{
     Event, Fix, Role, Sim, Unit, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Rules, TechnoKind};
 
 type Cell = (u16, u16);
@@ -40,11 +40,16 @@ pub(crate) struct Transports {
     rules: Option<TransportRules>,
     pub orders: BTreeMap<u32, Boarding>,
     pub inside: BTreeMap<u32, Vec<Unit>>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unloading: BTreeSet<u32>,
 }
 
 impl Transports {
     pub(crate) fn empty(&self) -> bool {
-        self.rules.is_none() && self.orders.is_empty() && self.inside.is_empty()
+        self.rules.is_none()
+            && self.orders.is_empty()
+            && self.inside.is_empty()
+            && self.unloading.is_empty()
     }
 
     pub(crate) fn same_carrier(&self, a: u32, b: u32) -> bool {
@@ -77,6 +82,13 @@ impl Transports {
             h.write_u64(o.carrier.into());
             h.write_u64(o.goal.0.into());
             h.write_u64(o.goal.1.into());
+        }
+        if !self.unloading.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"UNLOADID"));
+            h.write_u64(self.unloading.len() as u64);
+            for &carrier in &self.unloading {
+                h.write_u64(carrier.into());
+            }
         }
         h.write_u64(self.inside.len() as u64);
         for (&id, group) in &self.inside {
@@ -200,7 +212,9 @@ impl Sim {
 
     fn boarding_cost(&self, u: &Unit, host: &Unit) -> Option<usize> {
         let size = self.passenger_size(u)?;
-        if size > usize::from(self.seats(host)?.limit) {
+        if self.transports.unloading.contains(&host.id)
+            || size > usize::from(self.seats(host)?.limit)
+        {
             return None;
         }
         Some(if self.transports.reserved(u.id, host.id) {
@@ -297,7 +311,7 @@ impl Sim {
             }
             let goal = cell(host);
             let kind = host.kind;
-            if u.leaving_barracks()
+            if u.walking_out()
                 || !self
                     .terrain
                     .as_ref()
@@ -361,36 +375,69 @@ impl Sim {
     }
 
     pub(crate) fn unload(&mut self, id: u32) {
-        let Some(host) = self.ground_unit(id).filter(|h| self.can_unload(h)) else {
+        if self.transports.unloading.contains(&id)
+            || !self
+                .ground_unit(id)
+                .is_some_and(|host| self.can_unload(host))
+        {
             return;
-        };
-        let kind = host.kind;
-        let exits: Vec<_> = self.exits(host).take(self.passengers(id).len()).collect();
+        }
         let host = self.interrupt_unit(id).unwrap();
         stop_entry(host);
         host.attack = None;
         host.guard = None;
-        let group = self.transports.inside.get_mut(&id).unwrap();
-        for (mut guest, dest) in group.drain(..exits.len()).zip(exits) {
-            (guest.x, guest.y) = centre(dest);
+        self.cancel_boarders(id);
+        self.transports.unloading.insert(id);
+    }
+
+    /// A passenger reserves an adjacent stand and walks there at its own
+    /// speed. Never release the next passenger through a walker in the doorway.
+    pub(crate) fn release_passengers(&mut self) {
+        for id in std::mem::take(&mut self.transports.unloading) {
+            if self.units.iter().any(|u| u.exit_from == Some(id)) {
+                self.transports.unloading.insert(id);
+                continue;
+            }
+            let Some(host) = self.ground_unit(id) else {
+                continue;
+            };
+            let Some(dest) = self.exits(host).next() else {
+                continue;
+            };
+            let kind = host.kind;
+            let origin = (host.x, host.y);
+            let group = self.transports.inside.get_mut(&id).unwrap();
+            let mut guest = group.remove(0);
+            if group.is_empty() {
+                self.transports.inside.remove(&id);
+            } else {
+                self.transports.unloading.insert(id);
+            }
+            (guest.x, guest.y) = origin;
+            let (tx, ty) = centre(dest);
+            guest.align_for_move(tx, ty, 0);
+            guest.landing = Some(dest);
+            guest.exit_from = Some(id);
             let i = self.units.partition_point(|u| u.id < guest.id);
             self.units.insert(i, guest);
+            self.events.push(Event::Passenger {
+                carrier: id,
+                kind,
+                entered: false,
+            });
         }
-        if group.is_empty() {
-            self.transports.inside.remove(&id);
-        }
-        self.events.push(Event::Passenger {
-            carrier: id,
-            kind,
-            entered: false,
-        });
     }
 
     pub(crate) fn lose_transport(&mut self, id: u32) {
+        self.transports.unloading.remove(&id);
         if let Some(group) = self.transports.inside.remove(&id) {
             self.events
                 .extend(group.into_iter().map(|u| Event::Died { id: u.id }));
         }
+        self.cancel_boarders(id);
+    }
+
+    fn cancel_boarders(&mut self, id: u32) {
         let walkers: Vec<_> = self
             .transports
             .orders
@@ -439,7 +486,7 @@ impl Sim {
             require(
                 !group.is_empty()
                     && group.iter().all(|u| {
-                        !u.leaving_barracks()
+                        !u.walking_out()
                             && u.target.is_none()
                             && u.path.is_empty()
                             && u.blocked == 0
@@ -448,9 +495,22 @@ impl Sim {
                 "invalid passenger",
             )?;
         }
+        for &id in &state.unloading {
+            require(
+                state.inside.contains_key(&id)
+                    && self.ground_unit(id).is_some_and(|host| {
+                        host.target.is_none()
+                            && host.path.is_empty()
+                            && host.guard.is_none()
+                            && host.attack.is_none()
+                    }),
+                "invalid unloading carrier",
+            )?;
+        }
         for (&id, o) in &state.orders {
             require(
-                !self.garrisons.orders.contains_key(&id)
+                !state.unloading.contains(&o.carrier)
+                    && !self.garrisons.orders.contains_key(&id)
                     && !self.engineers.orders.contains_key(&id)
                     && self.ground_unit(id).is_some_and(|u| {
                         u.target.is_some() && reserve(o.carrier, u) == Some(o.goal)

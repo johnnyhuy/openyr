@@ -83,6 +83,7 @@ impl Sim {
         setup.transports = Default::default();
         for unit in &mut setup.units {
             unit.landing = None;
+            unit.exit_from = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -251,6 +252,7 @@ impl Sim {
         }
         let mut ids = std::collections::BTreeSet::new();
         let mut landings = std::collections::BTreeSet::new();
+        let mut departures = std::collections::BTreeSet::new();
         require(
             self.units.windows(2).all(|p| p[0].id < p[1].id),
             "unit ids not ordered or next id stale",
@@ -282,21 +284,40 @@ impl Sim {
                 product(Product::Building(order.building))?;
             }
             point((u.x, u.y))?;
+            if let Some(carrier) = u.exit_from {
+                require(
+                    carrier > 0
+                        && carrier < self.next_id
+                        && carrier != u.id
+                        && departures.insert(carrier)
+                        && u.landing.is_some()
+                        && self.passenger_size(u).is_some(),
+                    "invalid transport exit",
+                )?;
+            }
             if let Some(cell) = u.landing {
                 let (x, y) = crate::garrison::centre(cell);
+                // A carrier can stop anywhere within its cell. Barracks
+                // start at the centre of the door and always head forwards.
+                let nearby = if u.disembarking() {
+                    u.x.to_int_floor().abs_diff(i32::from(cell.0)) <= 1
+                        && u.y.to_int_floor().abs_diff(i32::from(cell.1)) <= 1
+                } else {
+                    (x - u.x).raw().unsigned_abs() <= 256 && (0..=256).contains(&(y - u.y).raw())
+                };
                 require(
                     u.loco == crate::terrain::Loco::Foot
                         && u.speed > crate::Fix::ZERO
                         && u.role == crate::Role::Combat
                         && u.enslaver.is_none()
-                        && (x - u.x).raw().unsigned_abs() <= 256
-                        && (0..=256).contains(&(y - u.y).raw())
+                        && nearby
                         && (x, y) != (u.x, u.y)
                         && landings.insert(cell)
                         && self.terrain.as_ref().is_some_and(|g| {
-                            g.walks_from_door() && g.passable(u.loco, cell.0, cell.1)
+                            (u.disembarking() || g.walks_from_door())
+                                && g.passable(u.loco, cell.0, cell.1)
                         }),
-                    "invalid barracks exit",
+                    "invalid reserved exit",
                 )?;
             }
             for p in [u.target, u.guard].into_iter().flatten() {
