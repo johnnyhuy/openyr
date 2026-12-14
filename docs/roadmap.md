@@ -374,8 +374,10 @@ Johnny on 2026-10-31.
 - [x] Use stored direction indices per vehicle limb in map previews and
       matches (#945). The [direction estimates](formats/vxl.md#vehicle-surface-directions)
       cover modes 2 and 4. Other codes keep geometry-based shading.
-- [ ] Check which vehicle surface supplies each visible colour (#981).
-      Some reference colours remain out of reach across all 32 light rows.
+- [x] Align vehicle surface samples to the posed body and share the
+      sampling grid with attachments (#981). See the [13-view comparison](formats/vxl.md#vehicle-surface-sampling).
+- [ ] Check the larger changes in visible body position on three slow
+      turns (#983). Compare landmarks with the opaque pixel centre.
 - [ ] Reduce extra and missing ground shadows across headings (#977).
 - [x] Drive sprite team shades from the retail unit palettes (#532).
       Buildings, infantry and vehicles take their base hues from the rules

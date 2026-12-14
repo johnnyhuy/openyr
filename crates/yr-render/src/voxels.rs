@@ -265,13 +265,13 @@ pub(crate) fn animated_sprite(
     frames: &[usize],
     paint: VoxelPaint<'_>,
 ) -> Option<crate::sprites::Sprite> {
-    let points = projected_points(model, facing, frames, paint.table, paint.style);
-    if points.is_empty() {
+    let projected = projected_points(model, facing, frames, paint.table, paint.style);
+    if projected.points.is_empty() {
         return None;
     }
     let mut min = [0.0_f32; 2];
     let mut max = [0.0_f32; 2];
-    for (p, _, _) in &points {
+    for (p, _, _) in &projected.points {
         for axis in 0..2 {
             min[axis] = min[axis].min(p[axis].floor() - 1.);
             max[axis] = max[axis].max(p[axis].ceil() + 2.);
@@ -301,7 +301,7 @@ pub(crate) fn animated_sprite(
         h as usize,
         ax,
         ay,
-        points,
+        projected,
         paint,
         |_, _, _| {},
     );
@@ -360,6 +360,10 @@ fn model_point(
         // Sample voxel centres inside the limb's authored box.
         local[axis] = min + (f32::from(index) + 0.5) * (max - min) / f32::from(limb.size[axis]);
     }
+    transform_point(m, local)
+}
+
+fn transform_point(m: &Transform, local: [f32; 3]) -> Option<[f32; 3]> {
     let point = m.map(|row| row[0] * local[0] + row[1] * local[1] + row[2] * local[2] + row[3]);
     point.iter().all(|v| v.is_finite()).then_some(point)
 }
@@ -433,20 +437,102 @@ pub(crate) fn draw_voxel(
 
 type Point = ([f32; 3], u8, u8);
 
+struct Projected {
+    points: Vec<Point>,
+    phase: [f64; 2],
+}
+
+impl Projected {
+    fn fixed(points: Vec<Point>) -> Self {
+        Self {
+            points,
+            phase: [0.375; 2],
+        }
+    }
+}
+
+/// Pull towards the nearest sample by at most a quarter pixel. Fade the
+/// correction back to zero as two adjacent samples become equally close.
+fn sample_correction(distance: f64) -> f64 {
+    let d = distance - distance.round();
+    let limit = (1. - 2. * d.abs()).clamp(0., 0.25);
+    d.clamp(-limit, limit)
+}
+
+impl Projection {
+    /// The first body limb sets one sampling grid for the whole assembly.
+    /// Only rasterisation uses this offset. Bounds and depth keep the
+    /// continuous coordinates, including for independently posed parts.
+    fn vehicle_phase(
+        self,
+        facing: u16,
+        limb: &yr_formats::vxl::VxlLimb,
+        pose: &Transform,
+    ) -> Option<[f64; 2]> {
+        if limb.voxels.is_empty()
+            || limb.size.contains(&0)
+            || !limb.scale.is_finite()
+            || limb.scale <= 0.
+        {
+            return None;
+        }
+        let mut centre = [0.; 3];
+        for (axis, component) in centre.iter_mut().enumerate() {
+            let (lo, hi) = (limb.min_bounds[axis], limb.max_bounds[axis]);
+            if !lo.is_finite() || !hi.is_finite() || hi <= lo {
+                return None;
+            }
+            *component = lo.midpoint(hi);
+        }
+        let p = transform_point(pose, centre)?;
+        // Measurements are one eighth-turn apart. Interpolate only the
+        // sampling offset so a turn never snaps the body to a new grid.
+        let step = facing % 32;
+        if step == 0 {
+            return self.phase_at(p);
+        }
+        let start = facing % 256 - step;
+        let a = Self::new(start).phase_at(p)?;
+        let b = Self::new(start + 32).phase_at(p)?;
+        let t = f64::from(step) / 32.;
+        Some(std::array::from_fn(|i| a[i] + t * (b[i] - a[i])))
+    }
+
+    fn phase_at(self, p: [f32; 3]) -> Option<[f64; 2]> {
+        let [x, y, _] = self.apply(p);
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        // The horizontal target varies continuously from a whole pixel
+        // on a diagonal to half a pixel along a screen axis.
+        let target = f64::from((self.sin * self.cos).abs());
+        const BIAS: f64 = 3. / 16.;
+        Some([
+            (BIAS + sample_correction(target - BIAS - f64::from(x))).max(0.),
+            0.5 + sample_correction(BIAS - 0.5 - f64::from(y)),
+        ])
+    }
+}
+
 fn projected_points(
     model: &VoxelModel,
     facing: u16,
     frames: &[usize],
     table: Option<VoxelLightTable<'_>>,
     style: VoxelStyle,
-) -> Vec<Point> {
-    let mut points = Vec::new();
+) -> Projected {
+    let mut projected = Projected::fixed(Vec::new());
     let projection = Projection::new(facing);
     for (i, part) in model.parts.iter().enumerate() {
         for (limb_index, limb) in part.vxl.limbs.iter().enumerate() {
             let Some(m) = pose(part, limb, frames.get(i).copied().unwrap_or(0)) else {
                 continue;
             };
+            if i == 0 && limb_index == 0 && matches!(style, VoxelStyle::Vehicle { .. }) {
+                if let Some(phase) = projection.vehicle_phase(facing, limb, &m) {
+                    projected.phase = phase;
+                }
+            }
             let light = lighting::Lighting::new(&m, projection);
             let mut rows = lighting::VehicleRows::new(&light, style, limb.normals_mode);
             for (voxel_index, v) in limb.voxels.iter().enumerate() {
@@ -466,12 +552,12 @@ fn projected_points(
                         }
                         None => (v.color, light.brightness(normal)),
                     };
-                    points.push((p, index, brightness));
+                    projected.points.push((p, index, brightness));
                 }
             }
         }
     }
-    points
+    projected
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -481,13 +567,15 @@ fn raster(
     h: usize,
     cx: i32,
     cy: i32,
-    mut points: Vec<Point>,
+    projected: Projected,
     paint: VoxelPaint<'_>,
     mut on_pixel: impl FnMut(usize, usize, [u8; 4]),
 ) {
     if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
         return;
     }
+    let Projected { mut points, phase } = projected;
+    // Stable ordering lets later parts cover earlier ones at equal depth.
     points.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
     let points: Vec<_> = points
         .into_iter()
@@ -536,11 +624,10 @@ fn raster(
         // The same vehicle on two terrain colours retained identical edge
         // colours. Resolve one depth winner per pixel before touching the map.
         // The subpixel phase is fitted in docs/formats/vxl.md.
-        const PHASE: f64 = 0.375;
         let mut pixels = vec![[0u8; 4]; width * height];
         for (px, py, color) in points {
-            let x = (px + PHASE).floor();
-            let y = (py + PHASE).floor();
+            let x = (px + phase[0]).floor();
+            let y = (py + phase[1]).floor();
             if x >= left as f64 && y >= top as f64 && x < right as f64 && y < bottom as f64 {
                 pixels[(y as usize - top) * width + x as usize - left] = color;
             }
@@ -1014,7 +1101,7 @@ mod tests {
             6,
             0,
             0,
-            points.clone(),
+            Projected::fixed(points.clone()),
             VoxelPaint::plain(&pal, remap, VoxelStyle::Filtered),
             |_, _, _| {},
         );
@@ -1025,7 +1112,7 @@ mod tests {
             6,
             0,
             0,
-            points.into_iter().map(|(p, c, _)| (p, c, 255)).collect(),
+            Projected::fixed(points.into_iter().map(|(p, c, _)| (p, c, 255)).collect()),
             VoxelPaint::plain(&pal, remap, VoxelStyle::Filtered),
             |_, _, _| {},
         );

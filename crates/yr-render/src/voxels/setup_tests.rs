@@ -185,7 +185,8 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
     for frames in poses {
         for facing in (0..256).step_by(32) {
             let expected = reference_points(model, facing, &frames);
-            let actual = projected_points(model, facing, &frames, None, VoxelStyle::Filtered);
+            let actual =
+                projected_points(model, facing, &frames, None, VoxelStyle::Filtered).points;
             assert_eq!(
                 actual, expected,
                 "point/depth/color/brightness at {frames:?}/{facing}"
@@ -198,7 +199,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     256,
                     128,
                     128,
-                    expected.clone(),
+                    Projected::fixed(expected.clone()),
                     VoxelPaint::plain(pal, remap, VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
@@ -209,7 +210,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                     256,
                     128,
                     128,
-                    actual.clone(),
+                    Projected::fixed(actual.clone()),
                     VoxelPaint::plain(pal, remap, VoxelStyle::Filtered),
                     |_, _, _| {},
                 );
@@ -248,7 +249,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
                         sprite.h as usize,
                         sprite.ax,
                         sprite.ay,
-                        expected,
+                        Projected::fixed(expected),
                         VoxelPaint::plain(pal, Some([220, 30, 30]), VoxelStyle::Filtered),
                         |_, _, _| {},
                     );
@@ -304,7 +305,7 @@ fn voxel_setup_scaling_probe() {
                 reference_points as fn(&VoxelModel, u16, &[usize]) -> Vec<Point>,
             ),
             ("shared", |model, facing, frames| {
-                projected_points(model, facing, frames, None, VoxelStyle::Filtered)
+                projected_points(model, facing, frames, None, VoxelStyle::Filtered).points
             }),
         ] {
             let start = Instant::now();

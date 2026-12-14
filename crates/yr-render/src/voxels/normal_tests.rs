@@ -63,7 +63,7 @@ fn retail_vehicle_normal_indices_change_shading_without_moving_pixels() {
         let mut opaque = 0;
         for heading in (0..=255u8).step_by(8) {
             let facing = unit_rotation(heading);
-            let project = |m| projected_points(m, facing, &frames, Some(table), style);
+            let project = |m| projected_points(m, facing, &frames, Some(table), style).points;
             let a = project(&model);
             let b = project(&altered);
             assert_eq!(a.len(), b.len());
