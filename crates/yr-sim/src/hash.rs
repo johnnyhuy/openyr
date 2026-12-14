@@ -112,6 +112,9 @@ fn unit(h: &mut Hasher, u: &crate::Unit) {
     h.write_i64(i64::from(u.speed.raw()));
     h.write_u64(u.loco as u64);
     h.write_u64(u64::from(u.facing));
+    if let Some(order) = &u.pending_yard {
+        order.hash(h);
+    }
     h.write_u64(u.path.len() as u64);
     for &(x, y) in &u.path {
         h.write_u64(u64::from(x));
@@ -300,7 +303,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         exploration.hash(&mut h);
     }
     if let Some(rates) = sim.vehicle_turn_rates() {
-        h.write_u64(if sim.uses_field_timing() {
+        h.write_u64(if sim.uses_yard_turns() {
+            0x5941_5244
+        } else if sim.uses_field_timing() {
             0x0046_4945_4c44
         } else if sim.calibrated_vehicle_timing() {
             0x5041_4345

@@ -28,14 +28,6 @@ pub struct AiBuild {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct OpeningYard {
-    vehicle: u16,
-    yard: u16,
-    building: crate::BuildingSpec,
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct SkirmishAi {
     owner: u8,
     opponent: u8,
@@ -49,7 +41,7 @@ pub struct SkirmishAi {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attack_team: Option<Box<AttackTeam>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    opening: Option<Box<OpeningYard>>,
+    opening: Option<Box<crate::YardOrder>>,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -209,9 +201,9 @@ impl SkirmishAi {
         }
     }
 
-    /// Unpack the starting vehicle on the first live tick, before normal production.
+    /// Issue the starting vehicle's deployment order on the first live tick.
     pub fn set_opening_yard(&mut self, vehicle: u16, yard: u16, building: crate::BuildingSpec) {
-        self.opening = Some(Box::new(OpeningYard {
+        self.opening = Some(Box::new(crate::YardOrder {
             vehicle,
             yard,
             building,
@@ -318,6 +310,16 @@ impl SkirmishAi {
             return;
         }
         let base_alive = sim.buildings.iter().any(|b| b.owner == self.owner);
+        // A slow turn can cross the first decision tick. Keep the escorts
+        // at home until the yard exists or the order fails.
+        if !base_alive
+            && sim
+                .units
+                .iter()
+                .any(|u| u.owner == self.owner && u.deploying())
+        {
+            return;
+        }
         // Economy-lite is a fallback for a refinery without a real harvester.
         // A live owned harvester supplies the resource loop instead.
         if sim.tick.is_multiple_of(150)
@@ -598,10 +600,7 @@ impl SkirmishAi {
             h.write_u64(u64::from(id));
         }
         if let Some(orders) = &self.opening {
-            h.write_u64(0x4d435600);
-            h.write_u64(u64::from(orders.vehicle));
-            h.write_u64(u64::from(orders.yard));
-            Product::Building(orders.building).hash(h);
+            orders.hash(h);
         }
         h.write_u64(self.builds.len() as u64);
         for b in &self.builds {
@@ -1431,6 +1430,30 @@ mod tests {
             assert_eq!(s.buildings().len(), 1);
         }
         assert_eq!(sim.save_bytes().unwrap(), resumed.save_bytes().unwrap());
+    }
+
+    #[test]
+    fn slow_yard_turn_keeps_escorts_home_until_placement() {
+        let mut sim = Sim::new(7);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        sim.spawn_owned(4, &soldier(Loco::Track), (4, 4), P);
+        let vehicle = sim.spawn_owned(4, &soldier(Loco::Track), (12, 12), E);
+        sim.spawn_owned(1, &soldier(Loco::Foot), (16, 16), E);
+        sim.set_field_timing(vec![0, 0, 0, 0, 3, 0]);
+        sim.enable_yard_turns([vehicle]);
+        let Product::Building(yard) = structure(Role::ConstructionYard, 0) else {
+            unreachable!()
+        };
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        ai.set_opening_yard(4, 5, yard);
+        sim.set_ai(Some(ai));
+        for _ in 0..42 {
+            sim.step(&[]);
+            assert!(sim.buildings().is_empty());
+            assert_eq!(sim.ai().unwrap().groups_sent(), 0);
+        }
+        sim.step(&[]);
+        assert_eq!(sim.buildings()[0].owner, E);
     }
 
     #[test]

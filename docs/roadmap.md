@@ -910,9 +910,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       each player a full-health primary yard at the vehicle's location.
       See `docs/formats/skirmish-setup.md` for the observations and limits.
 
-- [ ] Measure and apply the turn before a construction vehicle deploys
-      (#1006). Check blocked orders and saves during the turn separately
-      from the yard animation.
+- [x] Turn construction vehicles before deploying (#1006). The player and
+      computer check the footprint again before the first yard frame.
+      Tests cover interruptions, blocked sites and saves during the turn.
+      See [deployment measurements](formats/skirmish-setup.md#turning-before-deployment-1006).
 - [ ] Show the primary yard indicator after deployment (#1004).
 
 - [x] Run two computer controllers in the free-for-all simulation (#695).
@@ -1049,6 +1050,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (`docs/formats/audio.md`).
 - [x] Play the MCV's configured deployment sound once when its yard is placed.
       Sidebar placements use the building placement sound (#707).
+- [x] Keep hidden placements silent (#1018). A staggered opening on The Alamo
+      plays one sound for the visible yard at tick 34.
 - [x] Play configured movement effects separately from order responses.
       Keep sustained sounds tied to visible trips (#932).
 - [x] Preserve the spoken line between radio clicks (#938). Play the

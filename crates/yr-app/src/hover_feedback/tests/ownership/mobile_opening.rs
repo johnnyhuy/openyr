@@ -59,6 +59,20 @@ pub(super) fn match_on(root: &str, country: Country, units: u16) -> Session {
     .unwrap()
 }
 
+pub(super) fn deploy_yard(s: &mut Session, command: Command) {
+    let Command::Deploy { id, .. } = command else {
+        panic!("expected deploy")
+    };
+    s.step(&[command]);
+    for _ in 1..=128 {
+        if !s.sim.units().iter().any(|u| u.id == id && u.deploying()) {
+            return;
+        }
+        s.step(&[]);
+    }
+    panic!("vehicle {id} still turning after a half turn");
+}
+
 fn icons(s: &Session) -> Vec<&str> {
     sidebar::Category::ALL
         .into_iter()
@@ -121,6 +135,7 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
             let dy = (u.y.to_int_floor() - centre.y.to_int_floor()).abs();
             assert_eq!(dx.max(dy), 4, "vehicle spacing on clear ground");
         }
+        assert_eq!(centre.facing, 0);
         let before = snapshot::encode(&s).unwrap();
         let mut resumed = match_on(root, country, 10);
         snapshot::restore(&mut resumed, &before).unwrap();
@@ -143,6 +158,26 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
         resumed.step(&app.pending);
         resumed.sim.drain_events();
         app.tick_session();
+        for step in 1..26 {
+            let s = app.session.as_ref().unwrap();
+            assert_eq!(s.outcome, Outcome::Ongoing);
+            assert!(icons(s).is_empty());
+            assert!(app.selected.contains(&id));
+            assert_eq!(s.sim.units().iter().filter(|u| u.deploying()).count(), 2);
+            for u in s.sim.units().iter().filter(|u| u.deploying()) {
+                assert_eq!(u.facing, step * 5);
+            }
+            if step == 1 || step == 13 {
+                let bytes = snapshot::encode(s).unwrap();
+                if let Some(path) = &output {
+                    std::fs::write(path.join(format!("turn-{step}.oyrsave")), &bytes).unwrap();
+                }
+                snapshot::restore(&mut resumed, &bytes).unwrap();
+            }
+            resumed.step(&[]);
+            resumed.sim.drain_events();
+            app.tick_session();
+        }
         let s = app.session.as_mut().unwrap();
         assert_eq!(
             snapshot::encode(s).unwrap(),
@@ -156,6 +191,7 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
                 .iter()
                 .find(|b| b.owner == owner && b.role == Role::ConstructionYard)
                 .unwrap();
+            assert_eq!(s.construction_frame(b), Some(0));
             assert_eq!(s.kinds[usize::from(b.kind)], yard);
             assert_eq!(b.hp, b.max_hp);
         }
@@ -297,7 +333,7 @@ fn retail_mobile_opening_has_a_usable_yard_on_every_battle_map() {
             .iter()
             .find_map(|u| s.deploy(u.id))
             .unwrap_or_else(|| panic!("{} has no clear starting vehicle", map.asset));
-        s.step(&[deploy]);
+        deploy_yard(&mut s, deploy);
         for owner in [OWNER_PLAYER, OWNER_ENEMY] {
             if !s
                 .sim
@@ -375,7 +411,8 @@ fn retail_mobile_opening_short_game_counts_packed_yards_but_not_escorts() {
         .find(|u| u.owner == OWNER_PLAYER)
         .unwrap()
         .id;
-    s.step(&[s.deploy(id).unwrap()]);
+    let deploy = s.deploy(id).unwrap();
+    deploy_yard(&mut s, deploy);
     let yard = s
         .sim
         .buildings()

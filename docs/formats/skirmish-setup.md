@@ -155,7 +155,7 @@ boundaries or damaged vehicle health conversion.
 A separate offline run varied start positions, sight and vehicle durability
 to observe the computer. It fielded a mobile vehicle, then a yard and power
 plant. OpenYR reserves each yard's rules footprint before placing escorts
-and lets the computer deploy on the first live tick. It uses the same
+and issues the computer order on the first live tick. It uses the same
 placement checks as the player. The refinery supplies its configured miner
 or workers. Vehicle centres on clear ground were 120 pixels vertically
 or 240 horizontally from the start at the corners of the formation. OpenYR
@@ -164,6 +164,35 @@ its group. The exact infantry offsets, computer timing and general force
 selection algorithm remain unverified. Outside the two Soviet samples the
 native split gives half the slider value to vehicles, rounded down, and the
 remainder to infantry.
+
+### Turning before deployment (#1006)
+
+Private offline captures on The Alamo at game speed 1 show all three
+construction vehicles turning before the first yard platform. The installed
+rules give `AMCV`, `SMCV` and `PCV` a turn rate of 5. Separate Allied
+runs with no escorts established the endpoint. Moving north-east first
+left the same orientation as at spawn. The vehicle then rotated clockwise
+through screen right and down before facing south-west. Moving south-east
+first left a quarter turn. Moving south-west first gave a yard on the first
+post-order sample with no visible turn.
+
+Two stationary Allied openings used the rising credits display as a step
+counter. In one, the last sample before the order showed 5577, the vehicle
+was still present at 9417 and the first yard sample showed 9552. In the
+other those values were 3289, 6864 and 7436. The Structures tab became
+available with the yard in both runs. The input falls between captures.
+These samples support about 26 steps for a half turn, without resolving
+the exact order acceptance step or the last fraction of a turn.
+
+OpenYR starts mobile construction vehicles at heading 0 and turns towards
+128 (cell +y). Deployment uses `ROT` in 256ths of a turn per simulation
+step. At 5 this takes 26 steps from 0, 13 from 64 and no extra step from
+128. The shorter arc wins, with an exact tie going clockwise. Zero or
+missing rates keep immediate placement. The vehicle keeps its location
+and sight until placement. The final check uses its current health and
+the current footprint. A failed check leaves the vehicle in place. The
+interruption and late obstruction rules are native policies tested with
+authored fixtures. This measurement does not cover the mobile refinery.
 
 ## Demonstration sessions
 

@@ -1267,3 +1267,60 @@ fn retail_sidebar_credit_cues_resume_with_the_visible_counter() {
         [1, 2, 3].map(|t| format!("{}\tEffect\tCreditUp\tucredup", start + t))
     );
 }
+
+#[test]
+fn retail_yard_turn_plays_only_the_visible_placement() {
+    let install = super::retail_directory();
+    if !install.is_dir() {
+        return;
+    }
+    let root = install.to_str().unwrap();
+    let map = "XMP29U2.MAP";
+    let mut s = crate::session::load_with_config(
+        root,
+        map,
+        42,
+        StartOptions {
+            units: Some(0),
+            ..Default::default()
+        },
+        MatchConfig {
+            mobile_start: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let order = s.sim.units().iter().find_map(|u| s.deploy(u.id)).unwrap();
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::capture(root, map, &s, dir.0.to_str().unwrap()).unwrap();
+    let mut placements = vec![];
+    for step in 1..=36 {
+        s.step(if step == 8 {
+            std::slice::from_ref(&order)
+        } else {
+            &[]
+        });
+        let events = s.sim.drain_events();
+        for event in &events {
+            if let Event::Placed {
+                id,
+                deployed_from: Some(_),
+                ..
+            } = event
+            {
+                let yard = s.sim.buildings().iter().find(|b| b.id == *id).unwrap();
+                placements.push((s.sim.tick(), s.sight().building(yard)));
+            }
+        }
+        scene.update(&s, &events);
+    }
+    assert_eq!(placements, [(27, false), (34, true)]);
+    scene.finish().unwrap();
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let cues: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("\tEffect\tPlaceBuilding\t"))
+        .map(|l| l.split('\t').next().unwrap())
+        .collect();
+    assert_eq!(cues, ["34"]);
+}

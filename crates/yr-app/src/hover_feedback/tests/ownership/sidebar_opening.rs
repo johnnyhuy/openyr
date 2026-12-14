@@ -45,7 +45,12 @@ fn retail_sidebar_mobile_tabs_follow_available_orders_and_keep_paid_work() {
         assert_eq!(s.sim.credits(), 10_000);
         record(&s, country, "empty");
         let deploy = s.sim.units().iter().find_map(|u| s.deploy(u.id)).unwrap();
-        s.step(&[deploy]);
+        // Start aligned so the first plant is available while the counter
+        // still shows less than its price. The opening tests cover the turn.
+        let Command::Deploy { id, .. } = deploy else {
+            unreachable!()
+        };
+        s.step(&[Command::SetMapUnitFacing { id, facing: 128 }, deploy]);
         record(&s, country, "yard");
         let bunker = country != Country::America;
         assert_eq!(
@@ -153,7 +158,7 @@ fn retail_sidebar_yard_queues_hold_and_refund_independently() {
     let country = Country::Yuri;
     let mut s = super::mobile_opening::match_on(dir.to_str().unwrap(), country, 10);
     let deploy = s.sim.units().iter().find_map(|u| s.deploy(u.id)).unwrap();
-    s.step(&[deploy]);
+    super::mobile_opening::deploy_yard(&mut s, deploy);
     let power = sidebar::slots(&s, Structures).next().unwrap();
     let bunker = sidebar::slots(&s, Defences).next().unwrap();
     assert_eq!(
@@ -213,7 +218,7 @@ fn retail_sidebar_yard_queues_place_either_ready_order_after_load() {
     for country in [Country::Russia, Country::Yuri] {
         let mut s = super::mobile_opening::match_on(dir.to_str().unwrap(), country, 10);
         let deploy = s.sim.units().iter().find_map(|u| s.deploy(u.id)).unwrap();
-        s.step(&[deploy]);
+        super::mobile_opening::deploy_yard(&mut s, deploy);
         let power = sidebar::slots(&s, Structures).next().unwrap();
         let defence = sidebar::slots(&s, Defences).next().unwrap();
         let (mut app, _, _) = scene((640, 480));
