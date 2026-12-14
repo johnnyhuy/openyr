@@ -54,6 +54,14 @@ impl<'a> Sight<'a> {
         !self.hidden_building(building) && self.policy.building(self.sim, building)
     }
 
+    /// A neutral roof can project onto explored ground before the player
+    /// discovers its foundation. It grants no sight or targeting rights.
+    pub fn neutral_exterior(self, building: &Building) -> bool {
+        self.policy == PlayerSight::Explored
+            && building.owner == yr_sim::OWNER_NEUTRAL
+            && !self.hidden_building(building)
+    }
+
     pub fn target_position(self, id: u32) -> Option<(Fix, Fix)> {
         self.sim
             .units()

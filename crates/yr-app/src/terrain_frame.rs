@@ -2,6 +2,37 @@
 //! Each live map owns one viewport. Headless frames use the same draw path.
 use super::{App, CellKnowledge, PreparedBoundary, OWNER_PLAYER};
 
+// The boundary sampler reserves 254 outside its diamond.
+pub(super) const OFF_MAP: u8 = 254;
+pub(super) const BORDER: [u8; 4] = [16, 16, 20, 255];
+
+/// Cull unseen map structures before decoding sprites or sorting foundations.
+/// Round outwards to include scaled pixels at fractional camera positions.
+pub(super) fn exposed_canvas(
+    mask: &[u8],
+    size: (u32, u32),
+    anchor: (f32, f32),
+    extent: (u32, u32),
+    scale: f32,
+) -> bool {
+    let span = |centre: f32, radius: u32, limit: u32| {
+        let reach = radius as f32 * scale;
+        let start = (centre - reach).floor() as usize;
+        // The blitter rounds the origin and scaled length separately.
+        let end = ((centre + reach).ceil() + 1.0) as usize;
+        start..end.min(limit as usize)
+    };
+    let xs = span(anchor.0, extent.0, size.0);
+    let mut ys = span(anchor.1, extent.1, size.1);
+    !xs.is_empty()
+        && ys.any(|y| {
+            let i = y * size.0 as usize;
+            mask[i + xs.start..i + xs.end]
+                .iter()
+                .any(|&v| v != 0 && v != OFF_MAP)
+        })
+}
+
 #[derive(Default)]
 pub(super) struct TerrainFrame {
     key: Option<Viewport>,
@@ -109,7 +140,10 @@ impl TerrainFrame {
         {
             let my = app.view.cam_y + sy as f32 / app.view.zoom;
             if my < 0.0 || my as i32 >= mh {
-                row.fill([16, 16, 20, 255]);
+                row.fill(BORDER);
+                if let Some(mask) = &mut shroud {
+                    mask[sy * fw as usize..(sy + 1) * fw as usize].fill(OFF_MAP);
+                }
                 continue;
             }
             let offset = my as usize * mw as usize;
@@ -176,7 +210,10 @@ impl TerrainFrame {
                         }
                     }
                 } else {
-                    *out = [16, 16, 20, 255];
+                    *out = BORDER;
+                    if let Some(mask) = &mut shroud {
+                        mask[dst] = OFF_MAP;
+                    }
                 }
             }
         }
@@ -185,5 +222,26 @@ impl TerrainFrame {
         self.key = Some(key);
         self.shroud = shroud;
         self.shroud.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neutral_roof_culling_requires_terrain_inside_the_scaled_canvas() {
+        let mut mask = [0; 80];
+        mask[1] = OFF_MAP;
+        mask[39] = 127;
+        let overlaps =
+            |mask: &[u8], anchor, scale| exposed_canvas(mask, (10, 8), anchor, (3, 3), scale);
+        assert!(!overlaps(&mask, (1., 1.), 1.));
+        assert!(!overlaps(&mask, (5., 4.), 0.5));
+        assert!(overlaps(&mask, (5., 4.), 1.5));
+        assert!(!overlaps(&mask, (-10., -10.), 1.));
+        assert!(!overlaps(&mask, (30., 30.), 1.));
+        mask[0] = 1;
+        assert!(overlaps(&mask, (-0.5, 1.), 0.5));
     }
 }

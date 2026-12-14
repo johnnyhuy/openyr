@@ -551,3 +551,76 @@ fn retail_opening_sight_tracks_the_vehicle_then_the_first_yard_cell() {
         }
     }
 }
+
+#[test]
+fn retail_neutral_roof_sight_starts_at_the_waypoint_beside_ore() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let scratch = PreferenceDirectory::new();
+    let root = dir.to_str().unwrap();
+    let map = scratch.0.join("WAYPOINT.MAP");
+    let fs = AssetFs::open(&dir).unwrap();
+    let data = fs.read_map(MAP).unwrap();
+    let text = String::from_utf8_lossy(&data).replacen("\n1=20065", "\n1=29064", 1);
+    std::fs::write(&map, text.as_bytes()).unwrap();
+
+    for units in [0, 10] {
+        let start = || match_on_map(root, map.to_str().unwrap(), Country::America, units);
+        let mut s = start();
+        let mcv = s
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.owner == OWNER_PLAYER && s.kinds[usize::from(u.kind)] == "AMCV")
+            .unwrap();
+        let id = mcv.id;
+        assert_eq!((mcv.x.to_int_floor(), mcv.y.to_int_floor()), (64, 29));
+        assert!(s.sight().cell(70, 29));
+        if units == 0 {
+            assert!(!s.sight().cell(57, 28));
+        }
+        assert!(s.deploy(id).is_none(), "ore still blocks the far row");
+        for u in s.sim.units().iter().filter(|u| u.id != id) {
+            assert!(
+                !((62..=65).contains(&u.x.to_int_floor())
+                    && (27..=30).contains(&u.y.to_int_floor()))
+            );
+        }
+        let centre = |i| Fix::from_int(i) + Fix::from_raw(128);
+        s.step(&[Command::Move {
+            id,
+            x: centre(63),
+            y: centre(28),
+        }]);
+        let bytes = snapshot::encode(&s).unwrap();
+        let mut restored = start();
+        snapshot::restore(&mut restored, &bytes).unwrap();
+        for session in [&mut s, &mut restored] {
+            for _ in 0..80 {
+                session.step(&[]);
+                if session.deploy(id).is_some() {
+                    break;
+                }
+            }
+            let deploy = session.deploy(id).unwrap();
+            deploy_yard(session, deploy);
+            for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+                assert!(session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .any(|b| b.role == Role::ConstructionYard && b.owner == owner));
+            }
+            assert_eq!(
+                session.sim.terrain().unwrap().cell(64, 31).unwrap().overlay,
+                yr_sim::terrain::Overlay::Ore
+            );
+        }
+        assert_eq!(s.sim.state_hash(), restored.sim.state_hash());
+        assert_eq!(
+            snapshot::encode(&s).unwrap(),
+            snapshot::encode(&restored).unwrap()
+        );
+    }
+}

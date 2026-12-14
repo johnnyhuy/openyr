@@ -33,6 +33,7 @@ pub struct BuildingAnimation {
 #[derive(Clone)]
 pub(crate) struct Layer {
     pub file: String,
+    size: (u16, u16),
     pub offset: (i32, i32),
     pub shadow: bool,
     pub frames: usize,
@@ -106,6 +107,23 @@ enum Playback {
 }
 
 impl BuildingArt {
+    /// Maximum reach either side of the ground anchor, in native pixels.
+    /// Include normal attachments without decoding their frames.
+    pub fn idle_extent(&self) -> (u32, u32) {
+        let layers = self.shell.iter().chain(&self.active).chain(&self.idle);
+        let reach =
+            |offset: i32, length: u16| offset.unsigned_abs() + u32::from(length).div_ceil(2);
+        std::iter::once(&self.base)
+            .chain(&self.bib)
+            .chain(layers.filter_map(|layer| layer.normal.as_ref()))
+            .fold((0, 0), |(x, y), layer| {
+                (
+                    x.max(reach(layer.offset.0, layer.size.0)),
+                    y.max(reach(layer.offset.1, layer.size.1)),
+                )
+            })
+    }
+
     pub fn load(
         vfs: &AssetFs,
         ini: &IniFile,
@@ -275,6 +293,7 @@ fn load_layer(
     };
     Some(Layer {
         file,
+        size: (shp.width, shp.height),
         offset,
         shadow,
         frames,

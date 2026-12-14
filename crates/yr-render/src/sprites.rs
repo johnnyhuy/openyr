@@ -310,6 +310,13 @@ enum SpriteFrame {
 
 type SpriteKey = (String, SpriteFrame, [u8; 3], Option<u16>);
 
+/// Art available before a map structure becomes a live contact.
+#[derive(Clone, Copy)]
+pub struct MapStructure {
+    pub color: [u8; 3],
+    pub idle_extent: (u32, u32),
+}
+
 /// Lazily decoded sprites for one map's theater.
 pub struct SpriteBank {
     vfs: AssetFs,
@@ -325,7 +332,7 @@ pub struct SpriteBank {
     voxels: model_cache::ModelCache,
     buildings: HashMap<String, Option<BuildingArt>>,
     building_order: VecDeque<String>,
-    map_structure_colors: HashMap<(String, u16, u16), [u8; 3]>,
+    map_structures: HashMap<(String, u16, u16), MapStructure>,
     map_unit_kinds: HashSet<String>,
     layers: DecodedCache<LayerKey>,
     effects: crate::effects::Effects,
@@ -381,15 +388,20 @@ impl SpriteBank {
         let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
         // Map-house identity is presentation metadata. Session intentionally
         // groups pre-placed structures under the neutral simulation owner.
-        let mut map_structure_colors = HashMap::new();
+        let mut map_structures = HashMap::new();
         for obj in &map.structures {
             check_render_cancel(cancelled)?;
-            if !crate::hidden_structure(&rules_ini, obj)
-                && crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater).is_some()
+            if crate::hidden_structure(&rules_ini, obj) {
+                continue;
+            }
+            if let Some(art) = crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater)
             {
-                map_structure_colors.insert(
+                map_structures.insert(
                     (obj.kind.to_ascii_uppercase(), obj.x, obj.y),
-                    crate::house_color(&rules_ini, &obj.owner),
+                    MapStructure {
+                        color: crate::house_color(&rules_ini, &obj.owner),
+                        idle_extent: art.idle_extent(),
+                    },
                 );
             }
         }
@@ -410,7 +422,7 @@ impl SpriteBank {
             voxels: Default::default(),
             buildings: HashMap::new(),
             building_order: VecDeque::new(),
-            map_structure_colors,
+            map_structures,
             map_unit_kinds,
             layers: DecodedCache::default(),
             effects: Default::default(),
@@ -431,7 +443,11 @@ impl SpriteBank {
     /// Original map-house colour for a pre-placed structure, without adding
     /// house names or rendering state to the simulation/save format.
     pub fn map_structure_color(&self, kind: &str, cell: (u16, u16)) -> Option<[u8; 3]> {
-        self.map_structure_colors
+        self.map_structure(kind, cell).map(|s| s.color)
+    }
+
+    pub fn map_structure(&self, kind: &str, cell: (u16, u16)) -> Option<MapStructure> {
+        self.map_structures
             .get(&(kind.to_ascii_uppercase(), cell.0, cell.1))
             .copied()
     }

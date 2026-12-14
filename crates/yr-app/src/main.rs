@@ -1072,7 +1072,7 @@ impl App {
             wx: f32,
             wy: f32,
             half_w: f32,
-            col: [u8; 4],
+            fallback: Option<[u8; 4]>,
             selected: bool,
             hp: f32,
             /// Rules id + sim facing + owner, when art may exist.
@@ -1099,6 +1099,8 @@ impl App {
                 bank.get_animated_in_cell(id, facing, remap, self.animation, tick, Some(cell))
             }
         }
+        let shroud = terrain.draw(self, map, frame, (fw, fh));
+        let k = self.view.zoom / map.scale.max(1) as f32;
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
         let mut markers: Vec<Marker> = Vec::new();
         let mut building_status = Vec::new();
@@ -1125,8 +1127,10 @@ impl App {
                 }
             }
             let building_animations = yr_app::animation::BuildingAnimations::new(sim);
+            let sight = session.sight();
             for b in sim.buildings() {
-                if !session.sight().building(b) {
+                let contact = sight.building(b);
+                if !contact && !sight.neutral_exterior(b) {
                     continue;
                 }
                 let (bx, by) = b.centre();
@@ -1135,23 +1139,43 @@ impl App {
                     / map.scale.max(1) as f32
                     * zoom)
                     .max(8.0);
-                if self.selected.contains(&b.id) {
+                if contact && self.selected.contains(&b.id) {
                     building_status.push((b, (wx, wy)));
                 }
                 // Static buildings still have live selection and status overlays.
-                if b.owner == yr_sim::OWNER_NEUTRAL
-                    && !kind_id(b.kind).is_some_and(|id| {
-                        self.sprites.as_ref().is_some_and(|bank| {
-                            bank.borrow().map_structure_color(&id, b.cell).is_some()
-                        })
-                    })
-                {
-                    continue;
-                }
-                let mut animation = building_animations.get(b);
-                animation.construction = session.construction_frame(b);
-                let display_owner = animation.garrison_owner.unwrap_or(b.owner);
+                let kind = session.kinds.get(usize::from(b.kind));
+                let structure = if b.owner == yr_sim::OWNER_NEUTRAL {
+                    let Some(art) = kind
+                        .and_then(|id| self.sprites.as_ref()?.borrow().map_structure(id, b.cell))
+                    else {
+                        continue;
+                    };
+                    Some(art)
+                } else {
+                    None
+                };
                 let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
+                let animation = if contact {
+                    let mut live = building_animations.get(b);
+                    live.construction = session.construction_frame(b);
+                    live
+                } else {
+                    let Some((mask, art)) = shroud.zip(structure) else {
+                        continue;
+                    };
+                    if !terrain_frame::exposed_canvas(mask, (fw, fh), (ax, ay), art.idle_extent, k)
+                    {
+                        continue;
+                    }
+                    // Keep hidden damage, occupants and production out of the exterior.
+                    yr_render::sprites::BuildingAnimation {
+                        cell: Some(b.cell),
+                        elapsed: tick,
+                        powered: true,
+                        ..Default::default()
+                    }
+                };
+                let display_owner = animation.garrison_owner.unwrap_or(b.owner);
                 markers.push(Marker {
                     indicator: None,
                     footprint: yr_render::depth::Footprint {
@@ -1165,14 +1189,17 @@ impl App {
                     wx,
                     wy,
                     half_w: half,
-                    col: selected_owner_col(self.session.as_ref(), display_owner),
+                    fallback: contact
+                        .then(|| selected_owner_col(self.session.as_ref(), display_owner)),
                     selected: false,
                     hp: hp_frac(b.hp, b.max_hp),
-                    art: kind_id(b.kind).map(|k| (k, 0, display_owner)),
+                    art: kind.cloned().map(|id| (id, 0, display_owner)),
                     animation: Default::default(),
                     building: Some(animation),
                     death: None,
-                    map_remap: None,
+                    map_remap: structure
+                        .filter(|_| display_owner == yr_sim::OWNER_NEUTRAL)
+                        .map(|s| s.color),
                 });
             }
             for u in sim.units() {
@@ -1209,7 +1236,7 @@ impl App {
                     wx,
                     wy,
                     half_w: (14.0 * zoom).max(5.0),
-                    col: selected_owner_col(self.session.as_ref(), u.owner),
+                    fallback: Some(selected_owner_col(self.session.as_ref(), u.owner)),
                     indicator: session.unit_indicator(u.kind),
                     selected: self.selected.contains(&u.id),
                     hp: hp_frac(u.hp, u.max_hp),
@@ -1247,7 +1274,7 @@ impl App {
                     wy,
                     indicator: None,
                     half_w: 0.0,
-                    col: [0; 4],
+                    fallback: None,
                     selected: false,
                     hp: 1.0,
                     art: Some((death.kind.clone(), death.facing, death.owner)),
@@ -1358,28 +1385,19 @@ impl App {
                 .map(|(footprint, _)| *footprint)
                 .collect::<Vec<_>>(),
         );
-        let shroud = terrain.draw(self, map, frame, (fw, fh));
-        // Sprites in painter order; types without art fall back to a
-        // filled owner-colour diamond.
-        let k = self.view.zoom / map.scale.max(1) as f32;
         let mut bank = self.sprites.as_ref().map(|b| b.borrow_mut());
-        let marker_remap = |bank: &yr_render::sprites::SpriteBank, m: &Marker, id: &str, owner| {
+        let marker_remap = |bank: &yr_render::sprites::SpriteBank, m: &Marker, owner| {
             if let Some(color) = m.map_remap {
                 return color;
             }
-            if m.building.is_some() && owner == yr_sim::OWNER_NEUTRAL {
-                bank.map_structure_color(id, (m.footprint.x as u16, m.footprint.y as u16))
-                    .unwrap_or_else(|| owner_remap(bank, owner, self.session.as_ref()))
-            } else {
-                owner_remap(bank, owner, self.session.as_ref())
-            }
+            owner_remap(bank, owner, self.session.as_ref())
         };
         // Bibs belong to the ground, below every unit and building body.
         for m in &markers {
             if let (Some((id, _, owner)), Some(animation), Some(bank)) =
                 (&m.art, m.building, bank.as_mut())
             {
-                let remap = marker_remap(bank, m, id, *owner);
+                let remap = marker_remap(bank, m, *owner);
                 if let Some(bib) = bank.get_building(id, remap, animation).and_then(|b| b.bib) {
                     blit_sprite(frame, fw, fh, bib, m.ax, m.ay, k, SpritePass::Body);
                 }
@@ -1394,7 +1412,7 @@ impl App {
                 continue;
             }
             if let (Some((id, facing, owner)), Some(bank)) = (&m.art, bank.as_mut()) {
-                let remap = marker_remap(bank, m, id, *owner);
+                let remap = marker_remap(bank, m, *owner);
                 if let Some(animation) = m.building {
                     if let Some(building) = bank.get_building(id, remap, animation) {
                         for layer in building.bib.into_iter().chain(building.layers) {
@@ -1504,7 +1522,7 @@ impl App {
             let m = &markers[index];
             let drawn = match (&m.art, bank.as_mut()) {
                 (Some((id, facing, owner)), Some(bank)) => {
-                    let remap = marker_remap(bank, m, id, *owner);
+                    let remap = marker_remap(bank, m, *owner);
                     if let Some(animation) = m.building {
                         if let Some(building) = bank.get_building(id, remap, animation) {
                             for layer in building.layers {
@@ -1531,8 +1549,7 @@ impl App {
                 }
                 _ => false,
             };
-            if !drawn && m.death.is_none() {
-                let mut col = m.col;
+            if let Some(mut col) = m.fallback.filter(|_| !drawn) {
                 if let Some(light) = map.lighting.as_deref() {
                     light.apply(&mut col);
                 }
@@ -1542,6 +1559,7 @@ impl App {
         if let Some(mask) = shroud {
             for (pixel, &level) in frame.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
                 match level {
+                    terrain_frame::OFF_MAP => *pixel = terrain_frame::BORDER,
                     0 => pixel[..3].fill(0),
                     1..127 => *pixel = yr_render::shade_toward_black(*pixel, level),
                     _ => {}
