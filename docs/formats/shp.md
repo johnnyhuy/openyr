@@ -576,3 +576,33 @@ The projection uses the terrain anchor and the 60 by 30 tile footprint.
 The vertical lift of 12 pixels per art `Height` level, the corner lengths
 and the tooltip placement are estimates. The health bar follows the
 roof edge at the current zoom. Person icons keep their screen dimensions.
+
+## Occupied buildings (#961)
+
+In a private offline skirmish on The Alamo, the office at the same screen
+position changed windows and trim on the first GI's arrival. Comparing
+the visible pixels with the installed `CUTEXS07.SHP` canvases gave body
+frame 0 before entry, 2 inside and 0 again on exit. Frame 2 contains 2,085
+pixels in palette indices 16 to 31. They take the occupant's team colour.
+The structure keeps its map owner.
+
+Of the 164 building types with `CanBeOccupied=yes` and positive capacity,
+18 have three bodies and 146 have four in the installed New Urban sheets.
+The second half contains the corresponding shadows. Of the four-body
+types, 145 enable `LeaveRubble`. Their fourth frame shows rubble.
+The remaining type, `NABNKR`, has a damaged occupied body at index 3.
+
+In Snow, `CARUS02G` has four bodies including rubble but omits that
+flag. `CASTL01` enables it but only has three bodies. All 163 civilian
+types have `TechLevel=-1`. The bunker has `TechLevel=1`. OpenYR uses body
+2 while occupied, reserving body 3 for damaged buildable hosts with a
+fourth frame and no rubble flag.
+Unreadable occupied frames fall back to the ordinary health frames.
+The bib still follows health. Entry and evacuation thresholds are a
+separate question (#962).
+
+The art file also names an `ActiveAnimGarrisoned` layer for `CAWASH19`.
+The installed rules exclude that building from ordinary entry. An
+authored fixture exercises the alternate layer. The retail renderer test
+`garrison_uses_the_occupied_body_team_pixels_and_matching_shadow` checks
+the office, hotel, farm and bunker against their paired shadow masks.

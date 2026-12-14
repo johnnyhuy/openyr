@@ -75,6 +75,95 @@ fn letterboxing_targets_only_painted_cells() {
     }
 }
 
+fn scout_radar(cell: [u8; 3]) -> Radar {
+    let mut terrain = Terrain {
+        width: 31,
+        height: 16,
+        offset: (0, -9),
+        map_width: 16,
+        colors: vec![[0; 3]; 31 * 16],
+        cells: vec![None; 31 * 16],
+    };
+    for y in 0..16 {
+        for x in 0..16 {
+            let (rx, ry) = terrain.project((f32::from(x), f32::from(y)));
+            let index = terrain.index(rx as i32, ry.floor() as i32).unwrap();
+            terrain.cells[index] = Some((x, y));
+            terrain.colors[index] = cell;
+        }
+    }
+    Radar {
+        terrain,
+        providers: ["E1".into()].into(),
+        colors: [[72, 160, 250], [220, 50, 60], [170; 3], [170; 3]],
+        ..Radar::default()
+    }
+}
+
+#[test]
+fn garrison_radar_returns_to_neutral_after_exit_and_keeps_shroud() {
+    use crate::session::save_tests::fresh;
+    use yr_sim::{terrain::Loco, Fix, GarrisonType, TerrainGrid, OWNER_NEUTRAL};
+    let mut s = fresh("Scout", 100, None);
+    s.kinds.push("HOUSE".into());
+    s.radar = scout_radar([80, 144, 96]);
+    s.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+    s.sim
+        .configure_garrisons(vec![GarrisonType::Infantry, GarrisonType::Building(1)]);
+    let building = |kind, x, y, owner| Command::PlaceBuilding {
+        kind,
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 100,
+        owner,
+        role: Role::Combat,
+    };
+    s.sim.step(&[
+        building(0, 1, 1, OWNER_PLAYER),
+        building(1, 8, 6, OWNER_NEUTRAL),
+    ]);
+    s.radar.reset(&s.sim, &s.kinds);
+    let pixel = |s: &Session| {
+        let mut frame = vec![0; WIDTH as usize * 200 * 4];
+        sidebar::draw(&mut frame, WIDTH, 200, s, Category::Structures, None);
+        let (x, y) = s
+            .radar
+            .point(s.radar.terrain.fit(WIDTH).unwrap(), (8.5, 6.5));
+        let at = (y as usize * WIDTH as usize + x as usize) * 4;
+        frame[at..at + 4].to_vec()
+    };
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    s.sim.enable_exploration(vec![2, 0]);
+    assert_eq!(pixel(&s), [0, 0, 0, 255]);
+    let id = s.sim.next_id_peek();
+    s.sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(7),
+            y: Fix::from_int(6),
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+    s.sim.step(&[Command::EnterBuilding { id, building: 2 }]);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_PLAYER));
+    assert_eq!(s.sim.buildings()[1].owner, OWNER_NEUTRAL);
+    s.sim.step(&[Command::Evacuate { building: 2 }]);
+    assert_eq!(pixel(&s), s.radar.object_color(OWNER_NEUTRAL));
+}
+
 #[test]
 fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
     use crate::{session::save_tests::fresh, snapshot};
@@ -90,28 +179,7 @@ fn powered_radar_uses_player_sight_through_scouting_power_and_restore() {
     const ENEMY: [u8; 4] = [220, 50, 60, 255];
 
     let mut session = fresh("Scout", 100, None);
-    let mut terrain = Terrain {
-        width: 31,
-        height: 16,
-        offset: (0, -9),
-        map_width: 16,
-        colors: vec![[0; 3]; 31 * 16],
-        cells: vec![None; 31 * 16],
-    };
-    for y in 0..16 {
-        for x in 0..16 {
-            let (rx, ry) = terrain.project((f32::from(x), f32::from(y)));
-            let index = terrain.index(rx as i32, ry.floor() as i32).unwrap();
-            terrain.cells[index] = Some((x, y));
-            terrain.colors[index] = CELL;
-        }
-    }
-    session.radar = Radar {
-        terrain,
-        providers: ["E1".into()].into(),
-        colors: [[72, 160, 250], [220, 50, 60], [170; 3], [170; 3]],
-        ..Radar::default()
-    };
+    session.radar = scout_radar(CELL);
     let mut grid = TerrainGrid::new(0, 0, 16, 16);
     grid.set_resource(7, 6, Overlay::Ore, 10);
     session.sim.set_terrain(grid);

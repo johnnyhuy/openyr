@@ -528,6 +528,7 @@ fn building_layers_match_retail_canvases() {
             ] {
                 for production in [None, Some(tick)] {
                     let state = BuildingAnimation {
+                        garrison_owner: None,
                         elapsed: tick,
                         production,
                         unloading: None,
@@ -733,4 +734,112 @@ fn building_layers_match_retail_canvases() {
     assert!(bank
         .get_building("MISSING", remap, BuildingAnimation::default())
         .is_none());
+}
+
+#[test]
+fn garrison_uses_the_occupied_body_team_pixels_and_matching_shadow() {
+    use yr_formats::ShpFile;
+    use yr_render::sprites::{BuildingAnimation, SpriteBank, SHADOW_ALPHA};
+    let Some(dir) = install_dir() else { return };
+    let mut fs = AssetFs::open(&dir).unwrap();
+    fs.set_theater(Theater::Urban);
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    let team = [42, 160, 238];
+    for (id, file, damaged_occupied) in [
+        ("CATEXS07", "CUTEXS07.SHP", 2),
+        ("CAMIAM01", "CUMIAM01.SHP", 2),
+        ("CAFARM01", "CUFARM01.SHP", 2),
+        ("NABNKR", "NGBNKR.SHP", 3),
+    ] {
+        let sheet = ShpFile::parse(fs.read(file).unwrap()).unwrap();
+        for (occupied, damaged, index) in [
+            (false, false, 0),
+            (true, false, 2),
+            (true, true, damaged_occupied),
+            (false, true, 1),
+            (false, false, 0),
+        ] {
+            let state = BuildingAnimation {
+                damaged,
+                garrison_owner: if occupied { Some(0) } else { None },
+                ..Default::default()
+            };
+            let data = sheet.decode_frame_canvas(index).unwrap();
+            let mask = sheet
+                .decode_frame_canvas(index + sheet.frames.len() / 2)
+                .unwrap();
+            let sprite = bank.get_building(id, team, state).unwrap().layers[0];
+            assert_eq!(sprite.rgba.len(), data.len() * 4);
+            for ((pixel, &source), shadow) in
+                sprite.rgba.as_chunks::<4>().0.iter().zip(&data).zip(mask)
+            {
+                let alpha = if source != 0 {
+                    255
+                } else if shadow != 0 {
+                    SHADOW_ALPHA
+                } else {
+                    0
+                };
+                assert_eq!(pixel[3], alpha, "{id} frame {index}");
+            }
+            if occupied && !damaged {
+                let first = sprite.rgba.clone();
+                let other = bank.get_building(id, [230, 68, 12], state).unwrap().layers[0];
+                let mut changed = 0;
+                for ((a, b), entry) in first
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(other.rgba.as_chunks::<4>().0)
+                    .zip(data)
+                {
+                    if a != b {
+                        assert!((16..=31).contains(&entry));
+                        changed += 1;
+                    }
+                }
+                assert!(changed > 0, "{id} has no visible team markings");
+                println!("{id} occupied frame {index} changed {changed} team pixels.");
+            }
+        }
+    }
+}
+
+#[test]
+fn snow_garrison_never_uses_civilian_rubble_as_a_damaged_exterior() {
+    use yr_render::sprites::{BuildingAnimation, SpriteBank};
+    let Some(dir) = install_dir() else { return };
+    let map = MapFile::parse(
+        "[Map]\nTheater=SNOW\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+         [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n",
+    )
+    .unwrap();
+    let mut bank =
+        SpriteBank::from_parsed_map_with_cancel(AssetFs::open(&dir).unwrap(), &map, &|| false)
+            .unwrap();
+    // In snow CARUS02G has four bodies without LeaveRubble and CASTL01
+    // declares LeaveRubble but has only three bodies.
+    for id in ["CARUS02G", "CASTL01"] {
+        let mut body = |damaged, garrison_owner| {
+            bank.get_building(
+                id,
+                [42, 160, 238],
+                BuildingAnimation {
+                    damaged,
+                    garrison_owner,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .layers[0]
+                .rgba
+                .clone()
+        };
+        let occupied = body(false, Some(0));
+        assert!(
+            occupied != body(false, None),
+            "{id} lacks an occupied exterior"
+        );
+        assert!(occupied == body(true, Some(0)), "{id} switched to rubble");
+    }
 }

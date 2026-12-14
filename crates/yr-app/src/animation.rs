@@ -5,6 +5,11 @@ use std::collections::BTreeMap;
 use yr_render::sprites::InfantryAnimation;
 use yr_sim::{Fix, Sim};
 
+/// Only an admitted unit can supply the building and radar colours.
+pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
+    sim.occupants(building.id).first().map(|unit| unit.owner)
+}
+
 /// The sim's first owned factory of a role hosts its production queue.
 /// Reading progress directly also freezes the clip when credits stall
 /// and stops it when a finished structure waits for placement.
@@ -29,6 +34,7 @@ pub fn building_animation(
     let (produced, drained) = sim.power_of(building.owner);
     yr_render::sprites::BuildingAnimation {
         elapsed: sim.tick(),
+        garrison_owner: garrison_owner(sim, building),
         production,
         unloading: sim.refinery_unloading(building.id).map(u64::from),
         damaged: i128::from(building.hp) * 2 <= i128::from(building.max_hp),
@@ -38,8 +44,8 @@ pub fn building_animation(
 
 /// Shared presentation inputs sampled once for one redraw. Rebuild even when
 /// the tick is unchanged so editor/test mutations cannot leave stale state.
-pub struct BuildingAnimations {
-    tick: u64,
+pub struct BuildingAnimations<'a> {
+    sim: &'a Sim,
     owners: BTreeMap<u8, BuildingOwner>,
 }
 
@@ -50,8 +56,8 @@ struct BuildingOwner {
     unloading: Option<u64>,
 }
 
-impl BuildingAnimations {
-    pub fn new(sim: &Sim) -> Self {
+impl<'a> BuildingAnimations<'a> {
+    pub fn new(sim: &'a Sim) -> Self {
         let mut owners: BTreeMap<u8, BuildingOwner> = BTreeMap::new();
         for b in sim.buildings() {
             let owner = owners.entry(b.owner).or_default();
@@ -79,17 +85,15 @@ impl BuildingAnimations {
                 owner.unloading = sim.refinery_unloading(host.1).map(u64::from);
             }
         }
-        Self {
-            tick: sim.tick(),
-            owners,
-        }
+        Self { sim, owners }
     }
 
     pub fn get(&self, b: &yr_sim::Building) -> yr_render::sprites::BuildingAnimation {
         let owner = self.owners.get(&b.owner);
         let host = owner.and_then(|o| o.hosts.iter().find(|h| h.0 == b.role && h.1 == b.id));
         yr_render::sprites::BuildingAnimation {
-            elapsed: self.tick,
+            elapsed: self.sim.tick(),
+            garrison_owner: garrison_owner(self.sim, b),
             production: host.and_then(|h| h.2),
             unloading: host
                 .filter(|h| h.0 == yr_sim::Role::Refinery)

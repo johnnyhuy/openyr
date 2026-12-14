@@ -693,7 +693,7 @@ impl SpriteBank {
             offset: layer.offset,
         };
         let overlay_keys = |overlay: &Overlay, frame: &dyn Fn(&Layer) -> Option<usize>| {
-            let mut candidates = overlay.layers(animation.damaged);
+            let mut candidates = overlay.layers(animation);
             let preferred = candidates.next()?;
             // An ended one-shot clip suppresses the attachment altogether.
             let first = key(preferred, frame(preferred)?);
@@ -707,7 +707,21 @@ impl SpriteBank {
             let frame = state_frame(layer);
             [Some(key(layer, frame)), (frame != 0).then(|| key(layer, 0))]
         };
-        let base_keys = state_keys(&art.base);
+        // Civilian fourth frames can be rubble even without LeaveRubble
+        // (CARUS02G in snow). Only buildable hosts use a damaged variant.
+        let occupied = animation.garrison_owner.is_some() && art.base.frames >= 3;
+        let occupied_damage = occupied
+            && animation.damaged
+            && art.base.frames >= 4
+            && self.rules_ini.section(&id).is_some_and(|rules| {
+                rules.get_i64("TechLevel").is_some_and(|level| level >= 0)
+                    && !rules.get_bool("LeaveRubble").unwrap_or(false)
+            });
+        let base_keys = [
+            occupied_damage.then(|| key(&art.base, 3)),
+            occupied.then(|| key(&art.base, 2)),
+        ];
+        let health_keys = state_keys(&art.base);
         let bib_keys = art.bib.as_ref().map(state_keys);
         // Factory shells are health states, not looping clips. Retail
         // Allied roof art has two body frames despite a LoopEnd of 9.
@@ -763,6 +777,7 @@ impl SpriteBank {
         };
         let base = base_keys
             .iter()
+            .chain(&health_keys)
             .flatten()
             .find(|key| cache_frame(key, &[]))?;
         let mut selected = vec![base];
