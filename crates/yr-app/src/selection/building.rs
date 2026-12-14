@@ -143,49 +143,6 @@ impl Session {
         }
     }
 
-    pub fn draw_passengers(
-        &self,
-        frame: &mut [u8],
-        size: (u32, u32),
-        id: u32,
-        centre: (f32, f32),
-        scale: f32,
-    ) {
-        if self.sim.transport_rules().is_none() || !valid(frame, size) {
-            return;
-        }
-        let units = self.sim.units();
-        let Ok(i) = units.binary_search_by_key(&id, |u| u.id) else {
-            return;
-        };
-        let Some(capacity) = self.sim.transport_capacity(&units[i]) else {
-            return;
-        };
-        let (w, h) = size;
-        let world = w.saturating_sub(WIDTH) as i32;
-        if centre.0.abs() > world as f32 + 256.0 || centre.1.abs() > h as f32 + 512.0 {
-            return;
-        }
-        let columns = capacity.min(12);
-        let left = centre.0.round() as i32 - 2 * columns as i32;
-        let top = centre.1.round() as i32 + (12.0 * scale.clamp(0.5, 8.0)).round() as i32 + 3;
-        let mut seats = self
-            .sim
-            .passengers(id)
-            .iter()
-            .flat_map(|u| std::iter::repeat_n(u, self.sim.passenger_size(u).unwrap_or(0)));
-        for slot in 0..capacity {
-            let x = left + 4 * (slot % columns) as i32;
-            let y = top + 15 * (slot / columns) as i32;
-            self.draw_seat(seats.next(), x, y, &mut |x, y, c| {
-                if x >= 0 && x < world && y >= 0 && y < h as i32 {
-                    let offset = (y as usize * w as usize + x as usize) * 4;
-                    frame[offset..offset + 4].copy_from_slice(&c);
-                }
-            });
-        }
-    }
-
     pub fn building_selectable(&self, id: u32) -> bool {
         self.sim
             .buildings()

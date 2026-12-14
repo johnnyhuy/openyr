@@ -296,7 +296,7 @@ impl Sim {
                 stop_entry(&mut self.units[i]);
                 continue;
             }
-            if u.leaving_barracks() || !beside_footprint(b.cell, b.size, cell(u)) {
+            if u.walking_out() || !beside_footprint(b.cell, b.size, cell(u)) {
                 if u.target.is_some() {
                     walking.push((id, order));
                 }

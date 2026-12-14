@@ -92,6 +92,14 @@ fn follow_moving_carrier_and_resume_with_health_and_ordered_ids() {
     s.step(&[UNLOAD]);
     copy.step(&[UNLOAD, UNLOAD]);
     assert_eq!(s.state_hash(), copy.state_hash());
+    assert_eq!(s.passengers(1).len(), 1);
+    assert!(s.transports.unloading.contains(&1));
+    let mut copy = resume(&s);
+    for _ in 0..16 {
+        s.step(&[]);
+        copy.step(&[UNLOAD]);
+        assert_eq!(s.state_hash(), copy.state_hash());
+    }
     assert_eq!(
         s.units.iter().map(|u| u.id).collect::<Vec<_>>(),
         [1, a, b, extra]
@@ -156,6 +164,11 @@ fn passengers_wait_for_distinct_legal_exits() {
         .any(|e| matches!(e, Event::Passenger { entered: false, .. })));
     s.step(&[Command::Remove { id: block }, UNLOAD]);
     assert_eq!(cell(s.ground_unit(a).unwrap()), (10, 9));
+    assert_eq!(s.passengers(1)[0].id, b);
+    for _ in 0..16 {
+        s.step(&[]);
+    }
+    assert!(!s.transports.unloading.contains(&1));
     assert_eq!(s.passengers(1)[0].id, b);
     s.terrain
         .as_mut()
@@ -259,4 +272,116 @@ fn older_matches_acquire_seats_without_changing_the_setup_fingerprint() {
     assert!(copy.restore_transports(s.transport_rules()));
     assert_eq!(copy.state_hash(), s.state_hash());
     assert!(!copy.restore_transports(None));
+}
+
+fn unloading_pair() -> (Sim, u32, u32) {
+    let mut s = scene();
+    let first = spawn(&mut s, 1, (10, 9));
+    let last = spawn(&mut s, 1, (9, 10));
+    s.step(&[board(first), board(last)]);
+    s.drain_events();
+    s.step(&[UNLOAD]);
+    assert_eq!(s.passengers(1).len(), 1);
+    assert_eq!(s.passengers(1)[0].id, last);
+    let u = s.ground_unit(first).unwrap();
+    assert!(u.disembarking() && !u.leaving_barracks());
+    assert_eq!((u.x, u.y), centre((10, 10)));
+    assert_eq!(cell(u), (10, 9));
+    assert_eq!(
+        s.events()
+            .iter()
+            .filter(|e| matches!(e, Event::Passenger { entered: false, .. }))
+            .count(),
+        1
+    );
+    (s, first, last)
+}
+
+#[test]
+fn interruption_stops_the_queue_but_keeps_the_open_step() {
+    for cmd in [
+        Command::Stop { id: 1 },
+        travel(1, (16, 10)),
+        Command::Destroy { id: 1 },
+    ] {
+        let (mut s, first, last) = unloading_pair();
+        s.step(&[cmd, Command::Stop { id: first }]);
+        assert!(!s.transports.unloading.contains(&1));
+        let u = s.ground_unit(first).unwrap();
+        let (start, end) = (centre((10, 10)).1, centre((10, 9)).1);
+        assert!(end < u.y && u.y < start);
+        let mut copy = resume(&s);
+        for _ in 0..16 {
+            s.step(&[]);
+            copy.step(&[]);
+        }
+        assert_eq!(s.state_hash(), copy.state_hash());
+        assert_eq!(s.ground_unit(first).unwrap().y, end);
+        assert!(!s.ground_unit(first).unwrap().disembarking());
+        assert!(s.ground_unit(last).is_none());
+        if matches!(cmd, Command::Destroy { .. }) {
+            assert!(s.passengers(1).is_empty());
+            assert!(s.events().contains(&Event::Died { id: last }));
+            assert!(!s.events().contains(&Event::Died { id: first }));
+        } else {
+            assert_eq!(s.passengers(1)[0].id, last);
+        }
+    }
+}
+
+#[test]
+fn valid_unload_releases_reservations_and_rejects_conflicting_orders() {
+    let mut s = scene();
+    let a = spawn(&mut s, 1, (10, 9));
+    let b = spawn(&mut s, 1, (9, 10));
+    let walker = spawn(&mut s, 1, (1, 1));
+    s.step(&[board(a), board(b), board(walker)]);
+    assert!(s.transports.reserved(walker, 1));
+    s.step(&[UNLOAD, board(walker)]);
+    assert!(!s.transports.reserved(walker, 1));
+    assert!(s.ground_unit(walker).unwrap().target.is_none());
+    assert_eq!(s.passengers(1).len(), 1);
+    s.step(&[Command::Destroy { id: a }]);
+    assert!(s.ground_unit(b).unwrap().disembarking());
+    assert!(s.passengers(1).is_empty());
+    resume(&s);
+}
+
+#[test]
+fn invalid_exit_and_queue_state_is_rejected() {
+    let (s, first, _) = unloading_pair();
+    let mut changed = s.clone();
+    changed.transports.unloading.clear();
+    assert_ne!(s.state_hash(), changed.state_hash());
+    changed.transports.unloading.insert(first);
+    assert!(changed.save_bytes().is_err());
+    let mut bad = s.clone();
+    bad.units[1].exit_from = Some(first);
+    assert!(bad.save_bytes().is_err());
+    bad.units[1].exit_from = Some(1);
+    bad.units[1].landing = None;
+    assert!(bad.save_bytes().is_err());
+    let mut bad = s.clone();
+    bad.units[0].target = Some(centre((12, 12)));
+    assert!(bad.save_bytes().is_err());
+}
+
+#[test]
+fn exits_start_at_the_carrier_position_between_cell_centres() {
+    let mut s = scene();
+    let id = spawn(&mut s, 1, (10, 9));
+    s.step(&[board(id), travel(1, (10, 15))]);
+    let pos = (s.units[0].x, s.units[0].y);
+    assert_ne!(pos, centre(cell(&s.units[0])));
+    s.step(&[UNLOAD]);
+    let guest = s.ground_unit(id).unwrap();
+    assert_eq!((guest.x, guest.y), pos);
+    assert!(guest.disembarking());
+    let mut restored = resume(&s);
+    for _ in 0..8 {
+        s.step(&[]);
+        restored.step(&[]);
+        assert_eq!(s.state_hash(), restored.state_hash());
+    }
+    assert!(!s.ground_unit(id).unwrap().disembarking());
 }

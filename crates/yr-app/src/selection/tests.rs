@@ -125,3 +125,58 @@ fn retail_selection_matches_both_sheet_frames_and_every_pip_pixel() {
     }
     assert!(art.for_class(TechnoKind::Building).is_none());
 }
+
+#[test]
+fn passenger_strips_anchor_to_the_wide_bar_and_leave_free_slots_clear() {
+    let mut frame = vec![11; (SIZE.0 * SIZE.1 * 4) as usize];
+    let tint = [1, 2, 3, 4].map(|v| [v; 4]);
+    for (places, filled) in [(1, 0), (1, 1), (5, 0), (5, 3), (5, 5), (10, 10)] {
+        frame.fill(11);
+        passenger_strip(&mut frame, SIZE, (40.0, 80.0), places, filled, tint);
+        for y in 0..SIZE.1 as usize {
+            for x in 0..SIZE.0 as usize {
+                let expected = if (21..57).contains(&x) && (83..91).contains(&y) {
+                    let col = x - 21;
+                    let row = y - 83;
+                    let i = row / 4 * 9 + col / 4;
+                    match (i, col % 4, row % 4) {
+                        (i, _, _) if i >= places => [11; 4],
+                        (_, 0 | 3, _) | (_, _, 0 | 3) => [0, 0, 0, 255],
+                        (i, dx, dy) if i < filled => tint[2 * (dy - 1) + dx - 1],
+                        _ => [11; 4],
+                    }
+                } else {
+                    [11; 4]
+                };
+                assert_eq!(at(&frame, x, y), expected, "x {x}, y {y}, places {places}");
+            }
+        }
+    }
+}
+
+#[test]
+fn passenger_strips_clip_at_the_world_edge_and_ignore_invalid_buffers() {
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let tint = [[1; 4]; 4];
+    passenger_strip(&mut frame, SIZE, (100., 123.), 5, 3, tint);
+    assert_eq!(at(&frame, 86, 127), [1; 4]);
+    for row in frame.as_chunks::<{ SIZE.0 as usize * 4 }>().0 {
+        assert!(row[88 * 4..].iter().all(|v| *v == 0));
+    }
+    frame.fill(0);
+    passenger_strip(&mut frame[4..], SIZE, (50., 45.), 5, 3, tint);
+    for x in [f32::NAN, f32::MAX, f32::NEG_INFINITY] {
+        passenger_strip(&mut frame, SIZE, (x, 45.), 5, 3, tint);
+    }
+    assert!(frame.iter().all(|v| *v == 0));
+}
+
+#[test]
+fn passenger_bevel_shades_the_active_colour_without_tinting_alpha() {
+    let light = [241, 128, 83, 255];
+    let mid = [170, 85, 34, 255];
+    assert_eq!(
+        seat_tint(light, [200, 100, 40, 255]),
+        [light, mid, mid, [140, 70, 28, 255]]
+    );
+}

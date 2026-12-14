@@ -139,14 +139,14 @@ fn boarding_pointer_group_limits_and_both_unload_gestures() {
     assert!(s.sight().contact(a).is_none() && s.sight().contact(b).is_none());
     assert!(s.sight().contact(c).is_some());
     let mut pips = vec![0; 800 * 600 * 4];
-    s.draw_passengers(&mut pips, SIZE, host, (300., 300.), 1.);
+    s.draw_passengers(&mut pips, SIZE, host, (300., 300.));
     assert_eq!(
         pips.as_chunks::<4>()
             .0
             .iter()
-            .filter(|p| **p == [96, 236, 100, 255])
+            .filter(|p| p[0] > 0 && p[3] == 255)
             .count(),
-        36
+        8
     );
     let bytes = snapshot::encode(s).unwrap();
     let mut changed = fixture("3");
@@ -164,15 +164,31 @@ fn boarding_pointer_group_limits_and_both_unload_gestures() {
     assert_eq!(app.pending, [Command::Unload { id: host }]);
     app.tick_session();
     let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.passengers(host).len(), 1);
+    let first_hash = s.sim.state_hash();
+    let bytes = snapshot::encode(s).unwrap();
+    let mut mid = fixture("2");
+    snapshot::restore(&mut mid, &bytes).unwrap();
+    for i in 0..20 {
+        capture(&app, &format!("shuttle-exit-{i:02}"));
+        let s = app.session.as_ref().unwrap();
+        assert_eq!(s.sim.state_hash(), mid.sim.state_hash());
+        if s.sim.passengers(host).is_empty() && !s.sim.units().iter().any(|u| u.disembarking()) {
+            break;
+        }
+        app.tick_session();
+        mid.step(&[]);
+    }
+    let s = app.session.as_ref().unwrap();
     assert!(s.sim.passengers(host).is_empty());
+    assert!(!s.sim.units().iter().any(|u| u.disembarking()));
     assert!(s.sight().contact(a).is_some() && s.sight().contact(b).is_some());
     capture(&app, "shuttle-out");
-    let hash = s.sim.state_hash();
     app.session = Some(loaded);
     press_key(&mut app, KeyCode::KeyD);
     assert_eq!(app.pending, [Command::Unload { id: host }]);
     app.tick_session();
-    assert_eq!(hash, app.session.as_ref().unwrap().sim.state_hash());
+    assert_eq!(first_hash, app.session.as_ref().unwrap().sim.state_hash());
 }
 
 #[test]
@@ -192,6 +208,52 @@ fn boarding_rejects_missing_limits_and_non_ground_profiles() {
         let id = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
         let host = s.sim.units().iter().find(|u| u.id == id).unwrap();
         assert_eq!(s.sim.transport_capacity(host), None, "{extra}");
+    }
+}
+
+// The observed transport strip begins one pixel left and 35 pixels
+// below the upper left of the vehicle's health bar at native scale.
+fn check_seats(s: &Session, carrier: u32, vehicle: &str, capacity: usize) {
+    let host = s.sim.units().iter().find(|u| u.id == carrier).unwrap();
+    let n = s.sim.passengers(carrier).len();
+    let mut frame = vec![0; 320 * 128 * 4];
+    let pos = (64., 64.);
+    s.unit_indicator(host.kind)
+        .unwrap()
+        .draw(&mut frame, (320, 128), pos, 1., 1., true);
+    let origin = frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .position(|p| p[3] > 0)
+        .unwrap();
+    let left = origin % 320 - 1;
+    let top = origin / 320 + 35;
+    frame.fill(0);
+    s.draw_passengers(&mut frame, (320, 128), carrier, pos);
+    let pixels = frame.as_chunks::<4>().0;
+    assert_eq!(
+        pixels.iter().filter(|p| p[3] != 0).count(),
+        12 * capacity + 4 * n
+    );
+    for y in 0..4 {
+        for x in 0..capacity * 4 {
+            let p = pixels[(top + y) * 320 + left + x];
+            if y == 0 || y == 3 || x % 4 == 0 || x % 4 == 3 {
+                assert_eq!(p, [0, 0, 0, 255]);
+            } else if x / 4 < n {
+                assert!(p[0] > p[1] && p[0] > p[2] && p[3] == 255);
+            } else {
+                assert_eq!(p, [0; 4]);
+            }
+        }
+    }
+    if let Some(path) = std::env::var_os("OPENYR_BOARD_PRIVATE") {
+        std::fs::write(
+            PathBuf::from(path).join(format!("{vehicle}-seats-{n}.png")),
+            yr_render::png::encode_rgba(320, 128, &frame),
+        )
+        .unwrap();
     }
 }
 
@@ -259,6 +321,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             std::fs::create_dir_all(&path).unwrap();
             snapshot::save(&s, &path.join(format!("{vehicle}.oyrsave"))).unwrap();
         }
+        check_seats(&s, carrier, vehicle, places);
         for _ in 0..96 {
             s.step(&[]);
             let events = s.sim.drain_events();
@@ -269,6 +332,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             }
         }
         assert_eq!(s.sim.passengers(carrier).len(), places, "{vehicle}");
+        check_seats(&s, carrier, vehicle, places);
         assert!(walkers.iter().all(|&id| s.sight().contact(id).is_none()));
         assert_eq!(s.sim.state_hash(), copy.sim.state_hash());
         eprintln!(
@@ -279,6 +343,41 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         s.step(&[Command::Unload { id: carrier }]);
         let events = s.sim.drain_events();
         audio.update(&s, &events);
+        assert_eq!(s.sim.passengers(carrier).len(), places - 1);
+        assert_eq!(s.sim.units().iter().filter(|u| u.disembarking()).count(), 1);
+        let bytes = snapshot::encode(&s).unwrap();
+        snapshot::restore(&mut copy, &bytes).unwrap();
+        if let Some(path) = std::env::var_os("OPENYR_BOARD_PRIVATE") {
+            snapshot::save(
+                &s,
+                &PathBuf::from(path).join(format!("{vehicle}-exit.oyrsave")),
+            )
+            .unwrap();
+        }
+        check_seats(&s, carrier, vehicle, places);
+        let mut releases = vec![s.sim.tick()];
+        for _ in 0..96 {
+            let count = s.sim.passengers(carrier).len();
+            if count == 0 && !s.sim.units().iter().any(|u| u.disembarking()) {
+                break;
+            }
+            s.step(&[]);
+            copy.step(&[]);
+            let events = s.sim.drain_events();
+            audio.update(&s, &events);
+            assert_eq!(s.sim.state_hash(), copy.sim.state_hash());
+            if s.sim.passengers(carrier).len() != count {
+                assert_eq!(s.sim.passengers(carrier).len(), count - 1);
+                check_seats(&s, carrier, vehicle, places);
+                releases.push(s.sim.tick());
+            }
+        }
+        assert_eq!(releases.len(), places);
+        assert!(!s.sim.units().iter().any(|u| u.disembarking()));
+        eprintln!(
+            "{vehicle} exit ticks {releases:?}, last step finished at {}",
+            s.sim.tick()
+        );
         audio.finish().unwrap();
         let cues = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
         let (voice, enter, leave) = if vehicle == "FV" {
@@ -297,9 +396,16 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             places + usize::from(enter == leave),
             "{cues}"
         );
-        assert!(
-            cues.lines()
-                .any(|line| line.starts_with(&format!("{}\tEffect\t{leave}\t", s.sim.tick()))),
+        for tick in releases {
+            assert!(
+                cues.lines()
+                    .any(|line| line.starts_with(&format!("{tick}\tEffect\t{leave}\t"))),
+                "{cues}"
+            );
+        }
+        assert_eq!(
+            emitted("Effect", leave),
+            places + usize::from(enter == leave),
             "{cues}"
         );
         assert!(s.sim.passengers(carrier).is_empty());

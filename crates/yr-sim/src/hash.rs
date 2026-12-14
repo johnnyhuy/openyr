@@ -117,6 +117,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         h.write_u64(u64::from(x));
         h.write_u64(u64::from(y));
     }
+    if let Some(carrier) = u.exit_from {
+        h.write_u64(u64::from_be_bytes(*b"EXITFROM"));
+        h.write_u64(carrier.into());
+    }
     if let Some(order) = &u.pending_yard {
         order.hash(h);
     }

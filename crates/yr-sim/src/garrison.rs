@@ -458,7 +458,7 @@ impl Sim {
             }
             // Walking across a cell boundary still leaves part of the
             // final step outdoors. An order given at the door has no path.
-            if u.leaving_barracks()
+            if u.walking_out()
                 || !beside_footprint(b.cell, b.size, cell(u))
                 || (!u.path.is_empty() && self.walk_to_entrance(u, b))
             {
@@ -639,7 +639,7 @@ impl Sim {
                         .is_some_and(|cap| group.len() <= cap)
                     && group.iter().all(|u| {
                         self.can_occupy(u)
-                            && !u.leaving_barracks()
+                            && !u.walking_out()
                             && self.allows_garrison(b, u.owner)
                             && u.target.is_none()
                             && u.guard.is_none()
