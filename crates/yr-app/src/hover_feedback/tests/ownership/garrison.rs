@@ -1309,7 +1309,8 @@ fn retail_occupied_sight_follows_the_office_through_entry_and_evacuation() {
         owner: OWNER_PLAYER,
         role: yr_sim::Role::Barracks,
     }]);
-    let id = spawn(&mut s, "E1", 61, 25, Loco::Foot);
+    // The exposed ground outside the barracks puts the GI at (62, 25).
+    let id = spawn(&mut s, "E1", 62, 25, Loco::Foot);
     s.sim.drain_events();
     let save = |session: &Session, stage: &str| {
         if private.is_some() {
