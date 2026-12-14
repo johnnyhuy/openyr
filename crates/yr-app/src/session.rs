@@ -187,9 +187,10 @@ pub struct Buildable {
     pub id: String,
     #[serde(skip)]
     pub name: String,
-    /// Presentation only; filtering never changes the production kind tag.
+    /// Filtering never changes the production kind tag.
     #[serde(skip)]
     pub category: BuildCategory,
+    #[serde(serialize_with = "serialize_setup_factory")]
     pub factory: Factory,
     pub cost: i64,
     /// Build time at full power in ticks (rules `BuildSpeed`).
@@ -201,6 +202,13 @@ pub struct Buildable {
     prerequisite: Vec<String>,
     #[serde(serialize_with = "serialize_setup_product")]
     product: Product,
+}
+
+fn serialize_setup_factory<S: serde::Serializer>(
+    factory: &Factory,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&factory.setup_host(), serializer)
 }
 
 fn serialize_setup_product<S: serde::Serializer>(
@@ -2076,7 +2084,13 @@ fn catalog_buildables(
         if !house_allows(t, country) {
             continue;
         }
-        let product = if factory == Factory::Building {
+        let category = BuildCategory::from_techno(t);
+        let factory = if category == BuildCategory::Defences {
+            Factory::Defence
+        } else {
+            factory
+        };
+        let product = if factory.uses_yard() {
             let Some((w, h)) = t.art.as_ref().and_then(|a| a.foundation) else {
                 continue;
             };
@@ -2096,7 +2110,7 @@ fn catalog_buildables(
         out.push(Buildable {
             id: id.to_owned(),
             name: names.map_or_else(|| id.to_owned(), |names| names.name(t)),
-            category: BuildCategory::from_techno(t),
+            category,
             factory,
             cost,
             ticks: build_ticks(cost, speed),
@@ -2262,7 +2276,7 @@ impl Session {
 
     /// Payment is gradual. A dim slot can still be queued with insufficient credits.
     pub fn slot_available(&self, slot: usize) -> bool {
-        self.ready_structure() == Some(slot)
+        self.slot_ready(slot)
             || self
                 .buildables
                 .get(slot)
@@ -2270,9 +2284,12 @@ impl Session {
     }
 
     /// Queue sidebar slot `slot`. `None` when out of range, when its
-    /// prerequisites are missing, or for a structure while another one is
-    /// building or waiting to be placed (one at a time, as in RA2).
+    /// prerequisites are missing, or its yard queue already has an order.
     pub fn produce(&self, slot: usize) -> Option<Command> {
+        self.produce_in(slot, self.sim.production())
+    }
+
+    fn produce_in(&self, slot: usize, queue: &[yr_sim::BuildOrder]) -> Option<Command> {
         let b = self.buildables.get(slot)?;
         if self.match_config.mobile_start {
             if !self.can_build(slot) {
@@ -2281,12 +2298,7 @@ impl Session {
         } else if !self.prerequisites_met(slot) {
             return None;
         }
-        let busy = self
-            .sim
-            .production()
-            .iter()
-            .any(|o| o.factory == Factory::Building);
-        if b.factory == Factory::Building && busy {
+        if b.factory.yard_queue_full(queue) {
             return None;
         }
         Some(Command::Produce {
@@ -2338,14 +2350,22 @@ impl Session {
         })
     }
 
-    /// Slot of the finished structure waiting to be placed, if any.
-    pub fn ready_structure(&self) -> Option<usize> {
+    /// Finished yard orders in issue order. Both pages can await placement.
+    pub fn ready_structures(&self) -> impl Iterator<Item = usize> + '_ {
         self.sim
             .production()
             .iter()
-            .find(|o| o.factory == Factory::Building)
-            .filter(|o| o.done())
+            .filter(|o| o.factory.uses_yard() && o.done())
             .map(|o| usize::from(o.kind))
+    }
+
+    /// The headless demonstration picks one placement at a time.
+    pub fn ready_structure(&self) -> Option<usize> {
+        self.ready_structures().next()
+    }
+
+    pub fn slot_ready(&self, slot: usize) -> bool {
+        self.ready_structures().any(|ready| ready == slot)
     }
 
     /// Top-left footprint cell for slot `slot` with the cursor over map
@@ -2368,9 +2388,9 @@ impl Session {
     }
 
     /// Place the finished structure of slot `slot` at `origin`; `None`
-    /// unless it is the ready one and the spot is valid.
+    /// when that slot is unfinished or the spot is invalid.
     pub fn place(&self, slot: usize, origin: (u16, u16)) -> Option<Command> {
-        if self.ready_structure() != Some(slot) || !self.can_place(slot, origin) {
+        if !self.slot_ready(slot) || !self.can_place(slot, origin) {
             return None;
         }
         Some(Command::PlaceProduced {
@@ -2417,20 +2437,7 @@ impl Session {
         if right {
             self.cancel(slot)
         } else {
-            if b.factory == Factory::Building && queue.iter().any(|o| o.factory == b.factory) {
-                return None;
-            }
-            // The pending preview already checked construction occupancy.
-            if !self.prerequisites_met(slot) {
-                return None;
-            }
-            Some(Command::Produce {
-                factory: b.factory,
-                kind: u16::try_from(slot).ok()?,
-                product: b.product,
-                cost: b.cost,
-                ticks: b.ticks,
-            })
+            self.produce_in(slot, &queue)
         }
     }
 
@@ -2448,13 +2455,7 @@ impl Session {
     pub fn slot_status(&self, slot: usize) -> (usize, Option<(i64, i64)>) {
         let queue = self.sim.production();
         let count = queue.iter().filter(|o| usize::from(o.kind) == slot).count();
-        let head = self.buildables.get(slot).and_then(|b| {
-            queue
-                .iter()
-                .find(|o| o.factory == b.factory)
-                .filter(|o| usize::from(o.kind) == slot)
-                .map(|o| o.fraction())
-        });
+        let head = self.slot_head(slot).map(yr_sim::BuildOrder::fraction);
         (count, head)
     }
 

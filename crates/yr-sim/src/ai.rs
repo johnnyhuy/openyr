@@ -150,6 +150,7 @@ impl ComputerPlayers {
 impl SkirmishAi {
     pub(crate) fn project_legacy_setup(&mut self) {
         for build in &mut self.builds {
+            build.factory = build.factory.setup_host();
             build.product = build.product.without_weapon_source();
             build.unit_prerequisites.clear();
         }
@@ -457,12 +458,16 @@ impl SkirmishAi {
     }
 
     fn build(&self, sim: &mut Sim) {
-        if let Some(order) = sim
-            .production_of(self.owner)
-            .iter()
-            .find(|o| o.factory == Factory::Building && o.done())
-            .copied()
-        {
+        // A blocked site on one page must not prevent placement from the other.
+        for factory in [Factory::Building, Factory::Defence] {
+            let Some(order) = sim
+                .production_of(self.owner)
+                .iter()
+                .find(|o| o.factory == factory && o.done())
+                .copied()
+            else {
+                continue;
+            };
             if let Product::Building(spec) = order.product {
                 // Bounded search in building id order, then rings, rows and
                 // columns. Use the same placement rules as the human player.
@@ -528,7 +533,7 @@ impl SkirmishAi {
                 }
                 continue;
             }
-            if factory != Factory::Building
+            if !factory.uses_yard()
                 && army
                     + sim
                         .production_of(self.owner)
@@ -542,7 +547,7 @@ impl SkirmishAi {
             let choice = self.builds.iter().find(|b| {
                 b.factory == factory
                     && self.allowed(sim, b)
-                    && (factory != Factory::Building
+                    && (!factory.uses_yard()
                         || !sim
                             .buildings
                             .iter()
@@ -1601,6 +1606,39 @@ mod tests {
                 .progress,
             progress
         );
+    }
+
+    #[test]
+    fn yard_queues_place_a_ready_defence_while_a_structure_builds() {
+        let mut sim = scenario();
+        let mut ai = sim.ai().unwrap().clone();
+        let mut extra = ai
+            .builds
+            .iter()
+            .find(|b| b.factory == Factory::Building)
+            .unwrap()
+            .clone();
+        extra.kind = 29;
+        extra.factory = Factory::Defence;
+        extra.ticks = 2;
+        ai.builds.push(extra);
+        sim.set_ai(None);
+        let id = sim.buildings.iter().find(|b| b.kind == 10).unwrap().id;
+        sim.step(&[Command::Destroy { id }]);
+        ai.build(&mut sim);
+        for _ in 0..2 {
+            sim.step(&[]);
+        }
+        assert!(sim
+            .production_of(E)
+            .iter()
+            .any(|o| o.factory == Factory::Defence && o.done()));
+        ai.build(&mut sim);
+        assert!(sim.buildings.iter().any(|b| b.owner == E && b.kind == 29));
+        assert!(sim
+            .production_of(E)
+            .iter()
+            .any(|o| o.factory == Factory::Building && !o.done()));
     }
 
     #[test]

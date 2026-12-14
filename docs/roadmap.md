@@ -597,6 +597,9 @@ Johnny on 2026-10-31.
       opening credits, spending and refunds separately from the spendable
       balance and resume a partial count on load (#1013).
       See [the measured sequences](formats/sidebar.md#ready-tab-and-credit-counter-1012-1013).
+- [x] Keep [Structures and Defences](formats/sidebar.md#independent-yard-queues-1016)
+      independent at one yard (#1016). Each page supports progress, hold,
+      resume, cancel, placement and restore. Both draw on the same balance.
 - [x] Retail Unicode text (#88): validated `GAME.FNT` parser and native
       sidebar glyphs for credits, queue counts, READY and hover tooltips.
       Text measures variable widths and wraps wide characters; all 29,655
@@ -1137,7 +1140,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (`docs/formats/audio.md`).
 - [x] Structure placement from the sidebar (#46): rules-sourced Allied
       structures gated by `Prerequisite=` (generic `POWER`/`PROC`/...
-      groups) and country, built at the construction yard one at a time,
+      groups) and country, built one at a time per yard queue,
       placed through a green/red footprint ghost under the sim's own
       rules (flat clear land, no units, `Adjacent=` reach to a
       `BaseNormal` building); refineries bring their `FreeUnit=`

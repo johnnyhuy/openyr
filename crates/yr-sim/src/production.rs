@@ -14,7 +14,7 @@
 use crate::combat::WeaponSpec;
 use crate::{terrain::Loco, Fix, Role};
 
-/// Which factory a build order comes out of.
+/// One production queue. Both construction queues use the same yard.
 #[derive(
     serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord,
 )]
@@ -23,19 +23,40 @@ pub enum Factory {
     Vehicle,
     /// Barracks: infantry.
     Infantry,
-    /// Construction yard: structures, placed by the player when done.
+    /// Structures awaiting manual placement.
     Building,
+    /// Defences have a separate clock and also await manual placement.
+    Defence,
 }
 
 impl Factory {
-    pub const ALL: [Factory; 3] = [Factory::Vehicle, Factory::Infantry, Factory::Building];
+    // Keep prior discriminants and payment priority stable.
+    pub const ALL: [Factory; 4] = [Self::Vehicle, Self::Infantry, Self::Building, Self::Defence];
+
+    pub fn uses_yard(self) -> bool {
+        matches!(self, Self::Building | Self::Defence)
+    }
+
+    /// Each yard queue can hold one order, including a held or finished one.
+    pub fn yard_queue_full(self, orders: &[BuildOrder]) -> bool {
+        self.uses_yard() && orders.iter().any(|o| o.factory == self)
+    }
+
+    /// Old setup fingerprints describe the physical host of each order.
+    pub fn setup_host(self) -> Self {
+        if self.uses_yard() {
+            Self::Building
+        } else {
+            self
+        }
+    }
 
     /// The building role that hosts this queue.
     pub fn role(self) -> Role {
         match self {
             Factory::Vehicle => Role::WarFactory,
             Factory::Infantry => Role::Barracks,
-            Factory::Building => Role::ConstructionYard,
+            Factory::Building | Factory::Defence => Role::ConstructionYard,
         }
     }
 }
@@ -222,6 +243,9 @@ pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> Opt
             cost,
             ticks,
         } => {
+            if factory.yard_queue_full(queue) {
+                return None;
+            }
             queue.push(BuildOrder {
                 factory,
                 kind,

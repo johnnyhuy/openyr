@@ -130,3 +130,176 @@ fn retail_sidebar_mobile_tabs_follow_available_orders_and_keep_paid_work() {
         record(s, country, "settled");
     }
 }
+
+fn order_first(app: &mut App, code: KeyCode, right: bool) {
+    tap(app, code);
+    app.pointer_moved((505., 239.));
+    let button = if right {
+        MouseButton::Right
+    } else {
+        MouseButton::Left
+    };
+    app.pointer_button(ElementState::Pressed, button);
+    app.pointer_button(ElementState::Released, button);
+    assert_eq!(app.pending.len(), 1);
+    app.tick_session();
+}
+
+#[test]
+fn retail_sidebar_yard_queues_hold_and_refund_independently() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let country = Country::Yuri;
+    let mut s = super::mobile_opening::match_on(dir.to_str().unwrap(), country, 10);
+    let deploy = s.sim.units().iter().find_map(|u| s.deploy(u.id)).unwrap();
+    s.step(&[deploy]);
+    let power = sidebar::slots(&s, Structures).next().unwrap();
+    let bunker = sidebar::slots(&s, Defences).next().unwrap();
+    assert_eq!(
+        (s.buildables[power].cost, s.buildables[bunker].cost),
+        (600, 400)
+    );
+    let (mut app, _, _) = scene((640, 480));
+    app.session = Some(s);
+    order_first(&mut app, KeyCode::KeyW, false);
+    record(app.session.as_ref().unwrap(), country, "defence");
+    order_first(&mut app, KeyCode::KeyQ, false);
+    let s = app.session.as_mut().unwrap();
+    assert_eq!(s.sim.production().len(), 2);
+    for _ in 0..60 {
+        if s.slot_head(power).unwrap().paid >= 44 {
+            break;
+        }
+        s.step(&[]);
+    }
+    order_first(&mut app, KeyCode::KeyQ, true);
+    let s = app.session.as_mut().unwrap();
+    let held = *s.slot_head(power).unwrap();
+    assert!(held.held);
+    assert_eq!(held.paid, 44);
+    record(s, country, "held-pair");
+    let saved = snapshot::encode(s).unwrap();
+    s.step(&[]);
+    snapshot::restore(s, &saved).unwrap();
+    assert!(saved == snapshot::encode(s).unwrap());
+    for _ in 0..600 {
+        if s.slot_head(bunker).unwrap().done() {
+            break;
+        }
+        s.step(&[]);
+    }
+    assert!(s.slot_head(bunker).unwrap().done());
+    assert_eq!(s.slot_head(power), Some(&held));
+    assert_eq!(s.sim.credits(), 9600 - held.paid);
+    record(s, country, "held-ready");
+    order_first(&mut app, KeyCode::KeyQ, true);
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.credits(), 9600);
+    assert!(s.slot_head(bunker).unwrap().done());
+    record(s, country, "single-ready");
+    order_first(&mut app, KeyCode::KeyW, true);
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.credits(), 10000);
+    assert!(s.sim.production().is_empty());
+    record(s, country, "cleared");
+}
+
+#[test]
+fn retail_sidebar_yard_queues_place_either_ready_order_after_load() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    for country in [Country::Russia, Country::Yuri] {
+        let mut s = super::mobile_opening::match_on(dir.to_str().unwrap(), country, 10);
+        let deploy = s.sim.units().iter().find_map(|u| s.deploy(u.id)).unwrap();
+        s.step(&[deploy]);
+        let power = sidebar::slots(&s, Structures).next().unwrap();
+        let defence = sidebar::slots(&s, Defences).next().unwrap();
+        let (mut app, _, _) = scene((640, 480));
+        app.session = Some(s);
+        order_first(&mut app, KeyCode::KeyQ, false);
+        order_first(&mut app, KeyCode::KeyW, false);
+        let s = app.session.as_mut().unwrap();
+        record(s, country, "pair");
+        for _ in 0..800 {
+            if s.slot_ready(power) && s.slot_ready(defence) {
+                break;
+            }
+            s.step(&[]);
+        }
+        assert_eq!(s.ready_structures().collect::<Vec<_>>(), [power, defence]);
+        assert_eq!(
+            s.sim.credits(),
+            10000 - s.buildables[power].cost - s.buildables[defence].cost
+        );
+        record(s, country, "dual-ready");
+        let saved = snapshot::encode(s).unwrap();
+        for (key, slot, other) in [
+            (KeyCode::KeyQ, power, defence),
+            (KeyCode::KeyW, defence, power),
+        ] {
+            snapshot::restore(app.session.as_mut().unwrap(), &saved).unwrap();
+            tap(&mut app, key);
+            app.pointer_moved((505., 239.));
+            click(&mut app);
+            assert_eq!(app.placing, Some(slot));
+            app.tick_session();
+            assert_eq!(app.placing, Some(slot));
+            let origin = super::placement::valid(&app, slot);
+            let s = app.session.as_ref().unwrap();
+            app.pending.push(s.place(slot, origin).unwrap());
+            app.tick_session();
+            assert_eq!(app.placing, None);
+            let s = app.session.as_ref().unwrap();
+            assert_eq!(s.ready_structures().collect::<Vec<_>>(), [other]);
+            assert!(s
+                .sim
+                .buildings()
+                .iter()
+                .any(|b| b.cell == origin && usize::from(b.kind) == slot));
+            record(
+                s,
+                country,
+                if slot == power {
+                    "placed-power"
+                } else {
+                    "placed-defence"
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn sidebar_yard_queues_migrate_a_legacy_defence_after_hash_verification() {
+    let mut s = session_with_rules("", "[GAPILE]\nBuildCat=Combat\n");
+    let def = sidebar::slots(&s, Defences).next().unwrap();
+    let power = sidebar::slots(&s, Structures).next().unwrap();
+    let mut legacy = s.produce(def).unwrap();
+    let Command::Produce {
+        ref mut factory, ..
+    } = legacy
+    else {
+        unreachable!()
+    };
+    *factory = yr_sim::Factory::Building;
+    s.step(&[legacy]);
+    assert!(s.sim.production()[0].done());
+    let old = snapshot::encode(&s).unwrap();
+    let mut damaged = old.clone();
+    damaged[28] ^= 1;
+    assert!(snapshot::restore(&mut s, &damaged)
+        .unwrap_err()
+        .contains("state hash mismatch"));
+    assert!(snapshot::encode(&s).unwrap() == old);
+    snapshot::restore(&mut s, &old).unwrap();
+    assert!(s.slot_ready(def));
+    assert_eq!(s.slot_head(def).unwrap().factory, yr_sim::Factory::Defence);
+    assert!(s.produce(power).is_some());
+    let current = snapshot::encode(&s).unwrap();
+    snapshot::restore(&mut s, &current).unwrap();
+    assert!(snapshot::encode(&s).unwrap() == current);
+    s.step(&[s.cancel(def).unwrap()]);
+    assert!(s.sim.production().is_empty());
+}

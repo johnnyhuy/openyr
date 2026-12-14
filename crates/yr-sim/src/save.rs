@@ -182,6 +182,37 @@ impl Sim {
         }
     }
 
+    /// After checking the saved state hash, recover the player's queue
+    /// from the matched catalogue. Early saves used Building on both pages.
+    pub fn restore_yard_queues(
+        &mut self,
+        is_defence: impl Fn(u16) -> bool,
+    ) -> Result<(), SaveError> {
+        use crate::Factory;
+        let Some(economy) = self.economies.get_mut(&crate::OWNER_PLAYER) else {
+            return Ok(());
+        };
+        let mut defence = None;
+        for (index, order) in economy.production.iter().enumerate() {
+            if !order.factory.uses_yard() {
+                continue;
+            }
+            if is_defence(order.kind) {
+                require(defence.is_none(), "duplicate defence order")?;
+                defence = Some(index);
+            } else {
+                require(
+                    order.factory != Factory::Defence,
+                    "unexpected defence order",
+                )?;
+            }
+        }
+        if let Some(index) = defence {
+            economy.production[index].factory = Factory::Defence;
+        }
+        Ok(())
+    }
+
     fn validate_save(&self) -> Result<(), SaveError> {
         // Leave ample headroom for ordinary tick/id increments after loading.
         require(self.tick < u64::MAX / 2, "tick out of range")?;
@@ -355,8 +386,14 @@ impl Sim {
         }
         for e in self.economies.values() {
             require((0..=MAX_STAT).contains(&e.credits), "credits out of range")?;
+            let mut yard = [false; 2];
             for o in &e.production {
                 order(o)?;
+                if o.factory.uses_yard() {
+                    let occupied = &mut yard[usize::from(o.factory == crate::Factory::Defence)];
+                    require(!*occupied, "duplicate yard order")?;
+                    *occupied = true;
+                }
             }
         }
         if let Some(ai) = &self.ai {
@@ -454,11 +491,13 @@ pub(crate) fn order(o: &BuildOrder) -> Result<(), SaveError> {
     require(
         matches!(
             (o.factory, o.product),
-            (crate::Factory::Building, Product::Building(_))
-                | (
-                    crate::Factory::Vehicle | crate::Factory::Infantry,
-                    Product::Unit(_)
-                )
+            (
+                crate::Factory::Building | crate::Factory::Defence,
+                Product::Building(_)
+            ) | (
+                crate::Factory::Vehicle | crate::Factory::Infantry,
+                Product::Unit(_)
+            )
         ),
         "product in wrong queue",
     )

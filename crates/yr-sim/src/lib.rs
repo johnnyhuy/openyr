@@ -1692,7 +1692,7 @@ impl Sim {
         let Some(i) = self
             .production_of(owner)
             .iter()
-            .position(|o| o.factory == Factory::Building)
+            .position(|o| o.factory.uses_yard() && o.kind == kind)
         else {
             return;
         };
@@ -1704,7 +1704,7 @@ impl Sim {
             .buildings
             .iter()
             .any(|b| b.owner == owner && b.role == Role::ConstructionYard);
-        if order.kind != kind || !order.done() || !yard || !self.can_place(owner, &spec, x, y) {
+        if !order.done() || !yard || !self.can_place(owner, &spec, x, y) {
             return;
         }
         self.economies.get_mut(&owner).unwrap().production.remove(i);
@@ -3497,6 +3497,82 @@ mod tests {
             sim.step(&[]);
         }
         sim
+    }
+
+    #[test]
+    fn yard_queues_share_power_and_funds_but_keep_separate_heads() {
+        let mut sim = Sim::new(5);
+        sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+        let defence = Command::Produce {
+            factory: Factory::Defence,
+            kind: 8,
+            product: Product::Building(plant_spec()),
+            cost: 100,
+            ticks: 10,
+        };
+        let orders = [
+            defence,
+            build(7, plant_spec()),
+            defence,
+            build(9, plant_spec()),
+        ];
+        let preview = sim.production_with_pending(&orders);
+        assert_eq!(preview.len(), 2);
+        // Build order is reversed. The fixed queue priority still gives
+        // Structures the first payment when only one is affordable.
+        sim.set_credits(10);
+        sim.step(&orders);
+        assert_eq!(sim.production(), preview);
+        sim.step(&[yard_at(2, 2)]);
+        assert_eq!(
+            (sim.production()[0].paid, sim.production()[1].paid),
+            (0, 10)
+        );
+        assert_eq!(sim.credits(), 0);
+        assert_eq!(
+            sim.events()
+                .iter()
+                .filter(|e| matches!(e, Event::ProductionShortfall))
+                .count(),
+            1
+        );
+        sim.set_credits(190);
+        sim.buildings[0].power = -100;
+        sim.step(&[]);
+        assert_eq!(sim.production_factor(), Fix::from_raw(128));
+        assert_eq!(
+            (sim.production()[0].paid, sim.production()[1].paid),
+            (5, 15)
+        );
+        let stalled = sim.production().to_vec();
+        sim.step(&[Command::Destroy {
+            id: sim.buildings()[0].id,
+        }]);
+        sim.step(&[]);
+        assert_eq!(sim.production(), stalled);
+        assert_eq!(sim.credits(), 180);
+        sim.step(&[yard_at(2, 2)]);
+        sim.drain_events();
+        let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for _ in 0..23 {
+            sim.step(&[]);
+            restored.step(&[]);
+            assert_eq!(sim.state_hash(), restored.state_hash());
+        }
+        assert_eq!(sim.credits(), 0);
+        assert_eq!(
+            sim.drain_events(),
+            [Event::Ready { kind: 7 }, Event::Ready { kind: 8 }]
+        );
+        let ready = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for kind in [7, 8] {
+            let mut placed = ready.clone();
+            placed.step(&[Command::PlaceProduced { kind, x: 4, y: 2 }]);
+            assert_eq!(placed.buildings().last().unwrap().kind, kind);
+            assert_eq!(placed.production().len(), 1);
+            assert_ne!(placed.production()[0].kind, kind);
+            assert!(placed.production()[0].done());
+        }
     }
 
     #[test]

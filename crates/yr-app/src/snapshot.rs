@@ -334,6 +334,13 @@ fn restore_with_cancel(
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
     }
+    sim.restore_yard_queues(|kind| {
+        session
+            .buildables
+            .get(usize::from(kind))
+            .is_some_and(|b| b.factory == yr_sim::Factory::Defence)
+    })
+    .map_err(|err| err.to_string())?;
     if !sim.garrison_types().is_empty()
         && !sim.restore_garrison_fire(session.garrison_fire.as_ref())
     {

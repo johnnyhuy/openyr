@@ -333,9 +333,7 @@ fn sidebar_yuri_resolves_each_sheet_without_replacing_the_radar_palette() {
     }
 }
 
-#[test]
-fn sidebar_yuri_clock_keeps_its_mask_on_hold_and_clears_when_ready() {
-    let mut app = canvas((640, 480));
+fn clock_art() -> sidebar::SidebarArt {
     let mut pal = palette();
     pal[3..6].copy_from_slice(&[60, 48, 20]);
     // An authored horizontal wipe makes the tinted edge easy to check.
@@ -352,11 +350,17 @@ fn sidebar_yuri_clock_keeps_its_mask_on_hold_and_clears_when_ready() {
         }
     }
     let base = mix(vec![("SIDEBAR.PAL", pal), ("GCLOCK2.SHP", clock)]);
-    let s = app.session.as_mut().unwrap();
-    s.sidebar_art = sidebar::SidebarArt::load_for_side(
+    sidebar::SidebarArt::load_for_side(
         &AssetFs::from_files(vec![("SIDEC02.MIX".into(), base)]),
         Side::Yuri,
-    );
+    )
+}
+
+#[test]
+fn sidebar_yuri_clock_keeps_its_mask_on_hold_and_clears_when_ready() {
+    let mut app = canvas((640, 480));
+    let s = app.session.as_mut().unwrap();
+    s.sidebar_art = clock_art();
     let slots: Vec<_> = sidebar::slots(s, sidebar::Category::Structures)
         .take(2)
         .collect();
@@ -431,4 +435,102 @@ fn sidebar_yuri_clock_keeps_its_mask_on_hold_and_clears_when_ready() {
     }
     assert_eq!(app.session.as_ref().unwrap().ready_structure(), Some(slot));
     check(&app, "ready", false, true);
+}
+
+#[test]
+fn sidebar_yard_queues_keep_other_page_bright_and_animate_both_clocks() {
+    use sidebar::Category::{Defences, Structures};
+    let mut app = canvas((640, 480));
+    let mut s = session_with_rules("", "[GAPILE]\nBuildCat=Combat\n");
+    s.sim.set_ai(None);
+    s.sim.set_credits(10000);
+    s.sidebar_art = clock_art();
+    let [a, b] = [Structures, Defences].map(|page| sidebar::slots(&s, page).next().unwrap());
+    let competing = sidebar::slots(&s, Structures).nth(1).unwrap();
+    for (slot, colour, ticks) in [
+        (a, [32, 80, 112, 255], 90),
+        (b, [74, 158, 134, 255], 60),
+        (competing, [32, 80, 112, 255], 90),
+    ] {
+        s.buildables[slot].ticks = ticks;
+        s.buildables[slot].cameo = Some((60, 48, colour.repeat(60 * 48)));
+    }
+    app.session = Some(s);
+    let advance = |app: &mut App| {
+        app.tick_session();
+        let Some(dir) = std::env::var_os("OPENYR_YARD_PROOF") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = app.session.as_ref().unwrap();
+        for page in [Structures, Defences] {
+            let mut pixels = vec![0; 168 * 480 * 4];
+            sidebar::draw(&mut pixels, 168, 480, s, page, None);
+            std::fs::write(
+                dir.join(format!("{}-{:03}.png", page.file_name(), s.sim.tick())),
+                yr_render::png::encode_rgba(168, 480, &pixels),
+            )
+            .unwrap();
+        }
+    };
+    let check = |app: &mut App, name: &str| {
+        println!(
+            "Yard queues {name} at tick {}",
+            app.session.as_ref().unwrap().sim.tick()
+        );
+        let mut colours = Vec::new();
+        for page in [Structures, Defences] {
+            app.sidebar_view.select(page);
+            let pixels = frame(app);
+            let at = ((228 + 42) * 640 + 472 + 22 + 59) * 4;
+            colours.push(<[u8; 4]>::try_from(&pixels[at..at + 4]).unwrap());
+            capture(
+                app,
+                Side::Yuri,
+                &format!("queues-{name}-{}", page.file_name()),
+            );
+        }
+        colours
+    };
+    let available = check(&mut app, "available");
+    app.sidebar_click(a);
+    app.sidebar_click(competing);
+    assert_eq!(app.pending.len(), 1);
+    advance(&mut app);
+    let first = check(&mut app, "first");
+    assert_ne!(first[0], available[0]);
+    assert_eq!(first[1], available[1]);
+    app.sidebar_click(b);
+    for _ in 0..18 {
+        advance(&mut app);
+    }
+    let both = check(&mut app, "both");
+    assert_ne!(both[1], available[1]);
+    app.sidebar_right_click(a);
+    advance(&mut app);
+    let held = *app.session.as_ref().unwrap().slot_head(a).unwrap();
+    assert!(held.held);
+    for _ in 0..48 {
+        advance(&mut app);
+    }
+    let split = check(&mut app, "held");
+    assert_eq!(split, [first[0], available[1]]);
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.slot_head(a), Some(&held));
+    assert!(s.slot_ready(b));
+    app.sidebar_click(a);
+    for _ in 0..90 {
+        advance(&mut app);
+    }
+    assert_eq!(check(&mut app, "ready"), available);
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(
+        sidebar::ready_categories(s).collect::<Vec<_>>(),
+        [Structures, Defences]
+    );
+    app.sidebar_right_click(a);
+    advance(&mut app);
+    assert_eq!(app.session.as_ref().unwrap().ready_structure(), Some(b));
+    check(&mut app, "cancelled");
 }

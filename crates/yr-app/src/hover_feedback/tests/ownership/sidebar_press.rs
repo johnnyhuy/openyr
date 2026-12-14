@@ -286,3 +286,49 @@ fn sidebar_ready_tab_cycles_across_pages_until_cancelled() {
         assert_tab(&app, 0, (w, h), 0, "cancelled");
     }
 }
+
+#[test]
+fn sidebar_yard_queues_flash_each_ready_tab_even_when_both_are_hidden() {
+    let (mut app, _, _) = scene((640, 480));
+    let mut s = session_with_rules("", "[GAPILE]\nBuildCat=Combat\n");
+    s.sidebar_art = art(yr_app::match_config::Side::Yuri, 32, 28);
+    let [a, b] =
+        [Category::Structures, Category::Defences].map(|c| sidebar::slots(&s, c).next().unwrap());
+    app.session = Some(s);
+    app.sidebar_click(a);
+    app.sidebar_click(b);
+    assert_eq!(app.pending.len(), 2);
+    app.tick_session();
+    for _ in 0..24 {
+        let tick = app.session.as_ref().unwrap().sim.tick();
+        let flash = tick % 24 >= 12;
+        for page in [Category::Infantry, Category::Structures, Category::Defences] {
+            app.sidebar_view.select(page);
+            for (i, tab) in [Category::Structures, Category::Defences]
+                .into_iter()
+                .enumerate()
+            {
+                let phase = match (tab == page, flash) {
+                    (true, false) => 1,
+                    (false, true) => 3,
+                    _ => 0,
+                };
+                assert_tab(&app, i, (32, 28), phase, "two ready orders");
+            }
+        }
+        app.tick_session();
+    }
+    app.sidebar_click(b);
+    let origin = super::placement::valid(&app, b);
+    point_cell(
+        &mut app,
+        (f32::from(origin.0) + 0.5, f32::from(origin.1) + 0.5),
+        (640, 480),
+    );
+    assert_eq!(app.placement_target(), Some((b, origin, true)));
+    click(&mut app);
+    app.tick_session();
+    let s = app.session.as_ref().unwrap();
+    assert!(s.slot_ready(a));
+    assert!(!s.slot_ready(b));
+}

@@ -13,7 +13,24 @@ pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
     sim.occupants(building.id).first().map(|unit| unit.owner)
 }
 
-/// The sim's first owned factory of a role hosts its production queue.
+fn production_clock(sim: &Sim, building: &yr_sim::Building) -> Option<u64> {
+    let orders = sim.production_of(building.owner);
+    let order = if building.role == yr_sim::Role::ConstructionYard {
+        // A completed or held order must not mask work on the other page.
+        orders
+            .iter()
+            .filter(|o| o.factory.uses_yard() && !o.done())
+            .min_by_key(|o| o.held)
+    } else {
+        orders
+            .iter()
+            .find(|o| o.factory.role() == building.role)
+            .filter(|o| !o.done())
+    }?;
+    Some(order.progress.max(0) as u64 / 256)
+}
+
+/// The sim's first owned factory of a role hosts its production queues.
 /// Reading progress directly also freezes the clip when credits stall
 /// and stops it when a finished structure waits for placement.
 pub fn building_animation(
@@ -28,11 +45,7 @@ pub fn building_animation(
         if host.id != building.id {
             return None;
         }
-        let order = sim
-            .production_of(building.owner)
-            .iter()
-            .find(|o| o.factory.role() == building.role)?;
-        (!order.done()).then_some(order.progress.max(0) as u64 / 256)
+        production_clock(sim, building)
     })();
     let (produced, drained) = sim.power_of(building.owner);
     yr_render::sprites::BuildingAnimation {
@@ -75,12 +88,7 @@ impl<'a> BuildingAnimations<'a> {
             }
             // Role has six variants, so this search stays bounded as bases grow.
             if !owner.hosts.iter().any(|h| h.0 == b.role) {
-                let production = sim
-                    .production_of(b.owner)
-                    .iter()
-                    .find(|o| o.factory.role() == b.role)
-                    .filter(|o| !o.done())
-                    .map(|o| o.progress.max(0) as u64 / 256);
+                let production = production_clock(sim, b);
                 owner.hosts.push((b.role, b.id, production));
             }
         }
@@ -317,6 +325,18 @@ mod tests {
             building_animation(&sim, &sim.buildings()[0]).production,
             None
         );
+        // A finished order stays at the front as the other page starts.
+        sim.set_credits(100);
+        sim.step(&[Command::Produce {
+            factory: Factory::Defence,
+            kind: 2,
+            product: Product::Building(spec),
+            cost: 100,
+            ticks: 4,
+        }]);
+        let first = &sim.buildings()[0];
+        assert_eq!(building_animation(&sim, first).production, Some(1));
+        assert_eq!(BuildingAnimations::new(&sim).get(first).production, Some(1));
         let mut damaged = sim.buildings()[0].clone();
         damaged.hp = 500;
         assert!(building_animation(&sim, &damaged).damaged);
