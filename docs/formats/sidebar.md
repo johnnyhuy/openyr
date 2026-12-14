@@ -95,7 +95,7 @@ channel steps (8, 4, 8), then add. Comparing every pixel of the 60x48
 cameo gave zero differences for Allied power at mask 12, Allied refinery
 at mask 3 and Yuri power at mask 17. The masks were identified by
 coverage. This does not establish the exact tick at which each mask starts.
-Other building icons dim to half brightness while the yard is occupied.
+Other building icons on the same page dim to half brightness.
 
 `On Hold` keeps the mask under a shaded label. `Ready` clears the mask.
 In the first slot, `GAME.FNT` placed all 183 lit pixels of `On Hold` at
@@ -104,6 +104,33 @@ layouts. The credits string `10000` starts at (70, 2). The measured RGB
 text colours were (160, 208, 248) for Allied and (248, 252, 0) for Yuri.
 The Soviet panel uses the same gold as Yuri. Unit queues retain their
 count above the label.
+
+### Independent yard queues (#1016)
+
+In a private skirmish on The Alamo, one yard accepted a Bio Reactor on
+Structures and a Tank Bunker on Defences. Both clocks advanced and both
+orders waited at Ready. Changing pages kept the other order intact.
+With a reactor waiting, the first Defences icon had the same brightness
+as it did after cancelling the reactor. The former shared queue shaded
+2,771 of its 2,880 pixels differently after conversion to RGB565.
+
+| Action | Structures | Defences | Settled credits |
+|---|---|---|---:|
+| Start Structures first and wait for both orders | Ready | Ready | 9,000 |
+| Start again with Defences first and hold Structures | On Hold | Ready | 9,556 |
+| Cancel the held order | Empty | Ready | 9,600 |
+| Cancel Defences | Empty | Empty | 10,000 |
+
+Each page keeps its own progress mask, ready indication and placement
+target. When both orders are ready, either can be placed first. The yard's
+production animation follows the first unfinished order that is running.
+A held order keeps its frame when no other order is running.
+
+OpenYR charges vehicles, infantry, structures and defences in that order
+per owner each tick. The two yard queues share power and stall together
+without a yard. The observations establish independent progress and
+refunds. They leave the payment priority during a credit shortage and
+the shared animation choice unconfirmed.
 
 ## Presentation and verification
 

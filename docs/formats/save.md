@@ -480,6 +480,20 @@ a tagged owner/queue-index suffix only when a held order exists, preserving
 historical hashes for matches that never hold production. Simulation tests
 compare uninterrupted and reloaded ticks, events, refunds and rollout.
 
+## Construction yard orders (#1016)
+
+`Defence` follows `Vehicle`, `Infantry` and `Building` in the simulation's
+factory list. Existing hash values keep their queue numbers. A yard can
+have one `Building` order and one `Defence` order. Both require a building
+product. The reader rejects two orders in the same yard queue.
+
+The setup fingerprint records the physical yard as `Building` for either
+queue. After verifying the original state hash, the app uses the matched
+player catalogue to move a legacy `Building` order for a Defences slot to
+`Defence`. It retains the slot, payment, progress and hold flag. A subsequent
+save records the new queue and hash. Older builds cannot read a payload
+containing the `Defence` variant.
+
 ## Credit counter (#1013)
 
 The writer keeps the earlier envelope whenever the balance and match tick

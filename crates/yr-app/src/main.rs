@@ -643,7 +643,7 @@ impl App {
             self.order_feedback.clear();
             return;
         };
-        if session.ready_structure() == Some(slot) {
+        if session.slot_ready(slot) {
             self.camera.follow = None;
             self.attack_move = false;
             self.placing = Some(slot);
@@ -824,7 +824,7 @@ impl App {
                             || !session.sim.occupants(b.id).is_empty())
                 })
         });
-        if self.placing.is_some() && session.ready_structure() != self.placing {
+        if self.placing.is_some_and(|slot| !session.slot_ready(slot)) {
             self.placing = None;
         }
         let groups = session.sim.ai().map_or(0, |ai| ai.groups_sent());

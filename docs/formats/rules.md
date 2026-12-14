@@ -198,7 +198,7 @@ Keys read for buildings, with retail evidence from `rulesmd.ini`:
 | `BaseNormal=` | `no` means the building does not extend the buildable area | defences (`GAPILL`, `ATESLA`, `NASAM`) and walls |
 | `FreeUnit=` | Unit that rolls out once the building is placed | `GAREFN`: `CMIN`, `NAREFN`: `HARV` |
 | `Refinery=` | Takes harvester deliveries | `GAREFN`, `NAREFN` |
-| `ConstructionYard=`, `Factory=BuildingType` | Hosts the structure queue | `GACNST` (also `TechLevel=-1`: deployed from an MCV, never built) |
+| `ConstructionYard=`, `Factory=BuildingType` | Hosts the Structures and Defences queues | `GACNST` (also `TechLevel=-1`: deployed from an MCV, never built) |
 | `DeploysInto=` | Building type created by a vehicle deployment | #693 authored fixtures map `AMCV` to `GACNST` and `SMCV` to `NACNST`. Retail `PCV` maps to `YACNST` (#741) |
 | `UndeploysInto=` | Vehicle type created when that structure packs up | Retail `YAREFN` maps to `SMIN`. `YACNST`, `GACNST` and `NACNST` map to `PCV`, `AMCV` and `SMCV` |
 | `Wall=`, `WaterBound=` | Walls (overlay-like) and shipyards | `GAWALL`, `GAYARD` |
@@ -278,12 +278,15 @@ does not release slaves while it is still a vehicle. These intervals are
 the rules integers counted in sim ticks. The original frame clock, the
 slave dock cell and mind control are still open.
 
-A structure costs and builds like a unit (gradual payment, `BuildSpeed`
-time, low-power slowdown), one at a time, then waits at the head of its
-queue until placed; cancelling a finished one refunds the full `Cost=`.
-Audio: `EVA_ConstructionComplete` when it finishes, and the sound named by
-`[AudioVisual] BuildingSlam=` (`PlaceBuilding`, sample `uplace`) when it goes
-down.
+A building with `BuildCat=Combat` uses the Defences queue. Other buildable
+structures use the Structures queue. Each accepts one order at a time
+and waits for placement after completion. Both draw gradual payments
+from the same balance and use the owner's low-power factor and `BuildSpeed`.
+Cancelling refunds the amount paid, including the full `Cost=` at Ready.
+See [the independent queue observations](sidebar.md#independent-yard-queues-1016).
+
+Completion plays `EVA_ConstructionComplete`. Placement uses the sound named
+by `[AudioVisual] BuildingSlam=` (`PlaceBuilding`, sample `uplace`).
 
 The native UI now acknowledges queued placement requests with text and a
 footprint-center marker. Invalid locations show an unavailable message while

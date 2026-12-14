@@ -1115,7 +1115,7 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
                 .unwrap();
                 println!("{}: tick {}", path.display(), session.sim.tick());
             }
-            if let Some(ready) = sidebar::ready_category(session) {
+            for ready in sidebar::ready_categories(session) {
                 let (x, y) = sidebar::tab_origin(sidebar::WIDTH, ready);
                 assert!(
                     (y..y + 27).all(|row| {
@@ -1183,7 +1183,7 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
         assert!(session.sim.tick() < 5000);
     }
     assert_eq!(
-        sidebar::ready_category(&session),
+        sidebar::ready_categories(&session).next(),
         Some(Category::Structures)
     );
     paint(&session, "ready");
@@ -1193,11 +1193,14 @@ fn eb1_sidebar_tabs_preserve_orders_and_ready_placement() {
         .unwrap();
     session.step(&[place]);
     assert_eq!(session.sim.buildings().last().unwrap().kind as usize, plant);
-    assert_eq!(sidebar::ready_category(&session), None);
+    assert_eq!(sidebar::ready_categories(&session).next(), None);
 
-    // Both building tabs share the structure queue and retain their own ids.
+    // Orders on the Defences page retain their original slot ids.
     build_ready(&mut session, defence);
-    assert_eq!(sidebar::ready_category(&session), Some(Category::Defences));
+    assert_eq!(
+        sidebar::ready_categories(&session).next(),
+        Some(Category::Defences)
+    );
     paint(&session, "defence-ready");
     let before = session.sim.credits();
     session.step(&[session.cancel(click(&session, Category::Defences)).unwrap()]);

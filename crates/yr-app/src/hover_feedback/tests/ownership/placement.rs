@@ -33,7 +33,7 @@ fn pickup(app: &mut App, slot: usize, size: (u32, u32)) {
     assert_eq!(app.placing, Some(slot));
 }
 
-fn valid(app: &App, slot: usize) -> (u16, u16) {
+pub(super) fn valid(app: &App, slot: usize) -> (u16, u16) {
     let session = app.session.as_ref().unwrap();
     let grid = session.sim.terrain().unwrap();
     (0..grid.height())

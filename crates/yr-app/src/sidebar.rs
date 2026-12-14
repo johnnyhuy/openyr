@@ -202,11 +202,10 @@ pub fn slot_at(
         })
 }
 
-pub fn ready_category(session: &Session) -> Option<Category> {
+pub fn ready_categories(session: &Session) -> impl Iterator<Item = Category> + '_ {
     session
-        .buildables
-        .get(session.ready_structure()?)
-        .map(|b| b.category)
+        .ready_structures()
+        .filter_map(|slot| session.buildables.get(slot).map(|b| b.category))
 }
 
 /// Full-power duration, rounded up to the next tenth of a second.
@@ -275,15 +274,14 @@ pub fn draw(
         canvas.image((x0, height as i32 - 26), image);
     }
     power::draw(&mut canvas, session);
-    let ready = session.ready_structure();
     // Sample the match clock, so pausing, saving and extra redraws do
     // not advance the ready indicator.
-    let flash = ready_category(session).filter(|_| session.sim.tick() / READY_PHASE_TICKS % 2 == 1);
+    let flash = session.sim.tick() / READY_PHASE_TICKS % 2 == 1;
     for (i, tab) in Category::ALL.into_iter().enumerate() {
         let (x, y, w, h) = art.layout.tab(width, tab);
         let enabled = tab_enabled(session, tab);
         let phase = if enabled {
-            view.tab_frame(tab, flash == Some(tab))
+            view.tab_frame(tab, flash && ready_categories(session).any(|c| c == tab))
         } else {
             2
         };
@@ -301,11 +299,6 @@ pub fn draw(
             }
         }
     }
-    let building_busy = session
-        .sim
-        .production()
-        .iter()
-        .any(|o| o.factory == yr_sim::Factory::Building);
     for (i, slot) in view.visible_slots(session, height) {
         let buildable = &session.buildables[slot];
         let (sx, sy) = slot_origin(width, i);
@@ -324,8 +317,7 @@ pub fn draw(
             }
         }
         let (count, head) = session.slot_status(slot);
-        // The yard can work on only one building at a time. Its paid head
-        // stays visible even when the player runs out of credits.
+        // Keep paid orders visible. Only competing icons on this page dim.
         if let Some((done, total)) = head.filter(|(_, total)| *total > 0) {
             let phase = clock_phase(done, total, art.clock.len());
             if let (Some(indices), Some(palette)) = (art.clock.get(phase), &art.clock_palette) {
@@ -339,7 +331,7 @@ pub fn draw(
                     }
                 }
             }
-        } else if building_busy && buildable.factory == yr_sim::Factory::Building {
+        } else if buildable.factory.yard_queue_full(session.sim.production()) {
             for y in sy..sy + SLOT_H {
                 for x in sx..sx + SLOT_W {
                     canvas.blend(x, y, [0; 4]);
@@ -356,7 +348,7 @@ pub fn draw(
             };
             canvas.text((sx + 2, y), &count.to_string(), TEXT, 6);
         }
-        let status = if ready == Some(slot) {
+        let status = if session.slot_ready(slot) {
             Some("Ready")
         } else if session.slot_head(slot).is_some_and(|o| o.held) {
             Some("On Hold")
