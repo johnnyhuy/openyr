@@ -1,4 +1,4 @@
-//! Geometry-derived lighting until retail normal tables are verified.
+//! Vehicle normal indices and geometry-based fallback lighting.
 
 use std::collections::HashSet;
 use yr_formats::{hva::Transform, vxl::VxlLimb};
@@ -112,6 +112,40 @@ pub(super) struct Lighting {
     indexed_light: [f32; 3],
 }
 
+/// A direction only needs to be transformed once per limb pose and heading.
+/// Unsupported directions depend on the individual voxel's neighbours.
+pub(super) struct VehicleRows<'a> {
+    light: &'a Lighting,
+    mode: u8,
+    rows: [Option<u8>; 256],
+}
+
+impl<'a> VehicleRows<'a> {
+    pub(super) fn new(light: &'a Lighting, style: super::VoxelStyle, mode: u8) -> Self {
+        Self {
+            light,
+            mode: match style {
+                super::VoxelStyle::Vehicle { .. } => mode,
+                super::VoxelStyle::Filtered => 0,
+            },
+            rows: [None; 256],
+        }
+    }
+
+    pub(super) fn get(&mut self, index: u8) -> Option<usize> {
+        let slot = &mut self.rows[usize::from(index)];
+        if let Some(row) = *slot {
+            return Some(usize::from(row));
+        }
+        let direction = super::directions::estimate(self.mode, index)?;
+        let [x, y, z] = self.light.camera_normal(direction)?;
+        // Fit in palette row units, with a floor for surfaces facing away.
+        let row = (1. - 15. * x + 6. * y + 17. * z).round().clamp(2., 31.) as u8;
+        *slot = Some(row);
+        Some(usize::from(row))
+    }
+}
+
 impl Lighting {
     pub(super) fn new(pose: &Transform, projection: super::Projection) -> Self {
         Self {
@@ -142,9 +176,12 @@ impl Lighting {
         table.rows()[row][usize::from(index)]
     }
 
+    fn camera_normal(&self, normal: [f32; 3]) -> Option<[f32; 3]> {
+        Some(self.projection.apply(self.pose.as_ref()?.apply(normal)?))
+    }
+
     fn diffuse(&self, normal: [f32; 3], light: [f32; 3]) -> Option<f32> {
-        let normal = self.pose.as_ref()?.apply(normal)?;
-        let normal = self.projection.apply(normal);
+        let normal = self.camera_normal(normal)?;
         Some(
             normal
                 .into_iter()
@@ -249,8 +286,7 @@ mod tests {
             surface_normals(&limb)[corner],
             normalize([0.5, 1., 2.]).unwrap(),
         );
-        // Normal ids and modes are not a geometry input; no proprietary
-        // lookup table is inferred from arbitrary byte values.
+        // The fallback gradient is independent of the stored direction.
         limb.normals_mode = 2;
         for v in &mut limb.voxels {
             v.normal = 0;
@@ -342,5 +378,34 @@ mod tests {
         assert_eq!(brightness([f32::NAN; 3], &IDENTITY, 0), 255);
         let extreme = IDENTITY.map(|row| row.map(|v| v * f32::MAX));
         close(posed_normal([1., 0., 0.], &extreme).unwrap(), [1., 0., 0.]);
+    }
+
+    #[test]
+    fn vehicle_normal_rows_follow_the_pose_and_reject_missing_directions() {
+        use crate::voxels::{Projection, VoxelStyle};
+        let style = VoxelStyle::Vehicle { shadow: None };
+        let light = Lighting::new(&IDENTITY, Projection::new(0));
+        let mut high = VehicleRows::new(&light, style, 4);
+        let mut low = VehicleRows::new(&light, style, 2);
+        assert_eq!(high.get(16), Some(2));
+        assert!(high.get(153).unwrap() > 15);
+        assert_eq!(low.get(2), Some(2));
+        assert!(low.get(19).unwrap() > 15);
+        assert_ne!(low.get(19), high.get(19));
+        for index in [241, 242, 243, 245, 255] {
+            assert_eq!(high.get(index), None);
+        }
+        assert!(high.get(244).is_some());
+        assert_eq!(low.get(36), None);
+        assert_eq!(VehicleRows::new(&light, style, 3).get(16), None);
+        assert_eq!(
+            VehicleRows::new(&light, VoxelStyle::Filtered, 4).get(16),
+            None
+        );
+        let invalid = Lighting::new(&[[0.; 4]; 3], Projection::new(0));
+        assert_eq!(VehicleRows::new(&invalid, style, 4).get(153), None);
+        let turned = [[-1., 0., 0., 7.], [0., -1., 0., 1.], [0., 0., 1., 5.]];
+        let rotated = Lighting::new(&turned, Projection::new(0));
+        assert_eq!(VehicleRows::new(&rotated, style, 4).get(153), Some(2));
     }
 }

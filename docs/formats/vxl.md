@@ -31,7 +31,7 @@ limb tailer (92 bytes) x limb_count
   f32 transform[12]     row-major 3x4 (rotation | translation)
   f32 min_bounds[3], max_bounds[3]
   u8  size_x, size_y, size_z
-  u8  normals_mode      2 = TS normal table (36), 4 = RA2 table (244)
+  u8  normals_mode      2 and 4 select separate direction indices per limb
 ```
 
 Columns are indexed `x + y * size_x`. A start offset of `-1` means an empty
@@ -86,7 +86,7 @@ that identity is what `mix-dump scan` uses to recognise HVAs.
   (the trailing duplicate count). The decoder enforces this.
 - Limb counts: 213 single-limb, plus 2/3/4-limb models and one 13-limb model.
 - Normals mode 2 (TS table) appears on 133 limbs, mode 4 on 113, so RA2 still
-  ships TS-era voxels. The renderer needs both normal tables.
+  ships TS-era voxels. Even one assembled vehicle can use both modes.
 - `HTNK.VXL`: one limb `DUMMY01`, 46x34x12 grid, 4,816 voxels, scale 1/12,
   remap 16..31. `HTNK.HVA`: one frame, identity transform.
 - HVA name fields leak Westwood's asset tree: `HTNK.HVA` holds
@@ -134,10 +134,9 @@ the body sampling rule depends on the object type. All six sampled retail models
 (MTNK, HTNK, CMIN, ROBO, SHAD, ZEP) fit without clipped body pixels at eight
 facings and match the map renderer at the same ground anchor.
 
-Voxel-centre sampling, camera calibration and sample coverage remain
-presentation approximations pending Wine crops. Retail normal tables/VPL lighting,
-independent turret facing and voxel shadows remain
-follow-ups. No parser layout changed in this slice.
+See the later measurements of [body coverage](#vehicle-body-coverage),
+[direction indices](#vehicle-surface-directions) and [ground shadows](#vehicle-ground-shadows).
+Independent turret facing remains open. No parser layout changed in this slice.
 
 ## HVA playback (#78)
 
@@ -179,11 +178,9 @@ checked by `retail_voxel_cache_uses_resolved_poses_and_stays_bounded`.
 
 ## Geometry-derived lighting (#82)
 
-The shared map/live voxel renderer now shades palette and house colours
-under one light fixed above and to the left in camera space. This is a
-clean-room presentation approximation. It does not decode the retail
-indexed normal tables, apply VPL lookups or claim Wine parity. No original
-normal vectors or executable code were copied into the renderer.
+This was the first shared shading path. It still supplies the fallback for
+unknown direction indices and RGB shading without a supported light table.
+See [vehicle surface directions](#vehicle-surface-directions) for the indexed path.
 
 When a model loads, each limb builds a sparse occupancy set from its
 decoded voxels. For each voxel, the negative density gradient over the
@@ -283,7 +280,7 @@ is one blue step too low on 32 pixels at each of two sites.
 
 Given the closest entry, the shared ramp matches 746 of 810 team samples.
 This isolates colour conversion. The renderer must also select the right
-surface and lighting row, which remains under investigation in #945.
+surface and lighting row. See [vehicle surface directions](#vehicle-surface-directions).
 
 ### Vehicle comparison on The Alamo
 
@@ -299,8 +296,8 @@ per channel on a scale of 0 to 255.
 
 The native vehicle frames were byte-identical before and after #534.
 These measurements include differences in geometry and surface lighting.
-They cannot isolate rounding in the voxel house colours. Stored normals
-remain under investigation in #945.
+They cannot isolate rounding in the voxel house colours. See the later
+[direction comparison](#vehicle-surface-directions) for Yellow vehicles.
 
 ## Unit headings on the map and in a match (#350, #881)
 
@@ -345,8 +342,8 @@ brightness bytes over 346 normals and eight poses, including translation,
 rotation, reflection/shear, singular, extreme finite and nonfinite inputs.
 Authored and six retail model checks compare distinct resolved poses at eight
 facings, ownerless and two house rasters, sprite dimensions, anchors and complete
-RGBA bytes. These checks preserve the current native appearance; original
-normal-table/VPL lighting and animation calibration remain open.
+RGBA bytes. These checks cover the geometry fallback. The indexed vehicle path
+has its own tests in #945.
 
 ```sh
 cargo test -p yr-render shared_voxel_setup -- --nocapture
@@ -423,8 +420,8 @@ palette are 32 rows of 256 output indices. For source index 20, rows
 88, 80 and 15. The first example stays within the house ramp throughout.
 
 The map and live vehicle paths look up the lit index before resolving
-the theatre unit palette and house colour. OpenYR estimates the light
-direction from the normalised vector (-5, 2, 4) in camera space. For
+the theatre unit palette and house colour. For the geometry fallback,
+OpenYR estimates the light direction from the normalised vector (-5, 2, 4) in camera space. For
 a non-negative diffuse term d, the row is round(3 + 20d). Ambiguous
 normals use row 8. Missing or unsupported tables retain RGB shading.
 
@@ -533,3 +530,72 @@ renderer makes no heading-specific shift.
 Across those eight poses, shared shadow pixels rise from 1087 to 1254
 of 1509. Extra shadow pixels also rise from 285 to 383. AMCV at heading
 128 accounts for 126 of the extras. See #977 for that projection error.
+
+## Vehicle surface directions
+
+For #945, group the renderer's own [surface gradients](#geometry-derived-lighting-82)
+by limb mode and voxel direction index. Resolve vehicle and aircraft images
+from the rules. Include turret and barrel files once each. Exclude GTNK,
+MCV, HTNK and their attachments from this step. Across 107 other limbs,
+sum the unit gradients, ignoring zero vectors. Require at least 256 samples,
+normalise each sum and round each component to hundredths. The following
+test repeats the calculation from an unmodified installation.
+
+```sh
+cargo test -p yr-render --locked --release --lib reproduce_vehicle_normal_estimates -- --ignored --nocapture
+```
+
+This gives 36 estimated directions for mode 2 (0 to 35) and 242 for mode 4
+(0 to 240 and 244). Mode 4 index 255 had only 110 samples. Unknown codes
+and modes retain the per-voxel gradient. These are statistical estimates.
+No executable or external vector table was used.
+
+For vehicles with a supported light table, transform each direction by
+the limb pose's inverse transpose and normalise it. Rotate with the model
+and camera. For camera components x, y and z, select the nearest row to
+`1 - 15x + 6y + 17z`, clamped to 2 through 31. The coefficients and lower
+limit were fitted on the first five views below. Cache a row only within
+the current limb and pose. Model parts can differ even at the same heading.
+For example, HTNK uses mode 2 for its body and turret and mode 4 for its
+barrel. Missing light tables keep the previous RGB shading.
+
+### Direction changes at fixed geometry
+
+On XMP29U2 at (69, 24), use Gold at tick 0 and every eighth heading byte.
+Change nonzero direction indices to zero and zero to one in memory.
+Count changes to the lit palette index before rasterisation, then count
+changed opaque pixels. The test compares each unmodified assembly with
+the live sprite bank. It checks position, depth, crop, anchor, opacity and
+shadow bytes independently of the colour counts.
+
+| Model | Lit indices changed | Body pixels changed |
+| --- | ---: | ---: |
+| MTNK resolved to GTNK, body only | 83,280 / 144,256 | 18,303 / 24,231 |
+| GTNK assembled | 98,281 / 173,984 | 19,125 / 25,957 |
+| MCV assembled | 388,143 / 675,808 | 48,876 / 62,257 |
+| HTNK assembled | 129,120 / 207,104 | 26,218 / 32,835 |
+
+### Colour comparison
+
+Reuse the [body coverage](#vehicle-body-coverage) anchors and masks.
+Compare the Yellow team sprites at each cell with the private XMP29U2
+captures. Truncate RGB to 5, 6 and 5 bits before scoring the common
+opaque pixels. Error is the mean absolute channel difference on a 0 to
+255 scale. The baseline is 285e75d. The outline and shadow bytes matched
+the baseline for all 13 views.
+
+| Views | Common pixels | Error before | Error after | Exact before | Exact after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Five used for the fit | 6,312 | 38.40 | 28.99 | 1,120 | 1,702 |
+| Eight other headings | 11,669 | 41.30 | 30.60 | 1,510 | 2,488 |
+
+Error fell in each view. MTNK at heading 96 went from 40.16 to 36.00
+but lost 14 exact matches (114 to 100 of 647). At the ten parked positions
+on [two maps](map.md#local-vehicle-light), mean channel error fell from
+43.69 to 33.12. This includes an overlapping view from the fit.
+
+Trying every light row for the visible source index could reproduce
+14,389 of 17,981 reference colours. Allowing any source index projected
+to that pixel raised the count to 16,671. Some of those samples lie behind
+the visible surface. This bounds the possible gain from changing sample
+selection without establishing which voxel should win (#981).
