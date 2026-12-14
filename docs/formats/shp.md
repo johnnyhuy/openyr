@@ -248,10 +248,10 @@ The window and `--frames` now use the same building presentation policy:
   This threshold matches the retail `ConditionYellow=50%` value. If frame 1
   cannot decode, the affected layer uses frame 0 and its corresponding shadow.
   A building uses the map marker if neither body frame can decode.
-- Up to four active attachments and one production attachment, with
-  damaged variants selected independently. If a damaged variant is unavailable
-  or its selected body frame fails to decode, use the normal attachment at its
-  own phase. A completed one-shot clip stays hidden.
+- The renderer supports up to four active attachments, two idle attachments
+  and one production attachment. Each selects its own damaged variant.
+  If that variant is missing or its frame fails to decode, use the normal
+  attachment at its own phase. A completed one-shot clip stays hidden.
 - `LoopStart` (or `Start` when absent) through exclusive `LoopEnd`.
   Missing ends use the actual body count. Invalid, empty, overflowing or
   out-of-body ranges are skipped, preserving the rest of the building.
@@ -268,7 +268,7 @@ The window and `--frames` now use the same building presentation policy:
   The first active harvester in id order supplies the presentation clock.
   This clock is derived from saved sim state, so loading mid-unload
   resumes the correct phase without a separate presentation snapshot.
-- Explicit `ActiveAnim*Powered=yes` gates an attachment's clock on its
+- Explicit `ActiveAnim*Powered=yes` or `IdleAnim*Powered=yes` gates a clock on its
   owner's power balance. Missing flags leave the attachment running.
 - Bibs draw on the ground before all live bodies. Body and attachment
   shadow masks are unioned on the ground, darkening each covered pixel
@@ -284,6 +284,27 @@ The window and `--frames` now use the same building presentation policy:
 `OPENYR_BUILDING_DUMP=<external-dir>` exports normal/damaged composites
 for five Allied base types at ticks 0 through 23 from the retail test.
 These contain retail artwork and must stay outside git.
+
+## Idle building layers (#959)
+
+The installed rules resolve 13 building types with `IdleAnim` in
+`ARTMD.INI`. The grinder also has `IdleAnimTwo`. Twelve entries specify
+a damaged variant. Some are single poses, including the Soviet and Yuri
+construction yard cranes. Their separate active layers keep moving.
+
+The native renderer draws active layers first. It adds both idle slots
+when the building has neither an unfinished production order nor a
+harvester unloading. A stalled order still owns the work animation.
+When work finishes, idle loops resume at the current world tick. This
+uses the same clock after loading a save and requires no saved UI state.
+
+The installed industrial plant uses `NAINDP_A` frames 0 to 11 at rate
+450. The service depot uses `NADEPT_B` frames 0 to 8 at rate 220. Their
+normal loops last 24 and 36 ticks. On EB1 both return to the initial
+frames after 72 ticks. The renderer test checks 209 samples against
+the installed SHP canvases, including both health states and the first
+frame after wrap. The original game's exact restart phase and sorting
+of overlapping attachments still need comparison under #6.
 
 ## Static factory shells
 

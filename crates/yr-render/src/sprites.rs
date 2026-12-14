@@ -661,7 +661,7 @@ impl SpriteBank {
         )
     }
 
-    /// Retail building body, bib and active/production overlays. Cache
+    /// Retail building body, bib and animation overlays. Cache
     /// individual frames so unrelated overlay periods cannot multiply
     /// into an unbounded cache of composite images.
     pub fn get_building(
@@ -723,9 +723,15 @@ impl SpriteBank {
                 ticks
             })
         };
-        keys.extend(art.active.iter().filter_map(|overlay| {
+        // Active attachments keep running during work. Idle attachments
+        // share the world clock and return when the work finishes.
+        let looping = |overlay: &Overlay| {
             overlay_keys(overlay, &|layer| Some(phase(layer, animation.elapsed)))
-        }));
+        };
+        keys.extend(art.active.iter().filter_map(looping));
+        if animation.production.is_none() && animation.unloading.is_none() {
+            keys.extend(art.idle.iter().filter_map(looping));
+        }
         if let Some(progress) = animation.production {
             keys.extend(overlay_keys(&art.production, &|layer| {
                 Some(phase(layer, progress))

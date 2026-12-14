@@ -67,6 +67,86 @@ fn signature(sprites: BuildingSprites<'_>) -> Vec<(u32, u32, i32, i32, Vec<u8>)>
 }
 
 #[test]
+fn building_idle_layers_share_the_clock_but_yield_to_work() {
+    let mut bank = bank();
+    bank.art_ini = IniFile::parse(
+        "[BASE]\nFoundation=1x1\nActiveAnim=RUN\nIdleAnim=REST\nIdleAnimDamaged=HURT\n\
+         IdleAnimPowered=yes\nIdleAnimTwo=SIGN\nIdleAnimTwoDamaged=MISSING\n\
+         ProductionAnim=WORK\nSpecialAnim=WORK\n\
+         [RUN]\nImage=WORK\nLoopEnd=3\nRate=900\n\
+         [REST]\nImage=WORK\nLoopStart=3\nLoopEnd=5\nRate=225\n\
+         [HURT]\nImage=WORK\nLoopStart=5\nLoopEnd=7\nRate=450\n\
+         [SIGN]\nImage=WORK\nLoopStart=7\nLoopEnd=10\nRate=450\n\
+         [WORK]\nLoopStart=10\nLoopEnd=12\nRate=900\n",
+    );
+    bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
+    let mut draw = |state| {
+        let sprites = bank.get_building("BASE", [80, 160, 240], state).unwrap();
+        // Each authored frame has a distinct final pixel.
+        sprites.layers[1..]
+            .iter()
+            .map(|layer| layer.rgba.as_chunks::<4>().0[3])
+            .collect::<Vec<_>>()
+    };
+    let idle = BuildingAnimation {
+        powered: true,
+        ..Default::default()
+    };
+    let start = draw(idle);
+    assert_eq!(start.len(), 3, "active and both idle attachments");
+    let later = BuildingAnimation { elapsed: 4, ..idle };
+    let moved = draw(later);
+    assert!(start.iter().zip(&moved).all(|(a, b)| a != b));
+    let dark = draw(BuildingAnimation {
+        powered: false,
+        ..later
+    });
+    assert_eq!(dark, [moved[0], start[1], moved[2]]);
+    let hurt = draw(BuildingAnimation {
+        damaged: true,
+        ..later
+    });
+    assert_ne!(moved[1], hurt[1]);
+    assert_eq!(
+        moved[2], hurt[2],
+        "missing damaged sign uses the normal clip"
+    );
+    let busy = draw(BuildingAnimation {
+        production: Some(1),
+        ..later
+    });
+    assert_eq!(busy.len(), 2);
+    assert_eq!(busy[0], moved[0]);
+    assert_ne!(busy[1], moved[1]);
+    assert_eq!(
+        draw(BuildingAnimation {
+            unloading: Some(1),
+            ..later
+        }),
+        busy
+    );
+    assert_eq!(
+        draw(BuildingAnimation {
+            unloading: Some(2),
+            ..later
+        }),
+        [moved[0]]
+    );
+    assert_eq!(
+        draw(later),
+        moved,
+        "redrawing after work resumes the idle phase"
+    );
+    assert_eq!(
+        draw(BuildingAnimation {
+            elapsed: 24,
+            ..idle
+        }),
+        start
+    );
+}
+
+#[test]
 fn damaged_building_body_and_bib_fall_back_to_normal_frames() {
     let make_bank = |invalid_base: &[usize], invalid_bib: &[usize]| {
         let mut bank = bank();
