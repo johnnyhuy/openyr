@@ -343,8 +343,8 @@ construction yard cranes. Their separate active layers keep moving.
 The native renderer draws active layers first. It adds both idle slots
 when the building has neither an unfinished production order nor a
 harvester unloading. A stalled order still owns the work animation.
-When work finishes, idle loops resume at the current world tick. This
-uses the same clock after loading a save and requires no saved UI state.
+When work finishes, ordinary idle loops resume at the world tick.
+Power-dependent layers resume on the building clock below.
 
 The installed industrial plant uses `NAINDP_A` frames 0 to 11 at rate
 450. The service depot uses `NADEPT_B` frames 0 to 8 at rate 220. Their
@@ -353,6 +353,28 @@ frames after 72 ticks. The renderer test checks 209 samples against
 the installed SHP canvases, including both health states and the first
 frame after wrap. The original game's exact restart phase and sorting
 of overlapping attachments still need comparison under #6.
+
+## Powered building loops (#1095)
+
+An active or idle layer with an explicit `Powered=yes` suffix uses a
+clock for that building. Other layers keep the world tick. Production
+and unloading retain their separate work clocks.
+
+When the owner can cover demand, the clock advances by one per simulation
+tick. During an outage it holds the last pose, including any part of the
+frame delay already spent. A building first seen without power starts at
+zero. Each owner has a separate balance. Rendering, pausing or loading
+a save does not advance the clock. See [saved clocks](save.md#powered-building-clocks-1095).
+
+The authored dial holds each frame for two ticks. It shows frame 4 on
+tick 8, holds it through the shortage on ticks 9 to 19 and reaches frame
+5 on tick 21. At tick 20 the first powered step finishes the second tick
+of frame 4. An independent lamp keeps blinking throughout.
+
+The installed `NAPSYA` and `YAPSYT` active layers have 13 and 26 distinct
+poses. The test compares both against the uninterrupted sequence with
+the unpowered steps removed. This is an OpenYR timing rule. The original
+game's response to an outage still needs observation.
 
 ## Construction after placement (#1003)
 

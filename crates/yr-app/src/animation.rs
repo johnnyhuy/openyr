@@ -7,6 +7,7 @@ use yr_sim::{Fix, Sim};
 
 pub(crate) mod construction;
 pub(crate) mod history;
+pub(crate) mod power;
 
 /// The occupied body can still use the neutral colour on the map and radar.
 pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
@@ -48,6 +49,7 @@ pub fn building_animation(
     yr_render::sprites::BuildingAnimation {
         cell: Some(building.cell),
         elapsed: sim.tick(),
+        powered_elapsed: None,
         construction: None,
         garrison_owner: garrison_owner(sim, building),
         production,
@@ -62,6 +64,7 @@ pub fn building_animation(
 /// the tick is unchanged so editor/test mutations cannot leave stale state.
 pub struct BuildingAnimations<'a> {
     sim: &'a Sim,
+    session: Option<&'a crate::session::Session>,
     owners: BTreeMap<u8, BuildingOwner>,
 }
 
@@ -101,7 +104,18 @@ impl<'a> BuildingAnimations<'a> {
                 owner.unloading = sim.refinery_unloading(host.1).map(u64::from);
             }
         }
-        Self { sim, owners }
+        Self {
+            sim,
+            owners,
+            session: None,
+        }
+    }
+
+    pub fn for_session(session: &'a crate::session::Session) -> Self {
+        Self {
+            session: Some(session),
+            ..Self::new(&session.sim)
+        }
     }
 
     pub fn get(&self, b: &yr_sim::Building) -> yr_render::sprites::BuildingAnimation {
@@ -110,7 +124,8 @@ impl<'a> BuildingAnimations<'a> {
         yr_render::sprites::BuildingAnimation {
             cell: Some(b.cell),
             elapsed: self.sim.tick(),
-            construction: None,
+            powered_elapsed: self.session.and_then(|s| s.powered_loops.get(b.id)),
+            construction: self.session.and_then(|s| s.construction_frame(b)),
             garrison_owner: garrison_owner(self.sim, b),
             production: host.and_then(|h| h.2),
             unloading: host

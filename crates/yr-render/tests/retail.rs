@@ -546,6 +546,7 @@ fn building_layers_match_retail_canvases() {
                         cell: None,
                         garrison_owner: None,
                         elapsed: tick,
+                        powered_elapsed: None,
                         production,
                         unloading: None,
                         damaged,

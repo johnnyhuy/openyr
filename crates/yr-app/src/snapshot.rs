@@ -72,7 +72,13 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     // reconstruct the readout, including the ordinary opening count.
     let inferred = Counter::initial(&session.sim, session.match_config.mobile_start);
     let effects = session.effect_history.encode(&session.sim)?;
-    let version = if !effects.is_empty() {
+    let mut power = Vec::new();
+    session
+        .powered_loops
+        .write_history(&session.sim, &mut power);
+    let version = if !power.is_empty() {
+        10
+    } else if !effects.is_empty() {
         9
     } else if session.displayed_credits() != inferred.value(session.sim.credits()) {
         8
@@ -105,10 +111,15 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
         if version >= 8 {
             out.extend(session.displayed_credits().to_le_bytes());
         }
-        if version == 9 {
+        if version >= 9 {
             let len = u16::try_from(effects.len()).map_err(|_| INVALID_SAVE)?;
             out.extend(len.to_le_bytes());
             out.extend(effects);
+        }
+        if version == 10 {
+            let len = u32::try_from(power.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.append(&mut power);
         }
     }
     if configured || map.is_some() {
@@ -147,6 +158,7 @@ struct Header<'a> {
     history: &'a [u8],
     construction: &'a [u8],
     effects: &'a [u8],
+    power: &'a [u8],
     displayed_credits: Option<i64>,
     payload_at: usize,
 }
@@ -159,9 +171,10 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     let mut construction = &[][..];
     let mut displayed_credits = None;
     let mut effects = &[][..];
+    let mut power = &[][..];
     let (version, history, fields) = match version {
         1..=5 => (version, &[][..], HEADER),
-        6..=9 => {
+        6..=10 => {
             let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
             let profile = u32::from(prefix[0]);
             let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
@@ -196,21 +209,31 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
                 displayed_credits = Some(shown);
                 fields = end;
             }
-            if version == 9 {
+            if version >= 9 {
                 let start = fields.checked_add(2).ok_or(INVALID_SAVE)?;
                 let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
                 let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
-                if length == 0 {
+                if length == 0 && version == 9 {
                     return Err(INVALID_SAVE.into());
                 }
                 fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
                 effects = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
             }
+            if version == 10 {
+                let start = fields.checked_add(4).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+                if length == 0 || !length.is_multiple_of(crate::animation::power::RECORD) {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                power = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
+            }
             (profile, history, fields)
         }
         _ => {
             return Err(format!(
-                "unsupported match save version {version}; expected 1 through 9"
+                "unsupported match save version {version}; expected 1 through 10"
             ))
         }
     };
@@ -302,6 +325,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         history,
         construction,
         effects,
+        power,
         displayed_credits,
         payload_at,
     })
@@ -398,6 +422,7 @@ fn restore_with_cancel(
         cancelled,
     )?;
     let effects = crate::effects::history::History::decode(h.effects, &sim, session.kinds.len())?;
+    let powered_loops = session.powered_loops.restored(&sim, h.power, cancelled)?;
     session
         .construction
         .restore(&sim, session.initial_id_limit, h.construction, cancelled)?;
@@ -405,6 +430,7 @@ fn restore_with_cancel(
     session.credit_counter = credit_counter;
     session.animations = animations;
     session.effect_history = effects;
+    session.powered_loops = powered_loops;
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;
     session.start_options = h.options;

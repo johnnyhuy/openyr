@@ -404,6 +404,9 @@ Johnny on 2026-10-31.
       Active lights continue independently. The industrial plant and service
       depot return to their saved phase on EB1. See
       [idle building layers](formats/shp.md#idle-building-layers-959).
+- [x] Pause powered building loops at the current frame during an outage
+      and keep the same timing on reload (#1095, #6). Other attachments
+      keep moving. See [powered loops](formats/shp.md#powered-building-loops-1095).
 - [x] Play the construction sheet from placement until the normal building
       layers take over (#1003). All three yards resume on the saved frame.
       See [construction after placement](formats/shp.md#construction-after-placement-1003).

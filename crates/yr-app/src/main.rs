@@ -1184,7 +1184,7 @@ impl App {
                     }
                 }
             }
-            let building_animations = yr_app::animation::BuildingAnimations::new(sim);
+            let building_animations = yr_app::animation::BuildingAnimations::for_session(session);
             let sight = session.sight();
             for b in sim.buildings() {
                 let contact = sight.building(b);
@@ -1214,9 +1214,7 @@ impl App {
                 };
                 let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
                 let animation = if contact {
-                    let mut live = building_animations.get(b);
-                    live.construction = session.construction_frame(b);
-                    live
+                    building_animations.get(b)
                 } else {
                     let Some((mask, art)) = shroud.zip(structure) else {
                         continue;
