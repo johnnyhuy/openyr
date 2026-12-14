@@ -14,7 +14,6 @@
 
 mod all_selection;
 mod base_navigation;
-mod building_hits;
 mod camera;
 #[cfg(test)]
 mod combat_depth_tests;
@@ -29,6 +28,7 @@ mod menu_flow;
 #[cfg(test)]
 mod missile_tests;
 mod next_unit;
+mod object_hits;
 mod order_feedback;
 mod preferences_storage;
 #[cfg(test)]
@@ -162,7 +162,7 @@ struct App {
     last_tick: Instant,
     next_frame: Instant,
     terrain_frame: terrain_frame::TerrainFrame,
-    building_hits: std::cell::RefCell<building_hits::BuildingHits>,
+    object_hits: std::cell::RefCell<object_hits::ObjectHits>,
     // Elapsed duration scaled by the selected rate. Each whole second is one tick.
     accum: Duration,
     title: String,
@@ -292,20 +292,14 @@ impl App {
         self.attack_move || (self.control && self.shift)
     }
 
-    fn order_point(&self, pos: (f64, f64)) -> Option<(f32, f32)> {
-        self.building_point(pos)
-            .or_else(|| self.window_to_cell(pos))
-            .filter(|(x, y)| x.is_finite() && y.is_finite())
-    }
-
     fn world_action(&self, pos: (f64, f64)) -> Option<yr_app::interaction::Action> {
         let session = self.session.as_ref()?;
-        let cell = self.order_point(pos)?;
+        let hit = self.order_point(pos)?;
         Some(yr_app::interaction::at_frame(
             session,
             &session.animations,
             &self.selected,
-            cell,
+            hit,
             self.attack_move_requested(),
             self.shift && !self.control,
             self.service_mode,
@@ -615,9 +609,10 @@ impl App {
     }
 
     fn service_click(&mut self) {
-        let Some(cell) = self.order_point(self.cursor) else {
+        let Some(hit) = self.order_point(self.cursor) else {
             return;
         };
+        let cell = hit.ground;
         let command = self.session.as_ref().and_then(|session| {
             self.service_mode
                 .command(session, (cell.0.floor() as i32, cell.1.floor() as i32))
@@ -1098,7 +1093,7 @@ impl App {
         // entity markers (needs `map` borrowed while frame is mutably
         // borrowed, so gather screen positions first).
         struct Marker<'a> {
-            building_id: u32,
+            object_id: u32,
             indicator: Option<&'a yr_app::selection::Indicator>,
             footprint: yr_render::depth::Footprint,
             /// Window position of the sprite anchor.
@@ -1152,7 +1147,7 @@ impl App {
                 let (mx, my) = yr_app::interaction::ground_point(map, sim.terrain(), (cx, cy));
                 ((mx - self.view.cam_x) * zoom, (my - self.view.cam_y) * zoom)
             };
-            // Remains sit under live objects and never enter the building hit map.
+            // Remains sit under live objects and never enter the object hit map.
             if let Some(bank) = &self.sprites {
                 let mut bank = bank.borrow_mut();
                 for (kind, cell) in session.cleared_civilian_sites() {
@@ -1233,7 +1228,7 @@ impl App {
                 };
                 let display_owner = animation.garrison_owner.unwrap_or(b.owner);
                 markers.push(Marker {
-                    building_id: if contact { b.id } else { 0 },
+                    object_id: if contact { b.id } else { 0 },
                     indicator: None,
                     footprint: yr_render::depth::Footprint {
                         x: f32::from(b.cell.0),
@@ -1282,7 +1277,7 @@ impl App {
                 let ((fx, fy), facing) = session.animations.pose(u);
                 let (wx, wy) = to_win(fx, fy);
                 markers.push(Marker {
-                    building_id: 0,
+                    object_id: u.id,
                     footprint: yr_render::depth::Footprint {
                         x: fx,
                         y: fy,
@@ -1320,7 +1315,7 @@ impl App {
                 let (fx, fy) = (death.x.raw() as f32 / 256.0, death.y.raw() as f32 / 256.0);
                 let (wx, wy) = to_win(fx, fy);
                 markers.push(Marker {
-                    building_id: 0,
+                    object_id: 0,
                     footprint: yr_render::depth::Footprint {
                         x: fx,
                         y: fy,
@@ -1500,7 +1495,7 @@ impl App {
                 }
             }
         }
-        let mut hits = self.building_hits.borrow_mut();
+        let mut hits = self.object_hits.borrow_mut();
         let ids = hits.begin((fw, fh), &self.view);
         for &index in &order {
             let (footprint, art) = world[index];
@@ -1594,7 +1589,7 @@ impl App {
                                     m.ax,
                                     m.ay,
                                     k,
-                                    SpritePass::Object(ids, m.building_id),
+                                    SpritePass::Object(ids, m.object_id),
                                 );
                             }
                             true
@@ -1607,8 +1602,8 @@ impl App {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
                                 SpritePass::Effect(map.lighting.as_deref())
                             } else {
-                                // A foreground unit covers the roof behind it.
-                                SpritePass::Object(ids, 0)
+                                // Live units claim their pixels. Death poses clear them.
+                                SpritePass::Object(ids, m.object_id)
                             };
                             blit_sprite(frame, fw, fh, s, m.ax, m.ay, k, pass);
                             true
@@ -2035,7 +2030,7 @@ impl ApplicationHandler for App {
                 self.view
                     .center_map(&map, (frame.0.saturating_sub(SIDEBAR_W), frame.1));
                 self.terrain_frame = Default::default();
-                self.building_hits = Default::default();
+                self.object_hits = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
                 self.sprites = load_sprites(&self.gamedir, &self.map_name);
@@ -2258,7 +2253,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         last_tick: Instant::now(),
         next_frame: Instant::now(),
         terrain_frame: Default::default(),
-        building_hits: Default::default(),
+        object_hits: Default::default(),
         accum: Duration::ZERO,
         title: String::new(),
         announced: false,

@@ -891,6 +891,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The Alamo checks all three sides through entry, save, reload and exit.
       Mixed selections reserve only the available places. See
       [building entry](formats/rules.md#infantry-and-building-entry).
+- [x] Select the [unit under the pointer](window-input.md#unit-pixels-and-moving-targets)
+      even where its body extends beyond its tile (#1097). Keep hover
+      brackets, health and order markers on its displayed position
+      between simulation ticks (#1098).
 - [x] Select buildings and issue entry, evacuation and service orders
       through visible [roof pixels](formats/shp.md#building-pointer-targets-1068).
       Keep shadows, clear corners and undiscovered roofs out of the

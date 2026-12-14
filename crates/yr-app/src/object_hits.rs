@@ -1,15 +1,16 @@
-//! The last painted building body at each window pixel. Ground tiles stay
+//! The last painted body at each window pixel. Ground tiles stay
 //! available for transparent pixels, missing art and the normal footprint.
 use super::{App, View};
+use yr_app::interaction::PointerHit;
 
 #[derive(Default)]
-pub(super) struct BuildingHits {
+pub(super) struct ObjectHits {
     size: (u32, u32),
     camera: (f32, f32, f32),
     ids: Vec<u32>,
 }
 
-impl BuildingHits {
+impl ObjectHits {
     pub(super) fn begin(&mut self, size: (u32, u32), view: &View) -> &mut [u32] {
         self.size = size;
         self.camera = (view.cam_x, view.cam_y, view.zoom);
@@ -18,7 +19,7 @@ impl BuildingHits {
         &mut self.ids
     }
 
-    fn at(&self, app: &App, (x, y): (f64, f64)) -> Option<u32> {
+    pub(super) fn at(&self, app: &App, (x, y): (f64, f64)) -> Option<u32> {
         let view = &app.view;
         if self.size != app.camera_size()
             || self.camera != (view.cam_x, view.cam_y, view.zoom)
@@ -33,10 +34,26 @@ impl BuildingHits {
 }
 
 impl App {
-    /// Route a roof hit through a currently visible foundation cell. The
-    /// same order resolver checks ownership, capacity and service rights.
+    pub(super) fn order_point(&self, pos: (f64, f64)) -> Option<PointerHit> {
+        let body = self.object_hits.borrow().at(self, pos);
+        if let Some(ground) = body.and_then(|id| self.foundation_point(id)) {
+            return Some(ground.into());
+        }
+        // Keep the real ground destination for services and attack-move.
+        // The order resolver rechecks the painted ID against live units and sight.
+        let ground = self
+            .window_to_cell(pos)
+            .filter(|(x, y)| x.is_finite() && y.is_finite())?;
+        Some(PointerHit { ground, unit: body })
+    }
+
+    #[cfg(test)]
     pub(super) fn building_point(&self, pos: (f64, f64)) -> Option<(f32, f32)> {
-        let id = self.building_hits.borrow().at(self, pos)?;
+        self.foundation_point(self.object_hits.borrow().at(self, pos)?)
+    }
+
+    /// Route a roof hit through a currently visible foundation cell.
+    fn foundation_point(&self, id: u32) -> Option<(f32, f32)> {
         let session = self.session.as_ref()?;
         let buildings = session.sim.buildings();
         let b = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];

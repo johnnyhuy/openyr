@@ -30,7 +30,7 @@ impl App {
         self.set_match_audio(None);
         self.session = None;
         self.terrain_frame = Default::default();
-        self.building_hits = Default::default();
+        self.object_hits = Default::default();
         self.map = None;
         self.sprites = None;
         self.effects = Default::default();

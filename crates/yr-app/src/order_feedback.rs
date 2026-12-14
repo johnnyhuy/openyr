@@ -501,8 +501,8 @@ impl App {
             Target::Ground(x, y) => Some((x, y)),
             Target::Entity(id) => session
                 .sight()
-                .target_position(id)
-                .map(|(x, y)| (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)),
+                .contact(id)
+                .map(|target| target.displayed_position(&session.animations)),
         };
         let Some(cell) = cell else { return };
         let (x, y) = yr_app::interaction::ground_point(map, session.sim.terrain(), cell);

@@ -12,6 +12,7 @@ mod mobile_opening;
 mod mobile_proc;
 mod primary;
 mod terrain_shroud;
+mod unit_pixels;
 mod visibility;
 mod weapon_audio;
 

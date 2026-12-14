@@ -182,6 +182,40 @@ sliders and map-thumb isolation at three sizes, and popup/synthetic-key behavior
 frames and state receipts without a Session or retail art. These tests do not
 establish physical Mac/Retina input delivery or original-game tracking parity.
 
+## Unit pixels and moving targets
+
+The last drawn unit or [building](formats/shp.md#building-pointer-targets-1068)
+owns each body pixel (#1097). The shared ID buffer follows the depth
+pass, including fractional movement and zoom. Shadows and transparent
+pixels leave the earlier body in place. Shroud clears covered IDs.
+Panning, zooming and resizing invalidate the old projection.
+
+On a click or hover the resolver checks that the unit is still alive,
+visible and outside a building. On bare ground it keeps the nearest unit
+in that tile, measured in screen space. Shift still toggles a friendly
+unit. Attack-move over a friendly body, placement and service commands
+keep their ground or building destinations.
+
+On XMP29U2 the opening formation at seed 42 had six vehicles and five
+infantry. At 1280x800, the test compared every visible body pixel with
+the ground-only resolver. Every body pixel selected its displayed unit.
+The figures count pixel samples, not player clicks.
+
+| Zoom | Vehicle pixels | Infantry pixels | Misses with ground picking |
+| --- | ---: | ---: | ---: |
+| 0.5x | 1,502 | 348 | 856 |
+| 1x | 5,983 | 1,363 | 3,369 |
+| 2x | 23,932 | 5,452 | 13,350 |
+
+The hover brackets, health strip, current target and order marker use
+the same displayed position and terrain lift as the unit (#1098).
+In an authored walk, the old brackets and order marker jumped to the end
+of the step, five screen pixels ahead on each axis after rounding. The
+new feedback matched the expected pixels at the start, each quarter
+step and the end. A second walk checked 60 positions through entry and
+released the unit target on admission. These are OpenYR input tests.
+Physical pointer calibration and an original-game comparison remain open.
+
 ## Box selection stays in the world viewport
 
 Box picking and rubber-band painting share a rectangle intersected with the
