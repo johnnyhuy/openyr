@@ -243,10 +243,13 @@ pub(super) fn drill_light(map: &IniFile, local: Option<u16>) -> MapLighting {
 }
 
 fn factor(ini: &IniFile, key: &str) -> Decimal {
+    configured_factor(ini, key).unwrap_or(Decimal::ONE)
+}
+
+fn configured_factor(ini: &IniFile, key: &str) -> Option<Decimal> {
     ini.value("Lighting", key)
         .and_then(Decimal::parse)
         .filter(|v| *v >= Decimal::ZERO)
-        .unwrap_or(Decimal::ONE)
 }
 
 pub(super) fn lit(light: Option<&MapLighting>, mut pixel: [u8; 4]) -> [u8; 4] {
