@@ -122,19 +122,12 @@ fn reject_ineligible_unreachable_and_overridden_orders() {
 }
 
 #[test]
-fn blocked_evacuation_waits_and_removing_a_host_clears_all_orders() {
+fn removing_a_host_clears_all_orders() {
     let mut sim = house(2, OWNER_NEUTRAL);
     let id = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
     let other = spawn(&mut sim, (2, 9), 1, OWNER_PLAYER);
     sim.step(&[enter(id)]);
     assert_eq!(sim.occupants(1).len(), 1);
-    sim.terrain.as_mut().unwrap().set_building(7, 7, 4, 4, true);
-    sim.step(&[LEAVE]);
-    assert_eq!(sim.occupants(1).len(), 1);
-    sim.terrain
-        .as_mut()
-        .unwrap()
-        .set_building(7, 8, 1, 1, false);
     sim.step(&[enter(other)]);
     assert_eq!(sim.garrisons.orders.len(), 1);
     sim.step(&[Command::Destroy { id: 1 }]);
@@ -175,25 +168,58 @@ fn immobile_infantry_cannot_reserve_a_place() {
 }
 
 #[test]
-fn a_single_exit_allows_partial_evacuation_and_a_later_retry() {
-    let mut sim = house(2, OWNER_NEUTRAL);
-    let first = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
-    let second = spawn(&mut sim, (10, 9), 1, OWNER_PLAYER);
-    sim.step(&[enter(first), enter(second)]);
-    let grid = sim.terrain.as_mut().unwrap();
-    grid.set_building(7, 7, 4, 4, true);
-    grid.set_building(7, 8, 1, 1, false);
-    sim.step(&[LEAVE]);
-    assert_eq!(sim.units()[0].id, first);
-    assert_eq!(sim.occupants(1)[0].id, second);
-    assert!(!sim.can_evacuate(&sim.buildings()[0]));
-    sim.terrain
-        .as_mut()
-        .unwrap()
-        .set_building(10, 9, 1, 1, false);
-    sim.step(&[LEAVE]);
-    assert_eq!(sim.units()[1].id, second);
-    assert!(sim.occupants(1).is_empty());
+fn garrison_ordered_exit_uses_the_opening_or_loses_every_occupant() {
+    for (owner, kind) in [
+        (OWNER_NEUTRAL, GarrisonType::Building(3)),
+        (OWNER_PLAYER, GarrisonType::Bunker(3)),
+    ] {
+        for count in 1..=3 {
+            let mut sim = house(3, owner);
+            sim.garrisons.types[0] = kind;
+            let ids = (0..count)
+                .map(|i| spawn(&mut sim, (7, 7 + i), 1, OWNER_PLAYER))
+                .collect::<Vec<_>>();
+            sim.step(&ids.iter().copied().map(enter).collect::<Vec<_>>());
+            assert_eq!(sim.occupants(1).len(), ids.len());
+            let grid = sim.terrain.as_mut().unwrap();
+            grid.set_building(7, 7, 4, 4, true);
+            grid.set_building(7, 8, 1, 1, false);
+
+            let mut blocked = sim.clone();
+            let blocker = spawn(&mut blocked, (7, 8), 2, OWNER_PLAYER);
+            blocked.units[0].loco = Loco::Track;
+            for state in [&mut sim, &mut blocked] {
+                assert!(state.can_evacuate(&state.buildings[0]));
+                state.drain_events();
+                let mut restored = Sim::from_save_bytes(&state.save_bytes().unwrap()).unwrap();
+                state.step(&[LEAVE]);
+                restored.step(&[LEAVE, LEAVE]);
+                assert!(state.occupants(1).is_empty());
+                assert!(!state.can_evacuate(&state.buildings[0]));
+                assert_eq!(state.free_garrison_slots(&state.buildings[0]), 3);
+                assert_eq!(state.buildings[0].hp, 100);
+                assert_eq!(restored.save_bytes().unwrap(), state.save_bytes().unwrap());
+                assert_eq!(restored.state_hash(), state.state_hash());
+                assert_eq!(restored.drain_events(), state.events);
+            }
+            assert!(sim.events.is_empty());
+            assert_eq!(sim.units.iter().map(|u| u.id).collect::<Vec<_>>(), ids);
+            assert_eq!(
+                sim.units.iter().map(cell).collect::<Vec<_>>(),
+                &[(7, 8), (6, 8), (6, 9)][..ids.len()]
+            );
+            assert_eq!(blocked.units.len(), 1);
+            assert_eq!(blocked.units[0].id, blocker);
+            assert_eq!(
+                blocked.events,
+                ids.into_iter()
+                    .map(|id| Event::Died { id })
+                    .collect::<Vec<_>>()
+            );
+            step_across_save(&mut blocked, &[Command::Destroy { id: blocker }]);
+            assert!(blocked.units.is_empty());
+        }
+    }
 }
 
 fn next_hit(sim: &mut Sim, damage: i64) {

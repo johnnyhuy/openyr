@@ -302,9 +302,8 @@ the limit while units are walking. Occupancy leaves ownership unchanged.
 
 With no units selected, click the building once to inspect it. A second
 click on the folding arrows orders evacuation. D works on the selected
-building too. For a voluntary exit OpenYR currently uses one free adjacent
-cell per person. Click again after clearing a blocked exit (#985). Ordinary selection
-respects `Selectable=no`. An occupied host stays accessible for evacuation.
+building too. Ordinary selection respects `Selectable=no`. An occupied
+host stays accessible for [evacuation](#voluntary-evacuation).
 
 The installed infantry use `OccupyPip=PersonBlue` (E1), `PersonRed` (E2)
 and `PersonPurple` (INIT). See [building status](shp.md#building-status-957)
@@ -378,6 +377,31 @@ losses. The exact exit positions and order are native choices.
 The captures stay private. Run `cargo test --release --workspace garrison`
 to check the boundary, repairs, exit paths, session restore and artwork.
 Set `OPENYR_GAMEDIR` for the installed data checks.
+
+## Voluntary evacuation
+
+In private offline skirmishes I surrounded a neutral office and a
+player-built bunker with barricades, leaving one cell open (#985). I
+used map overrides to keep the hosts at full health and to make the
+bunker available near the starting units. I discarded a run in which the
+office took damage. I counted the filled places before ordering an exit
+and selected infantry across the map afterwards. Where units overlapped,
+moving the group onto open ground made the count clear.
+
+| Opening | Occupants before the order | Places filled afterwards | Infantry recovered |
+| --- | --- | --- | --- |
+| Clear | 1, 2 or 3 | 0 | All |
+| Vehicle on the last cell | 1, 2 or 3 | 0 | None |
+
+The occupied exterior cleared in both cases. The order was available even
+with the vehicle in place. Moving it away afterwards did not release any
+more people. A second click and D gave the same result.
+
+OpenYR uses the same exit search as [damage](#damage-and-garrisons).
+Each survivor needs a distinct reachable cell. The test does not establish
+the original subcell positions, the order of departure or what happens in
+a pocket too small for the group. OpenYR records a loss for each person
+it cannot place. Building removal keeps its separate exit search.
 
 ## Harvester docking
 

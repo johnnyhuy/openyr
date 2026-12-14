@@ -822,8 +822,9 @@ impl App {
                     b.id == *id
                         && b.hp > 0
                         && session.sight().building(b)
-                        && !(cmds.contains(&Command::Evacuate { building: b.id })
-                            && session.sim.occupants(b.id).is_empty())
+                        && (b.owner == OWNER_PLAYER
+                            || !cmds.contains(&Command::Evacuate { building: b.id })
+                            || !session.sim.occupants(b.id).is_empty())
                 })
         });
         if self.placing.is_some() && session.ready_structure() != self.placing {

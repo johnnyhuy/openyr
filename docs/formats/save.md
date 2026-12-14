@@ -373,9 +373,12 @@ pending unit-to-building orders and the units inside each building. A unit
 appears once, either on the ground or inside a host. The state hash includes
 the table, reservations and occupants in deterministic order. Loading checks
 the kind table against the match setup and rejects duplicate IDs, missing
-hosts, invalid occupants and overbooked buildings. Evacuation restores the
-same unit IDs in ground-unit order. Earlier saves without the table retain
-their old rules and hashes. Start a new skirmish to use building entry.
+hosts, invalid occupants and overbooked buildings. Evacuation restores
+survivors with their original IDs in ground-unit order. A blocked exit
+can leave no survivors. Loading a save taken before the order reproduces
+the same losses, positions and state hash. Earlier saves without the
+table retain their old rules and hashes. Start a new skirmish to use
+building entry.
 
 The normal red health threshold is implicit. A different `condition_red`
 is stored in millionths and included in the state hash. Restore checks

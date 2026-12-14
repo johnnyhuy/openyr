@@ -75,6 +75,12 @@ cursor. Above the boundary the same GI saw entry chevrons. A full or
 unreachable host above the boundary still uses the blocked entry cursor.
 See [damage and garrisons](rules.md#damage-and-garrisons).
 
+An occupied neutral office and a player-built bunker both showed folding
+arrows when a vehicle blocked the only exit (#985). After either a second
+click or D, the empty office lost selection and showed a green ring.
+The empty bunker retained its white corners and showed a pointer (#987).
+See [voluntary evacuation](rules.md#voluntary-evacuation).
+
 ## Input and cursor agreement
 
 A shared resolver chooses selection or an available command. Both hover
