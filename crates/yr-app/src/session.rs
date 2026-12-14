@@ -81,6 +81,7 @@ pub struct Session {
     /// Rules class at each sim kind tag, including the opponent's units.
     pub(crate) kind_classes: Vec<Option<TechnoKind>>,
     /// Keep setup constraints even when the live simulation is replaced on restore.
+    pub(crate) building_ui: crate::selection::BuildingUi,
     pub(crate) garrison_rules: Vec<yr_sim::GarrisonType>,
     deployments: Vec<Deployment>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
@@ -1463,6 +1464,7 @@ fn setup_profile(
     let mut radar = crate::sidebar::radar::Radar::load(fs, map, rules, owner_colors, cancelled)?;
     radar.reset(&sim, &kinds);
     Ok(Session {
+        building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
         garrison_rules: sim.garrison_types().to_vec(),
         map_unit_houses,
         match_config: config.clone(),
@@ -2689,6 +2691,7 @@ pub(crate) mod save_tests {
         let kinds = vec!["E1".into()];
         let setup_hash = setup_fingerprint(&sim, &buildables, &kinds, &[]).unwrap();
         Session {
+            building_ui: Default::default(),
             garrison_rules: Vec::new(),
             map_unit_houses: Default::default(),
             match_config: MatchConfig::default(),

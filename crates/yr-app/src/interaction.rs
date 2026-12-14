@@ -91,8 +91,8 @@ pub struct Action {
     pub cursor: Kind,
     pub commands: Vec<Command>,
     pub select: Option<u32>,
-    /// Building under the pointer in a repair/sell mode, if any.
-    pub service_target: Option<u32>,
+    /// Visible structure under a selection, service or entry cursor.
+    pub building_target: Option<u32>,
 }
 
 impl Action {
@@ -101,7 +101,7 @@ impl Action {
             cursor,
             commands: Vec::new(),
             select: None,
-            service_target: None,
+            building_target: None,
         }
     }
 }
@@ -143,18 +143,43 @@ pub fn at_frame(
             _ => Kind::NoSell,
         };
         let mut action = Action::new(kind);
-        action.service_target = service.target(session, cell);
+        action.building_target = service.target(session, cell);
         action.commands.extend(command);
         return action;
     }
-    frame_orders(
+    let mut action = frame_orders(
         session.sight(),
         frame,
         selected,
         cell,
         attack_move,
         selection_only,
-    )
+    );
+    if let Some(id) = action.select {
+        if action.building_target.is_some() {
+            if !session.building_selectable(id) {
+                return Action::new(Kind::Pointer);
+            }
+        } else if !selection_only
+            && !attack_move
+            && selected.len() == 1
+            && selected.contains(&id)
+            && session
+                .sim
+                .units()
+                .iter()
+                .any(|u| u.id == id && session.supports_deployment(u.kind))
+        {
+            let command = session.deploy(id);
+            action = Action::new(if command.is_some() {
+                Kind::Deploy
+            } else {
+                Kind::NoDeploy
+            });
+            action.commands.extend(command);
+        }
+    }
+    action
 }
 
 #[cfg(test)]
@@ -173,6 +198,16 @@ fn orders(
         attack_move,
         selection_only,
     )
+}
+
+/// A selected building stands alone and cannot receive unit movement orders.
+pub fn selected_building(
+    sim: &yr_sim::Sim,
+    selected: &std::collections::BTreeSet<u32>,
+) -> Option<u32> {
+    let id = *selected.first()?;
+    (selected.len() == 1 && sim.buildings().binary_search_by_key(&id, |b| b.id).is_ok())
+        .then_some(id)
 }
 
 fn frame_orders(
@@ -217,36 +252,49 @@ fn frame_orders(
             && u32::from(cell.1) < u32::from(b.cell.1) + u32::from(b.size.1)
             && sight.cell(i32::from(cell.0), i32::from(cell.1))
     });
-    if let Some(b) = building.filter(|b| sim.garrison_capacity(b).is_some()) {
+    let selected_building = selected_building(sim, selected);
+    if let Some(b) = building {
         let occupied = !sim.occupants(b.id).is_empty();
-        if selected.is_empty() && occupied && !attack_move {
-            let mut action = Action::new(Kind::Blocked);
-            if sim.can_evacuate(b) {
-                action.cursor = Kind::Evacuate;
-                action.commands.push(Command::Evacuate { building: b.id });
+        if !attack_move && (selected.is_empty() || selected_building.is_some()) {
+            let mut action = Action::new(Kind::Select);
+            action.building_target = Some(b.id);
+            if selected_building == Some(b.id) && occupied {
+                action.cursor = Kind::NoDeploy;
+                if sim.can_evacuate(b) {
+                    action.cursor = Kind::Evacuate;
+                    action.commands.push(Command::Evacuate { building: b.id });
+                }
+            } else {
+                action.select = Some(b.id);
+                if selected_building == Some(b.id) {
+                    action.cursor = Kind::Pointer;
+                }
             }
             return action;
         }
-        let mut eligible = sim
-            .units()
-            .iter()
-            .filter(|u| selected.contains(&u.id) && sim.can_occupy(u))
-            .peekable();
-        if !attack_move && eligible.peek().is_some() {
-            let mut action = Action::new(Kind::Blocked);
-            action.commands.extend(
-                eligible
-                    .filter(|u| sim.can_enter(u, b))
-                    .take(sim.free_garrison_slots(b))
-                    .map(|u| Command::EnterBuilding {
-                        id: u.id,
-                        building: b.id,
-                    }),
-            );
-            if !action.commands.is_empty() {
-                action.cursor = Kind::Enter;
+        if !attack_move && sim.garrison_capacity(b).is_some() {
+            let mut eligible = sim
+                .units()
+                .iter()
+                .filter(|u| selected.contains(&u.id) && sim.can_occupy(u))
+                .peekable();
+            if eligible.peek().is_some() {
+                let mut action = Action::new(Kind::NoEnter);
+                action.building_target = Some(b.id);
+                action.commands.extend(
+                    eligible
+                        .filter(|u| sim.can_enter(u, b))
+                        .take(sim.free_garrison_slots(b))
+                        .map(|u| Command::EnterBuilding {
+                            id: u.id,
+                            building: b.id,
+                        }),
+                );
+                if !action.commands.is_empty() {
+                    action.cursor = Kind::Enter;
+                }
+                return action;
             }
-            return action;
         }
         if occupied {
             return Action::new(Kind::Blocked);

@@ -19,8 +19,8 @@ discards the partial cache. A retry produces the same RGBA canvases.
 ## Native state mapping
 
 The following zero-based frame groups were inspected in decoded contact
-sheets. Their shapes and colors support these native assignments; an
-original-game action-by-action comparison is still needed under #98.
+sheets. Their shapes and colors support these native assignments; the
+building observations below cover part of #98.
 
 | Native state | First frame | Count | Inspected shape |
 |---|---|---|---|
@@ -32,7 +32,11 @@ original-game action-by-action comparison is still needed under #98.
 | Blocked | 41 | 1 | Slashed movement arrows |
 | Attack | 53 | 5 | Red targeting ring |
 | Attack-move | 404 | 9 | Rotating red/green target |
-| Harvest | 90 | 9 | Gold stacked downward chevrons |
+| Building entry | 90 | 9 | Gold stacked downward chevrons |
+| Blocked entry | 99 | 1 | Slashed chevrons |
+| Deploy vehicle or evacuate building | 110 | 9 | Gold folding arrows |
+| Blocked deployment or exit | 119 | 1 | Slashed arrows |
+| Harvest (provisional) | 90 | 9 | Gold stacked downward chevrons |
 | Repair | 170 | 20 | Silver wrench |
 | Invalid repair | 190 | 1 | Slashed wrench |
 | Sell | 129 | 10 | Silver dollar sign |
@@ -44,11 +48,27 @@ radial icons at (27,21), inferred from the 55x43 canvas geometry. Scroll
 arrows instead use inward placement: horizontal hotspot 0/27/54 for
 west/neutral/east, vertical hotspot 0/21/42 for north/neutral/south. This keeps
 the complete 55x43 canvas inside the world viewport at its edges and corners.
-Each scroll direction has one static frame. Other icons play one frame per
-two simulation ticks on an absolute clock. These are explicit
-provisional policies, not observed original hotspots or cadence. Drawing
-never advances simulation state or consumes its RNG. Each icon keeps its
-source UI-pixel size independently of map zoom.
+Each scroll direction has one static frame. Select, Enter, Deploy and
+Evacuate advance once every four simulation ticks. Other animated cursors
+advance every two ticks. Each icon keeps its UI size across map zooms.
+Drawing never steps the simulation or consumes its RNG.
+
+## Observed building actions (#957)
+
+In a local offline skirmish on The Alamo, the pointer over a selectable
+building showed a green ring. With an eligible GI selected, it showed
+downward chevrons. Clicking the occupied building with no units selected
+added white corners and changed the cursor to folding arrows. A second
+click emptied it. A selected construction vehicle showed the same arrows.
+A selected empty office had the white pointer.
+
+Window captures sampled at game resolution were compared with the local
+sheet at the recorded pointer coordinates. Matches included frame 30 for
+selection, 91 for entry, 111 for evacuation and 113 for deployment at
+hotspot (27, 21). The sequences advanced about once every four frames
+at 60 FPS. This sets the native cadence at 60 simulation ticks per second.
+Other speeds, the slashed variants and the separate harvest assignment
+still need direct comparison. Captures stay private.
 
 ## Input and cursor agreement
 

@@ -3,11 +3,11 @@ use super::*;
 #[test]
 fn map_health_setup_roundtrip_animation_and_native_feedback() {
     for (health, hp, damaged, color) in [
-        (256, 100, false, [0, 252, 0, 255]),
-        (128, 50, true, [252, 252, 0, 255]),
-        (1, 1, true, [252, 0, 0, 255]),
-        (0, 1, true, [252, 0, 0, 255]),
-        (u16::MAX, 100, false, [0, 252, 0, 255]),
+        (256, 100, false, [0, 255, 0, 255]),
+        (128, 50, true, [255, 238, 74, 255]),
+        (1, 1, true, [255, 60, 24, 255]),
+        (0, 1, true, [255, 60, 24, 255]),
+        (u16::MAX, 100, false, [0, 255, 0, 255]),
     ] {
         let structures = format!("0=Neutral,GAPOWR,{health},20,20,0\n");
         let session = session_with_map_structures(&structures);
@@ -79,20 +79,23 @@ fn map_health_setup_roundtrip_animation_and_native_feedback() {
                 (mx - app.view.cam_x) * app.view.zoom,
                 (my - app.view.cam_y) * app.view.zoom,
             );
-            let row_y = (center.1 - 24.0).round() as u32 + 1;
-            let first_x = center.0.round() as u32 - 30;
-            let light_pips = (first_x..first_x + 61)
-                .filter(|x| {
-                    let at = ((row_y * size.0 + x) * 4) as usize;
-                    frame[at..at + 4] == color
-                })
-                .count();
-            let expected_pips = match hp {
-                100 => 40,
-                50 => 20,
-                _ => 2,
+            // The 1x1 fixture has one height level. Trace the rising roof
+            // edge independently of the renderer, including the dark remainder.
+            let left = center.0.round() as u32 - 30;
+            let top = center.1.round() as u32 - 12;
+            let fill = match hp {
+                100 => 30,
+                50 => 15,
+                _ => 1,
             };
-            assert_eq!(light_pips, expected_pips, "health pip row for {health}");
+            for i in 0..30 {
+                let at = (((top - i / 2 + 1) * size.0 + left + i + 2) * 4) as usize;
+                assert_eq!(
+                    frame[at..at + 4],
+                    if i < fill { color } else { [0, 0, 0, 255] },
+                    "health {health}, column {i}"
+                );
+            }
             capture(&app, &format!("map-health-{health}-{}", size.0));
             assert_eq!(
                 yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
@@ -101,5 +104,5 @@ fn map_health_setup_roundtrip_animation_and_native_feedback() {
             assert!(app.pending.is_empty());
         }
     }
-    println!("Two native layouts: full/half/low/zero/overfull map health selects green/yellow/red health pips without mutating Session bytes or queuing orders. Authored fixture only, no retail art or window capture.");
+    println!("Two native layouts: full/half/low/zero/overfull map health selects green/yellow/red sloped health bars without mutating Session bytes or queuing orders. Authored fixture only, no retail art or window capture.");
 }

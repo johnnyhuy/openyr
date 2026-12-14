@@ -297,11 +297,19 @@ acknowledgement appearance/timing remains uncalibrated under #97.
 
 Select infantry and click a visible neutral or friendly building. An entry
 order reserves a place for each eligible unit with a route to the perimeter.
-Other units in a mixed selection stay outside. With the selection cleared,
-click an occupied building to evacuate. Each person needs a free, passable
-adjacent cell. If only some can leave, clear the exits and click again.
-Occupancy leaves building ownership unchanged. Green marks count the people
-inside. Reservations count against the limit while units are walking.
+Other units in a mixed selection stay outside. Reservations count against
+the limit while units are walking. Occupancy leaves ownership unchanged.
+
+With no units selected, click the building once to inspect it. A second
+click on the folding arrows orders evacuation. D works on the selected
+building too. Each person needs a free, passable adjacent cell. Clear
+blocked exits and click again for anyone left inside. Ordinary selection
+respects `Selectable=no`. An occupied host stays accessible for evacuation.
+
+The installed infantry use `OccupyPip=PersonBlue` (E1), `PersonRed` (E2)
+and `PersonPurple` (INIT). See [building status](shp.md#building-status-957)
+for the visible indicators and [cursors](cursors.md#observed-building-actions-957)
+for the skirmish observations.
 
 The installed `RULESMD.INI` has three infantry with `Occupier=yes` (E1, E2
 and INIT). GGI explicitly opts out. 164 building types have `CanBeOccupied`

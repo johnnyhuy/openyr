@@ -131,14 +131,16 @@ impl Feedback {
                 y.raw() as f32 / 256.0,
             )),
             Command::Attack { target, .. } => Some(Target::Entity(target)),
-            Command::EnterBuilding { building, .. } | Command::Evacuate { building } => {
-                Some(Target::Entity(building))
-            }
             _ => None,
         });
         let (text, marker) = if commands.is_empty() {
             (
-                "No selected unit can act here".into(),
+                match kind {
+                    Kind::NoEnter => "Cannot enter building",
+                    Kind::NoDeploy => "Cannot deploy here",
+                    _ => "No selected unit can act here",
+                }
+                .into(),
                 Some((
                     Target::Ground(cell.0.floor() + 0.5, cell.1.floor() + 0.5),
                     ENEMY_COL,
@@ -149,6 +151,7 @@ impl Feedback {
                 Kind::Attack => ("Attack", ENEMY_COL),
                 Kind::AttackMove => ("Attack-move", [255, 220, 64, 255]),
                 Kind::Harvest => ("Harvest", PLAYER_COL),
+                Kind::Deploy => ("Deploy", PLAYER_COL),
                 Kind::Enter => ("Enter building", PLAYER_COL),
                 Kind::Evacuate => ("Evacuate", PLAYER_COL),
                 _ => ("Move", PLAYER_COL),
@@ -386,18 +389,20 @@ impl App {
             })
             .collect();
         if code == KeyCode::KeyD {
-            let packed: Vec<_> = session
+            for b in session
                 .sim
                 .buildings()
                 .iter()
-                .filter(|building| {
-                    building.owner == yr_sim::OWNER_PLAYER
-                        && building.hp > 0
-                        && self.selected.contains(&building.id)
-                })
-                .filter_map(|building| session.undeploy(building.id))
-                .collect();
-            commands.extend(packed);
+                .filter(|b| self.selected.contains(&b.id) && b.hp > 0)
+            {
+                if !session.sim.occupants(b.id).is_empty() {
+                    if session.sim.can_evacuate(b) {
+                        commands.push(Command::Evacuate { building: b.id });
+                    }
+                } else if b.owner == yr_sim::OWNER_PLAYER {
+                    commands.extend(session.undeploy(b.id));
+                }
+            }
         }
         let text = if commands.is_empty() {
             if blocked_deployment && !self.menu.muted {
@@ -411,6 +416,8 @@ impl App {
                 _ => "Select a unit to stop",
             }
             .into()
+        } else if matches!(commands.as_slice(), [Command::Evacuate { .. }]) {
+            "Evacuation ordered".into()
         } else {
             if code == KeyCode::KeyS && !self.menu.muted {
                 if let Some(audio) = &mut self.audio {

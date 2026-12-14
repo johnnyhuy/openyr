@@ -75,7 +75,7 @@ impl App {
         }
         let action = self.world_action(self.cursor)?;
         if self.service_mode != ServiceMode::None {
-            let id = action.service_target?;
+            let id = action.building_target?;
             return Some(Target {
                 id,
                 color: if action.commands.is_empty() {
@@ -95,11 +95,9 @@ impl App {
         if self.shift && !self.control {
             return None;
         }
-        if let Some(Command::EnterBuilding { building, .. } | Command::Evacuate { building }) =
-            action.commands.first()
-        {
+        if let Some(id) = action.building_target {
             return Some(Target {
-                id: *building,
+                id,
                 color: PLAYER_COL,
             });
         }
@@ -119,33 +117,6 @@ impl App {
             return;
         };
         self.draw_target_status(frame, size, target, true);
-        let now = Instant::now();
-        if self.service_mode != ServiceMode::None
-            || target.color != PLAYER_COL
-            || self.order_feedback.message(now).is_some()
-            || self.groups.message(now).is_some()
-        {
-            return;
-        }
-        let Some(session) = &self.session else { return };
-        let Some(b) = session.sim.buildings().iter().find(|b| b.id == target.id) else {
-            return;
-        };
-        if let Some(capacity) = session.sim.garrison_capacity(b) {
-            let count = session.sim.occupants(b.id).len();
-            let verb = if self.selected.is_empty() {
-                "Evacuate"
-            } else {
-                "Enter building"
-            };
-            yr_app::interaction::draw_feedback(
-                frame,
-                size.0,
-                size.1,
-                session,
-                &format!("{verb} ({count}/{capacity})"),
-            );
-        }
     }
 
     fn draw_target_status(
@@ -169,6 +140,7 @@ impl App {
                     (14.0 * self.view.zoom).max(5.0),
                     hp_frac(u.hp, u.max_hp),
                     session.unit_indicator(u.kind),
+                    None,
                 )
             })
             .or_else(|| {
@@ -186,10 +158,11 @@ impl App {
                                 .max(8.0),
                             hp_frac(b.hp, b.max_hp),
                             None,
+                            Some(b),
                         )
                     })
             });
-        let Some(((x, y), half, health, indicator)) = object else {
+        let Some(((x, y), half, health, indicator, building)) = object else {
             return;
         };
         let (x, y) = yr_app::interaction::ground_point(
@@ -201,10 +174,23 @@ impl App {
             (x - self.view.cam_x) * self.view.zoom,
             (y - self.view.cam_y) * self.view.zoom,
         );
-        draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);
+        if building.is_none() || target.color == ENEMY_COL || self.service_mode != ServiceMode::None
+        {
+            draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);
+        }
         if show_health {
+            let scale = self.view.zoom / map.scale.max(1) as f32;
+            if let Some(b) = building {
+                // The world pass already drew selected and damaged buildings.
+                if !self.selected.contains(&b.id) && b.hp == b.max_hp {
+                    session.draw_building_status(frame, size, b, center, scale, false);
+                }
+                if self.menu.settings.tooltips && self.service_mode == ServiceMode::None {
+                    session.draw_building_name(frame, size, b.kind, self.cursor);
+                }
+                return;
+            }
             if let Some(indicator) = indicator {
-                let scale = self.view.zoom / map.scale.max(1) as f32;
                 indicator.draw(frame, size, center, scale, health, false);
                 return;
             }

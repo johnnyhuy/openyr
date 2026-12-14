@@ -61,6 +61,7 @@ pub struct ArtInfo {
     pub new_theater: bool,
     /// `Foundation=` footprint in cells, e.g. `4x4` (buildings).
     pub foundation: Option<(u8, u8)>,
+    pub height: Option<u8>,
     pub cameo: Option<String>,
     pub alt_cameo: Option<String>,
     pub remapable: Option<bool>,
@@ -92,6 +93,8 @@ pub struct TechnoType {
     pub factory: Option<String>,
     /// `Harvester=`: gathers ore/gems for a refinery.
     pub harvester: Option<bool>,
+    pub selectable: Option<bool>,
+    pub occupy_pip: Option<String>,
     pub occupier: Option<bool>,
     pub can_be_occupied: Option<bool>,
     pub max_number_occupants: Option<i64>,
@@ -820,6 +823,7 @@ fn load_techno(
         voxel: a.get_bool("Voxel").unwrap_or(false),
         theater: a.get_bool("Theater").unwrap_or(false),
         new_theater: a.get_bool("NewTheater").unwrap_or(false),
+        height: a.get("Height").and_then(|v| v.trim().parse().ok()),
         foundation: a.get("Foundation").and_then(|v| {
             let (w, h) = v.trim().split_once(['x', 'X'])?;
             Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
@@ -852,6 +856,8 @@ fn load_techno(
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),
+        selectable: sec.and_then(|s| s.get_bool("Selectable")),
+        occupy_pip: reference(sec, "OccupyPip"),
         occupier: sec.and_then(|x| x.get_bool("Occupier")),
         can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),
         max_number_occupants: int(sec, "MaxNumberOccupants"),
