@@ -37,6 +37,22 @@ The original returned the current scalar values but zero for its standard
 range queries. Home left Credits unchanged. Guarded clicks verified the
 endpoints and the 7400-credit/5-unit midpoint, then restored 10000 and 10.
 
+## Team selector
+
+I sampled the colour well at (436, 70) on the 800x600 setup page after
+selecting each named colour in an offline game. The original order is
+Yellow, Red, Blue, Green, Orange, Cyan, Purple, Pink. OpenYR stores Purple
+as ID 5 and Cyan as ID 6. The menu translates between rows and IDs when
+showing a selection, checking availability or choosing a colour (#970).
+Existing matches keep their team colours.
+
+The original well showed (216, 224, 8) for Yellow and (40, 116, 224)
+for Blue. These are unexpanded RGB565 channel values. The other six
+swatches matched the corresponding rules colours after conversion.
+The two observed substitutions apply only to the standard menu colours.
+Mods can still supply custom colours. The loading screen, radar and
+battlefield continue to read the rules (#971).
+
 ## Renderer measurements
 
 | Element | Observed position |

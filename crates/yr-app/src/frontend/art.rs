@@ -29,7 +29,14 @@ impl Art {
             colors: {
                 let rules = fs.read_ini("RULESMD.INI").unwrap_or_default();
                 std::array::from_fn(|i| {
-                    yr_render::named_color(&rules, crate::match_config::COLOR_NAMES[i])
+                    let name = crate::match_config::COLOR_NAMES[i];
+                    // Two stock setup swatches differ from the in-match colours.
+                    // Preserve the rules value for custom palettes.
+                    match (name, yr_render::named_color(&rules, name)) {
+                        ("Gold", [252, 255, 16]) => [216, 224, 8],
+                        ("DarkBlue", [34, 105, 212]) => [40, 116, 224],
+                        (_, rgb) => rgb,
+                    }
                 })
             },
             cursor: cursor::Art::load(fs),

@@ -260,17 +260,27 @@ The six retail unit palettes (`UNITTEM`, `UNITSNO`, `UNITURB`, `UNITDES`,
 ramp made the highest indices the brightest, reversing the highlights and
 shadows drawn into the sprites.
 
-OpenYR now takes the value of the source palette entry and uses it to shade
-each channel of the selected house colour. The base RGB comes from the
-rules' HSV entry for every team, including `Gold` for Yellow. For retail
-palettes the source value is the expanded red channel. SHP buildings and
-infantry and VXL vehicles share this tinting step. Voxel lighting then runs
-on the tinted pixels.
+The voxel renderer scales the rules colour by the value of the source
+palette entry. The [SHP measurements](shp.md#team-colours) show a different
+relationship for sprites. A projected voxel also depends on its normal,
+lighting row, coverage and overlap with other surfaces.
 
-The source palettes establish the shade order and range. The proportional
-RGB blend is an inference from those assets. Original in-match colour
-conversion and voxel lighting remain uncalibrated against a fresh retail
-capture.
+### Vehicle comparison on The Alamo
+
+A private Blue skirmish capture gave the following results at heading 0.
+At each anchor, compare only fully opaque OpenYR body pixels with the
+same screen positions in the original. The mean is the absolute difference
+per channel on a scale of 0 to 255.
+
+| Model | Anchor | Exact RGB matches | Opaque pixels | Mean difference |
+| --- | --- | ---: | ---: | ---: |
+| MTNK | 211, 531 | 123 | 836 | 38.69 |
+| AMCV | 329, 591 | 158 | 1,943 | 27.83 |
+
+The native vehicle frames were byte-identical before and after #534.
+These measurements include differences in geometry and surface lighting.
+They cannot isolate rounding in the voxel house colours. Stored normals
+remain under investigation in #945.
 
 ## Unit headings on the map and in a match (#350, #881)
 

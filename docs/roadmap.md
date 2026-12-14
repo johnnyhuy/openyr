@@ -363,6 +363,10 @@ Johnny on 2026-10-31.
       Buildings, infantry and vehicles take their base hues from the rules
       and their bright-to-dark ordering from the source palette entries.
       This supersedes the Yellow adjustment from #524.
+- [x] Measure the team shades on buildings and infantry against offline
+      Yellow, Blue, Red and Cyan matches (#534). The [SHP measurements](formats/shp.md#team-colours)
+      cover two sites and one standing infantry frame. Voxel surface
+      lighting is tracked separately in #945.
 - [x] Animate pre-placed neutral building idle layers (#341, #6): omit
       reconstructable SHP structures from match backgrounds and reuse live
       body/bib/active layers, original map-house colors and existing foundation/
@@ -863,6 +867,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Distinct map starts, separate computer economies and app save reload
       reach the normal match session. Eliminating the first opponent leaves
       play active until the last opponent falls.
+- [x] Put Cyan before Purple in the Skirmish colour list without changing
+      saved colour IDs (#970). Match all eight selector swatches, including
+      the separate Yellow and Blue menu shades (#971).
 - [x] Select and start a three-player free-for-all from Skirmish (#695, #96).
       Compatible maps expose a third participant with separate country,
       name, color and start controls. Authored native handlers start the

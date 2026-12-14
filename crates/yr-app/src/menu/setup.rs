@@ -6,6 +6,10 @@ use yr_formats::IniFile;
 
 pub(crate) const THUMB_WIDTH: i32 = 12;
 
+// The selector puts Cyan before Purple. MatchConfig stores the existing
+// colour IDs so an older save still shows its original team's colour.
+pub(crate) const COLOR_ORDER: [u8; COLOR_LABELS.len()] = [0, 1, 2, 3, 4, 6, 5, 7];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Credits,
@@ -166,7 +170,10 @@ impl Setup {
                 .participant(row)
                 .and_then(|p| Country::ALL.iter().position(|c| *c == p.country))
                 .unwrap_or(0) as i64,
-            Field::Color(row) => self.participant(row).map_or(0, |p| i64::from(p.color)),
+            Field::Color(row) => self
+                .participant(row)
+                .and_then(|p| COLOR_ORDER.iter().position(|&id| id == p.color))
+                .unwrap_or(0) as i64,
             Field::Start(row) => self
                 .participant(row)
                 .and_then(|p| p.start)
@@ -210,7 +217,9 @@ impl Setup {
                 Field::Country(row) => {
                     self.participant_mut(row).unwrap().country = Country::ALL[value as usize]
                 }
-                Field::Color(row) => self.participant_mut(row).unwrap().color = value as u8,
+                Field::Color(row) => {
+                    self.participant_mut(row).unwrap().color = COLOR_ORDER[value as usize]
+                }
                 Field::Start(row) => {
                     self.participant_mut(row).unwrap().start =
                         (value != 0).then_some(value.saturating_sub(1) as u8)
@@ -452,11 +461,11 @@ impl Setup {
             Field::Country(row) => self.participant(row).is_some() && index < Country::ALL.len(),
             Field::Color(row) => {
                 self.participant(row).is_some()
-                    && index < COLOR_LABELS.len()
+                    && index < COLOR_ORDER.len()
                     && (0..3)
                         .filter(|&i| i != row)
                         .filter_map(|i| self.participant(i))
-                        .all(|player| usize::from(player.color) != index)
+                        .all(|player| player.color != COLOR_ORDER[index])
             }
             Field::Start(row) => {
                 let starts = self.eligible_starts();
@@ -491,7 +500,10 @@ impl Setup {
     pub fn choices(&self, field: Field) -> Vec<String> {
         match field {
             Field::Country(_) => Country::ALL.iter().map(|c| c.name().to_owned()).collect(),
-            Field::Color(_) => COLOR_LABELS.iter().map(|s| (*s).to_owned()).collect(),
+            Field::Color(_) => COLOR_ORDER
+                .iter()
+                .map(|&id| COLOR_LABELS[usize::from(id)].to_owned())
+                .collect(),
             Field::Start(_) => std::iter::once("Auto".to_owned())
                 .chain((1..=8).map(|s| s.to_string()))
                 .collect(),

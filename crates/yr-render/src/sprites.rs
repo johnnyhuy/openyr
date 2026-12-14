@@ -318,6 +318,7 @@ pub struct SpriteBank {
     art_ini: IniFile,
     theater: Theater,
     unit_pal: Palette,
+    houses: crate::shp_colours::HouseRamps,
     lights: crate::lighting::ObjectLights,
     infantry: HashMap<String, InfantrySequences>,
     cache: DecodedCache<SpriteKey>,
@@ -398,6 +399,7 @@ impl SpriteBank {
         Ok(SpriteBank {
             vfs,
             rules,
+            houses: crate::shp_colours::HouseRamps::from_rules(&rules_ini),
             lights: crate::lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?,
             rules_ini,
             art_ini,
@@ -1001,12 +1003,14 @@ impl SpriteBank {
                 }
             }
         }
+        let colours = crate::shp_colours::ShpColours::new(
+            &self.unit_pal,
+            light,
+            Some(self.houses.shades(remap)),
+        );
         for (p, &i) in canvas.iter().enumerate() {
             if i != 0 {
-                rgba[p * 4..p * 4 + 4].copy_from_slice(&crate::lighting::lit(
-                    light,
-                    crate::remap_rgba(&self.unit_pal, i, Some(remap)),
-                ));
+                rgba[p * 4..p * 4 + 4].copy_from_slice(&colours.rgba(i));
             }
         }
         Some(Sprite {

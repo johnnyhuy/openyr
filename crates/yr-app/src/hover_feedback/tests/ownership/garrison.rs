@@ -152,9 +152,11 @@ fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
     .unwrap();
     let bank =
         yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap();
-    let empty = bank.house_color("FixtureHouse");
-    let team = session.owner_colors[0];
-    assert_ne!(team, empty);
+    // Index 16 is the lightest shade of each house, including on reload.
+    assert_eq!(bank.house_color("FixtureHouse"), [0, 47, 200]);
+    assert_eq!(session.owner_colors[0], [170; 3]);
+    let empty = [46, 81, 196];
+    let team = [167; 3];
     app.sprites = Some(std::cell::RefCell::new(bank));
     app.session = Some(session);
     point_at(&mut app, host, size);

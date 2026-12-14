@@ -1,7 +1,7 @@
 use super::{Art, Preview};
 use crate::{
     menu::{
-        setup::{Field, Setup},
+        setup::{Field, Setup, COLOR_ORDER},
         State,
     },
     sidebar::Canvas,
@@ -101,7 +101,11 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         }
         bevel(c, 423, y, 45, 25);
         let rgb = player.map_or([16; 3], |p| art.colors[usize::from(p.color)]);
-        c.rect((425, y + 2), (41, 21), [rgb[0], rgb[1], rgb[2], 255]);
+        c.rect((425, y + 2), (41, 21), [16, 16, 16, 255]);
+        if player.is_some() {
+            c.rect((425, y + 2), (22, 21), [rgb[0], rgb[1], rgb[2], 255]);
+            c.text((453, y + 4), "v", GRAY, 1);
+        }
         if state.setup.focus == Some(Field::Color(row)) {
             c.rect((425, y + 22), (41, 1), YELLOW);
         }
@@ -202,9 +206,19 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             if popup.selected == index {
                 c.rect((x + 1, at + 1), (w - 2, 20), [64, 24, 16, 255]);
             }
+            let inset = if matches!(popup.field, Field::Color(_)) {
+                let [r, g, b] = art.colors[usize::from(COLOR_ORDER[index])];
+                c.rect((x + 5, at + 4), (16, 14), [r, g, b, 255]);
+                if !enabled {
+                    c.shade((x + 5, at + 4), (16, 14));
+                }
+                26
+            } else {
+                4
+            };
             c.text(
-                (x + 4, at + 3),
-                &super::draw::fit(c.face, label, w - 8),
+                (x + inset, at + 3),
+                &super::draw::fit(c.face, label, w - inset - 4),
                 if enabled { YELLOW } else { GRAY },
                 32,
             );

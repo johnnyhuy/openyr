@@ -269,8 +269,18 @@ fn infantry_animation_matches_retail_sequence_canvases() {
     }
 }
 
+fn expand_565(word: u16) -> [u8; 4] {
+    let scale = |n: u16, top: u16| ((n * 255 + top / 2) / top) as u8;
+    [
+        scale(word >> 11, 31),
+        scale((word >> 5) & 63, 63),
+        scale(word & 31, 31),
+        255,
+    ]
+}
+
 #[test]
-fn retail_team_colours_keep_the_source_infantry_shades() {
+fn retail_team_colours_apply_to_infantry_at_the_observed_heading() {
     use yr_formats::{Palette, ShpFile};
     use yr_render::sprites::{screen_octant, SpriteBank};
 
@@ -294,22 +304,26 @@ fn retail_team_colours_keep_the_source_infantry_shades() {
     }
 
     fs.set_theater(Theater::Temperate);
-    let palette = Palette::parse(fs.read("UNITTEM.PAL").unwrap()).unwrap();
     let shp = ShpFile::parse(fs.read("GI.SHP").unwrap()).unwrap();
-    let facing = 0;
+    let facing = 32;
     let ready_frame = usize::from((8 - screen_octant(facing)) % 8);
     let source = shp.decode_frame_canvas(ready_frame).unwrap();
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
-    for team in [
-        "Gold",
-        "DarkRed",
-        "DarkBlue",
-        "DarkGreen",
-        "Orange",
-        "Purple",
-        "DarkSky",
-        "Magenta",
-    ] {
+    // The observed standing GI uses eleven distinct house indices. The blue
+    // row is measured. The remaining rows lock down the other skirmish hues.
+    const INDICES: [u8; 11] = [18, 20, 23, 24, 25, 26, 27, 28, 29, 30, 31];
+    #[rustfmt::skip]
+    let rows: [(&str, [u16; 11]); 8] = [
+        ("Gold", [0xffe7, 0xef65, 0xb5a2, 0xa502, 0x8c61, 0x73c1, 0x5b00, 0x4a40, 0x2980, 0x10c0, 0x0000]),
+        ("DarkRed", [0xfa08, 0xe986, 0xb0e3, 0xa0a2, 0x8882, 0x7861, 0x6041, 0x4820, 0x3020, 0x1800, 0x0000]),
+        ("DarkBlue", [0x441b, 0x3378, 0x2293, 0x1a30, 0x11ee, 0x118c, 0x0929, 0x08e7, 0x00a5, 0x0042, 0x0000]),
+        ("DarkGreen", [0x5ec9, 0x4e07, 0x34a5, 0x2c24, 0x23a3, 0x1b02, 0x1262, 0x11c1, 0x0941, 0x00a0, 0x0000]),
+        ("Orange", [0xfda8, 0xece6, 0xb3c3, 0xa342, 0x8ac2, 0x7a61, 0x61e1, 0x4960, 0x30e0, 0x1860, 0x0000]),
+        ("Purple", [0xa238, 0x89b5, 0x6910, 0x60ef, 0x50cd, 0x40ab, 0x3868, 0x2846, 0x1844, 0x0802, 0x0000]),
+        ("DarkSky", [0x571d, 0x465a, 0x2cf4, 0x2452, 0x1baf, 0x1b2d, 0x128a, 0x09e8, 0x0945, 0x00a2, 0x0000]),
+        ("Magenta", [0xfd9e, 0xecdb, 0xb395, 0xa332, 0x8ab0, 0x7a4d, 0x61cb, 0x4968, 0x30e5, 0x1862, 0x0000]),
+    ];
+    for (team, expected) in rows {
         assert!(rules.value("Colors", team).is_some(), "{team}");
         let base = yr_render::named_color(&rules, team);
         let sprite = bank.get("E1", facing, base).unwrap();
@@ -317,17 +331,13 @@ fn retail_team_colours_keep_the_source_infantry_shades() {
         let mut shades = std::collections::BTreeSet::new();
         for (&index, pixel) in source.iter().zip(sprite.rgba.as_chunks::<4>().0) {
             if (16..=31).contains(&index) {
-                let value = f64::from(palette.rgba(index)[0]) / 255.0;
-                let [r, g, b] = base.map(|c| (f64::from(c) * value).round() as u8);
-                assert_eq!(
-                    *pixel,
-                    infantry_pixel([r, g, b, 255]),
-                    "{team} index {index}"
-                );
+                let slot = INDICES.iter().position(|&shade| shade == index).unwrap();
+                let expected = expand_565(expected[slot]);
+                assert_eq!(*pixel, expected, "{team} index {index}");
                 shades.insert(index);
             }
         }
-        assert!(shades.len() > 1, "{team}");
+        assert_eq!(shades.into_iter().collect::<Vec<_>>(), INDICES, "{team}");
     }
 }
 
@@ -339,6 +349,12 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
     fs.set_theater(Theater::Temperate);
     let palette = yr_formats::Palette::parse(fs.read("UNITTEM.PAL").unwrap()).unwrap();
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    // Reference display words for two synthetic colours in the death frames.
+    #[rustfmt::skip]
+    let ramps: [([u8; 3], [u16; 16]); 2] = [
+        ([220, 30, 30], [0xfaaa, 0xea49, 0xe208, 0xd9c7, 0xc986, 0xb945, 0xa924, 0x98e3, 0x88c3, 0x78a2, 0x6082, 0x5041, 0x3841, 0x2820, 0x1000, 0x0000]),
+        ([30, 30, 220], [0x52bf, 0x4a5d, 0x421c, 0x39db, 0x3199, 0x2957, 0x2135, 0x18f3, 0x18d1, 0x10af, 0x108c, 0x084a, 0x0847, 0x0025, 0x0002, 0x0000]),
+    ];
     for (id, image) in [("E1", "GI.SHP"), ("GGI", "GGI.SHP")] {
         let shp = yr_formats::ShpFile::parse(fs.read(image).unwrap()).unwrap();
         for (sequence, start, delay) in [(1, 134, 3), (2, 149, 1)] {
@@ -348,7 +364,7 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
                 let shadow = shp
                     .decode_frame_canvas(start + phase + shp.frames.len() / 2)
                     .unwrap();
-                for remap in [[220, 30, 30], [30, 30, 220]] {
+                for (remap, shades) in ramps {
                     for facing in (0..=224u8).step_by(32) {
                         let s = bank
                             .get_infantry_death(id, sequence, facing, remap, age)
@@ -359,9 +375,7 @@ fn infantry_deaths_match_retail_body_shadow_and_house_pixels() {
                         );
                         for (p, &index) in body.iter().enumerate() {
                             let expected = if (16..=31).contains(&index) {
-                                let value = f64::from(palette.rgba(index)[0]) / 255.0;
-                                let [r, g, b] = remap.map(|c| (f64::from(c) * value).round() as u8);
-                                infantry_pixel([r, g, b, 255])
+                                expand_565(shades[usize::from(index - 16)])
                             } else if index != 0 {
                                 infantry_pixel(palette.rgba(index))
                             } else if shadow[p] != 0 {
@@ -881,4 +895,83 @@ fn building_light_matches_four_sites_on_the_alamo() {
     check("CAOILD", "CUOILD.SHP", (71, 31), 64, [206, 206, 181]);
     check("GACNST", "GGCNST.SHP", (65, 20), 56, [66, 65, 66]);
     check("CATEXS07", "CUTEXS07.SHP", (70, 37), 121, [74, 65, 49]);
+}
+
+#[test]
+fn retail_team_colours_match_the_occupied_office_and_yard() {
+    use yr_formats::ShpFile;
+    use yr_render::sprites::{BuildingAnimation, SpriteBank};
+    let Some(dir) = install_dir() else { return };
+    let mut fs = AssetFs::open(&dir).unwrap();
+    let rules = fs.read_ini("RULESMD.INI").unwrap();
+    fs.set_theater(Theater::Urban);
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    let output = std::env::var_os("OPENYR_TEAM_PRIVATE").map(std::path::PathBuf::from);
+    if let Some(path) = &output {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    for (id, file, cell, frame) in [
+        ("CATEXS07", "CUTEXS07.SHP", (70, 37), 2),
+        ("GACNST", "GGCNST.SHP", (65, 20), 0),
+    ] {
+        let body = ShpFile::parse(fs.read(file).unwrap())
+            .unwrap()
+            .decode_frame_canvas(frame)
+            .unwrap();
+        let animation = BuildingAnimation {
+            cell: Some(cell),
+            powered: true,
+            garrison_owner: (frame == 2).then_some(0),
+            ..Default::default()
+        };
+        // Observed highlights and midtones at levels 27 and 33. Revisit
+        // Blue after the other colours to exercise cached layers.
+        let blue = (
+            "DarkBlue",
+            [[74, 134, 214], [33, 89, 156]],
+            [[90, 162, 255], [49, 105, 197]],
+        );
+        for (team, office, yard) in [
+            blue,
+            (
+                "Gold",
+                [[255, 255, 74], [189, 194, 25]],
+                [[255, 255, 90], [239, 235, 33]],
+            ),
+            (
+                "DarkRed",
+                [[255, 77, 74], [197, 36, 33]],
+                [[255, 97, 99], [239, 45, 41]],
+            ),
+            (
+                "DarkSky",
+                [[90, 223, 239], [49, 162, 173]],
+                [[115, 255, 255], [58, 198, 214]],
+            ),
+            blue,
+        ] {
+            let base = yr_render::named_color(&rules, team);
+            let sprite = bank.get_building(id, base, animation).unwrap().layers[0];
+            if team == "DarkSky" && frame == 0 {
+                let at = body.iter().position(|&i| i == 19).unwrap() * 4;
+                assert_eq!(sprite.rgba[at..at + 4], [82, 231, 247, 255]);
+            }
+            let [bright, mid] = if frame == 2 { office } else { yard };
+            assert_eq!(body.len() * 4, sprite.rgba.len());
+            for (index, rgb) in [(16, bright), (21, mid), (31, [0; 3])] {
+                let mut n = 0;
+                for (pixel, &src) in sprite.rgba.as_chunks::<4>().0.iter().zip(&body) {
+                    if src == index {
+                        assert_eq!(&pixel[..3], &rgb, "{id} {team} index {index}");
+                        assert_eq!(pixel[3], 255);
+                        n += 1;
+                    }
+                }
+                assert!(n > 0, "{id} index {index}");
+            }
+            if let Some(path) = &output {
+                std::fs::write(path.join(format!("{id}-{team}.rgba")), &sprite.rgba).unwrap();
+            }
+        }
+    }
 }

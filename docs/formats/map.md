@@ -107,7 +107,7 @@ cell to the building origin, at 256 leptons per cell. Outside the radius
 the contribution is zero. Sum the contributions with ambient brightness,
 multiply by 26 and truncate. A gain of 0.03844 per level fits all four
 samples after six-bit scaling and RGB565 conversion. The constants are a
-fit to these observations. Team ramps are a separate question (#534).
+fit to these observations. For team shades, see the [SHP observations](shp.md#team-colours).
 
 The preview and live SHP layers share that calculation. The layer cache
 includes brightness so identical buildings can share a decoded frame
@@ -126,7 +126,7 @@ the house ramp. All 219 match the capture with the same gain of 1.192
 on each six-bit channel. Truncate the scaled levels, clamp at 63,
 drop the lowest bit of red and blue and round each RGB565 level to
 the nearest eight-bit display value. The other 29 opaque pixels use
-the house ramp and still differ (#534).
+the house ramp. All 29 match after the team colour correction (#534).
 
 For a positive class setting, OpenYR estimates the gain as
 `Ambient + 0.96 * extra` and skips the terrain RGB factors. Other maps,

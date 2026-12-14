@@ -618,7 +618,8 @@ fn skirmish_popup_home_and_end_move_highlight_before_commit() {
     press(&mut app, KeyCode::End);
     assert_eq!(app.menu.setup.popup.unwrap().selected, 6);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.menu.setup.config.players[1].color, 6);
+    // Purple is the last free row and keeps its saved ID.
+    assert_eq!(app.menu.setup.config.players[1].color, 5);
     assert_eq!(app.menu.setup.config.players[0].color, 7);
     assert_eq!(app.menu.page, Page::Skirmish);
     assert!(app.session.is_none() && app.load_job.is_none() && app.pending.is_empty());

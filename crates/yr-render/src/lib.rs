@@ -23,7 +23,9 @@ mod lighting;
 pub use lighting::MapLighting;
 pub mod png;
 mod projectiles;
+mod shp_colours;
 pub use projectiles::{LineTrail, ProjectileTrailer};
+pub use shp_colours::named_color;
 #[cfg(test)]
 mod map_facing_tests;
 #[cfg(test)]
@@ -272,6 +274,7 @@ pub fn render_parsed_map_with_cancel(
         .read_ini_with_cancel("ARTMD.INI", cancelled)?
         .ok_or("artmd.ini not found")?;
     let rules = Rules::load_with_cancel(&rules_ini, &art_ini, cancelled)?;
+    let houses = shp_colours::HouseRamps::from_rules(&rules_ini);
     let mut lights = lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?;
     let ground_palette: [_; 256] =
         std::array::from_fn(|i| lighting::lit(lights.world.as_deref(), pal.rgba(i as u8)));
@@ -818,6 +821,8 @@ pub fn render_parsed_map_with_cancel(
             &pal
         };
         let (ox, oy) = (cx - shp.width as i32 / 2, cy - shp.height as i32 / 2);
+        let colours =
+            shp_colours::ShpColours::new(palette, light, job.remap.map(|base| houses.shades(base)));
         for (p, &index) in canvas.iter().enumerate() {
             if p.is_multiple_of(4096) {
                 check_render_cancel(cancelled)?;
@@ -831,8 +836,7 @@ pub fn render_parsed_map_with_cancel(
             );
             if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
                 let at = (y as usize * w + x as usize) * 4;
-                rgba[at..at + 4]
-                    .copy_from_slice(&lighting::lit(light, remap_rgba(palette, index, job.remap)));
+                rgba[at..at + 4].copy_from_slice(&colours.rgba(index));
                 mark(x, y);
             }
         }
@@ -919,7 +923,7 @@ pub fn building_shp_candidates(image: &str, theater: Theater) -> Vec<String> {
     candidates
 }
 
-/// Palette colour of `index`, with the house remap range (16..=31)
+/// Voxel palette colour of `index`, with the house remap range (16..=31)
 /// tinted by `remap` at the source entry's brightness.
 pub(crate) fn remap_rgba(pal: &Palette, index: u8, remap: Option<[u8; 3]>) -> [u8; 4] {
     let source = pal.rgba(index);
@@ -986,39 +990,6 @@ pub fn house_color(rules: &IniFile, owner: &str) -> [u8; 3] {
         .map(|v| v.split(';').next().unwrap_or(v).trim().to_string())
         .unwrap_or_else(|| "LightGrey".to_string());
     named_color(rules, &name)
-}
-
-/// RGB for a named entry in the retail rules palette.
-pub fn named_color(rules: &IniFile, name: &str) -> [u8; 3] {
-    let hsv = rules
-        .section("Colors")
-        .and_then(|s| s.get(name))
-        .and_then(|value| {
-            let mut parts = value.split(';').next()?.split(',');
-            let mut next = || parts.next()?.trim().parse::<u8>().ok().map(u32::from);
-            let value = (next()?, next()?, next()?);
-            parts.next().is_none().then_some(value)
-        });
-    let Some((hue, saturation, value)) = hsv else {
-        return [170; 3];
-    };
-    // Evaluate the HSV ramps as integer ratios. Float cancellation at the
-    // minimum component previously turned exact 20 into 19 (SovietLoad).
-    let phase = hue * 6;
-    let sector = phase / 255 % 6;
-    let fraction = phase % 255;
-    let low = value * (255 - saturation) / 255;
-    let rising = value * (65025 - saturation * (255 - fraction)) / 65025;
-    let falling = value * (65025 - saturation * fraction) / 65025;
-    let rgb = match sector {
-        0 => [value, rising, low],
-        1 => [falling, value, low],
-        2 => [low, value, rising],
-        3 => [low, falling, value],
-        4 => [rising, low, value],
-        _ => [value, low, falling],
-    };
-    rgb.map(|v| v as u8)
 }
 
 /// Build the sim terrain grid for a parsed map: TMP terrain types and
@@ -1116,7 +1087,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn house_tint_uses_the_source_palette_shades() {
+    fn voxel_house_tint_uses_the_source_palette_shades() {
         let mut palette = Palette::parse(&[17; 768]).unwrap();
         palette.entries[16] = (63, 0, 0);
         palette.entries[23] = (0, 0, 41);
