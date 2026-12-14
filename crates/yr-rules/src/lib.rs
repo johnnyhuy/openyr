@@ -92,6 +92,9 @@ pub struct TechnoType {
     pub factory: Option<String>,
     /// `Harvester=`: gathers ore/gems for a refinery.
     pub harvester: Option<bool>,
+    pub occupier: Option<bool>,
+    pub can_be_occupied: Option<bool>,
+    pub max_number_occupants: Option<i64>,
     /// Vehicle `DeploysInto=`: building type created by deployment.
     pub deploys_into: Option<String>,
     /// Building `UndeploysInto=`: vehicle type created when the structure packs up.
@@ -849,6 +852,9 @@ fn load_techno(
         unsellable: sec.and_then(|x| x.get_bool("Unsellable")),
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),
+        occupier: sec.and_then(|x| x.get_bool("Occupier")),
+        can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),
+        max_number_occupants: int(sec, "MaxNumberOccupants"),
         deploys_into: reference(sec, "DeploysInto"),
         undeploys_into: reference(sec, "UndeploysInto"),
         points: int(sec, "Points"),

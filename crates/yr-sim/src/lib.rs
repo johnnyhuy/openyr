@@ -16,6 +16,7 @@ pub mod building;
 pub mod combat;
 pub mod exploration;
 mod fix;
+mod garrison;
 mod hash;
 #[cfg(test)]
 mod impact_tests;
@@ -33,6 +34,7 @@ pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
 pub use exploration::CellKnowledge;
 pub use fix::Fix;
+pub use garrison::GarrisonType;
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
@@ -69,6 +71,13 @@ pub enum Command {
         hp: i64,
         armor: u8,
         weapon: Option<WeaponSpec>,
+    },
+    EnterBuilding {
+        id: u32,
+        building: u32,
+    },
+    Evacuate {
+        building: u32,
     },
     Move {
         id: u32,
@@ -471,6 +480,8 @@ pub struct Sim {
     /// Saves without this table keep the earlier waypoint and turning rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vehicle_turn_rates: Option<movement::VehicleTiming>,
+    #[serde(default, skip_serializing_if = "garrison::Garrisons::empty")]
+    garrisons: garrison::Garrisons,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -525,6 +536,7 @@ impl Sim {
             repairs: Default::default(),
             exploration: None,
             vehicle_turn_rates: None,
+            garrisons: Default::default(),
         }
     }
 
@@ -562,6 +574,12 @@ impl Sim {
         let legacy = self.rng.is_legacy();
         for cmd in commands {
             match *cmd {
+                Command::EnterBuilding { id, building } => self.order_entry(id, building),
+                Command::Evacuate { building } => {
+                    if let Some(b) = self.buildings.iter().find(|b| b.id == building).cloned() {
+                        self.evacuate(&b, false);
+                    }
+                }
                 Command::Spawn {
                     kind,
                     x,
@@ -672,6 +690,7 @@ impl Sim {
                 Command::Repair { id, spec } => self.set_repair(id, spec),
                 Command::Sell { id, cost, percent } => self.sell_structure(id, cost, percent),
                 Command::AssignOwner { id, owner } => {
+                    self.cancel_entry(id);
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.owner = owner;
                     }
@@ -686,6 +705,7 @@ impl Sim {
                     self.reap_dead();
                 }
                 Command::AssignRole { id, role } => {
+                    self.cancel_entry(id);
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.role = role;
                     }
@@ -698,12 +718,14 @@ impl Sim {
                     }
                 }
                 Command::Attack { id, target } => {
+                    self.cancel_entry(id);
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.attack = Some(target);
                         u.guard = None;
                     }
                 }
                 Command::AttackMove { id, x, y } => {
+                    self.cancel_entry(id);
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.attack = None;
                         u.guard = Some((x, y));
@@ -712,6 +734,7 @@ impl Sim {
                     }
                 }
                 Command::Stop { id } => {
+                    self.cancel_entry(id);
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.attack = None;
                         u.guard = None;
@@ -720,6 +743,7 @@ impl Sim {
                     }
                 }
                 Command::Move { id, x, y } => {
+                    self.cancel_entry(id);
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                         u.attack = None;
                         u.guard = None;
@@ -731,6 +755,7 @@ impl Sim {
                     }
                 }
                 Command::Remove { id } => {
+                    self.cancel_entry(id);
                     self.units.retain(|u| u.id != id);
                 }
                 Command::Produce { .. }
@@ -850,6 +875,7 @@ impl Sim {
                 }
             }
         }
+        self.admit_infantry();
         self.fire_phase();
         self.projectile_phase();
         self.refresh_exploration();
@@ -1551,6 +1577,7 @@ impl Sim {
         }
         self.units.retain(|u| u.hp > 0);
         for id in dead {
+            self.garrisons.orders.remove(&id);
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {

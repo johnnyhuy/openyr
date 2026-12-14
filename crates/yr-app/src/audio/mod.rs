@@ -475,6 +475,7 @@ impl AudioScene {
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
         if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
+            Command::EnterBuilding { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
             Command::Move { id, .. } => Some((id, &["VoiceMove"][..])),
             Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
             Command::Attack { id, .. } | Command::AttackMove { id, .. } => {

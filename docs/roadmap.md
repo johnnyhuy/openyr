@@ -816,6 +816,14 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       map objects keep their types. Chrono Miner teleportation and original
       starting-force calibration remain future work.
 
+- [x] Let eligible player infantry enter and evacuate buildings (#954).
+      The Alamo checks all three sides through entry, save, reload and exit.
+      Mixed selections reserve only the available places. See
+      [building entry](formats/rules.md#infantry-and-building-entry).
+- [ ] Check specialist infantry, transport boarding, deployment and
+      occupied-building behaviour against skirmish observations (#955).
+      The rules distinguish each action from ordinary building entry.
+
 - [x] Deploy selected Allied and Soviet MCVs into working yards (#693).
       Authored fixtures cover blocked placement, move and retry, the first
       active structure queue and disk restore on both sides of deployment.

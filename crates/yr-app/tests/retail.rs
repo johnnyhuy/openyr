@@ -1461,3 +1461,75 @@ fn eb1_saved_match_resumes_to_the_same_win() {
         "failed loads retain the match"
     );
 }
+
+#[test]
+fn retail_garrison_eligibility_is_separate_from_other_entry_actions() {
+    use yr_rules::TechnoKind::{Building, Infantry, Vehicle};
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let fs = AssetFs::open(&dir).unwrap();
+    let ini = IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
+    let art = IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap()));
+    let rules = Rules::load(&ini, &art);
+    let mut people = Vec::new();
+    let mut capacities = Vec::new();
+    for t in rules.technos() {
+        if t.kind == Infantry && t.occupier == Some(true) {
+            people.push(t.id.as_str());
+        }
+        if t.kind == Building && t.can_be_occupied == Some(true) {
+            capacities.push(t.max_number_occupants.unwrap());
+        }
+    }
+    people.sort_unstable();
+    assert_eq!(people, ["E1", "E2", "INIT"]);
+    assert_eq!(capacities.len(), 164);
+    assert_eq!(capacities.iter().min(), Some(&1));
+    assert_eq!(capacities.iter().max(), Some(&10));
+    for (kind, key) in [
+        (Infantry, "Engineer"),
+        (Infantry, "Infiltrate"),
+        (Infantry, "Deployer"),
+        (Building, "NeedsEngineer"),
+        (Building, "Capturable"),
+        (Building, "Spyable"),
+        (Building, "Grinding"),
+        (Building, "UnitRepair"),
+        (Building, "InfantryAbsorb"),
+        (Building, "Bunker"),
+        (Vehicle, "Passengers"),
+        (Vehicle, "DeploysInto"),
+        (Vehicle, "Deployer"),
+        (Vehicle, "ResourceGatherer"),
+    ] {
+        let ids: Vec<_> = rules
+            .technos()
+            .filter(|t| t.kind == kind)
+            .filter(|t| {
+                let Some(s) = ini.section(&t.id) else {
+                    return false;
+                };
+                match key {
+                    "Passengers" => s.get_i64(key).is_some_and(|n| n > 0),
+                    "DeploysInto" => s.get(key).is_some_and(|id| rules.techno(id).is_some()),
+                    _ => s.get_bool(key) == Some(true),
+                }
+            })
+            .map(|t| t.id.as_str())
+            .collect();
+        println!("{kind:?} {key} ({}): {}", ids.len(), ids.join(", "));
+        assert!(!ids.is_empty(), "missing {key} data");
+        if kind == Building {
+            assert!(ids
+                .iter()
+                .all(|id| rules.techno(id).unwrap().can_be_occupied != Some(true)));
+        } else if kind == Infantry && key == "Deployer" {
+            assert!(ids.contains(&"E1"));
+            assert!(ids.contains(&"GGI"));
+            assert!(!people.contains(&"GGI"));
+        } else {
+            assert!(ids.iter().all(|id| !people.contains(id)));
+        }
+    }
+}

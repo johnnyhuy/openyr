@@ -120,3 +120,41 @@ pub(super) fn draw_health(
 
 #[cfg(test)]
 mod tests;
+
+/// Each occupied slot is bright. Wrap large custom capacities onto another row.
+pub(super) fn draw_occupants(
+    frame: &mut [u8],
+    size: (u32, u32),
+    top_center: (f32, f32),
+    count: usize,
+    capacity: usize,
+) {
+    let (w, h) = size;
+    let columns = capacity.min(10);
+    let left = top_center.0.round() as i64 - columns as i64 * 3;
+    let top = top_center.1.round() as i64;
+    for i in 0..capacity {
+        let x = left + (i % columns) as i64 * 6;
+        let y = top + (i / columns) as i64 * 7;
+        for dy in 0..6 {
+            for dx in 0..6 {
+                let (px, py) = (x + dx, y + dy);
+                if px < 0
+                    || py < 0
+                    || px >= i64::from(w.saturating_sub(SIDEBAR_W))
+                    || py >= i64::from(h)
+                {
+                    continue;
+                }
+                let colour = if dx == 0 || dx == 5 || dy == 0 || dy == 5 {
+                    [0, 0, 0, 255]
+                } else if i < count {
+                    [96, 236, 100, 255]
+                } else {
+                    [76, 82, 91, 255]
+                };
+                super::set_px(frame, w, h, px as i32, py as i32, colour);
+            }
+        }
+    }
+}

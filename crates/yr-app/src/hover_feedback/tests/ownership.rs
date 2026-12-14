@@ -4,6 +4,7 @@ use yr_app::menu::Page;
 use yr_assets::AssetFs;
 use yr_formats::{IniFile, MapFile};
 
+mod garrison;
 mod mobile_proc;
 mod terrain_shroud;
 mod visibility;
