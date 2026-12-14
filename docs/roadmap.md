@@ -972,6 +972,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       more maps (#892).
 - [x] Keep live contacts on scouted ground when fog is off, including
       radar, orders and sound after reloading (#946).
+- [x] Let engineers capture or repair a scouted building with fog off
+      and finish the walk after a reload (#998). See the
+      [offline sight checks](formats/radar.md#engineer-orders-after-scouting).
+- [ ] Check what a player can see of an unseen building change in a match
+      with confirmed active fog (#949).
 - [x] Stagger destruction effects across building foundations (#947).
 - [x] Mask buildings and blasts at the shroud edge and restrict direct
       orders to exposed foundation cells (#948).

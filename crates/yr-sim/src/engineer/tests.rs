@@ -184,3 +184,31 @@ fn engineer_rejects_ordinary_hostile_hidden_or_blocked_orders() {
         assert_eq!(s.buildings[0].owner, OWNER_NEUTRAL);
     }
 }
+
+#[test]
+fn engineer_uses_the_visible_edge_and_rechecks_sight_during_the_walk() {
+    use crate::CellKnowledge::{Explored, Unexplored, Visible};
+    for sight in [PlayerSight::Current, PlayerSight::Explored] {
+        let mut s = setup(OWNER_ENEMY);
+        let id = worker(&mut s, 2, 8);
+        s.enable_exploration(vec![0, 1, 0]);
+        s.step_with_player_sight(&[capture(id)], sight);
+        assert!(s.engineers.orders.is_empty());
+
+        let scout = worker(&mut s, 7, 8);
+        assert_eq!(s.cell_knowledge(OWNER_PLAYER, 8, 8), Some(Visible));
+        assert_eq!(s.cell_knowledge(OWNER_PLAYER, 9, 9), Some(Unexplored));
+        s.step_with_player_sight(&[capture(id)], sight);
+        assert!(s.engineers.orders.contains_key(&id));
+        s.step_with_player_sight(&[Command::Remove { id: scout }], sight);
+        assert_eq!(s.cell_knowledge(OWNER_PLAYER, 8, 8), Some(Explored));
+        for _ in 0..20 {
+            s.step_with_player_sight(&[], sight);
+        }
+        assert_eq!(
+            s.buildings[0].owner == OWNER_PLAYER,
+            sight == PlayerSight::Explored
+        );
+        assert_eq!(s.units.is_empty(), sight == PlayerSight::Explored);
+    }
+}

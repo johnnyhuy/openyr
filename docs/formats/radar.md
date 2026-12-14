@@ -154,6 +154,27 @@ blending. EB1, EB2, EB3 and EB5 disable fog explicitly. EB4 inherits the
 rules. The precedence is OpenYR policy. [ModEnc](https://modenc.renegadeprojects.com/FogOfWar)
 describes the distinction between remembered terrain and unexplored shroud.
 
+### Engineer orders after scouting
+
+In a private offline skirmish on The Alamo, a short-sighted scout revealed
+a damaged neutral office at (61, 71) and returned to the starting area.
+With `FogOfWar=no`, the building stayed bright and its fires kept moving.
+An engineer outside sight range got the green wrench. Clicking the office
+sent the engineer over and repaired it (#998). A separate run with a map
+override kept the office selected across a save and reload. A distant
+engineer could still repair it.
+
+Requesting `FogOfWar=yes` in the map, the loose rules and the skirmish
+settings before launch also left the office selectable and repairable.
+There was no visible dimming to confirm that fog took effect. This leaves
+the fate of an unseen building change under active fog unresolved (#949).
+
+In OpenYR a player must point at an exposed foundation cell. The order
+stores the building ID, so each tick checks whether any part of that
+foundation is still in sight, or has been explored when fog is off.
+The session supplies the same map policy after loading. Computer sight
+and automatic targeting keep their own checks.
+
 ### Boundary sheets
 
 The installed `RA2.MIX/CONQUER.MIX` contains `SHROUD.SHP` and `FOG.SHP`.

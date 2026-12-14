@@ -91,6 +91,71 @@ fn engineer_repairs_a_neutral_house_without_taking_it() {
     assert!(app.selected.is_empty());
 }
 
+#[test]
+fn engineer_repairs_a_scouted_house_after_reload_only_with_fog_off() {
+    use yr_sim::CellKnowledge::{Explored, Unexplored};
+    let size = (800, 600);
+    let mut s = fixture("no");
+    s.sim.set_ai(None);
+    s.explored_terrain_fog = false;
+    let id = garrison::spawn(&mut s, "E1", 10, 18, Loco::Foot);
+    assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 19, 18), Some(Unexplored));
+    let (mut app, _, _) = scene(size);
+    app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+    app.sprites = Some(std::cell::RefCell::new(garrison::house_bank()));
+    app.session = Some(s);
+    app.selected = [id].into();
+    point_at(&mut app, 1, size);
+    assert_eq!(app.cursor_kind(size), Kind::Move);
+    assert!(app.hover_target(size).is_none());
+    capture(&app, "engineer-unseen");
+
+    let s = app.session.as_mut().unwrap();
+    let scout = garrison::spawn(s, "E1", 18, 18, Loco::Foot);
+    s.step(&[Command::Remove { id: scout }]);
+    assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 19, 18), Some(Explored));
+    s.explored_terrain_fog = true;
+    assert_eq!(app.cursor_kind(size), Kind::Move);
+    assert!(app.hover_target(size).is_none());
+    capture(&app, "engineer-fog");
+    app.session.as_mut().unwrap().explored_terrain_fog = false;
+    assert_eq!(app.cursor_kind(size), Kind::EngineerRepair);
+    capture(&app, "engineer-scouted");
+    click(&mut app);
+    assert_eq!(
+        app.pending,
+        [Command::Engineer {
+            id,
+            building: 1,
+            action: EngineerAction::Repair
+        }]
+    );
+    app.tick_session();
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 19, 18), Some(Explored));
+    assert!(s
+        .sim
+        .units()
+        .iter()
+        .any(|u| u.id == id && u.target.is_some()));
+    let saved = snapshot::encode(s).unwrap();
+    let mut restored = fixture("no");
+    restored.explored_terrain_fog = false;
+    snapshot::restore(&mut restored, &saved).unwrap();
+    app.session = Some(restored);
+    for _ in 0..48 {
+        if !app.selected.contains(&id) {
+            break;
+        }
+        app.tick_session();
+    }
+    let s = app.session.as_ref().unwrap();
+    let b = &s.sim.buildings()[0];
+    assert_eq!((b.hp, b.owner), (b.max_hp, OWNER_NEUTRAL));
+    assert!(s.sim.units().iter().all(|u| u.id != id));
+    capture(&app, "engineer-restored");
+}
+
 const MAP: &str = "XMP29U2.MAP";
 fn skirmish(gamedir: &str, country: Country) -> Session {
     let mut config = MatchConfig::default();
@@ -132,13 +197,14 @@ fn retail_engineer_production_for_each_side() {
         let u = s.sim.units().iter().find(|u| s.sim.is_engineer(u)).unwrap();
         assert_eq!(s.kinds[usize::from(u.kind)], kind);
         if country == Country::America {
-            capture_oil(dir.to_str().unwrap(), u);
+            capture_oil(dir.to_str().unwrap(), u, false);
+            capture_oil(dir.to_str().unwrap(), u, true);
         }
     }
 }
 
 // Stage an engineer with the trained unit's stats near a neutral oil derrick.
-fn capture_oil(gamedir: &str, trained: &yr_sim::Unit) {
+fn capture_oil(gamedir: &str, trained: &yr_sim::Unit, scouted: bool) {
     let mut s = skirmish(gamedir, Country::America);
     let b = s
         .sim
@@ -148,10 +214,16 @@ fn capture_oil(gamedir: &str, trained: &yr_sim::Unit) {
         .unwrap()
         .clone();
     let (x, y) = b.cell;
-    let (x, y) = [(x - 3, y + 1), (x + 1, y - 3), (x + 4, y), (x, y + 4)]
-        .into_iter()
-        .find(|&(x, y)| s.sim.terrain().unwrap().passable(Loco::Foot, x, y))
-        .unwrap();
+    let distance = if scouted { 7 } else { 3 };
+    let (x, y) = [
+        (x - distance, y + 1),
+        (x + 1, y - distance),
+        (x + distance + 1, y),
+        (x, y + distance + 1),
+    ]
+    .into_iter()
+    .find(|&(x, y)| s.sim.terrain().unwrap().passable(Loco::Foot, x, y))
+    .unwrap();
     let id = s.sim.next_id_peek();
     s.step(&[
         Command::Spawn {
@@ -169,7 +241,29 @@ fn capture_oil(gamedir: &str, trained: &yr_sim::Unit) {
             owner: OWNER_PLAYER,
         },
     ]);
-    let proof = std::env::var_os("OPENYR_ENGINEER_PRIVATE").map(PathBuf::from);
+    if scouted {
+        assert!(!s.explored_terrain_fog);
+        assert!(!s.sight().building(&b));
+        let scout = garrison::spawn(
+            &mut s,
+            "ENGINEER",
+            i32::from(b.cell.0) - 1,
+            i32::from(b.cell.1),
+            Loco::Foot,
+        );
+        s.step(&[Command::Remove { id: scout }]);
+        assert_eq!(
+            s.sim.cell_knowledge(OWNER_PLAYER, b.cell.0, b.cell.1),
+            Some(yr_sim::CellKnowledge::Explored)
+        );
+        assert!(s.sight().building(&b));
+    }
+    let output = if scouted {
+        "OPENYR_SCOUT_PRIVATE"
+    } else {
+        "OPENYR_ENGINEER_PRIVATE"
+    };
+    let proof = std::env::var_os(output).map(PathBuf::from);
     let mut app = new_app(gamedir.to_owned(), MAP.into(), 1);
     let size = app.frame_size;
     app.map = Some(yr_render::render_map_background(gamedir, MAP, 1).unwrap());

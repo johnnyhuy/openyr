@@ -296,7 +296,7 @@ fn frame_orders(
             return action;
         }
         if !attack_move {
-            if let Some(job) = sim.engineer_action(b) {
+            if let Some(job) = sim.engineer_action(b, sight.policy) {
                 let mut engineers = sim
                     .units()
                     .iter()
@@ -309,7 +309,9 @@ fn frame_orders(
                     };
                     let mut action = Action::new(blocked);
                     action.building_target = Some(b.id);
-                    if let Some(u) = engineers.find(|u| sim.can_send_engineer(u, b, job)) {
+                    if let Some(u) =
+                        engineers.find(|u| sim.can_send_engineer(u, b, job, sight.policy))
+                    {
                         action.cursor = ready;
                         action.commands.push(Command::Engineer {
                             id: u.id,
