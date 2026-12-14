@@ -186,6 +186,16 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_u64(0x524544);
             h.write_u64(red.units() as u64);
         }
+        if let Some(rules) = &sim.garrisons.fire {
+            rules.hash(&mut h);
+            h.write_u64(sim.garrisons.volleys.len() as u64);
+            for (&id, volley) in &sim.garrisons.volleys {
+                h.write_u64(u64::from(id));
+                h.write_u64(u64::from(volley.next));
+                h.write_u64(u64::from(volley.remaining));
+                h.write_u64(u64::from(volley.target.unwrap_or(0)));
+            }
+        }
         h.write_u64(sim.garrisons.orders.len() as u64);
         for (&id, &host) in &sim.garrisons.orders {
             h.write_u64(u64::from(id));

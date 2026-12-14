@@ -128,13 +128,25 @@ fn house_bank() -> yr_render::sprites::SpriteBank {
             };
         }
     }
-    let rules = b"[Colors]\nHouseTint=160,255,200\n[FixtureHouse]\nColor=HouseTint\n\
+    let mut spark = super::map_unit_lifetime::shp(1);
+    let start = 8 + 24 * 2;
+    spark[start..].fill(0);
+    for i in [22, 31, 38, 39, 40, 41, 42, 49, 58] {
+        spark[start + i] = 4;
+    }
+    let rules = b"[InfantryTypes]\n0=E1\n[E1]\nOccupyWeapon=Inside\n[Inside]\nOccupantAnim=SPARK\n\
+                  [Colors]\nHouseTint=160,255,200\n[FixtureHouse]\nColor=HouseTint\n\
                   [BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\nTechLevel=-1\nCanBeOccupied=yes\nLeaveRubble=yes\n";
     let fs = AssetFs::from_files(vec![
         ("ISOTEM.PAL".into(), pal.clone()),
-        ("UNITTEM.PAL".into(), pal),
+        ("UNITTEM.PAL".into(), pal.clone()),
+        ("ANIM.PAL".into(), pal),
+        ("SPARK.SHP".into(), spark),
         ("RULESMD.INI".into(), rules.to_vec()),
-        ("ARTMD.INI".into(), b"[GAPOWR]\nFoundation=1x1\n".to_vec()),
+        (
+            "ARTMD.INI".into(),
+            b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\n".to_vec(),
+        ),
         ("GAPOWR.SHP".into(), sheet),
     ]);
     let map = MapFile::parse(
@@ -661,6 +673,47 @@ fn garrison_rival_is_inspectable_but_only_targetable_while_visible() {
     assert!(app.hover_target(size).is_none());
     assert_eq!(app.cursor_kind(size), Kind::Pointer);
     assert!(frame(&app) == hidden);
+    // Feed the same event on either side of a reveal. The hidden office
+    // must disclose neither a window position nor a sound cue.
+    let scratch = PreferenceDirectory::new();
+    let dir = scratch.0.to_str().unwrap();
+    std::fs::write(
+        scratch.0.join("RULESMD.INI"),
+        "[E1]\nOccupyWeapon=Inside\n[Inside]\nReport=FixtureShot\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scratch.0.join("SOUNDMD.INI"),
+        "[FixtureShot]\nSounds=shot\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scratch.0.join("SHOT.WAV"),
+        yr_formats::audio::encode_wav(&yr_formats::audio::Pcm {
+            sample_rate: 44100,
+            channels: 1,
+            samples: vec![12000; 80],
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let mut audio =
+        yr_app::audio::AudioScene::capture(dir, "", app.session.as_ref().unwrap(), dir).unwrap();
+    let mut present = |app: &mut App| {
+        let events = [yr_sim::Event::GarrisonFired {
+            building: host,
+            shooter: id,
+            slot: 0,
+            kind,
+            target: scout,
+        }];
+        let s = app.session.as_ref().unwrap();
+        audio.update(s, &events);
+        app.effects
+            .update(s, &events, &mut app.sprites.as_mut().unwrap().borrow_mut());
+        app.effects.active.iter().any(|e| e.window.is_some())
+    };
+    assert!(!present(&mut app));
     let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     let mut loaded = make();
     snapshot::restore(&mut loaded, &saved).unwrap();
@@ -677,6 +730,15 @@ fn garrison_rival_is_inspectable_but_only_targetable_while_visible() {
     assert_eq!(app.selected, [host].into());
     assert_eq!(app.cursor_kind(size), Kind::Pointer);
     capture(&app, "contest-inspect");
+    assert!(present(&mut app));
+    audio.finish().unwrap();
+    let cues = std::fs::read_to_string(scratch.0.join("audio-cues.tsv")).unwrap();
+    let tick = app.session.as_ref().unwrap().sim.tick();
+    assert_eq!(
+        cues.lines().skip(1).collect::<Vec<_>>(),
+        [format!("{tick}\tEffect\tFixtureShot\tshot")]
+    );
+    app.effects.active.clear();
     click(&mut app);
     press_key(&mut app, KeyCode::KeyD);
     assert!(app.pending.is_empty());
@@ -903,6 +965,99 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
 }
 
 #[test]
+fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
+    let make = |flag| {
+        session_with_rules(
+            "[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
+            &format!(
+                "[E1]\nOccupier=yes\nSight=6\nOccupyWeapon=Inside\n\
+        [GAPOWR]\nTechLevel=-1\nCanBeOccupied=yes\nMaxNumberOccupants=2\nCanOccupyFire={flag}\n\
+        [Inside]\nDamage=10\nROF=5\nRange=5\nWarhead=Test\n\
+        [Test]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n"
+            ),
+        )
+    };
+    for (flag, cursor) in [("no", Kind::Select), ("yes", Kind::Attack)] {
+        let mut s = make(flag);
+        s.sim.set_ai(None);
+        let host = 1;
+        let target = s.sim.next_id_peek();
+        s.sim.step(&[Command::PlaceBuilding {
+            kind: s.sim.buildings()[0].kind,
+            x: 22,
+            y: 18,
+            w: 1,
+            h: 1,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: yr_sim::OWNER_ENEMY,
+            role: yr_sim::Role::Combat,
+        }]);
+        let id = spawn(&mut s, "E1", 18, 18, Loco::Foot);
+        s.sim.step(&[Command::EnterBuilding { id, building: host }]);
+        assert_eq!(s.sim.occupants(host).len(), 1);
+        let size = (800, 600);
+        let (mut app, _, _) = scene(size);
+        app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
+        app.sprites = Some(std::cell::RefCell::new(house_bank()));
+        app.session = Some(s);
+        app.selected.clear();
+        point_at(&mut app, host, size);
+        click(&mut app);
+        assert_eq!(app.selected, [host].into());
+        point_at(&mut app, target, size);
+        assert_eq!(app.cursor_kind(size), cursor);
+        assert_eq!(
+            app.hover_target(size).unwrap().color,
+            if flag == "yes" { ENEMY_COL } else { PLAYER_COL }
+        );
+        capture(&app, &format!("response-{flag}"));
+        click(&mut app);
+        if flag == "no" {
+            assert_eq!(app.selected, [target].into());
+            assert!(app.pending.is_empty());
+            continue;
+        }
+        assert_eq!(app.pending, [Command::Attack { id: host, target }]);
+        app.tick_session();
+        let health = |app: &App| {
+            app.session
+                .as_ref()
+                .unwrap()
+                .sim
+                .buildings()
+                .iter()
+                .find(|b| b.id == target)
+                .unwrap()
+                .hp
+        };
+        assert_eq!(health(&app), 90);
+        app.pointer_moved((420., 340.));
+        assert_eq!(app.current_attack_targets(), [target].into());
+        assert!(app.effects.active.iter().any(|fx| fx.name == "SPARK"));
+        capture(&app, "response-hit");
+        let bytes = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        assert!(snapshot::restore(&mut make("no"), &bytes)
+            .unwrap_err()
+            .contains("garrison fire"));
+        let mut resumed = make("yes");
+        snapshot::restore(&mut resumed, &bytes).unwrap();
+        assert_eq!(snapshot::encode(&resumed).unwrap(), bytes);
+        app.session = Some(resumed);
+        press_key(&mut app, KeyCode::KeyS);
+        assert_eq!(app.pending, [Command::Stop { id: host }]);
+        for _ in 0..8 {
+            app.tick_session();
+        }
+        assert_eq!(health(&app), 90);
+        assert_eq!(app.session.as_ref().unwrap().sim.occupants(host)[0].id, id);
+        assert!(app.current_attack_targets().is_empty());
+        capture(&app, "response-stop");
+    }
+}
+
+#[test]
 fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
     use yr_sim::OWNER_ENEMY;
     let Some(dir) = retail_directory() else {
@@ -964,9 +1119,12 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
     let mut app = new_app(gamedir.to_owned(), map.into(), 1);
     let size = app.frame_size;
     app.map = Some(yr_render::render_map_background(gamedir, map, 1).unwrap());
+    app.sprites = load_sprites(gamedir, map);
     if let Some(out) = &proof {
         std::fs::create_dir_all(out).unwrap();
-        app.sprites = load_sprites(gamedir, map);
+        app.audio = Some(
+            yr_app::audio::AudioScene::capture(gamedir, map, &s, out.to_str().unwrap()).unwrap(),
+        );
         app.boundary_masks = yr_render::load_boundary_masks(gamedir);
         snapshot::save(&s, &out.join("start.oyrsave")).unwrap();
     }
@@ -975,7 +1133,12 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
     point_at(&mut app, b.id, size);
     assert_eq!(app.cursor_kind(size), Kind::Enter);
     let mut arrival = None;
+    let mut previous = 0;
+    let mut shot_ticks = Vec::new();
     for _ in 0..120 {
+        if arrival.is_some() {
+            app.pointer_moved((380., 290.));
+        }
         let s = app.session.as_ref().unwrap();
         let tick = s.sim.tick();
         if let Some(out) = &proof {
@@ -990,12 +1153,22 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
         }
         if let Some(u) = s.sim.occupants(b.id).first() {
             assert_eq!(u.id, rival);
-            assert_eq!(app.cursor_kind(size), Kind::Attack);
+            if u.shots > previous {
+                shot_ticks.push(tick);
+                previous = u.shots;
+                assert!(app
+                    .effects
+                    .active
+                    .iter()
+                    .any(|e| e.name == "UCFLASH" && e.window == Some((45, 26))));
+            }
+
             if let Some(start) = arrival {
                 if tick >= start + 20 {
                     break;
                 }
             } else {
+                assert_eq!(app.cursor_kind(size), Kind::Attack);
                 arrival = Some(tick);
                 if let Some(out) = &proof {
                     snapshot::save(s, &out.join("held.oyrsave")).unwrap();
@@ -1008,7 +1181,47 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
         }
         app.tick_session();
     }
-    assert!(arrival.is_some());
+    let arrival = arrival.unwrap();
+    assert_eq!(shot_ticks, [arrival, arrival + 18]);
+    // Check the actual composited window at age two, with the tooltip clear.
+    let (w, h) = size;
+    let mut lit = vec![0; (w * h * 4) as usize];
+    app.compose(&mut lit, w, h);
+    app.effects.active.retain(|e| e.window.is_none());
+    let mut dim = vec![0; lit.len()];
+    app.compose(&mut dim, w, h);
+    let bright = lit
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dim.as_chunks::<4>().0)
+        .enumerate()
+        .filter(|(i, (on, off))| {
+            let x = *i % w as usize;
+            let y = *i / w as usize;
+            (594..609).contains(&x)
+                && (419..434).contains(&y)
+                && on != off
+                && on[0] > 220
+                && on[1] > 190
+        })
+        .count();
+    assert!(
+        bright >= 10,
+        "only {bright} bright pixels on the right window"
+    );
+    if let Some(out) = &proof {
+        app.audio.take().unwrap().finish().unwrap();
+        let cues = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
+        for tick in shot_ticks {
+            assert!(
+                cues.contains(&format!("{tick}\tEffect\tAlliedOccupiedAttack\t")),
+                "{cues}"
+            );
+        }
+    }
+    point_at(&mut app, b.id, size);
+    assert_eq!(app.cursor_kind(size), Kind::Attack);
     click(&mut app);
     assert_eq!(
         app.pending,

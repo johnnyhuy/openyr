@@ -153,3 +153,70 @@ fn retail_rules_distinguish_cannon_flight_from_invisible_infantry_hits() {
         );
     }
 }
+
+#[test]
+fn retail_garrison_damage_and_reload_follow_each_occupant() {
+    use yr_sim::{
+        terrain::Loco, GarrisonType, Role, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER,
+    };
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let ini = |n| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).unwrap()));
+    let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
+    for (kind, damage, interval) in [("E1", 36, 18), ("E2", 24, 24), ("INIT", 75, 18)] {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        sim.configure_garrisons(vec![
+            GarrisonType::Building(1),
+            GarrisonType::Infantry,
+            GarrisonType::Ineligible,
+        ]);
+        sim.configure_garrison_fire(&["CATEXS07".into(), kind.into(), "Other".into()], &rules);
+        let spawn = |kind, x| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(8),
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 500,
+            armor: 0,
+            weapon: None,
+        };
+        sim.step(&[
+            Command::PlaceBuilding {
+                kind: 0,
+                x: 8,
+                y: 8,
+                w: 3,
+                h: 3,
+                hp: 100,
+                armor: 0,
+                power: 0,
+                owner: OWNER_NEUTRAL,
+                role: Role::Combat,
+            },
+            spawn(1, 7),
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_PLAYER,
+            },
+            spawn(2, 16),
+            Command::AssignOwner {
+                id: 3,
+                owner: OWNER_ENEMY,
+            },
+            Command::EnterBuilding { id: 2, building: 1 },
+        ]);
+        let remaining = |sim: &Sim| sim.units().iter().find(|u| u.id == 3).unwrap().hp;
+        assert_eq!(remaining(&sim), 500 - damage, "{kind}");
+        for _ in 1..interval {
+            sim.step(&[]);
+        }
+        assert_eq!(remaining(&sim), 500 - damage);
+        sim.step(&[]);
+        assert_eq!(remaining(&sim), 500 - 2 * damage);
+        assert_eq!(sim.occupants(1)[0].shots, 2);
+    }
+}

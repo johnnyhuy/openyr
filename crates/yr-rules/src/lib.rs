@@ -97,6 +97,8 @@ pub struct TechnoType {
     pub invisible_in_game: Option<bool>,
     pub occupy_pip: Option<String>,
     pub occupier: Option<bool>,
+    pub occupy_weapon: Option<String>,
+    pub can_occupy_fire: Option<bool>,
     pub can_be_occupied: Option<bool>,
     pub max_number_occupants: Option<i64>,
     /// Vehicle `DeploysInto=`: building type created by deployment.
@@ -178,6 +180,7 @@ impl TechnoType {
             &self.secondary,
             &self.elite_primary,
             &self.elite_secondary,
+            &self.occupy_weapon,
         ];
         for w in named.into_iter().flatten().chain(self.weapons.iter()) {
             if !out.iter().any(|o| o.eq_ignore_ascii_case(w)) {
@@ -470,6 +473,9 @@ impl<T> Registry<T> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Globals {
     pub condition_red: Option<Decimal>,
+    pub occupy_damage_multiplier: Option<Decimal>,
+    pub occupy_rof_multiplier: Option<Decimal>,
+    pub occupy_weapon_range: Option<Decimal>,
     pub build_speed: Option<Decimal>,
     pub buildup_time: Option<Decimal>,
     pub low_power_penalty_modifier: Option<Decimal>,
@@ -868,6 +874,8 @@ fn load_techno(
         selectable: sec.and_then(|s| s.get_bool("Selectable")),
         invisible_in_game: sec.and_then(|s| s.get_bool("InvisibleInGame")),
         occupy_pip: reference(sec, "OccupyPip"),
+        occupy_weapon: reference(sec, "OccupyWeapon"),
+        can_occupy_fire: sec.and_then(|x| x.get_bool("CanOccupyFire")),
         occupier: sec.and_then(|x| x.get_bool("Occupier")),
         can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),
         max_number_occupants: int(sec, "MaxNumberOccupants"),
@@ -1091,6 +1099,9 @@ fn load_globals(rules: &IniFile) -> Globals {
     let int = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_i64(k));
     let boolean = |s: Option<&IniSection>, k: &str| s.and_then(|x| x.get_bool(k));
     Globals {
+        occupy_damage_multiplier: dec(c, "OccupyDamageMultiplier"),
+        occupy_rof_multiplier: dec(c, "OccupyROFMultiplier"),
+        occupy_weapon_range: dec(c, "OccupyWeaponRange"),
         condition_red: dec(rules.section("AudioVisual"), "ConditionRed")
             .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v)),
         build_speed: dec(g, "BuildSpeed"),

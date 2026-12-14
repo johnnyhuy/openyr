@@ -250,6 +250,11 @@ fn restore_with_cancel(
     if sim.state_hash() != h.state_hash {
         return Err("save state hash mismatch; file is damaged".into());
     }
+    if !sim.garrison_types().is_empty()
+        && !sim.restore_garrison_fire(session.garrison_fire.as_ref())
+    {
+        return Err("save garrison fire rules do not match this setup".into());
+    }
     let free_for_all = h.config.second_computer.is_some();
     let compatible_opponents = |sim: &yr_sim::Sim| match sim.ai_players() {
         [first, second] => {

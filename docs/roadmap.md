@@ -864,8 +864,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Let computer infantry contest visible sites (#989). On arrival,
       show the controlling side and switch opposing infantry from entry
       to attack. See [competing orders](formats/rules.md#competing-orders).
-- [ ] Check allied access and automatic responses from inside occupied
-      sites (#963). Resolve the neutral bunker cursor discrepancy.
+- [x] Let occupants respond to nearby units and accept orders against
+      visible rivals (#991). Keep the window, report and reload tied to
+      the occupant. See [occupied sites](formats/rules.md#responses-from-occupied-sites).
+- [ ] Check allied access, the neutral bunker cursor and timing with
+      multiple occupants (#963).
 - [ ] Check specialist infantry, transport boarding and deployment
       against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.

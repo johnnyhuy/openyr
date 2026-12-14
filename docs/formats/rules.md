@@ -350,8 +350,7 @@ bunker showed filled places and the inspection pointer. One hover with
 a GI selected showed entry chevrons near a vehicle overlapping the bunker.
 A second run without that overlap showed the attack cursor. The first
 hover target is uncertain. OpenYR uses the attack cursor on an opposing
-garrison. Allied access, the ambiguous hover and firing from inside
-remain open under #963.
+garrison. Allied access and the ambiguous hover remain open under #963.
 
 OpenYR resolves competition as follows. These are implementation choices.
 The recordings do not establish the tie break or computer decision rate.
@@ -416,6 +415,50 @@ losses. The exact exit positions and order are native choices.
 The captures stay private. Run `cargo test --release --workspace garrison`
 to check the boundary, repairs, exit paths, session restore and artwork.
 Set `OPENYR_GAMEDIR` for the installed data checks.
+
+## Responses from occupied sites
+
+I ran two offline matches on The Alamo with a single place in an office
+(`CATEXS07`) and American infantry on both sides (#991). Map overrides
+brought the starts closer, raised sight and health and limited the
+damage and reach of units outside. The same infantry entered the office
+with either value of `CanOccupyFire`. With `yes`, selecting the office
+and pointing at the nearby enemy power plant showed a red target.
+After the order, the plant took damage, started repairs and eventually
+disappeared. With `no`, clicking inspected the plant. The office still
+showed its occupied exterior.
+
+In another run I increased the damage and reload interval for the
+occupant to separate the window flashes. The computer took the office.
+A flash appeared on its right side near passing opponents. The first
+`MuzzleFlash0` pair in the building's art section places that flash
+45 pixels right and 26 down from the projected foundation centre.
+OpenYR uses the weapon's `OccupantAnim` with its own palette brightness
+and honours explicit `Translucency` percentages. The comparison checks
+the window position and a bright core. It does not establish an exact
+blend equation.
+
+`RULESMD.INI` selects `OccupyWeapon` per infantry type with `Primary`
+as the fallback. The `CombatDamage` section supplies `OccupyWeaponRange`
+(5 cells), `OccupyDamageMultiplier` and `OccupyROFMultiplier` (both 1.2).
+Applying these with integer truncation gives the following OpenYR results
+against the first armour class. The installed-data test
+`retail_garrison_damage_and_reload_follow_each_occupant` checks all three.
+
+| Infantry | Damage | Ticks between shots with one occupant |
+| --- | ---: | ---: |
+| GI | 36 | 18 |
+| Conscript | 24 | 24 |
+| Initiate | 75 | 18 |
+
+OpenYR responds to the nearest visible hostile ground unit. Structures
+require an explicit order. Distance from the footprint, ties by ID and
+rotation in entry order are implementation choices. Each eligible
+occupant advances a shared reload clock by one per tick. The building
+can fire once per tick and retains fractional progress between turns.
+The staged matches did not establish the original priority, range
+boundary or timing for mixed groups. Allied access and the neutral
+bunker hover remain open under #963.
 
 ## Voluntary evacuation
 

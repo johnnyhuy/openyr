@@ -436,6 +436,27 @@ impl SpriteBank {
             .copied()
     }
 
+    /// Occupant effects use building art offsets, in pixels from the building anchor.
+    pub fn occupant_effect(
+        &self,
+        building: &str,
+        infantry: &str,
+        slot: u8,
+    ) -> Option<(String, (i16, i16))> {
+        let weapon = self
+            .rules_ini
+            .value(infantry, "OccupyWeapon")
+            .or_else(|| self.rules_ini.value(infantry, "Primary"))?;
+        let clip = self.rules_ini.value(weapon, "OccupantAnim")?.trim();
+        let image = &self.rules.techno(building)?.image;
+        let pair = self.art_ini.value(image, &format!("MuzzleFlash{slot}"))?;
+        let (x, y) = pair.split_once(',')?;
+        Some((
+            clip.to_owned(),
+            (x.trim().parse().ok()?, y.trim().parse().ok()?),
+        ))
+    }
+
     pub fn muzzle_effect(&self, kind: &str, facing: u8) -> Option<String> {
         let weapon = self.rules_ini.value(kind, "Primary")?;
         let names: Vec<_> = self
@@ -577,6 +598,10 @@ impl SpriteBank {
 
     pub fn effect_alive(&mut self, name: &str, ticks: u64) -> bool {
         self.effects.alive(&self.vfs, &self.art_ini, name, ticks)
+    }
+
+    pub fn get_window_effect(&mut self, name: &str, ticks: u64) -> Option<&Sprite> {
+        self.effects.window(&self.vfs, &self.art_ini, name, ticks)
     }
 
     pub fn get_effect(&mut self, name: &str, ticks: u64) -> Option<&Sprite> {
