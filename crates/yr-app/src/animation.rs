@@ -33,6 +33,7 @@ pub fn building_animation(
     })();
     let (produced, drained) = sim.power_of(building.owner);
     yr_render::sprites::BuildingAnimation {
+        cell: Some(building.cell),
         elapsed: sim.tick(),
         garrison_owner: garrison_owner(sim, building),
         production,
@@ -92,6 +93,7 @@ impl<'a> BuildingAnimations<'a> {
         let owner = self.owners.get(&b.owner);
         let host = owner.and_then(|o| o.hosts.iter().find(|h| h.0 == b.role && h.1 == b.id));
         yr_render::sprites::BuildingAnimation {
+            cell: Some(b.cell),
             elapsed: self.sim.tick(),
             garrison_owner: garrison_owner(self.sim, b),
             production: host.and_then(|h| h.2),

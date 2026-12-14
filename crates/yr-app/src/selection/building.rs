@@ -19,6 +19,7 @@ struct Kind {
     name: Option<String>,
     height: u8,
     unselectable: bool,
+    hidden: bool,
     person: usize,
 }
 
@@ -34,6 +35,7 @@ impl BuildingUi {
                     name: (t.kind == TechnoKind::Building).then(|| names.building_label(t)),
                     height: t.art.as_ref().and_then(|a| a.height).unwrap_or(1),
                     unselectable: t.selectable == Some(false),
+                    hidden: t.invisible_in_game == Some(true),
                     person: match t
                         .occupy_pip
                         .as_deref()
@@ -55,6 +57,10 @@ impl BuildingUi {
             kinds,
             people: Self::load_people(fs).unwrap_or_default(),
         }
+    }
+
+    pub(crate) fn hidden(&self, kind: u16) -> bool {
+        self.kinds.get(usize::from(kind)).is_some_and(|k| k.hidden)
     }
 
     fn load_people(fs: &AssetFs) -> Option<Vec<Vec<(i32, i32, Colour)>>> {

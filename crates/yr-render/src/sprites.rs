@@ -294,6 +294,7 @@ pub struct BuildingSprites<'a> {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct LayerKey {
+    light_level: Option<u16>,
     file: String,
     frame: usize,
     shadow: bool,
@@ -382,7 +383,9 @@ impl SpriteBank {
         let mut map_structure_colors = HashMap::new();
         for obj in &map.structures {
             check_render_cancel(cancelled)?;
-            if crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater).is_some() {
+            if !crate::hidden_structure(&rules_ini, obj)
+                && crate::live_building_art(&vfs, &rules, &art_ini, &obj.kind, theater).is_some()
+            {
                 map_structure_colors.insert(
                     (obj.kind.to_ascii_uppercase(), obj.x, obj.y),
                     crate::house_color(&rules_ini, &obj.owner),
@@ -395,7 +398,7 @@ impl SpriteBank {
         Ok(SpriteBank {
             vfs,
             rules,
-            lights: crate::lighting::ObjectLights::new(&map.ini, &rules_ini),
+            lights: crate::lighting::ObjectLights::for_map(map, &rules_ini, cancelled)?,
             rules_ini,
             art_ini,
             theater,
@@ -685,7 +688,11 @@ impl SpriteBank {
             self.buildings.insert(id.clone(), art);
         }
         let art = self.buildings.get(&id)?.as_ref()?;
+        let light_level = animation
+            .cell
+            .and_then(|cell| self.lights.building_level(cell));
         let key = |layer: &Layer, frame| LayerKey {
+            light_level,
             file: layer.file.clone(),
             frame,
             shadow: layer.shadow,
@@ -768,7 +775,7 @@ impl SpriteBank {
                 key.shadow,
                 remap,
                 key.offset,
-                TechnoKind::Building,
+                self.lights.building(key.light_level),
             );
             // Cache pressure can omit a valid frame without triggering fallback.
             let decoded = sprite.is_some();
@@ -960,7 +967,7 @@ impl SpriteBank {
             self.vfs.read(&file)?;
             (file, frame, (0, 0))
         };
-        self.decode_shp(&file, frame, true, remap, offset, t.kind)
+        self.decode_shp(&file, frame, true, remap, offset, self.lights.get(t.kind))
     }
 
     fn decode_shp(
@@ -970,7 +977,7 @@ impl SpriteBank {
         shadow: bool,
         remap: [u8; 3],
         offset: (i32, i32),
-        kind: TechnoKind,
+        light: Option<&crate::MapLighting>,
     ) -> Option<Sprite> {
         let shp = ShpFile::parse(self.vfs.read(file)?).ok()?;
         let frame = if frame < shp.frames.len() / 2 {
@@ -994,7 +1001,6 @@ impl SpriteBank {
                 }
             }
         }
-        let light = self.lights.get(kind);
         for (p, &i) in canvas.iter().enumerate() {
             if i != 0 {
                 rgba[p * 4..p * 4 + 4].copy_from_slice(&crate::lighting::lit(

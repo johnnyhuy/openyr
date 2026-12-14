@@ -417,3 +417,107 @@ fn capture(app: &App, size: (u32, u32), tick: u64, frame: &[u8], id: u32, color:
         "selected":app.selected,"pending":format!("{:?}",app.pending),"production_idle":true,"retail_art":false,
     })).unwrap()).unwrap();
 }
+
+#[test]
+fn building_light_matches_preview_and_live_pixels_without_recolouring_terrain() {
+    let dir = install();
+    let path = dir.0.to_str().unwrap();
+    let text = std::fs::read_to_string(dir.0.join("IDLE.MAP")).unwrap();
+    // A tiny house with a slate roof, cream walls and windows.
+    let mut pal = std::fs::read(dir.0.join("UNITTEM.PAL")).unwrap();
+    for (i, rgb) in [
+        (5, [28, 28, 22]),
+        (6, [18, 16, 12]),
+        (7, [13, 13, 19]),
+        (8, [40, 37, 29]),
+    ] {
+        pal[i * 3..i * 3 + 3].copy_from_slice(&rgb);
+    }
+    std::fs::write(dir.0.join("UNITTEM.PAL"), pal).unwrap();
+    let body = vec![
+        0, 6, 6, 6, 0, 6, 5, 5, 5, 6, 8, 7, 8, 7, 8, 8, 8, 6, 8, 8, 6, 6, 7, 6, 6,
+    ];
+    std::fs::write(dir.0.join("GACNST.SHP"), shp(&[body, vec![0; 25]])).unwrap();
+    let size = (640, 480);
+    let (mut app, _, _) = scene(size);
+    app.selected.clear();
+    let session = app.session.as_mut().unwrap();
+    let kind = session.kinds.iter().position(|k| k == "GACNST").unwrap() as u16;
+    let id = session.sim.next_id_peek();
+    session.sim.step(&[Command::PlaceBuilding {
+        kind,
+        x: 20,
+        y: 20,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 0,
+        owner: yr_sim::OWNER_NEUTRAL,
+        role: yr_sim::Role::Combat,
+    }]);
+    let saved = yr_app::snapshot::encode(session).unwrap();
+    let mut ground = None;
+    for (distance, expected) in [
+        (16, [107, 109, 82, 255]),
+        (14, [115, 117, 90, 255]),
+        (0, [165, 166, 132, 255]),
+    ] {
+        let name = format!("POST{distance}.MAP");
+        std::fs::write(
+            dir.0.join(&name),
+            format!(
+                "{text}2=Neutral,LAMP,256,20,{},0\n\
+            [LAMP]\nInvisibleInGame=yes\nLightVisibility=4000\nLightIntensity=.5\n\
+            [Lighting]\nAmbient=1\nGreen=.8\nBlue=.68\n",
+                20 - distance
+            ),
+        )
+        .unwrap();
+        let preview = yr_render::render_map(path, &name, 1).unwrap();
+        let (x, y) = preview.cell_to_px(20.5, 20.5);
+        let at = (((y as usize - 1) * preview.width as usize) + x as usize) * 4;
+        assert_eq!(
+            &preview.rgba[at..at + 4],
+            &expected,
+            "preview at {distance}"
+        );
+        let background = yr_render::render_map_background(path, &name, 1).unwrap();
+        let sample = &background.rgba[at..at + 4];
+        assert_eq!(ground.get_or_insert_with(|| sample.to_vec()), sample);
+        app.map = Some(background);
+        app.sprites = Some(std::cell::RefCell::new(
+            yr_render::sprites::SpriteBank::open(path, &name).unwrap(),
+        ));
+        point_at(&mut app, id, size);
+        app.invalidate_pointer();
+        let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+        app.compose(&mut frame, size.0, size.1);
+        let center = (((size.1 / 2 - 1) * size.0 + (size.0 - SIDEBAR_W) / 2) * 4) as usize;
+        assert_eq!(&frame[center..center + 4], &expected, "live at {distance}");
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        super::capture(&app, &format!("building-light-{distance}"));
+    }
+}
+
+#[test]
+fn building_light_post_stays_hidden_even_when_its_art_exists() {
+    let dir = install();
+    let path = dir.0.to_str().unwrap();
+    let text = std::fs::read_to_string(dir.0.join("IDLE.MAP")).unwrap();
+    std::fs::write(
+        dir.0.join("HIDDEN.MAP"),
+        format!("{text}\n[GACNST]\nInvisibleInGame=yes\nLightVisibility=512\nLightIntensity=.2\n"),
+    )
+    .unwrap();
+    let live = yr_render::sprites::SpriteBank::open(path, "HIDDEN.MAP").unwrap();
+    assert!(live.map_structure_color("GACNST", (20, 20)).is_none());
+    let background = yr_render::render_map_background(path, "HIDDEN.MAP", 1).unwrap();
+    let preview = yr_render::render_map(path, "HIDDEN.MAP", 1).unwrap();
+    assert!(preview.rgba == background.rgba);
+    let visible = yr_render::render_map_background(path, "IDLE.MAP", 1).unwrap();
+    assert!(preview.rgba == visible.rgba);
+}

@@ -67,6 +67,37 @@ fn signature(sprites: BuildingSprites<'_>) -> Vec<(u32, u32, i32, i32, Vec<u8>)>
 }
 
 #[test]
+fn building_light_cache_keeps_layers_separate_by_brightness() {
+    let mut bank = bank();
+    let map = MapFile::parse(
+        "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+        [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=Neutral,LAMP,256,1,1,0\n\
+        [LAMP]\nInvisibleInGame=yes\nLightVisibility=1024\nLightIntensity=0.5\n",
+    )
+    .unwrap();
+    bank.lights = crate::lighting::ObjectLights::for_map(&map, &map.ini, &|| false).unwrap();
+    let draw = |bank: &mut SpriteBank, cell| {
+        let state = BuildingAnimation {
+            cell: Some(cell),
+            ..Default::default()
+        };
+        signature(bank.get_building("BASE", [60, 90, 230], state).unwrap())
+    };
+    let bright = draw(&mut bank, (1, 1));
+    let dim = draw(&mut bank, (5, 1));
+    assert_eq!(bright.len(), 3);
+    for (a, b) in bright.iter().zip(&dim) {
+        assert_ne!(&a.4[8..], &b.4[8..]);
+        assert_eq!(&a.4[..4], &[0, 0, 0, SHADOW_ALPHA]);
+        assert_eq!(&a.4[..4], &b.4[..4]);
+    }
+    assert_eq!(draw(&mut bank, (1, 1)), bright);
+    let entries = bank.layers.len();
+    assert_eq!(draw(&mut bank, (20, 4)), dim);
+    assert_eq!(bank.layers.len(), entries);
+}
+
+#[test]
 fn building_idle_layers_share_the_clock_but_yield_to_work() {
     let mut bank = bank();
     bank.art_ini = IniFile::parse(
@@ -299,6 +330,7 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
                 "BASE",
                 remap,
                 BuildingAnimation {
+                    cell: None,
                     garrison_owner: None,
                     elapsed: ticks,
                     production: Some(ticks),

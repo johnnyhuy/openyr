@@ -1,6 +1,7 @@
-//! Map-wide ambient and RGB lighting for the world raster.
+//! World lighting and palette adjustments for objects on the battlefield.
 
-use yr_formats::IniFile;
+use std::collections::HashMap;
+use yr_formats::{IniFile, MapFile};
 use yr_rules::{Decimal, TechnoKind};
 
 pub struct MapLighting([[u8; 256]; 3]);
@@ -14,6 +15,19 @@ impl MapLighting {
                 std::array::from_fn(|sample| factor.mul_int(sample as i64).min(255) as u8)
             })))
         })
+    }
+
+    // SHP lighting acts on six-bit palette samples before RGB565 conversion.
+    fn palette(gain: Decimal) -> Self {
+        let channel = |bits: u32| {
+            let maximum = (1_i64 << bits) - 1;
+            std::array::from_fn(|sample| {
+                let six = gain.mul_int((sample >> 2) as i64).min(63);
+                let value = six >> (6 - bits);
+                ((value * 255 + maximum / 2) / maximum) as u8
+            })
+        };
+        Self([channel(5), channel(6), channel(5)])
     }
 
     pub fn apply(&self, rgba: &mut [u8]) {
@@ -33,10 +47,11 @@ pub(crate) struct ObjectLights {
     infantry: Option<Box<MapLighting>>,
     vehicles: Option<Box<MapLighting>>,
     aircraft: Option<Box<MapLighting>>,
+    buildings: Option<BuildingLights>,
 }
 
 impl ObjectLights {
-    pub fn new(map: &IniFile, rules: &IniFile) -> Self {
+    fn new(map: &IniFile, rules: &IniFile) -> Self {
         let ambient = factor(map, "Ambient");
         let mobile = |key| {
             let extra = rules
@@ -46,22 +61,71 @@ impl ObjectLights {
             // An infantry sample at ambient 1 and extra light .2 fit a gain of 1.192.
             // Scale other boosts from that observation. See docs/formats/map.md.
             let gain = ambient.saturating_add(extra.saturating_mul(Decimal::parse(".96").unwrap()));
-            let channel = |bits: u32| {
-                let maximum = (1_i64 << bits) - 1;
-                std::array::from_fn(|sample| {
-                    let six = gain.mul_int((sample >> 2) as i64).min(63);
-                    let value = six >> (6 - bits);
-                    ((value * 255 + maximum / 2) / maximum) as u8
-                })
-            };
-            Some(Box::new(MapLighting([channel(5), channel(6), channel(5)])))
+            Some(Box::new(MapLighting::palette(gain)))
         };
         Self {
             world: MapLighting::from_ini(map),
             infantry: mobile("ExtraInfantryLight"),
             vehicles: mobile("ExtraUnitLight"),
             aircraft: mobile("ExtraAircraftLight"),
+            buildings: None,
         }
+    }
+
+    pub fn for_map(
+        map: &MapFile,
+        rules: &IniFile,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, String> {
+        let mut lights = Self::new(&map.ini, rules);
+        let mut posts = Vec::new();
+        for obj in &map.structures {
+            crate::check_render_cancel(cancelled)?;
+            if let Some(post) = LightPost::read(obj, rules) {
+                posts.push(post);
+            }
+        }
+        if !posts.is_empty() {
+            lights.buildings = Some(BuildingLights {
+                ambient: factor(&map.ini, "Ambient"),
+                posts,
+                sites: HashMap::new(),
+                palettes: HashMap::new(),
+            });
+        }
+        Ok(lights)
+    }
+
+    pub fn building_level(&mut self, cell: (u16, u16)) -> Option<u16> {
+        let field = self.buildings.as_mut()?;
+        // The same site is sampled in the bib, shadow and body passes.
+        if let Some(&level) = field.sites.get(&cell) {
+            return Some(level);
+        }
+        let level = field.level(cell);
+        // Retain no more than a map's worth of normal 512 by 512 cells.
+        if cell.0 < 512 && cell.1 < 512 {
+            field.sites.insert(cell, level);
+        }
+        field.palettes.entry(level).or_insert_with(|| {
+            // Best common step across four measured sites on The Alamo.
+            let gain = Decimal::from_int(i64::from(level))
+                .saturating_mul(Decimal::parse(".03844").unwrap());
+            Box::new(MapLighting::palette(gain))
+        });
+        Some(level)
+    }
+
+    pub fn building(&self, level: Option<u16>) -> Option<&MapLighting> {
+        level
+            .and_then(|level| {
+                self.buildings
+                    .as_ref()?
+                    .palettes
+                    .get(&level)
+                    .map(Box::as_ref)
+            })
+            .or(self.world.as_deref())
     }
 
     pub fn get(&self, kind: TechnoKind) -> Option<&MapLighting> {
@@ -73,6 +137,59 @@ impl ObjectLights {
         }
         .as_deref()
         .or(self.world.as_deref())
+    }
+}
+
+struct LightPost {
+    cell: (u16, u16),
+    radius: u64,
+    intensity: Decimal,
+}
+
+impl LightPost {
+    fn read(obj: &yr_formats::MapObject, rules: &IniFile) -> Option<Self> {
+        let section = rules.section(&obj.kind)?;
+        if !section.get_bool("InvisibleInGame")? || obj.health == 0 {
+            return None;
+        }
+        let radius = u64::try_from(section.get_i64("LightVisibility")?).ok()?;
+        let intensity = Decimal::parse(section.get("LightIntensity")?)?;
+        (radius > 0 && intensity != Decimal::ZERO).then_some(Self {
+            cell: (obj.x, obj.y),
+            radius,
+            intensity,
+        })
+    }
+
+    fn contribution(&self, cell: (u16, u16)) -> Decimal {
+        let dx = u64::from(self.cell.0.abs_diff(cell.0)) * 256;
+        let dy = u64::from(self.cell.1.abs_diff(cell.1)) * 256;
+        if dx >= self.radius || dy >= self.radius {
+            return Decimal::ZERO;
+        }
+        let distance = (dx * dx + dy * dy).isqrt();
+        if distance >= self.radius {
+            return Decimal::ZERO;
+        }
+        let falloff = Decimal::trunc_ratio(self.radius - distance, self.radius).unwrap();
+        self.intensity.saturating_mul(falloff)
+    }
+}
+
+struct BuildingLights {
+    ambient: Decimal,
+    posts: Vec<LightPost>,
+    sites: HashMap<(u16, u16), u16>,
+    palettes: HashMap<u16, Box<MapLighting>>,
+}
+
+impl BuildingLights {
+    fn level(&self, cell: (u16, u16)) -> u16 {
+        let intensity = self.posts.iter().fold(self.ambient, |sum, post| {
+            sum.saturating_add(post.contribution(cell))
+        });
+        // At level 1640 even the smallest nonzero sample saturates.
+        intensity.mul_int(26).clamp(0, 1640) as u16
     }
 }
 
@@ -93,6 +210,45 @@ pub(super) fn lit(light: Option<&MapLighting>, mut pixel: [u8; 4]) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn building_light_uses_only_valid_invisible_posts_and_limits_extremes() {
+        let map = MapFile::parse(
+            "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
+            [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n[Structures]\n0=Neutral,LAMP,256,4,4,0\n",
+        )
+        .unwrap();
+        let load = |hidden, radius, amount| {
+            let ini = IniFile::parse(&format!(
+                "[LAMP]\nInvisibleInGame={hidden}\nLightVisibility={radius}\nLightIntensity={amount}\n"
+            ));
+            ObjectLights::for_map(&map, &ini, &|| false).unwrap()
+        };
+        for (hidden, radius, intensity) in [
+            ("no", "500", "1"),
+            ("yes", "0", "1"),
+            ("yes", "-1", "1"),
+            ("yes", "500", "NaN"),
+            ("yes", "500", "0"),
+        ] {
+            assert!(load(hidden, radius, intensity)
+                .building_level((4, 4))
+                .is_none());
+        }
+        let mut shade = load("yes", "1024", "-50%");
+        assert_eq!(shade.building_level((4, 4)), Some(13));
+        assert_eq!(shade.building_level((6, 4)), Some(19));
+        assert_eq!(shade.building_level((8, 4)), Some(26));
+        assert_eq!(shade.building_level((u16::MAX, u16::MAX)), Some(26));
+        let mut bright = load("yes", "9223372036854775807", "9000000000000");
+        let level = bright.building_level((u16::MAX, 0));
+        assert_eq!(
+            lit(bright.building(level), [4, 4, 4, 97]),
+            [255, 255, 255, 97]
+        );
+        assert_eq!(load("yes", "1024", "-4").building_level((4, 4)), Some(0));
+        assert!(ObjectLights::for_map(&map, &map.ini, &|| true).is_err());
+    }
 
     #[test]
     fn unit_pixels_handle_missing_invalid_and_extreme_extra_light() {

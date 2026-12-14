@@ -94,6 +94,7 @@ pub struct TechnoType {
     /// `Harvester=`: gathers ore/gems for a refinery.
     pub harvester: Option<bool>,
     pub selectable: Option<bool>,
+    pub invisible_in_game: Option<bool>,
     pub occupy_pip: Option<String>,
     pub occupier: Option<bool>,
     pub can_be_occupied: Option<bool>,
@@ -857,6 +858,7 @@ fn load_techno(
         factory: string(sec, "Factory"),
         harvester: sec.and_then(|x| x.get_bool("Harvester")),
         selectable: sec.and_then(|s| s.get_bool("Selectable")),
+        invisible_in_game: sec.and_then(|s| s.get_bool("InvisibleInGame")),
         occupy_pip: reference(sec, "OccupyPip"),
         occupier: sec.and_then(|x| x.get_bool("Occupier")),
         can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),

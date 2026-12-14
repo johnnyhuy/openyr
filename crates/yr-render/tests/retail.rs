@@ -528,6 +528,7 @@ fn building_layers_match_retail_canvases() {
             ] {
                 for production in [None, Some(tick)] {
                     let state = BuildingAnimation {
+                        cell: None,
                         garrison_owner: None,
                         elapsed: tick,
                         production,
@@ -842,4 +843,42 @@ fn snow_garrison_never_uses_civilian_rubble_as_a_damaged_exterior() {
         );
         assert!(occupied == body(true, Some(0)), "{id} switched to rubble");
     }
+}
+
+#[test]
+fn building_light_matches_four_sites_on_the_alamo() {
+    use yr_formats::ShpFile;
+    use yr_render::sprites::{BuildingAnimation, SpriteBank};
+    let Some(dir) = install_dir() else { return };
+    let mut fs = AssetFs::open(&dir).unwrap();
+    fs.set_theater(Theater::Urban);
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    // Compare the same palette entries seen on two nearby offices. The
+    // second office receives light from two posts. Revisit the first last.
+    let mut check = |id: &str, file: &str, cell, index, rgb: [u8; 3]| {
+        let source = ShpFile::parse(fs.read(file).unwrap())
+            .unwrap()
+            .decode_frame_canvas(0)
+            .unwrap();
+        let state = BuildingAnimation {
+            cell: Some(cell),
+            powered: true,
+            ..Default::default()
+        };
+        let sprite = bank.get_building(id, [32, 96, 200], state).unwrap().layers[0];
+        let mut count = 0;
+        for (&i, dst) in source.iter().zip(sprite.rgba.as_chunks::<4>().0) {
+            if i == index {
+                assert_eq!(&dst[..3], &rgb, "{id} at {cell:?}, palette entry {i}");
+                count += 1;
+            }
+        }
+        assert!(count > 0);
+        println!("{id} at {cell:?}: {count} pixels at index {index} matched {rgb:?}");
+    };
+    check("CATEXS07", "CUTEXS07.SHP", (70, 37), 72, [115, 117, 90]);
+    check("CATEXS06", "CUTEXS06.SHP", (70, 42), 72, [140, 138, 107]);
+    check("CAOILD", "CUOILD.SHP", (71, 31), 64, [206, 206, 181]);
+    check("GACNST", "GGCNST.SHP", (65, 20), 56, [66, 65, 66]);
+    check("CATEXS07", "CUTEXS07.SHP", (70, 37), 121, [74, 65, 49]);
 }
