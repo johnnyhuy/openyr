@@ -1,0 +1,58 @@
+//! The last painted building body at each window pixel. Ground tiles stay
+//! available for transparent pixels, missing art and the normal footprint.
+use super::{App, View};
+
+#[derive(Default)]
+pub(super) struct BuildingHits {
+    size: (u32, u32),
+    camera: (f32, f32, f32),
+    ids: Vec<u32>,
+}
+
+impl BuildingHits {
+    pub(super) fn begin(&mut self, size: (u32, u32), view: &View) -> &mut [u32] {
+        self.size = size;
+        self.camera = (view.cam_x, view.cam_y, view.zoom);
+        self.ids.clear();
+        self.ids.resize(size.0 as usize * size.1 as usize, 0);
+        &mut self.ids
+    }
+
+    fn at(&self, app: &App, (x, y): (f64, f64)) -> Option<u32> {
+        let view = &app.view;
+        if self.size != app.camera_size()
+            || self.camera != (view.cam_x, view.cam_y, view.zoom)
+            || !(0.0..f64::from(self.size.0)).contains(&x)
+            || !(0.0..f64::from(self.size.1)).contains(&y)
+        {
+            return None;
+        }
+        let id = self.ids[y as usize * self.size.0 as usize + x as usize];
+        (id != 0).then_some(id)
+    }
+}
+
+impl App {
+    /// Route a roof hit through a currently visible foundation cell. The
+    /// same order resolver checks ownership, capacity and service rights.
+    pub(super) fn building_point(&self, pos: (f64, f64)) -> Option<(f32, f32)> {
+        let id = self.building_hits.borrow().at(self, pos)?;
+        let session = self.session.as_ref()?;
+        let buildings = session.sim.buildings();
+        let b = &buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?];
+        let sight = session.sight();
+        if b.hp <= 0 || !sight.building(b) {
+            return None;
+        }
+        for dy in 0..b.size.1 {
+            for dx in 0..b.size.0 {
+                let x = i32::from(b.cell.0) + i32::from(dx);
+                let y = i32::from(b.cell.1) + i32::from(dy);
+                if sight.cell(x, y) {
+                    return Some((x as f32 + 0.5, y as f32 + 0.5));
+                }
+            }
+        }
+        None
+    }
+}

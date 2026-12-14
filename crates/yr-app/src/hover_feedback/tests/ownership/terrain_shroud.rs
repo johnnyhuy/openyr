@@ -1210,7 +1210,7 @@ fn neutral_roof_crosses_scouted_ground_without_becoming_a_contact() {
         for pos in [roof, base] {
             app.pointer_moved(pos);
             let action = app.world_action(pos).unwrap();
-            let target = (contact && pos == base).then_some(id);
+            let target = contact.then_some(id);
             assert_eq!(action.building_target, target, "{phase} at {pos:?}");
             assert_eq!(action.select, target);
             assert_eq!(app.hover_target(size).map(|t| t.id), target);

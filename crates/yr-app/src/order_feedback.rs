@@ -515,7 +515,7 @@ impl App {
         {
             return;
         }
-        draw_diamond(frame, size.0, size.1, x, y, 14.0, [0, 0, 0, 255]);
+        draw_diamond(frame, size, (x, y), 14.0, [0, 0, 0, 255], None);
         draw_diamond_outline(frame, size.0, size.1, x, y, 12.0, color);
         draw_diamond_outline(frame, size.0, size.1, x, y, 8.0, color);
     }

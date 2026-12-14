@@ -6,6 +6,7 @@ use yr_app::{
 use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 
 mod group_entry;
+mod roof;
 
 fn fixture(capacity: &str) -> Session {
     session_with_rules("[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",

@@ -662,6 +662,25 @@ green, yellow, white, red, blue and purple people through `PALETTE.PAL`.
 OpenYR maps infantry `OccupyPip` names to those frames and uses a plain
 mark if the sheet is unavailable. Empty places include reservations.
 
+### Building pointer targets (#1068)
+
+OpenYR records the frontmost building at each visible body pixel while
+drawing the world. Opaque and blended body layers count. Ground shadows,
+clear corners and the ground apron add no target. Foreground units cover
+the building beneath them. A neutral roof can extend onto explored ground
+before its foundation is discovered. That roof grants no interaction.
+
+Hover, click and service orders resolve the painted ID through a currently
+visible foundation cell. The normal ground lookup covers missing art and
+the rest of the foundation. Panning, zooming or resizing invalidates the
+previous projection. This information stays out of the simulation and saves.
+
+In the authored house test the trim sits 17 pixels above the centre of
+the foundation at (19, 18). A ground lookup there reaches (18, 17).
+The same pixel now supports selection, entry and evacuation. On EB1 the
+sale preview and click reach the same power plant 60 native pixels above
+its centre at 0.5x, 1x and 2x. These tests describe OpenYR's input policy.
+
 ### Building health strips (#1028)
 
 An offline comparison used three completed yards on The Alamo, a yard
