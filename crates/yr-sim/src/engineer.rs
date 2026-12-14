@@ -309,11 +309,16 @@ impl Sim {
             self.repairs.remove(&building);
             match order.action {
                 EngineerAction::Capture => {
-                    let captured = &mut self.buildings[j];
-                    captured.owner = OWNER_PLAYER;
-                    if captured.role == Role::Combat {
-                        captured.role = site.role;
-                    }
+                    let old_role = self.buildings[j].role;
+                    let role = if old_role == Role::Combat {
+                        site.role
+                    } else {
+                        old_role
+                    };
+                    self.prepare_factory_capture(role, building);
+                    self.buildings[j].owner = OWNER_PLAYER;
+                    self.buildings[j].role = role;
+                    self.forget_factory(order.owner, old_role, building);
                     if order.owner == OWNER_NEUTRAL && site.startup != 0 {
                         self.add_income(i64::from(site.startup));
                     }

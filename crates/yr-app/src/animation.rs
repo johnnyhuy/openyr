@@ -30,7 +30,7 @@ fn production_clock(sim: &Sim, building: &yr_sim::Building) -> Option<u64> {
     Some(order.progress.max(0) as u64 / 256)
 }
 
-/// The sim's first owned factory of a role hosts its production queues.
+/// Use the same host as the production queue, including player choices.
 /// Reading progress directly also freezes the clip when credits stall
 /// and stops it when a finished structure waits for placement.
 pub fn building_animation(
@@ -38,10 +38,7 @@ pub fn building_animation(
     building: &yr_sim::Building,
 ) -> yr_render::sprites::BuildingAnimation {
     let production = (|| {
-        let host = sim
-            .buildings()
-            .iter()
-            .find(|b| b.owner == building.owner && b.role == building.role)?;
+        let host = sim.production_host(building.owner, building.role)?;
         if host.id != building.id {
             return None;
         }
@@ -88,8 +85,13 @@ impl<'a> BuildingAnimations<'a> {
             }
             // Role has six variants, so this search stays bounded as bases grow.
             if !owner.hosts.iter().any(|h| h.0 == b.role) {
-                let production = production_clock(sim, b);
-                owner.hosts.push((b.role, b.id, production));
+                let host = if b.factory().is_some() {
+                    sim.production_host(b.owner, b.role).unwrap_or(b)
+                } else {
+                    b
+                };
+                let production = production_clock(sim, host);
+                owner.hosts.push((host.role, host.id, production));
             }
         }
         for owner in owners.values_mut() {

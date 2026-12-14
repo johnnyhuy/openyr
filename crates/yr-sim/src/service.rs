@@ -126,6 +126,7 @@ impl Sim {
     }
 
     pub(crate) fn release_structure(&mut self, building: &crate::Building) {
+        self.forget_factory(building.owner, building.role, building.id);
         self.cancel_engineers_at(building.id);
         self.dismiss_slaves(building.id);
         self.repairs.remove(&building.id);

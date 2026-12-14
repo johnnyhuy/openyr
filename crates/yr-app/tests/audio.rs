@@ -270,11 +270,13 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
                 id: first.id,
                 kind: first.kind,
                 deployed_from: None,
+                vehicle_id: None,
             },
             Event::Placed {
                 id: second.id,
                 kind: second.kind,
                 deployed_from: None,
+                vehicle_id: None,
             },
             Event::RepairCompleted { id: first.id },
             Event::RepairCompleted { id: second.id },

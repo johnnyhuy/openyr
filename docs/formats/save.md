@@ -517,3 +517,17 @@ one nonnegative little-endian `i64` after that block, before the profile
 fields. The reader rejects a truncated or negative count. The simulation
 payload and hash still use the actual balance. Earlier builds cannot open
 a version 8 save.
+
+## Primary production buildings (#1004)
+
+Each economy can store a `primary` map. A missing key uses the oldest
+live building with that role. An ID names the chosen building. A null
+value keeps the label vacant after losing that building while another
+one remains. Losing the last building removes the key. The structure
+and defence queues share the `Building` key.
+
+Loading checks that the owner still has a matching building and that any
+stored ID belongs to that owner and role. The state hash includes entries
+in factory order. An empty map contributes no bytes to the save or hash,
+so earlier saves keep the existing default. Selection stays local to the
+current view. Selecting a building again after loading reveals its status.

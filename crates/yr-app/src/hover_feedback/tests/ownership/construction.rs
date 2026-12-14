@@ -79,7 +79,7 @@ fn retail_construction_clocks_are_local_to_each_yard_and_survive_reload() {
 
 // Authored sequence. A platform, two walls and a roof rise one stage at a time.
 // The second half contains the corresponding ground shadows.
-fn tower(stages: &[i32]) -> Vec<u8> {
+pub(super) fn tower(stages: &[i32]) -> Vec<u8> {
     let mut bytes = Vec::new();
     let n = 2 * stages.len();
     for v in [0u16, 112, 104, n as u16] {

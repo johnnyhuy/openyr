@@ -10,6 +10,7 @@ mod garrison;
 mod idle_reload;
 mod mobile_opening;
 mod mobile_proc;
+mod primary;
 mod terrain_shroud;
 mod visibility;
 mod weapon_audio;

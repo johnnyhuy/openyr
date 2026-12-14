@@ -11,6 +11,7 @@ use yr_sim::Building;
 #[derive(Default)]
 pub(crate) struct BuildingUi {
     kinds: Vec<Kind>,
+    primary: String,
     people: Vec<Vec<(i32, i32, Colour)>>,
 }
 
@@ -55,6 +56,7 @@ impl BuildingUi {
             .collect();
         Self {
             kinds,
+            primary: names.primary_label(),
             people: Self::load_people(fs).unwrap_or_default(),
         }
     }
@@ -91,7 +93,7 @@ impl BuildingUi {
 }
 
 impl Session {
-    pub(crate) fn building_selectable(&self, id: u32) -> bool {
+    pub fn building_selectable(&self, id: u32) -> bool {
         self.sim
             .buildings()
             .iter()
@@ -160,6 +162,28 @@ impl Session {
         canvas.rect((x, y), (w, h), [180, 200, 212, 255]);
         canvas.rect((x + 1, y + 1), (w - 2, h - 2), [0, 0, 0, 255]);
         canvas.text((x + 4, y + 2), &text, [140, 206, 255, 255], 80);
+    }
+
+    fn draw_primary(&self, frame: &mut [u8], (width, height): (u32, u32), (cx, cy): (i32, i32)) {
+        let face = Typeface(self.sidebar_art.font.as_ref());
+        let text = &self.building_ui.primary;
+        let (w, h) = (face.width(text) + 9, face.line_height() + 4);
+        let world = width.saturating_sub(WIDTH) as i32;
+        if text.is_empty() || w > world || cx < 0 || cx >= world || cy < 0 || cy >= height as i32 {
+            return;
+        }
+        let x = (cx - w / 2).clamp(0, world - w);
+        let y = cy - h / 2;
+        let yellow = [240, 248, 64, 255];
+        let mut canvas = Canvas {
+            frame,
+            width,
+            height,
+            face,
+        };
+        canvas.rect((x, y), (w, h), yellow);
+        canvas.rect((x + 1, y + 1), (w - 2, h - 2), [0, 0, 0, 255]);
+        canvas.text((x + 4, y + 2), text, yellow, 80);
     }
 
     pub fn draw_building_status(
@@ -283,6 +307,17 @@ impl Session {
                     }
                 }
             }
+        }
+        if selected
+            && b.owner == yr_sim::OWNER_PLAYER
+            && b.hp > 0
+            && self.sight().building(b)
+            && self.sim.is_primary_factory(b)
+        {
+            // The badge sits below the top corner of the status outline.
+            // Its anchor follows the zoom while the lettering stays readable.
+            let anchor = (back.0, (back.1 + (66.0 * scale).round() as i32).min(cy));
+            self.draw_primary(frame, size, anchor);
         }
     }
 }

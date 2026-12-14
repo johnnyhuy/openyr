@@ -813,6 +813,32 @@ impl App {
         if let Some(audio) = &mut self.audio {
             audio.update(session, &events);
         }
+        // Follow only the vehicle still selected when its turn finishes.
+        // An intervening click or a simultaneous computer deployment must
+        // never take the player's selection away.
+        if self.selected.len() == 1 {
+            for event in &events {
+                let yr_sim::Event::Placed {
+                    id,
+                    vehicle_id: Some(source),
+                    ..
+                } = event
+                else {
+                    continue;
+                };
+                if self.selected.contains(source)
+                    && session.building_selectable(*id)
+                    && session.sim.buildings().iter().any(|b| {
+                        b.id == *id
+                            && b.owner == OWNER_PLAYER
+                            && b.role == yr_sim::Role::ConstructionYard
+                    })
+                {
+                    self.selected = [*id].into();
+                    break;
+                }
+            }
+        }
         self.selected.retain(|id| {
             session.sim.units().iter().any(|u| u.id == *id)
                 || session.sim.buildings().iter().any(|b| {
