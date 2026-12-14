@@ -1,0 +1,100 @@
+//! A selection shares one view of the footprints available to its route previews.
+//! Executing an order always starts again on the real terrain.
+use crate::{movement, path, Fix, PlayerSight, Sim, TerrainGrid, Unit, OWNER_PLAYER};
+use std::cell::OnceCell;
+
+pub struct Routes<'a> {
+    pub(crate) sim: &'a Sim,
+    sight: Option<PlayerSight>,
+    hidden: OnceCell<Vec<bool>>,
+}
+
+impl Sim {
+    pub fn player_routes(&self, sight: PlayerSight) -> Routes<'_> {
+        Routes {
+            sim: self,
+            sight: Some(sight),
+            hidden: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn routes(&self) -> Routes<'_> {
+        Routes {
+            sim: self,
+            sight: None,
+            hidden: OnceCell::new(),
+        }
+    }
+}
+
+impl Routes<'_> {
+    pub(crate) fn knows(&self, u: &Unit) -> bool {
+        u.owner == OWNER_PLAYER
+            || self
+                .sight
+                .is_none_or(|s| s.cell(self.sim, u.x.to_int_floor(), u.y.to_int_floor()))
+    }
+
+    pub(crate) fn grid<'a>(&'a self, terrain: &'a TerrainGrid) -> path::Grid<'a> {
+        path::Grid {
+            terrain,
+            routes: self.sight.map(|_| self),
+        }
+    }
+
+    pub(crate) fn hidden(&self, x: u16, y: u16) -> bool {
+        let (Some(sight), Some(grid)) = (self.sight, self.sim.terrain()) else {
+            return false;
+        };
+        if sight.cell(self.sim, x.into(), y.into()) {
+            return false;
+        }
+        // Seeing one corner identifies the entire building. Only build this mask
+        // if the search reaches a foundation outside sight.
+        let hidden = self.hidden.get_or_init(|| {
+            let mut cells = vec![false; grid.width() * grid.height()];
+            for b in self
+                .sim
+                .buildings()
+                .iter()
+                .filter(|b| !sight.building(self.sim, b))
+            {
+                for dy in 0..b.size.1 {
+                    for dx in 0..b.size.0 {
+                        if let Some(i) = grid.local_index(b.cell.0 + dx, b.cell.1 + dy) {
+                            cells[i] = true;
+                        }
+                    }
+                }
+            }
+            cells
+        });
+        grid.local_index(x, y).is_some_and(|i| hidden[i])
+    }
+
+    pub fn can_move_to(&self, id: u32, tx: Fix, ty: Fix) -> bool {
+        let Some(unit) = self.sim.units.iter().find(|u| u.id == id && u.hp > 0) else {
+            return false;
+        };
+        let Some(grid) = self.sim.terrain() else {
+            return tx.raw() >= 0 && ty.raw() >= 0;
+        };
+        let cell = |x: Fix, y: Fix| {
+            u16::try_from(x.to_int_floor())
+                .ok()
+                .zip(u16::try_from(y.to_int_floor()).ok())
+        };
+        let Some(start) = cell(unit.x, unit.y) else {
+            return false;
+        };
+        let Some(goal) = cell(tx, ty).filter(|&(x, y)| grid.cell(x, y).is_some()) else {
+            return false;
+        };
+        let view = self.grid(grid);
+        let Some(goal) = movement::move_goal(view, unit.loco, goal) else {
+            return false;
+        };
+        start == goal
+            || path::find_path_until(view, unit.loco, start, goal, &[], |p| p == goal).is_some()
+    }
+}

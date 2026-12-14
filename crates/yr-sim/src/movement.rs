@@ -3,13 +3,17 @@
 use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 
 /// Use the same destination for the order cursor and the simulation.
-pub(super) fn move_goal(grid: &TerrainGrid, loco: Loco, cell: (u16, u16)) -> Option<(u16, u16)> {
+pub(super) fn move_goal(
+    grid: crate::path::Grid<'_>,
+    loco: Loco,
+    cell: (u16, u16),
+) -> Option<(u16, u16)> {
     if grid.passable(loco, cell.0, cell.1) {
         Some(cell)
-    } else if grid.blocked_destination(loco, cell) {
+    } else if grid.terrain.blocked_destination(loco, cell) {
         None
     } else {
-        crate::path::nearest_passable(grid, loco, cell, crate::GOAL_SEARCH_CELLS)
+        crate::path::nearest(grid, loco, cell, crate::GOAL_SEARCH_CELLS)
     }
 }
 

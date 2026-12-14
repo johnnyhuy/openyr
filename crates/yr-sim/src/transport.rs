@@ -4,7 +4,7 @@ use crate::{
     hash::{unit, Hasher},
     path,
     save::{require, SaveError},
-    terrain::{Loco, TerrainGrid},
+    terrain::Loco,
     Event, Fix, Role, Sim, Unit, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
@@ -101,7 +101,7 @@ impl Transports {
     }
 }
 
-fn beside(grid: &TerrainGrid, from: Cell, goal: Cell) -> bool {
+fn beside(grid: path::Grid<'_>, from: Cell, goal: Cell) -> bool {
     from == goal
         || (from.0.abs_diff(goal.0) <= 1
             && from.1.abs_diff(goal.1) <= 1
@@ -224,18 +224,32 @@ impl Sim {
         })
     }
 
+    pub fn boarding_group<'a>(
+        &self,
+        host: &Unit,
+        walkers: impl Iterator<Item = &'a Unit>,
+    ) -> Vec<u32> {
+        self.routes().boarding_group(host, walkers)
+    }
+}
+
+impl crate::Routes<'_> {
     fn boarding_path(&self, u: &Unit, host: &Unit) -> Option<Vec<Cell>> {
-        let grid = self.terrain.as_ref()?;
+        let grid = self.grid(self.sim.terrain()?);
         let goal = cell(host);
         let arrived = |p| beside(grid, p, goal);
         if arrived(cell(u)) {
             return Some(Vec::new());
         }
         let avoid: Vec<_> = self
+            .sim
             .units
             .iter()
             .filter(|o| {
-                o.id != u.id && o.loco != Loco::Fly && !self.transports.reserved(o.id, host.id)
+                o.id != u.id
+                    && o.loco != Loco::Fly
+                    && self.knows(o)
+                    && !self.sim.transports.reserved(o.id, host.id)
             })
             .map(cell)
             .collect();
@@ -249,10 +263,10 @@ impl Sim {
         host: &Unit,
         walkers: impl Iterator<Item = &'a Unit>,
     ) -> Vec<u32> {
-        let mut free = self.free_seats(host);
+        let mut free = self.sim.free_seats(host);
         walkers
             .filter_map(|u| {
-                let cost = self.boarding_cost(u, host)?;
+                let cost = self.sim.boarding_cost(u, host)?;
                 if cost > free || (cost > 0 && self.boarding_path(u, host).is_none()) {
                     return None;
                 }
@@ -261,7 +275,8 @@ impl Sim {
             })
             .collect()
     }
-
+}
+impl Sim {
     pub(crate) fn order_boarding(&mut self, id: u32, carrier: u32) {
         let (Ok(i), Some(host)) = (
             self.units.binary_search_by_key(&id, |u| u.id),
@@ -277,7 +292,7 @@ impl Sim {
         {
             return;
         }
-        let Some(route) = self.boarding_path(u, host) else {
+        let Some(route) = self.routes().boarding_path(u, host) else {
             return;
         };
         let goal = cell(host);
@@ -315,11 +330,11 @@ impl Sim {
                 || !self
                     .terrain
                     .as_ref()
-                    .is_some_and(|grid| beside(grid, cell(u), goal))
+                    .is_some_and(|grid| beside(grid.into(), cell(u), goal))
                 || !u.path.is_empty()
             {
                 if order.goal != goal || u.target.is_none() {
-                    if let Some(route) = self.boarding_path(u, host) {
+                    if let Some(route) = self.routes().boarding_path(u, host) {
                         self.start_approach(i, route);
                         self.transports
                             .orders
@@ -363,7 +378,7 @@ impl Sim {
                 start.1.checked_add_signed(dy as i16)?,
             );
             (self.free_exit(dest)
-                && path::legal_step(self.terrain.as_ref()?, Loco::Foot, start, dest))
+                && path::legal_step(self.terrain.as_ref()?.into(), Loco::Foot, start, dest))
             .then_some(dest)
         })
     }

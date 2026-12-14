@@ -139,7 +139,7 @@ fn entrance_route(
         };
         let next = (u16::try_from(nx).ok()?, u16::try_from(ny).ok()?);
         if prev.0.abs_diff(next.0).max(prev.1.abs_diff(next.1)) != 1
-            || !path::legal_step(grid, Loco::Foot, prev, next)
+            || !path::legal_step(grid.into(), Loco::Foot, prev, next)
             || grid.speed_factor(Loco::Foot, old.0, old.1)? != speed
             || grid.speed_factor(Loco::Foot, next.0, next.1)? != speed
             || (next != old && avoid.contains(&next))
@@ -307,11 +307,21 @@ impl Sim {
     }
 
     pub(crate) fn entry_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
+        self.routes().entry_path(u, b)
+    }
+
+    pub fn can_enter(&self, u: &Unit, b: &Building) -> bool {
+        self.routes().can_enter(u, b)
+    }
+}
+
+impl crate::Routes<'_> {
+    fn entry_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
         // Group orders spend only the remaining slots. A repeat click
         // must leave an existing reservation and its route intact.
-        if self.garrisons.orders.get(&u.id) == Some(&b.id)
-            || !self.can_occupy(u)
-            || self.slots_for(b, u.owner) == 0
+        if self.sim.garrisons.orders.get(&u.id) == Some(&b.id)
+            || !self.sim.can_occupy(u)
+            || self.sim.slots_for(b, u.owner) == 0
         {
             return None;
         }
@@ -319,29 +329,39 @@ impl Sim {
     }
 
     pub(crate) fn approach_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
-        let grid = self.terrain.as_ref()?;
+        let grid = self.grid(self.sim.terrain()?);
         let stand =
             |c: (u16, u16)| beside_footprint(b.cell, b.size, c) && grid.passable(u.loco, c.0, c.1);
         if stand(cell(u)) {
             return Some(Vec::new());
         }
         let avoid: Vec<_> = self
+            .sim
             .units
             .iter()
             .filter(|o| {
-                o.id != u.id && o.loco != Loco::Fly && !self.garrisons.orders.contains_key(&o.id)
+                o.id != u.id
+                    && o.loco != Loco::Fly
+                    && self.knows(o)
+                    && !self.sim.garrisons.orders.contains_key(&o.id)
             })
             .map(cell)
             .collect();
         let route = path::find_path_until(grid, u.loco, cell(u), b.cell, &avoid, stand)?;
-        if self.walk_to_entrance(u, b) {
-            if let Some(open) = entrance_route(grid, cell(u), b, &route, &avoid) {
+        if grid.routes.is_none() && self.sim.walk_to_entrance(u, b) {
+            if let Some(open) = entrance_route(grid.terrain, cell(u), b, &route, &avoid) {
                 return Some(open);
             }
         }
         Some(route)
     }
 
+    pub fn can_enter(&self, u: &Unit, b: &Building) -> bool {
+        self.entry_path(u, b).is_some()
+    }
+}
+
+impl Sim {
     fn walk_to_entrance(&self, u: &Unit, b: &Building) -> bool {
         self.terrain
             .as_ref()
@@ -351,10 +371,6 @@ impl Sim {
                 Some(GarrisonType::Building(_))
             )
             && self.can_occupy(u)
-    }
-
-    pub fn can_enter(&self, u: &Unit, b: &Building) -> bool {
-        self.entry_path(u, b).is_some()
     }
 
     pub(crate) fn order_entry(&mut self, id: u32, building: u32) {

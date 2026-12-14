@@ -53,6 +53,10 @@ impl<'a> Sight<'a> {
         }
     }
 
+    pub fn routes(self) -> yr_sim::Routes<'a> {
+        self.sim.player_routes(self.policy)
+    }
+
     pub fn cell(self, x: i32, y: i32) -> bool {
         self.policy.cell(self.sim, x, y)
     }

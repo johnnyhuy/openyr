@@ -21,7 +21,33 @@ pub(crate) const DIRS: [(i32, i32); 8] = [
     (-1, -1),
 ];
 
-fn enter_cost(grid: &TerrainGrid, loco: Loco, x: u16, y: u16, diag: bool) -> Option<i64> {
+#[derive(Clone, Copy)]
+pub(crate) struct Grid<'a> {
+    pub terrain: &'a TerrainGrid,
+    pub routes: Option<&'a crate::Routes<'a>>,
+}
+
+impl<'a> From<&'a TerrainGrid> for Grid<'a> {
+    fn from(terrain: &'a TerrainGrid) -> Self {
+        Self {
+            terrain,
+            routes: None,
+        }
+    }
+}
+
+impl Grid<'_> {
+    fn speed_factor(self, loco: Loco, x: u16, y: u16) -> Option<crate::Fix> {
+        self.terrain
+            .route_speed(loco, x, y, || self.routes.is_some_and(|r| r.hidden(x, y)))
+    }
+
+    pub fn passable(self, loco: Loco, x: u16, y: u16) -> bool {
+        self.speed_factor(loco, x, y).is_some()
+    }
+}
+
+fn enter_cost(grid: Grid<'_>, loco: Loco, x: u16, y: u16, diag: bool) -> Option<i64> {
     let f = grid.speed_factor(loco, x, y)?;
     // Cost inversely proportional to speed: 100% ground = 25600.
     let base = 6_553_600i64 / i64::from(f.raw()).max(1);
@@ -30,12 +56,13 @@ fn enter_cost(grid: &TerrainGrid, loco: Loco, x: u16, y: u16, diag: bool) -> Opt
 
 // Share the same step and corner checks between the search and a direct approach.
 pub(crate) fn legal_step(
-    grid: &TerrainGrid,
+    grid: Grid<'_>,
     loco: Loco,
     (x, y): (u16, u16),
     (nx, ny): (u16, u16),
 ) -> bool {
-    grid.can_step(loco, x, y, nx, ny)
+    grid.passable(loco, nx, ny)
+        && grid.terrain.height_allows_step(loco, x, y, nx, ny)
         && (x == nx || y == ny || (grid.passable(loco, nx, y) && grid.passable(loco, x, ny)))
 }
 
@@ -54,6 +81,15 @@ pub fn find_path(
 /// out to `max_r` in fixed (y, x) order; `to` itself when passable.
 pub fn nearest_passable(
     grid: &TerrainGrid,
+    loco: Loco,
+    to: (u16, u16),
+    max_r: i32,
+) -> Option<(u16, u16)> {
+    nearest(grid.into(), loco, to, max_r)
+}
+
+pub(crate) fn nearest(
+    grid: Grid<'_>,
     loco: Loco,
     to: (u16, u16),
     max_r: i32,
@@ -95,19 +131,20 @@ pub fn find_path_avoiding(
     if !grid.passable(loco, to.0, to.1) {
         return None;
     }
-    find_path_until(grid, loco, from, to, avoid, |cell| cell == to)
+    find_path_until(grid.into(), loco, from, to, avoid, |cell| cell == to)
 }
 
 /// Search towards a reference cell and stop at the first acceptable stand.
 /// A refinery centre can guide the search even though its footprint is blocked.
 pub(crate) fn find_path_until(
-    grid: &TerrainGrid,
+    view: Grid<'_>,
     loco: Loco,
     from: (u16, u16),
     to: (u16, u16),
     avoid: &[(u16, u16)],
     arrived: impl Fn((u16, u16)) -> bool,
 ) -> Option<Vec<(u16, u16)>> {
+    let grid = view.terrain;
     let (w, h) = (grid.width(), grid.height());
     let n = w * h;
     let mut g_score = vec![i64::MAX; n];
@@ -166,10 +203,10 @@ pub(crate) fn find_path_until(
             let (mx, my) = grid.cell_at_local(nx as usize, ny as usize);
             let diag = dx != 0 && dy != 0;
             let (fx, fy) = grid.cell_at_local(cx as usize, cy as usize);
-            if !legal_step(grid, loco, (fx, fy), (mx, my)) {
+            if !legal_step(view, loco, (fx, fy), (mx, my)) {
                 continue;
             }
-            let Some(cost) = enter_cost(grid, loco, mx, my, diag) else {
+            let Some(cost) = enter_cost(view, loco, mx, my, diag) else {
                 continue;
             };
             let ni = ny as usize * w + nx as usize;

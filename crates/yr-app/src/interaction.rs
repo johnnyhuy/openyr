@@ -258,10 +258,11 @@ pub fn selected_building(
 }
 
 fn transport_action(
-    sim: &yr_sim::Sim,
+    sight: crate::visibility::Sight<'_>,
     selected: &std::collections::BTreeSet<u32>,
     id: u32,
 ) -> Option<Action> {
+    let sim = sight.sim;
     let host = sim.units().iter().find(|u| u.id == id)?;
     sim.transport_capacity(host)?;
     let mut action = Action::new(Kind::NoEnter);
@@ -286,7 +287,9 @@ fn transport_action(
         .peekable();
     walkers.peek()?;
     action.commands.extend(
-        sim.boarding_group(host, walkers)
+        sight
+            .routes()
+            .boarding_group(host, walkers)
             .into_iter()
             .map(|passenger| Command::Board {
                 id: passenger,
@@ -354,7 +357,7 @@ fn frame_orders(
     if selection_only || !attack_move {
         if let Some(id) = nearest(true) {
             if !selection_only && !selected.is_empty() {
-                if let Some(action) = transport_action(sim, selected, id) {
+                if let Some(action) = transport_action(sight, selected, id) {
                     return action;
                 }
             }
@@ -459,9 +462,10 @@ fn frame_orders(
             if eligible.peek().is_some() {
                 let mut action = Action::new(Kind::NoEnter);
                 action.building_target = Some(b.id);
+                let routes = sight.routes();
                 action.commands.extend(
                     eligible
-                        .filter(|u| sim.can_enter(u, b))
+                        .filter(|u| routes.can_enter(u, b))
                         .take(sim.free_garrison_slots(b))
                         .map(|u| Command::EnterBuilding {
                             id: u.id,
@@ -515,10 +519,11 @@ fn frame_orders(
                 .terrain()
                 .and_then(|g| g.cell(cell.0, cell.1))
                 .is_some_and(|c| c.resource > 0);
+        let routes = sight.routes();
         for unit in units {
             if resource && unit.role == Role::Harvester && !attack_move {
                 action.commands.push(Command::Harvest { id: unit.id });
-            } else if sim.can_move_to(unit.id, x, y) {
+            } else if routes.can_move_to(unit.id, x, y) {
                 action.commands.push(if attack_move {
                     Command::AttackMove { id: unit.id, x, y }
                 } else {

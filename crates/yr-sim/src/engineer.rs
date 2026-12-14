@@ -189,7 +189,8 @@ impl Sim {
         action: EngineerAction,
         sight: PlayerSight,
     ) -> bool {
-        self.engineer_eligible(u, b, action, sight) && self.approach_path(u, b).is_some()
+        self.engineer_eligible(u, b, action, sight)
+            && self.player_routes(sight).approach_path(u, b).is_some()
     }
 
     pub(crate) fn order_engineer(
@@ -209,7 +210,7 @@ impl Sim {
         if !self.engineer_eligible(u, b, action, sight) {
             return;
         }
-        let Some(path) = self.approach_path(u, b) else {
+        let Some(path) = self.routes().approach_path(u, b) else {
             return;
         };
         let order = Order {

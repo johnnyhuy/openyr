@@ -1051,6 +1051,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#893). Authored checks cover merged rules, raised terrain, overhanging
       scenery, hidden contacts and byte-identical saves. Known cells feather
       with the installed shroud and fog masks (`docs/formats/radar.md`).
+- [x] Keep unseen buildings out of move and attack-move cursors on the
+      battlefield and radar. Check entry, boarding and yard routes against
+      the same sight policy, then recheck actual orders on the full map (#1107).
 - [x] Load the installed mobile selection outlines and health pips for
       selection, damage and hover (#907). See `docs/formats/shp.md` for
       the palette checks and remaining placement assumptions.
