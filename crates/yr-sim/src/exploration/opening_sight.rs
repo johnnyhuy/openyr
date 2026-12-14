@@ -155,15 +155,59 @@ fn a_yard_keeps_its_foundation_but_only_projects_sight_from_the_origin() {
 fn geometry_is_hashed_before_two_matching_views_diverge() {
     let old = start(0, Circular);
     let new = start(0, Octagonal);
+    let buildings = start(0, SightGeometry::BuildingOrigin);
+    assert_ne!(new.state_hash(), buildings.state_hash());
     assert_ne!(old.state_hash(), new.state_hash());
     assert_eq!(
         old.setup_fingerprint_bytes().unwrap(),
         new.setup_fingerprint_bytes().unwrap()
     );
-    for (mut sim, shape) in [(old, Circular), (new, Octagonal)] {
+    for (mut sim, shape) in [
+        (old, Circular),
+        (new, Octagonal),
+        (buildings, SightGeometry::BuildingOrigin),
+    ] {
         let bytes = sim.save_bytes().unwrap();
         sim = Sim::from_save_bytes(&bytes).unwrap();
         assert_eq!(sim.exploration.as_ref().unwrap().geometry, shape);
         assert_eq!(sim.save_bytes().unwrap(), bytes);
+    }
+}
+
+#[test]
+fn occupied_sight_uses_the_first_barracks_cell_and_preserves_its_foundation() {
+    for (geometry, far_edge) in [
+        (Octagonal, Visible),
+        (SightGeometry::BuildingOrigin, Unexplored),
+    ] {
+        let mut sim = Sim::new(42);
+        sim.set_terrain(TerrainGrid::new(0, 0, 33, 33));
+        sim.enable_exploration_with_geometry(vec![7], geometry);
+        sim.step(&[Command::PlaceBuilding {
+            kind: 0,
+            x: 16,
+            y: 16,
+            w: 3,
+            h: 2,
+            hp: 500,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: Role::Barracks,
+        }]);
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 23, 17), Some(Visible));
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 24, 17), Some(far_edge));
+        assert_eq!(sim.cell_knowledge(OWNER_ENEMY, 23, 17), Some(Unexplored));
+        let saved = sim.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&saved).unwrap();
+        assert_eq!(restored.save_bytes().unwrap(), saved);
+        restored.step(&[Command::Destroy { id: 1 }]);
+        assert_eq!(
+            restored.cell_knowledge(OWNER_PLAYER, 23, 17),
+            Some(Explored)
+        );
+        sim.enable_exploration_with_geometry(vec![0], geometry);
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 18, 17), Some(Visible));
+        assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 19, 17), Some(Unexplored));
     }
 }

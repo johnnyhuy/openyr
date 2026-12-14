@@ -42,6 +42,20 @@ pub(crate) struct Garrisons {
 }
 
 impl Garrisons {
+    pub(crate) fn controller(&self, b: &Building) -> u8 {
+        self.inside
+            .get(&b.id)
+            .and_then(|group| group.first())
+            .map_or(b.owner, |u| u.owner)
+    }
+
+    pub(crate) fn is_bunker(&self, b: &Building) -> bool {
+        matches!(
+            self.types.get(usize::from(b.kind)),
+            Some(GarrisonType::Bunker(_))
+        )
+    }
+
     pub(crate) fn empty(&self) -> bool {
         self.types.is_empty() && self.inside.is_empty() && self.orders.is_empty()
     }
@@ -165,7 +179,7 @@ impl Sim {
 
     /// Occupants control entry and hostility. Property and services still use the map owner.
     pub fn building_controller(&self, b: &Building) -> u8 {
-        self.occupants(b.id).first().map_or(b.owner, |u| u.owner)
+        self.garrisons.controller(b)
     }
 
     pub(crate) fn sees_centre(&self, b: &Building, viewer: u8) -> bool {
@@ -348,6 +362,10 @@ impl Sim {
                 continue;
             }
             let mut guest = self.units.remove(i);
+            if let (Some(grid), Some(sight)) = (&self.terrain, &mut self.exploration) {
+                let bunker = b.owner == OWNER_NEUTRAL && self.garrisons.is_bunker(b);
+                sight.remember_entry(grid, &guest, bunker.then_some(b));
+            }
             stop_entry(&mut guest);
             self.garrisons
                 .inside

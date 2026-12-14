@@ -215,12 +215,15 @@ from the loaded positions. Earlier scouting history is unavailable in those
 files. The setup fingerprint excludes exploration, and sessions without
 configured sight retain the version 4 payload.
 
-New matches record `exploration.geometry` as `Octagonal` (#1033, #1037).
-It enters the state hash even when two positions have the same visible
-cells. A missing field selects circular sight and stays absent on write,
-preserving earlier saves and hashes. Replacing the terrain retains the
-chosen rule. The setup fingerprint is unchanged. Older readers reject the
-extra field.
+New matches record `exploration.geometry` as `BuildingOrigin` (#1041,
+#1042, #1043). The building's first cell determines its sight. The rule
+also governs the final approach, occupation and neutral bunker discovery.
+Saves with `Octagonal` keep single origins for mobile units and yards
+only (#1033, #1037). A missing field selects circular sight and stays
+absent on write. Both earlier rules retain the occupants' sight from
+the whole footprint. Each rule keeps its own state hash even when the
+visible cells coincide. Replacing terrain preserves the rule and the
+setup fingerprint is unchanged. Older readers reject unknown rules.
 
 Version 6 adds the optional `exploration.free_for_all` record for the third
 viewpoint (#695). It stores the two computer owner IDs in ascending order

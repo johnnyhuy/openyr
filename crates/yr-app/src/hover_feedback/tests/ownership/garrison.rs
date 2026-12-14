@@ -980,8 +980,8 @@ fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
         session_with_rules(
             "[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
             &format!(
-                "[E1]\nOccupier=yes\nSight=6\nOccupyWeapon=Inside\n\
-        [GAPOWR]\nTechLevel=-1\nCanBeOccupied=yes\nMaxNumberOccupants=2\nCanOccupyFire={flag}\n\
+                "[E1]\nOccupier=yes\nSight=1\nOccupyWeapon=Inside\n\
+        [GAPOWR]\nTechLevel=-1\nSight=6\nCanBeOccupied=yes\nMaxNumberOccupants=2\nCanOccupyFire={flag}\n\
         [Inside]\nDamage=10\nROF=5\nRange=5\nWarhead=Test\n\
         [Test]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n"
             ),
@@ -1242,4 +1242,123 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
             target: b.id
         }]
     );
+}
+
+#[test]
+fn retail_occupied_sight_follows_the_office_through_entry_and_evacuation() {
+    use yr_sim::CellKnowledge::{Explored, Unexplored, Visible};
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    // Neutral art is registered from the map. Give the simulation and
+    // the renderer the same office, including its starting ownership.
+    let scratch = PreferenceDirectory::new();
+    let private = std::env::var_os("OPENYR_SITE_PRIVATE").map(PathBuf::from);
+    let folder = private.as_ref().unwrap_or(&scratch.0);
+    std::fs::create_dir_all(folder).unwrap();
+    let path = folder.join("office.map");
+    let fs = AssetFs::open(&dir).unwrap();
+    let data = fs.read_map("XMP29U2.MAP").unwrap();
+    let mut text = String::from_utf8_lossy(&data).replacen(
+        "[Structures]",
+        "[Structures]\n900000=Neutral,CATEXS07,256,64,29,0,None,0,0,1,0,0,None,None,None,0,0",
+        1,
+    );
+    text.push_str("\n[GACNST]\nSight=7\n");
+    std::fs::write(&path, text).unwrap();
+    let map = path.to_str().unwrap();
+    let bank = yr_render::sprites::SpriteBank::open(root, map).unwrap();
+    assert!(bank.map_structure_color("CATEXS07", (64, 29)).is_some());
+    let start = || super::mobile_opening::match_on_map(root, map, Country::America, 0);
+    let mut s = start();
+    let kind = |name: &str| s.kinds.iter().position(|id| id == name).unwrap() as u16;
+    let (office, barracks, soldier) = (kind("CATEXS07"), kind("GAPILE"), kind("E1"));
+    let sight = s.sim.exploration_sight().unwrap();
+    assert_eq!(
+        [office, barracks, soldier, kind("GACNST")].map(|k| sight[usize::from(k)]),
+        [6, 5, 5, 7]
+    );
+
+    let mcv = s
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER)
+        .unwrap()
+        .id;
+    let deploy = s.deploy(mcv).unwrap();
+    super::mobile_opening::deploy_yard(&mut s, deploy);
+    let host = s
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.kind == office && b.cell == (64, 29))
+        .unwrap();
+    assert_eq!(host.owner, OWNER_NEUTRAL);
+    let host = host.id;
+    s.sim.step(&[Command::PlaceBuilding {
+        kind: barracks,
+        x: 62,
+        y: 23,
+        w: 3,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power: 0,
+        owner: OWNER_PLAYER,
+        role: yr_sim::Role::Barracks,
+    }]);
+    // The exposed ground outside the barracks puts the GI at (62, 25).
+    let id = spawn(&mut s, "E1", 62, 25, Loco::Foot);
+    s.sim.drain_events();
+    let save = |session: &Session, stage: &str| {
+        if private.is_some() {
+            snapshot::save(session, &folder.join(format!("{stage}.oyrsave"))).unwrap();
+        }
+    };
+    let view = |session: &Session| session.sim.cell_knowledge(OWNER_PLAYER, 70, 28).unwrap();
+    let action = yr_app::interaction::at(
+        &s,
+        &[id].into(),
+        (64, 29),
+        false,
+        false,
+        sidebar::ServiceMode::None,
+    );
+    assert_eq!(action.cursor, Kind::Enter);
+    assert_eq!(
+        action.commands,
+        [Command::EnterBuilding { id, building: host }]
+    );
+    assert_eq!(view(&s), Unexplored);
+    s.step(&action.commands);
+    s.sim.drain_events();
+    assert_eq!(view(&s), Unexplored);
+    save(&s, "walking");
+    for _ in 0..120 {
+        if !s.sim.occupants(host).is_empty() {
+            break;
+        }
+        s.step(&[]);
+        s.sim.drain_events();
+    }
+    assert_eq!(s.sim.occupants(host)[0].id, id);
+    assert_eq!(view(&s), Visible);
+    assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 65, 36), Some(Unexplored));
+    save(&s, "inside");
+    let mut restored = start();
+    snapshot::restore(&mut restored, &snapshot::encode(&s).unwrap()).unwrap();
+    assert_eq!(view(&restored), Visible);
+    for session in [&mut s, &mut restored] {
+        session.step(&[Command::Evacuate { building: host }]);
+        session.sim.drain_events();
+        assert!(session.sim.occupants(host).is_empty());
+        assert_eq!(view(session), Explored);
+    }
+    assert_eq!(
+        snapshot::encode(&restored).unwrap(),
+        snapshot::encode(&s).unwrap()
+    );
+    save(&s, "outside");
 }
