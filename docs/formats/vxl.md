@@ -497,9 +497,10 @@ score includes the shadow marker.
 
 For the five poses above, test a common offset on both axes in steps
 of 1/16 pixel. Flooring projected centres gives 467 mismatches, rounding
-gives 301 and flooring after adding 3/8 gives 263. The last rule keeps
-the frontmost sample per pixel in depth order. It applies to voxel
-vehicles even with shadows disabled. The projection, model origin,
+gives 301 and flooring after adding 3/8 gives 263. That first solid-pixel rule kept
+the frontmost sample per pixel in depth order. The later [sampling
+change](#vehicle-surface-sampling) retains depth order and adjusts the
+offset for the whole vehicle, even with shadows disabled. The projection, model origin,
 canvas bounds and shadow calculation stay fixed.
 
 The eight other headings came from a separate offline match. The counts
@@ -599,3 +600,91 @@ Trying every light row for the visible source index could reproduce
 to that pixel raised the count to 16,671. Some of those samples lie behind
 the visible surface. This bounds the possible gain from changing sample
 selection without establishing which voxel should win (#981).
+
+## Vehicle surface sampling
+
+On the [13 vehicle views](#colour-comparison) from #945, reversing depth
+order raised mean channel error from 30.03 to 71.95. Rounding depth to
+half-unit steps left the number of unreachable colours unchanged. Keep
+full depth precision. A stable sort lets the later part win an exact tie.
+An authored panel rotates a quarter turn over a base and moves along the
+camera ray. The base wins when the panel is behind it. The panel wins at
+equal depth and in front. The test checks identical coverage at all three
+poses and compares the raster with the live sprite.
+
+### Sampling rule
+
+Changing where a projected point lands in a pixel can change which
+surfaces compete for that pixel. A fixed offset of 3/8 left repeated
+errors near the ends of long bodies. Rounding the projected body centre
+to the nearest pixel increased outline mismatches. The following
+bounded correction is an empirical fit to the available views.
+
+Transform the midpoint of the first body limb's bounds with its current
+pose. At each eighth-turn, project that point to (x, y). The horizontal
+target t is the absolute product of the camera rotation's sine and cosine,
+zero on a diagonal and one half on an axis. For distance d, take the signed
+remainder r from the nearest integer. Limit the correction to a quarter
+pixel and taper it to zero when the neighbouring samples are equally close.
+
+```text
+r = d - round(d)
+limit = min(1/4, 1 - 2 * abs(r))
+adjust(d) = clamp(r, -limit, limit)
+horizontal = max(0, 3/16 + adjust(t - 3/16 - x))
+vertical = 1/2 + adjust(3/16 - 1/2 - y)
+```
+
+Interpolate the two offsets between adjacent eighth-turns, including
+the wrap to zero. Add them just before flooring the body pixel. All
+parts share the offsets. Positions, normals and shadows still use the
+full heading byte. A missing or invalid first limb retains 3/8 on both
+axes. Bounds and anchors are computed before sampling.
+
+### Fixed ground anchors
+
+Use the same Yellow XMP29U2 crops and ground positions as in #945.
+For each point, try all 32 light rows on the winning source index,
+then apply the team ramp, cell light and RGB565 truncation. Count a
+colour as unreachable if no row matches. Separately, compare the
+renderer-selected colour with the reference. Restrict both measures
+to the same opaque pixels in the reference, 90c586e and the new build.
+Both groups informed the choice of offset. The second group tests
+additional headings, including positions where the change loses detail.
+
+| Views | Shared pixels | Unreachable before / after | Exact before / after | Mean channel error before / after |
+| --- | ---: | ---: | ---: | ---: |
+| First five | 6,301 | 1,262 / 1,194 | 1,699 / 1,753 | 29.00 / 28.14 |
+| Eight additional | 11,660 | 2,326 / 2,183 | 2,485 / 2,560 | 30.60 / 28.96 |
+| All | 17,961 | 3,588 / 3,377 | 4,184 / 4,313 | 30.04 / 28.67 |
+
+AMCV at heading 160 improved from 39.26 to 31.30 per channel. At
+heading 32 it regressed from 28.45 to 30.87. Scoring each build against
+the reference on its own common pixels gives 3,592 unreachable colours
+out of 17,981 before and 3,399 out of 18,096 after.
+
+Across all 13 masks, outline mismatches fell from 819 to 664. The
+unchanged ground projection had 1,977 visible shadow matches, up from
+1,960 as body coverage changed. Extra shadow pixels fell from 486 to
+427 and missing pixels from 373 to 356 (#977).
+
+### Stationary turn check
+
+On XMP29U2, draw the Gold team at (69, 24) at tick zero with each of
+the 256 headings. Record dimensions and anchors, then average the
+coordinates of all opaque pixels relative to the anchor. Take the
+largest Euclidean distance between successive centres, including
+the step from heading 255 to 0. All 1,536 crops and anchors matched
+90c586e. The largest step across the set fell from 0.510 to 0.458 pixels.
+Individual peaks rose on three models. An asymmetric silhouette also
+moves the centre during a turn, so these figures alone cannot establish
+visible jitter (#983).
+
+| Model | Previous peak in pixels | New peak in pixels |
+| --- | ---: | ---: |
+| AMCV | 0.428 | 0.339 |
+| CMIN | 0.332 | 0.381 |
+| FV | 0.307 | 0.289 |
+| HARV | 0.419 | 0.458 |
+| HTNK | 0.347 | 0.441 |
+| MTNK | 0.510 | 0.409 |

@@ -225,14 +225,14 @@ fn vehicle_edge_keeps_one_front_surface_and_clips_after_sampling() {
         2,
         0,
         0,
-        vec![
+        Projected::fixed(vec![
             ([0.625, 0.625, 2.], 42, 255),
             ([1., 1., 0.], 43, 255),
             ([0.624, -0.375, 0.], 43, 255),
             ([-0.376, 1., 0.], 43, 255),
             ([2.625, 1., 0.], 43, 255),
             ([2., 1.625, 0.], 43, 255),
-        ],
+        ]),
         VoxelPaint::plain(&palette, None, VoxelStyle::Vehicle { shadow: None }),
         |x, y, rgba| emitted.push((x, y, rgba)),
     );
@@ -330,4 +330,120 @@ fn vehicle_shadow_expands_the_canvas_without_shifting_or_recolouring_the_body() 
         }
     }
     assert!(expanded);
+}
+
+#[test]
+fn vehicle_surface_grid_stays_bounded_through_turns_and_invalid_poses() {
+    let body = block("body", [7, 5, 3], [-2., -2., 0.]);
+    let mut pose = body.transform;
+    let phase = |facing, m: &Transform| Projection::new(facing).vehicle_phase(facing, &body, m);
+    let mut last = phase(255, &pose).unwrap();
+    for facing in 0..256 {
+        let next = phase(facing, &pose).unwrap();
+        assert_eq!(Some(next), phase(facing + 256, &pose));
+        for (a, b) in last.into_iter().zip(next) {
+            assert!((0.0..=0.75).contains(&b));
+            assert!((a - b).abs() <= 0.5 / 32. + 1e-10);
+        }
+        last = next;
+    }
+    assert_eq!(phase(0, &pose), phase(256, &pose));
+    assert_eq!(sample_correction(0.5), 0.);
+    assert_eq!(sample_correction(-0.5), 0.);
+    pose[0][3] = f32::INFINITY;
+    assert!(phase(0, &pose).is_none());
+    let mut bad = body;
+    bad.max_bounds[0] = bad.min_bounds[0];
+    assert!(Projection::new(0)
+        .vehicle_phase(0, &bad, &bad.transform)
+        .is_none());
+}
+
+#[test]
+fn vehicle_surface_depth_and_ties_use_one_grid_for_a_rotated_attachment() {
+    let part = |mut limb: VxlLimb, colour| {
+        for v in &mut limb.voxels {
+            v.color = colour;
+        }
+        Part::new(
+            VxlFile {
+                palette: [0; 768],
+                remap: (16, 31),
+                limbs: vec![limb],
+            },
+            None,
+        )
+    };
+    let base = part(block("base", [9, 1, 5], [-4.5, -0.5, -2.5]), 42);
+    let mut top = part(block("panel", [1, 5, 3], [-0.5, -2.5, -1.5]), 43);
+    // At this facing a quarter turn aligns the panel with the base.
+    // Move only along the camera ray. The centre pixel is shared.
+    let rotate = |d: f32| {
+        [
+            [0., -1., 0., 0.],
+            [1., 0., 0., 3_f32.sqrt() * d],
+            [0., 0., 1., d],
+        ]
+    };
+    top.hva = Some(yr_formats::HvaFile {
+        name: String::new(),
+        limbs: vec!["panel".into()],
+        frames: [-0.125, 0., 0.125].map(|d| vec![rotate(d)]).to_vec(),
+    });
+    let model = VoxelModel {
+        parts: vec![base, top],
+    };
+    let mut pal = unit_palette();
+    pal.entries[42] = (22, 38, 54);
+    pal.entries[43] = (60, 39, 8);
+    let mut bytes = vec![0; 784 + 32 * 256];
+    bytes[..12].copy_from_slice(&[16, 0, 0, 0, 31, 0, 0, 0, 32, 0, 0, 0]);
+    for row in bytes[784..].as_chunks_mut::<256>().0 {
+        row[42] = 42;
+        row[43] = 43;
+    }
+    let table = VoxelLightTable::parse(&bytes).unwrap();
+    let style = VoxelStyle::Vehicle { shadow: None };
+    let paint = || {
+        VoxelPaint::plain(&pal, None, style).with_lighting(Some(table), None, &Default::default())
+    };
+    let mut mask = None;
+    for frame in 0..3 {
+        let frames = [0, frame];
+        let geometry = projected_points(&model, 192, &frames, Some(table), style);
+        assert_eq!(geometry.phase, [0.4375, 0.25]);
+        let mut canvas = [[0u8; 4]; 13 * 9];
+        raster(
+            canvas.as_flattened_mut(),
+            13,
+            9,
+            6,
+            4,
+            geometry,
+            paint(),
+            |_, _, _| {},
+        );
+        let centre = canvas[4 * 13 + 6];
+        assert_eq!(centre, pal.rgba(if frame == 0 { 42 } else { 43 }));
+        let coverage = canvas.map(|p| p[3]);
+        assert_eq!(mask.get_or_insert(coverage), &coverage);
+        let sprite = animated_sprite(&model, 192, &frames, paint()).unwrap();
+        let mut rendered = [[0u8; 4]; 13 * 9];
+        for (i, p) in sprite.rgba.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] != 0 {
+                let x = 6 - sprite.ax + (i % sprite.w as usize) as i32;
+                let y = 4 - sprite.ay + (i / sprite.w as usize) as i32;
+                rendered[(13 * y + x) as usize] = *p;
+            }
+        }
+        assert_eq!(canvas, rendered);
+        if let Some(dir) = std::env::var_os("OPENYR_SURFACE_PROOF").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join(format!("depth-{frame}.png")),
+                crate::png::encode_rgba(13, 9, canvas.as_flattened()),
+            )
+            .unwrap();
+        }
+    }
 }
