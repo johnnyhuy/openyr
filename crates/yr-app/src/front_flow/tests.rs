@@ -279,14 +279,17 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     )
     .unwrap();
     let legacy_hash = old.sim.state_hash();
-    let mut before_turns = old.sim.clone();
+    let mut circular = old.sim.clone();
+    circular.enable_exploration(old.sim.exploration_sight().unwrap().to_vec());
+    let mut before_turns = circular.clone();
     before_turns.set_vehicle_turn_rates(old.sim.vehicle_turn_rates().map(<[u8]>::to_vec));
     assert_eq!(before_turns.state_hash(), 0xb4b2fe2ce34ce347);
     before_turns.set_vehicle_turn_rates(None);
     assert_eq!(before_turns.state_hash(), 0xad0139528708af48);
     assert_eq!(
-        legacy_hash, 0x8b8f2f7caffd94b3,
-        "a fresh three-guard match includes calibrated vehicle timing"
+        circular.state_hash(),
+        0x8b8f2f7caffd94b3,
+        "a three-guard match with circular sight retains its historical hash"
     );
     let path = temp.join("Legacy.oyrsave");
     yr_app::snapshot::save(&old, &path).unwrap();

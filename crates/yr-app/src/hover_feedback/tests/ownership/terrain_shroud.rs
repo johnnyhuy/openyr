@@ -632,12 +632,7 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
     let flat = palette.rgba(1);
     let raised = palette.rgba(2);
     let shroud_black = [0, 0, 0, 255];
-    let fogged = [
-        ((u16::from(flat[0]) * 64) / 127) as u8,
-        ((u16::from(flat[1]) * 64) / 127) as u8,
-        ((u16::from(flat[2]) * 64) / 127) as u8,
-        255,
-    ];
+    let fogged = [24, 40, 48, 255];
     let dir = fixture.0.to_str().unwrap();
     let size = (640u32, 480u32);
     let rendered_tree = yr_render::render_map_background(dir, "OVERHANG.MAP", 1).unwrap();

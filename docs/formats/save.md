@@ -215,6 +215,13 @@ from the loaded positions. Earlier scouting history is unavailable in those
 files. The setup fingerprint excludes exploration, and sessions without
 configured sight retain the version 4 payload.
 
+New matches record `exploration.geometry` as `Octagonal` (#1033, #1037).
+It enters the state hash even when two positions have the same visible
+cells. A missing field selects circular sight and stays absent on write,
+preserving earlier saves and hashes. Replacing the terrain retains the
+chosen rule. The setup fingerprint is unchanged. Older readers reject the
+extra field.
+
 Version 6 adds the optional `exploration.free_for_all` record for the third
 viewpoint (#695). It stores the two computer owner IDs in ascending order
 and the third pair of bitsets. The existing `players` array holds the human

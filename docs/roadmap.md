@@ -1033,9 +1033,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Gate weapon reports on local battlefield sight (#724, #694).
       Authored cue and waveform checks cover scouting, lost sight, owned
       fire, untracked matches and a visible shooter removed on its firing tick.
-- [ ] Calibrate sight geometry, terrain occlusion and presentation against the
-      original game (#694, #86). Verify radar shades and the original
-      before/after scouting presentation.
+- [x] Measure mobile sight and the construction yard's sight origin on
+      The Alamo (#1033, #1037). Check all four edges through deployment and
+      save reload. See [opening sight](formats/radar.md#opening-sight).
+- [ ] Check partial shroud shades on flat ground against a second map
+      and isolate colour rounding from mask alignment (#1038).
+- [ ] Measure sight from other buildings and garrisons, terrain occlusion,
+      radar shades and the view before and after scouting (#694, #86).
 
 - [x] Sandbox loop on one map, no AI (scripted spawns), full input
       (session setup + in-window selection/orders + scripted waves:
