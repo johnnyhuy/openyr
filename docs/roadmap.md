@@ -364,8 +364,12 @@ Johnny on 2026-10-31.
       cover two vehicles at five poses on XMP29U2.
 - [x] Keep parallel map facing and unit lifetime fixtures in separate
       temporary directories (#974).
-- [ ] Align vehicle edges at ground contact (#973). Compare opaque and
-      fractional coverage on a separate set of headings.
+- [x] Draw solid vehicle edges in map previews and matches (#973).
+      The [outline comparison](formats/vxl.md#vehicle-body-coverage)
+      covers five calibration poses and eight separate headings. This
+      supersedes fractional coverage for vehicles in #342 and #941.
+- [ ] Measure changes in local light as vehicles cross cells (#976).
+- [ ] Reduce extra and missing ground shadows across headings (#977).
 - [x] Drive sprite team shades from the retail unit palettes (#532).
       Buildings, infantry and vehicles take their base hues from the rules
       and their bright-to-dark ordering from the source palette entries.

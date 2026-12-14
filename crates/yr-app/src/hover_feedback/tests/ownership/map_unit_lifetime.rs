@@ -248,7 +248,7 @@ fn frame(app: &App, size: (u32, u32), phase: &str, ids: &[u32]) -> Vec<u8> {
         }
         assert!(body > previous.0, "visible body for {phase} {kind}");
         if kind == "MTNK" {
-            assert!(coverage > previous.2);
+            assert_eq!(coverage, previous.2, "fractional vehicle body in {phase}");
         }
         assert!(shadow > previous.1, "ground shadow for {phase} {kind}");
     }

@@ -94,6 +94,7 @@ fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
                 &pal,
                 Some(house),
                 None,
+                VoxelStyle::Filtered,
                 None,
                 |_, _, _| {},
             );
@@ -109,6 +110,7 @@ fn unit_appearance_projection_has_subpixel_coverage_and_stable_anchors() {
                 &pal,
                 Some(house),
                 None,
+                VoxelStyle::Filtered,
                 None,
                 |_, _, _| {},
             );
@@ -207,6 +209,7 @@ fn unit_appearance_border_coverage_is_partial_and_preserves_the_ground_origin() 
             &pal,
             Some([240, 60, 60]),
             None,
+            VoxelStyle::Filtered,
             None,
             |_, _, _| {},
         );
@@ -218,6 +221,39 @@ fn unit_appearance_border_coverage_is_partial_and_preserves_the_ground_origin() 
             }
         }
     }
+}
+
+#[test]
+fn vehicle_edge_keeps_one_front_surface_and_clips_after_sampling() {
+    let mut palette = unit_palette();
+    palette.entries[42] = (30, 40, 50);
+    palette.entries[43] = (5, 7, 9);
+    let ground = [77, 122, 95, 255];
+    let mut pixels = [ground; 6];
+    let mut emitted = Vec::new();
+    raster(
+        pixels.as_flattened_mut(),
+        3,
+        2,
+        0,
+        0,
+        vec![
+            ([0.625, 0.625, 2.], 42, 255),
+            ([1., 1., 0.], 43, 255),
+            ([0.624, -0.375, 0.], 43, 255),
+            ([-0.376, 1., 0.], 43, 255),
+            ([2.625, 1., 0.], 43, 255),
+            ([2., 1.625, 0.], 43, 255),
+        ],
+        &palette,
+        None,
+        VoxelStyle::Vehicle { shadow: None },
+        None,
+        |x, y, rgba| emitted.push((x, y, rgba)),
+    );
+    let (edge, front) = (palette.rgba(43), palette.rgba(42));
+    assert_eq!(emitted, [(0, 0, edge), (1, 1, front)]);
+    assert_eq!(pixels, [edge, ground, ground, ground, front, ground]);
 }
 
 #[test]
@@ -263,7 +299,16 @@ fn vehicle_shadow_expands_the_canvas_without_shifting_or_recolouring_the_body() 
         let mut body = Vec::new();
         let mut bounds = (0, 0);
         for limb in [None, Some(0)] {
-            let s = animated_sprite(&model, facing, &[], &pal, [30, 185, 240], None, limb).unwrap();
+            let s = animated_sprite(
+                &model,
+                facing,
+                &[],
+                &pal,
+                [30, 185, 240],
+                None,
+                VoxelStyle::Vehicle { shadow: limb },
+            )
+            .unwrap();
             let mut canvas = vec![[0; 4]; 64 * 64];
             for (i, &pixel) in s.rgba.as_chunks::<4>().0.iter().enumerate() {
                 let x = 32 - s.ax + (i as u32 % s.w) as i32;

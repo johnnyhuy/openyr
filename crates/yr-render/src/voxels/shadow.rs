@@ -1,26 +1,5 @@
 //! Ground projection shared by map objects and cached vehicle sprites.
 use super::{model_point, pose, Projection, VoxelModel, MAX_SPRITE_SIDE};
-use yr_formats::IniFile;
-use yr_rules::{TechnoKind, TechnoType};
-
-pub(crate) fn vehicle_shadow_limb(
-    techno: &TechnoType,
-    rules: &IniFile,
-    art: &IniFile,
-) -> Option<usize> {
-    if techno.kind != TechnoKind::Vehicle
-        || rules
-            .section(&techno.id)
-            .and_then(|s| s.get_bool("NoShadow"))
-            == Some(true)
-    {
-        return None;
-    }
-    match art.value(&techno.image, "ShadowIndex") {
-        None => Some(0),
-        Some(index) => index.trim().parse().ok(),
-    }
-}
 
 impl VoxelModel {
     /// The shadow follows one posed limb of the main model. Separate
