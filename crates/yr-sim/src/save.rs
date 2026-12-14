@@ -81,6 +81,7 @@ impl Sim {
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
         for unit in &mut setup.units {
+            unit.landing = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -248,6 +249,7 @@ impl Sim {
             exploration.validate(grid)?;
         }
         let mut ids = std::collections::BTreeSet::new();
+        let mut landings = std::collections::BTreeSet::new();
         require(
             self.units.windows(2).all(|p| p[0].id < p[1].id),
             "unit ids not ordered or next id stale",
@@ -278,6 +280,23 @@ impl Sim {
                 product(Product::Building(order.building))?;
             }
             point((u.x, u.y))?;
+            if let Some(cell) = u.landing {
+                let (x, y) = crate::garrison::centre(cell);
+                require(
+                    u.loco == crate::terrain::Loco::Foot
+                        && u.speed > crate::Fix::ZERO
+                        && u.role == crate::Role::Combat
+                        && u.enslaver.is_none()
+                        && (x - u.x).raw().unsigned_abs() <= 256
+                        && (0..=256).contains(&(y - u.y).raw())
+                        && (x, y) != (u.x, u.y)
+                        && landings.insert(cell)
+                        && self.terrain.as_ref().is_some_and(|g| {
+                            g.walks_from_door() && g.passable(u.loco, cell.0, cell.1)
+                        }),
+                    "invalid barracks exit",
+                )?;
+            }
             for p in [u.target, u.guard].into_iter().flatten() {
                 point(p)?;
             }

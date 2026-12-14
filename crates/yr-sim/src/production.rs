@@ -294,14 +294,15 @@ pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> Opt
 }
 
 impl crate::Sim {
-    pub(super) fn production_exit(
+    pub(super) fn produce_unit(
         &mut self,
         owner: u8,
         order: &BuildOrder,
-        loco: Loco,
+        spec: &UnitSpec,
         origin: (u16, u16),
         size: (u16, u16),
-    ) -> Option<(u16, u16)> {
+    ) -> Option<u32> {
+        let loco = spec.loco;
         // Only the 3 by 2 barracks has a measured door. Other factories
         // and older saves retain their existing exit search.
         if order.factory != Factory::Infantry
@@ -312,7 +313,8 @@ impl crate::Sim {
                 .as_ref()
                 .is_some_and(|g| g.uses_infantry_routes())
         {
-            return self.exit_cell(loco, origin, size);
+            let cell = self.exit_cell(loco, origin, size)?;
+            return Some(self.spawn_owned(order.kind, spec, cell, owner));
         }
 
         let door = (i32::from(origin.0) + 1, i32::from(origin.1) + 1);
@@ -329,10 +331,23 @@ impl crate::Sim {
             1 => free[0],
             _ => free[self.next_random() as usize % count],
         };
-        if let (Some(grid), Some(sight)) = (&self.terrain, &mut self.exploration) {
+        let id = self.spawn_owned(order.kind, spec, exit, owner);
+        // A ring fallback can be on the opposite side of the building.
+        // Only walk directly to an adjacent, reserved front cell.
+        if count > 0
+            && spec.speed > Fix::ZERO
+            && spec.role == Role::Combat
+            && self.terrain.as_ref().is_some_and(|g| g.walks_from_door())
+        {
+            let u = self.units.last_mut().unwrap();
+            let (tx, ty) = (u.x, u.y);
+            (u.x, u.y) = crate::garrison::centre((door.0 as u16, door.1 as u16));
+            u.align_for_move(tx, ty, 0);
+            u.landing = Some(exit);
+        } else if let (Some(grid), Some(sight)) = (&self.terrain, &mut self.exploration) {
             sight.remember_passage(grid, owner, order.kind, door);
         }
-        Some(exit)
+        Some(id)
     }
 }
 
