@@ -1036,6 +1036,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Measure mobile sight and the construction yard's sight origin on
       The Alamo (#1033, #1037). Check all four edges through deployment and
       save reload. See [opening sight](formats/radar.md#opening-sight).
+- [x] Clip discovered trees at unexplored ground and restore the overhang
+      when a scout reveals the ground beneath it (#1039).
 - [ ] Check partial shroud shades on flat ground against a second map
       and isolate colour rounding from mask alignment (#1038).
 - [ ] Measure sight from other buildings and garrisons, terrain occlusion,

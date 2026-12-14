@@ -113,7 +113,9 @@ impl TerrainFrame {
                                 .copied()
                                 .unwrap_or(CellKnowledge::Unexplored);
                             let scene = scenery[pixel];
-                            if scene != 0 {
+                            // A known tree may colour scouted terrain, but its
+                            // crown cannot open a hole in the shroud.
+                            if scene != 0 && knowledge != CellKnowledge::Unexplored {
                                 let object_knowledge = shades
                                     .get(scene as usize)
                                     .copied()

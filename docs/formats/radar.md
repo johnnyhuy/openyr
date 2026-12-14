@@ -116,8 +116,9 @@ also clips overhanging structures and explosions. Radar cells stay solid. The ba
 last opaque TMP tile at each sampled pixel, including its extras. This
 keeps shading aligned with raised terrain and transparent pixels at every
 render scale. Baked overlays and terrain objects record their own cell
-(#727). A sprite that overhangs a neighbour uses that object cell, including
-its shadow. An unexplored object reveals the terrain colour underneath.
+(#727). Unexplored ground hides even a known tree's overhang (#1039).
+On scouted ground a sprite and its shadow use the object's own cell.
+An unexplored object reveals the terrain colour underneath.
 Later non-scenery SHP and marker bakes clear the object cell. An opaque
 baked voxel sample also clears it. Partially covered voxel samples preserve
 the scenery cell and blend the voxel edge over the fallback colour for
@@ -216,6 +217,12 @@ with sight eight at (64, 19) matched all 179. Measuring from the nearest
 part of the 4 by 4 footprint disagreed on 58. The yard always reveals its
 own foundation, even with a smaller range. Sight from other buildings,
 terrain obstruction and active fog still need separate measurements.
+
+The same three yard captures showed black shroud at offsets +120 through
++299 across and -224 through -191 down from (65, 20). At tick 60 the
+corrected sight shape alone left 917 non-black pixels there. A known tree
+had replaced the ground's unexplored state. Keeping the ground covered
+also preserves the mask for any moving object drawn over those pixels.
 
 ### Boundary sheets
 
