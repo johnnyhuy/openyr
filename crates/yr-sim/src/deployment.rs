@@ -22,6 +22,27 @@ impl YardOrder {
     }
 }
 
+/// Even yard dimensions put the vehicle in the nearer cell to the
+/// foundation origin. Packing must invert the same calculation.
+pub(super) fn vehicle_offset(role: crate::Role, (w, h): (u16, u16)) -> (u16, u16) {
+    if role == crate::Role::ConstructionYard {
+        (w.saturating_sub(1) / 2, h.saturating_sub(1) / 2)
+    } else {
+        (w / 2, h / 2)
+    }
+}
+
+impl crate::BuildingSpec {
+    /// Shared by the start reservation and both deployment checks.
+    pub fn deployment_origin(&self, (x, y): (u16, u16)) -> Option<(u16, u16)> {
+        if self.w == 0 || self.h == 0 {
+            return None;
+        }
+        let (dx, dy) = vehicle_offset(self.role, (self.w, self.h));
+        Some((x.checked_sub(dx)?, y.checked_sub(dy)?))
+    }
+}
+
 impl Unit {
     pub fn deploying(&self) -> bool {
         self.pending_yard.is_some()

@@ -1439,7 +1439,12 @@ impl App {
                             } else {
                                 bank.get_effect(&effect.name, tick.saturating_sub(effect.born))
                             },
-                            (effect.x.raw() as f32 / 256.0, effect.y.raw() as f32 / 256.0),
+                            match (effect.window, effect.foundation) {
+                                (Some(_), Some(base)) => {
+                                    (f32::from(base.cell.0), f32::from(base.cell.1))
+                                }
+                                _ => (effect.x.raw() as f32 / 256.0, effect.y.raw() as f32 / 256.0),
+                            },
                             0.0,
                         ),
                         WorldArt::Smoke(p) => (

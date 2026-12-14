@@ -465,10 +465,7 @@ fn yuri_construction_vehicle_deploys_into_its_yard_and_reloads() {
     }
     let (x, y) = site.expect("clear 4x4 for a Yuri yard");
     let id = session.sim.next_id_peek();
-    let vehicle = (
-        i32::from(x) + i32::from(width) / 2,
-        i32::from(y) + i32::from(height) / 2,
-    );
+    let vehicle = (i32::from(x) + 1, i32::from(y) + 1);
     session.step(&[
         Command::Spawn {
             kind: pcv_kind,

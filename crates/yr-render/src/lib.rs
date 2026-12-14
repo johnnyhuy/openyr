@@ -615,8 +615,8 @@ pub fn render_parsed_map_with_cancel(
                     let (cx, top) = cell_screen(obj.x, obj.y, level);
                     jobs.push(Job {
                         key: u32::from(obj.x) + u32::from(obj.y) + u32::from(fx) + u32::from(fy),
-                        cx: cx + (i32::from(fx) - i32::from(fy)) * HALF_H,
-                        cy: top + HALF_H + (i32::from(fx) + i32::from(fy) - 2) * HALF_H / 2,
+                        cx,
+                        cy: top,
                         file: Some(file),
                         frame: 0,
                         unit: true,
@@ -939,14 +939,7 @@ pub(crate) fn live_building_art(
         .techno(kind)
         .filter(|t| t.kind == yr_rules::TechnoKind::Building)?;
     let art = techno.art.as_ref()?;
-    buildings::BuildingArt::load(
-        vfs,
-        art_ini,
-        &techno.image,
-        &art.section,
-        theater,
-        art.foundation.unwrap_or((1, 1)),
-    )
+    buildings::BuildingArt::load(vfs, art_ini, &techno.image, &art.section, theater)
 }
 
 /// SHP names to try for building image `image`: NewTheater art swaps the

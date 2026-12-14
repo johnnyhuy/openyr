@@ -1018,17 +1018,12 @@ impl SpriteBank {
         level: Option<u16>,
     ) -> Option<Sprite> {
         let t = self.rules.techno(id)?;
-        let art = t.art.as_ref();
         let image = t.image.to_ascii_uppercase();
         let (file, frame, offset) = if t.kind == TechnoKind::Building {
             let file = crate::building_shp_candidates(&image, self.theater)
                 .into_iter()
                 .find(|f| self.vfs.read(f).is_some())?;
-            let (fx, fy) = art.and_then(|a| a.foundation).unwrap_or((1, 1));
-            let (fx, fy) = (i32::from(fx), i32::from(fy));
-            // Art centre sits on the footprint centre (see render_map).
-            let offset = ((fx - fy) * 15, (fx + fy - 2) * 15 / 2);
-            (file, 0, offset)
+            (file, 0, crate::buildings::CANVAS_OFFSET)
         } else {
             let file = format!("{image}.SHP");
             self.vfs.read(&file)?;

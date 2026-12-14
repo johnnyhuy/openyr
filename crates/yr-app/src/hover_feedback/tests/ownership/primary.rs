@@ -242,7 +242,11 @@ fn retail_primary_yard_follows_only_a_still_selected_vehicle() {
     };
     let root = dir.to_str().unwrap();
     let map = "XMP29U2.MAP";
-    for country in [Country::America, Country::Russia, Country::Yuri] {
+    for (country, frames) in [
+        (Country::America, 29),
+        (Country::Russia, 31),
+        (Country::Yuri, 27),
+    ] {
         let mut app = new_app(root.into(), map.into(), 1);
         app.frame_size = SIZE;
         app.map = Some(yr_render::render_map_background(root, map, 1).unwrap());
@@ -259,6 +263,7 @@ fn retail_primary_yard_follows_only_a_still_selected_vehicle() {
         let vehicle = country.side().force()[0];
         let proof =
             std::env::var_os("OPENYR_PRIMARY_PRIVATE").map(|d| PathBuf::from(d).join(vehicle));
+        let last_stage = 26 + frames - 1;
         let before = snapshot::encode(&start).unwrap();
         app.session = Some(start);
         for keep in [false, true] {
@@ -289,6 +294,13 @@ fn retail_primary_yard_follows_only_a_still_selected_vehicle() {
                     } else {
                         assert!(app.selected.is_empty());
                     }
+                    if step == 26 || step == last_stage || step == last_stage + 1 {
+                        assert_eq!((b.cell, b.size), ((64, 19), (4, 4)));
+                        assert_eq!(
+                            s.construction_frame(b),
+                            (step <= last_stage).then_some(step - 26)
+                        );
+                    }
                     if step == 26 {
                         let mut overlay = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
                         s.draw_building_status(&mut overlay, SIZE, b, (400., 260.), 1., keep);
@@ -306,10 +318,11 @@ fn retail_primary_yard_follows_only_a_still_selected_vehicle() {
                         );
                     }
                 }
-                if let Some(out) = proof
-                    .as_ref()
-                    .filter(|_| keep && matches!(step, 13 | 25 | 26 | 59))
-                {
+                if let Some(out) = proof.as_ref().filter(|_| {
+                    keep && (matches!(step, 13 | 25 | 26 | 59)
+                        || step == last_stage
+                        || step == last_stage + 1)
+                }) {
                     std::fs::create_dir_all(out).unwrap();
                     let stem = out.join(format!("tick-{:03}", s.sim.tick()));
                     let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
@@ -347,4 +360,56 @@ fn primary_yard_keeps_headless_frames_on_the_base_without_escorts() {
     }]);
     assert_eq!(frame_focus(&s.sim, None), Some((4.5, 8.5)));
     assert_eq!(frame_focus(&s.sim, Some((6, 9))), Some((6.5, 9.5)));
+}
+
+#[test]
+fn primary_anchor_tracks_the_first_tile_across_rectangles_and_zoom() {
+    for (role, w, h) in [(Role::WarFactory, 5, 3), (Role::Barracks, 3, 2)] {
+        let mut app = pair();
+        let s = app.session.as_mut().unwrap();
+        let kind = s.sim.buildings()[0].kind;
+        s.step(&[Command::Destroy { id: 2 }]);
+        let host = s.sim.next_id_peek();
+        s.step(&[Command::PlaceBuilding {
+            kind,
+            x: 15,
+            y: 10,
+            w,
+            h,
+            hp: 500,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role,
+        }]);
+        for zoom in [0.5, 1., 1.5, 2.] {
+            app.view.zoom = zoom;
+            app.center_world_at((14.5, 14.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+            for (id, side) in [(1, -1.), (host, 1.)] {
+                app.selected.clear();
+                let x = (SIZE.0 - SIDEBAR_W) as f32 / 2. + side * 150. * zoom;
+                let tip = SIZE.1 as f32 / 2. - 60. * zoom;
+                let point = |dy: f32| (f64::from(x), f64::from(tip + dy * zoom));
+                assert_ne!(
+                    app.world_action(point(-5.)).unwrap().building_target,
+                    Some(id)
+                );
+                app.pointer_moved(point(5.));
+                assert_eq!(
+                    app.world_action(app.cursor).unwrap().building_target,
+                    Some(id)
+                );
+                click(&mut app);
+                assert_eq!(app.selected, [id].into());
+                app.pointer_moved((396., 490.));
+                let frame = show(&app, &format!("anchor-{w}x{h}-{id}-{zoom}"), true);
+                let pixel = |x: f32, y: f32| {
+                    let index = (y as usize * SIZE.0 as usize + x as usize) * 4;
+                    &frame[index..index + 4]
+                };
+                assert_eq!(pixel(x, tip + 8. * zoom - 8.), YELLOW);
+                assert_eq!(pixel(x, tip - 60. * zoom), [255; 4]);
+            }
+        }
+    }
 }

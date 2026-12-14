@@ -50,7 +50,7 @@ pub struct Foundation {
 
 #[derive(Clone)]
 pub struct Effect {
-    /// Native pixels from the foundation centre for an occupied window.
+    /// Native pixels from the building canvas centre for an occupied window.
     pub window: Option<(i16, i16)>,
     pub name: String,
     pub x: Fix,

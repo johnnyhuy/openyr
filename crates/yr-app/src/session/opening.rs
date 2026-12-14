@@ -50,8 +50,7 @@ impl Start {
         .ok_or_else(|| format!("Cannot deploy {vehicle} into {building} for this skirmish"))?;
         let (w, h) = (yard.building.w, yard.building.h);
         for centre in nearby(start) {
-            let (Some(x), Some(y)) = (centre.0.checked_sub(w / 2), centre.1.checked_sub(h / 2))
-            else {
+            let Some((x, y)) = yard.building.deployment_origin(centre) else {
                 continue;
             };
             if !ctx.grid.supports_foundation(x, y, w, h) {

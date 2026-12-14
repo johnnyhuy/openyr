@@ -882,3 +882,35 @@ fn vehicle_normal_alone_changes_the_visible_shade_in_both_draw_paths() {
     }
     assert!(changed > 10);
 }
+
+#[test]
+fn building_anchor_matches_the_first_tile_in_static_and_live_maps() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    fs::write(
+        dir.0.join("RULESMD.INI"),
+        "[BuildingTypes]\n0=DEPOT\n[DEPOT]\nStrength=100\n",
+    )
+    .unwrap();
+    fs::write(dir.0.join("ARTMD.INI"), "[DEPOT]\nFoundation=5x3\n").unwrap();
+    fs::write(dir.0.join("DEPOT.SHP"), shp(1)).unwrap();
+    fs::write(
+        dir.0.join("DEPOT.MAP"),
+        map("[Structures]\n0=Neutral,DEPOT,256,20,20,0\n"),
+    )
+    .unwrap();
+    let still = render_map(root, "DEPOT.MAP", 1).unwrap();
+    let mut bank = sprites::SpriteBank::open(root, "DEPOT.MAP").unwrap();
+    let body = bank
+        .get_building("DEPOT", [170; 3], Default::default())
+        .unwrap()
+        .layers[0];
+    let (x, y) = still.cell_to_px(20., 20.);
+    // Two painted pixels identify the canvas centre and the tip above it.
+    for dy in [0, -3] {
+        let index = ((y as i32 + dy) as usize * still.width as usize + x as usize) * 4;
+        let source = ((body.ay - 15 + dy) as usize * body.w as usize + body.ax as usize) * 4;
+        assert_eq!(body.rgba[source + 3], 255);
+        assert_eq!(still.rgba[index..index + 4], body.rgba[source..source + 4]);
+    }
+}

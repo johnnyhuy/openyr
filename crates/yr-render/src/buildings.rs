@@ -5,6 +5,10 @@ use std::num::NonZeroU64;
 use yr_assets::{AssetFs, Theater};
 use yr_formats::{IniFile, IniSection, ShpFile};
 
+/// Building canvases are centred on the top vertex of the first tile.
+/// The live blitter takes the tile centre, half a tile below that vertex.
+pub(crate) const CANVAS_OFFSET: (i32, i32) = (0, -crate::HALF_H);
+
 /// State sampled from the simulation when a building is drawn.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildingAnimation {
@@ -108,11 +112,9 @@ impl BuildingArt {
         image: &str,
         section: &str,
         theater: Theater,
-        foundation: (u8, u8),
     ) -> Option<Self> {
         let section = ini.section(section)?;
-        let (fx, fy) = (i32::from(foundation.0), i32::from(foundation.1));
-        let offset = ((fx - fy) * 15, (fx + fy - 2) * 15 / 2);
+        let offset = CANVAS_OFFSET;
         let base = load_layer(vfs, ini, image, theater, offset, true, Playback::State)?;
         let bib = section
             .get("BibShape")

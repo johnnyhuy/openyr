@@ -1896,13 +1896,13 @@ impl Sim {
             || unit.hp <= 0
             || unit.max_hp <= 0
             || !matches!(building.role, Role::ConstructionYard | Role::Refinery)
-            || building.w == 0
-            || building.h == 0
         {
             return None;
         }
-        let x = u16::try_from(unit.x.to_int_floor() - i32::from(building.w / 2)).ok()?;
-        let y = u16::try_from(unit.y.to_int_floor() - i32::from(building.h / 2)).ok()?;
+        let (x, y) = building.deployment_origin((
+            u16::try_from(unit.x.to_int_floor()).ok()?,
+            u16::try_from(unit.y.to_int_floor()).ok()?,
+        ))?;
         self.clear_foundation(building, x, y, Some(unit.id))?;
         Some((x, y))
     }
@@ -1972,8 +1972,9 @@ impl Sim {
         {
             return None;
         }
-        let x = building.cell.0.checked_add(building.size.0 / 2)?;
-        let y = building.cell.1.checked_add(building.size.1 / 2)?;
+        let (dx, dy) = deployment::vehicle_offset(building.role, building.size);
+        let x = building.cell.0.checked_add(dx)?;
+        let y = building.cell.1.checked_add(dy)?;
         let grid = self.terrain.as_ref()?;
         if !grid.passable_ignoring_buildings(vehicle.loco, x, y) {
             return None;
