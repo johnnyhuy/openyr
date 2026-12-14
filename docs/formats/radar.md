@@ -249,6 +249,14 @@ changed. The last row uses the installed ranges for all three types.
 | 7 | 3 | 8 | 116 | 79 | 0 |
 | 5 | 5 | 6 | 64 | 26 | 0 |
 
+The OpenYR replay stages the last row with a GI at (62, 25). On the
+approach at tick 30, 714 of 715 ground samples shared by both frames
+agree. Only the offline view exposes (67, 27). At tick 46 the occupied
+view agrees on 522 of 523 samples, including all 120 inside office sight.
+Only OpenYR exposes (57, 27). Comparing the saved exploration layer with
+all 1,129 offline samples at entry gives the same single difference.
+The precise route out of the barracks is still open (#1046).
+
 The office grants sight to the occupants' side once someone enters.
 Reserving a place grants none. Property ownership stays with the map.
 On evacuation the exterior reverted and scouted ground stayed uncovered.

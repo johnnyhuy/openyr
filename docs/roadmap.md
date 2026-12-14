@@ -1044,6 +1044,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Preserve the final approach and check whether a neutral bunker was
       already scouted on entry (#1041, #1042, #1043). See
       [building sight](formats/radar.md#sight-from-occupied-buildings).
+- [ ] Check ore highlights on scouted ground (#1044) and the oil derrick
+      roof at the shroud edge (#1045) against the office captures.
+- [ ] Trace the infantry route from the barracks to the office and check
+      the two remaining differences in explored ground (#1046).
 - [ ] Measure terrain occlusion, radar shades and live sight from occupied
       buildings with active fog (#694, #86, #949).
 
