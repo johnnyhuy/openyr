@@ -14,6 +14,7 @@
 pub mod ai;
 pub mod building;
 pub mod combat;
+mod engineer;
 pub mod exploration;
 mod fix;
 mod garrison;
@@ -32,6 +33,7 @@ pub mod terrain;
 pub use building::Building;
 pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
+pub use engineer::{EngineerAction, EngineerRules};
 pub use exploration::CellKnowledge;
 pub use fix::Fix;
 pub use garrison::{GarrisonFireRules, GarrisonType};
@@ -71,6 +73,11 @@ pub enum Command {
         hp: i64,
         armor: u8,
         weapon: Option<WeaponSpec>,
+    },
+    Engineer {
+        id: u32,
+        building: u32,
+        action: EngineerAction,
     },
     EnterBuilding {
         id: u32,
@@ -261,6 +268,10 @@ impl Shots {
 pub enum Event {
     RepairStarted {
         id: u32,
+    },
+    BuildingCaptured {
+        id: u32,
+        kind: u16,
     },
     RepairCompleted {
         id: u32,
@@ -520,6 +531,8 @@ pub struct Sim {
     vehicle_turn_rates: Option<movement::VehicleTiming>,
     #[serde(default, skip_serializing_if = "garrison::Garrisons::empty")]
     garrisons: garrison::Garrisons,
+    #[serde(default, skip_serializing_if = "engineer::Engineers::empty")]
+    engineers: engineer::Engineers,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Default)]
@@ -575,6 +588,7 @@ impl Sim {
             exploration: None,
             vehicle_turn_rates: None,
             garrisons: Default::default(),
+            engineers: Default::default(),
         }
     }
 
@@ -612,6 +626,11 @@ impl Sim {
         let legacy = self.rng.is_legacy();
         for cmd in commands {
             match *cmd {
+                Command::Engineer {
+                    id,
+                    building,
+                    action,
+                } => self.order_engineer(id, building, action),
                 Command::EnterBuilding { id, building } => self.order_entry(id, building),
                 Command::Evacuate { building } => {
                     if let Some(b) = self
@@ -824,6 +843,7 @@ impl Sim {
         }
         self.production_phase();
         self.service_phase();
+        self.cash_phase();
         self.slave_phase();
         self.harvest_phase();
         // Idle armed units defend themselves: an idle combat unit (no
@@ -922,6 +942,7 @@ impl Sim {
             }
         }
         self.admit_infantry();
+        self.resolve_engineers();
         self.fire_phase();
         self.projectile_phase();
         self.evacuate_damaged_garrisons();
@@ -1607,6 +1628,7 @@ impl Sim {
         self.units.retain(|u| u.hp > 0);
         for id in dead {
             self.garrisons.orders.remove(&id);
+            self.engineers.orders.remove(&id);
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {

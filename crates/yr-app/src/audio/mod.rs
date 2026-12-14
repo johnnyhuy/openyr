@@ -475,7 +475,14 @@ impl AudioScene {
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
         if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
-            Command::EnterBuilding { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
+            Command::Engineer {
+                id,
+                action: yr_sim::EngineerAction::Capture,
+                ..
+            } => Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..])),
+            Command::Engineer { id, .. } | Command::EnterBuilding { id, .. } => {
+                Some((id, &["VoiceEnter", "VoiceMove"][..]))
+            }
             Command::Move { id, .. } => Some((id, &["VoiceMove"][..])),
             Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
             Command::Attack { id, .. } | Command::AttackMove { id, .. } => {
@@ -541,6 +548,15 @@ impl AudioScene {
                 }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),
                 Event::ProductionCancelled { .. } => self.event(tick, "EVA_Canceled", Bus::Eva, 0),
+                Event::BuildingCaptured { kind, .. } => {
+                    let name = session
+                        .kinds
+                        .get(usize::from(kind))
+                        .and_then(|id| self.bank.rules.value(id, "CaptureEvaEvent"))
+                        .unwrap_or("EVA_BuildingCaptured")
+                        .to_owned();
+                    self.event(tick, &name, Bus::Eva, 0);
+                }
                 Event::RepairStarted { .. } => self.event(tick, "EVA_Repairing", Bus::Eva, 15),
                 Event::RepairCompleted { .. } => {
                     self.audio_visual_effect(tick, "BuildingRepairedSound")

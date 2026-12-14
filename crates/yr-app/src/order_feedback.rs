@@ -136,6 +136,7 @@ impl Feedback {
         let (text, marker) = if commands.is_empty() {
             (
                 match kind {
+                    Kind::NoRepair => "Cannot repair here",
                     Kind::NoEnter => "Cannot enter building",
                     Kind::NoDeploy => "Cannot deploy here",
                     _ => "No selected unit can act here",
@@ -152,6 +153,10 @@ impl Feedback {
                 Kind::AttackMove => ("Attack-move", [255, 220, 64, 255]),
                 Kind::Harvest => ("Harvest", PLAYER_COL),
                 Kind::Deploy => ("Deploy", PLAYER_COL),
+                Kind::EngineerRepair => ("Repair building", PLAYER_COL),
+                Kind::Enter if matches!(commands.first(), Some(Command::Engineer { .. })) => {
+                    ("Capture building", PLAYER_COL)
+                }
                 Kind::Enter => ("Enter building", PLAYER_COL),
                 Kind::Evacuate => ("Evacuate", PLAYER_COL),
                 _ => ("Move", PLAYER_COL),

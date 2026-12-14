@@ -437,7 +437,7 @@ fn building_layers_match_retail_canvases() {
     if let Some(out) = &out {
         std::fs::create_dir_all(out).unwrap();
     }
-    let check = |sprite: &Sprite, file: &str, frame, shadow, foundation: (i32, i32)| {
+    let check = |sprite: &Sprite, file: &str, frame, shadow: bool, foundation: (i32, i32)| {
         let shp = ShpFile::parse(fs.read(file).unwrap()).unwrap();
         assert_eq!(
             (sprite.w, sprite.h),
@@ -451,9 +451,10 @@ fn building_layers_match_retail_canvases() {
             i32::from(shp.height) / 2 - (fx + fy - 2) * 15 / 2
         );
         let body = shp.decode_frame_canvas(frame).unwrap();
-        let mask = shp
-            .decode_frame_canvas(frame + shp.frames.len() / 2)
-            .unwrap();
+        let mask = shadow.then(|| {
+            shp.decode_frame_canvas(frame + shp.frames.len() / 2)
+                .unwrap()
+        });
         for (p, &index) in body.iter().enumerate() {
             let pixel = &sprite.rgba[p * 4..p * 4 + 4];
             if index != 0 {
@@ -464,7 +465,7 @@ fn building_layers_match_retail_canvases() {
             } else {
                 assert_eq!(
                     pixel[3],
-                    if shadow && mask[p] != 0 {
+                    if mask.as_ref().is_some_and(|pixels| pixels[p] != 0) {
                         SHADOW_ALPHA
                     } else {
                         0
@@ -635,6 +636,28 @@ fn building_layers_match_retail_canvases() {
             }
         }
     }
+    // The active outpost flag precedes its idle arm. Both flag sheets
+    // use the entire file for colour, including frames 8 through 15.
+    for (id, file, key, index, foundation) in [
+        ("CAOUTP", "CTOUTP_F.SHP", "ActiveAnim", 1, (4, 3)),
+        ("CAOILD", "CTOILD_F.SHP", "ActiveAnimTwo", 2, (2, 2)),
+    ] {
+        for step in 0..=16 {
+            let state = BuildingAnimation {
+                elapsed: step * delay(id, key, false),
+                powered: true,
+                ..Default::default()
+            };
+            let sprites = bank.get_building(id, remap, state).unwrap();
+            check(
+                sprites.layers[index],
+                file,
+                (step % 16) as usize,
+                false,
+                foundation,
+            );
+        }
+    }
     // Each row gives the number of layers before the idle attachment,
     // the foundation, and the normal/damaged body ranges from ARTMD.INI.
     let mut idle_samples = 0;
@@ -644,7 +667,7 @@ fn building_layers_match_retail_canvases() {
         ("NACNST", "NGCNST_C", 2, (4, 4), [0..1, 1..2]),
         ("NADEPT", "NGDEPT_B", 1, (4, 3), [0..9, 10..19]),
         ("NAYARD", "NGYARD_A", 3, (4, 4), [0..15, 15..30]),
-        ("CAOUTP", "CTOUTP_D", 1, (4, 3), [0..1, 1..2]),
+        ("CAOUTP", "CTOUTP_D", 2, (4, 3), [0..1, 1..2]),
         ("YACNST", "YGCNST_C", 2, (4, 4), [0..1, 1..2]),
         ("YAPOWR", "YGPOWR_C", 3, (2, 2), [0..5, 6..10]),
         ("YAYARD", "YGYARD_A", 2, (4, 4), [0..16, 17..32]),

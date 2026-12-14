@@ -67,7 +67,7 @@ fn garrison_building_selection_is_exclusive_and_respects_selectable() {
     assert!(app.selected.is_empty());
 }
 
-fn spawn(session: &mut Session, name: &str, x: i32, y: i32, loco: Loco) -> u32 {
+pub(super) fn spawn(session: &mut Session, name: &str, x: i32, y: i32, loco: Loco) -> u32 {
     let kind = session.kinds.iter().position(|k| k == name).unwrap() as u16;
     let id = session.sim.next_id_peek();
     session.sim.step(&[
@@ -89,7 +89,7 @@ fn spawn(session: &mut Session, name: &str, x: i32, y: i32, loco: Loco) -> u32 {
     id
 }
 
-fn house_bank() -> yr_render::sprites::SpriteBank {
+pub(super) fn house_bank() -> yr_render::sprites::SpriteBank {
     // Draw a coloured roof edge and replace open windows with shutters.
     let mut pal = vec![0u8; 768];
     for (i, rgb) in [

@@ -1041,11 +1041,12 @@ impl SpriteBank {
         light: Option<&crate::MapLighting>,
     ) -> Option<Sprite> {
         let shp = ShpFile::parse(self.vfs.read(file)?).ok()?;
-        let frame = if frame < shp.frames.len() / 2 {
-            frame
+        let body_frames = if shadow {
+            shp.frames.len() / 2
         } else {
-            0
+            shp.frames.len()
         };
+        let frame = if frame < body_frames { frame } else { 0 };
         let canvas = shp.decode_frame_canvas(frame).ok()?;
         let (w, h) = (usize::from(shp.width), usize::from(shp.height));
         let mut rgba = vec![0u8; w * h * 4];

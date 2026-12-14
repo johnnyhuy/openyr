@@ -37,7 +37,8 @@ building observations below cover part of #98.
 | Deploy vehicle or evacuate building | 110 | 9 | Gold folding arrows |
 | Blocked deployment or exit | 119 | 1 | Slashed arrows |
 | Harvest (provisional) | 90 | 9 | Gold stacked downward chevrons |
-| Repair | 170 | 20 | Silver wrench |
+| Engineer repair | 150 | 20 | Green wrench |
+| Sidebar repair | 170 | 20 | Silver wrench |
 | Invalid repair | 190 | 1 | Slashed wrench |
 | Sell | 129 | 10 | Silver dollar sign |
 | Invalid sale | 149 | 1 | Slashed dollar sign |
@@ -52,6 +53,12 @@ Each scroll direction has one static frame. Select, Enter, Deploy and
 Evacuate advance once every four simulation ticks. Other animated cursors
 advance every two ticks. Each icon keeps its UI size across map zooms.
 Drawing never steps the simulation or consumes its RNG.
+
+The [engineer tests](rules.md#engineer-orders) showed the gold entry
+chevrons on a capturable site, the green wrench on a damaged friendly
+plant and the slashed wrench at full health. The silver wrench remains
+specific to the sidebar mode. The colours and silhouettes match the
+decoded sheets. Exact animation cadence remains provisional.
 
 ## Observed building actions (#957)
 

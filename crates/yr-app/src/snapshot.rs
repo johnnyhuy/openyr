@@ -255,6 +255,9 @@ fn restore_with_cancel(
     {
         return Err("save garrison fire rules do not match this setup".into());
     }
+    if !sim.restore_engineers(session.engineer_rules.as_ref()) {
+        return Err("save engineer rules do not match this setup".into());
+    }
     let free_for_all = h.config.second_computer.is_some();
     let compatible_opponents = |sim: &yr_sim::Sim| match sim.ai_players() {
         [first, second] => {

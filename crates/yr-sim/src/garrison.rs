@@ -47,13 +47,13 @@ impl Garrisons {
     }
 }
 
-fn stop_entry(u: &mut Unit) {
+pub(crate) fn stop_entry(u: &mut Unit) {
     u.target = None;
     u.path.clear();
     u.blocked = 0;
 }
 
-fn cell(u: &Unit) -> (u16, u16) {
+pub(crate) fn cell(u: &Unit) -> (u16, u16) {
     (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16)
 }
 
@@ -219,6 +219,10 @@ impl Sim {
         if !self.can_occupy(u) || self.slots_for(b, u.owner) == 0 {
             return None;
         }
+        self.approach_path(u, b)
+    }
+
+    pub(crate) fn approach_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
         let grid = self.terrain.as_ref()?;
         let stand =
             |c: (u16, u16)| beside_footprint(b.cell, b.size, c) && grid.passable(u.loco, c.0, c.1);
@@ -255,6 +259,13 @@ impl Sim {
     }
 
     pub(crate) fn start_entry(&mut self, index: usize, building: u32, path: Vec<(u16, u16)>) {
+        self.start_approach(index, path);
+        let id = self.units[index].id;
+        self.engineers.orders.remove(&id);
+        self.garrisons.orders.insert(id, building);
+    }
+
+    pub(crate) fn start_approach(&mut self, index: usize, path: Vec<(u16, u16)>) {
         let u = &mut self.units[index];
         let dest = path.last().copied().unwrap_or_else(|| cell(u));
         u.target = Some(centre(dest));
@@ -262,11 +273,12 @@ impl Sim {
         u.blocked = 0;
         u.attack = None;
         u.guard = None;
-        self.garrisons.orders.insert(u.id, building);
     }
 
     pub(crate) fn cancel_entry(&mut self, id: u32) {
-        if self.garrisons.orders.remove(&id).is_some() {
+        if self.garrisons.orders.remove(&id).is_some()
+            || self.engineers.orders.remove(&id).is_some()
+        {
             if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
                 stop_entry(u);
             }

@@ -204,9 +204,21 @@ in #102. No original implementation code was consulted.
 ## Building layers
 
 Retail `artmd.ini` names building attachments separately from the body.
-The body and all probed attachments have a body half followed by an
-equal-sized shadow half. The shadow half exists even for attachments
-whose art section does not request `Shadow=yes`.
+Most sheets have a body half followed by an equal-sized shadow half.
+This includes many attachments that omit `Shadow=yes`.
+
+The oil derrick and outpost flags are exceptions (#994). In the installed urban and
+temperate sheets (`CUOILD_F` and `CTOILD_F`), all 16 frames contain
+coloured pixels. The snow fallback `CAOILD_F` has 32 frames. All three
+use the same exclusive `LoopEnd=16`. A private skirmish on The Alamo
+showed a yellow flag both before and after taking a blue derrick.
+The shed roof changed from blue to yellow. The renderer
+uses the full sheet only for an animated layer with shadows off and an
+explicit loop end equal to the total frame count. Other layers keep
+the half-sheet bound. The urban test checks the opaque pixel count on
+each frame, the unchanged flag colour, the shed tint and the wrap to zero.
+The temperate test checks all 16 frames against both flag sheets and
+checks that the outpost still draws its idle arm above the flag.
 
 The following was checked against `ra2.mix/GENERIC.MIX` and
 `ra2md.mix/LOCALMD.MIX/ARTMD.INI`, using independent body/shadow pixel
