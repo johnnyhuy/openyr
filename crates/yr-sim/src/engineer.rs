@@ -5,7 +5,7 @@ use crate::{
     hash::Hasher,
     save::{require, SaveError},
     terrain::Loco,
-    Building, Event, Role, Sim, Unit, OWNER_NEUTRAL, OWNER_PLAYER,
+    Building, Event, PlayerSight, Role, Sim, Unit, OWNER_NEUTRAL, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -157,9 +157,9 @@ impl Sim {
     }
 
     /// The invalid wrench is still useful on an intact repairable structure.
-    pub fn engineer_action(&self, b: &Building) -> Option<EngineerAction> {
+    pub fn engineer_action(&self, b: &Building, sight: PlayerSight) -> Option<EngineerAction> {
         let site = self.engineer_rules()?.sites.get(&b.kind)?;
-        if b.hp <= 0 || !self.sees_centre(b, OWNER_PLAYER) {
+        if b.hp <= 0 || !sight.building(self, b) {
             return None;
         }
         if b.owner != OWNER_PLAYER && site.capture && self.occupants(b.id).is_empty() {
@@ -170,17 +170,35 @@ impl Sim {
         (repair && site.repair).then_some(EngineerAction::Repair)
     }
 
-    fn engineer_eligible(&self, u: &Unit, b: &Building, action: EngineerAction) -> bool {
+    fn engineer_eligible(
+        &self,
+        u: &Unit,
+        b: &Building,
+        action: EngineerAction,
+        sight: PlayerSight,
+    ) -> bool {
         self.is_engineer(u)
-            && self.engineer_action(b) == Some(action)
+            && self.engineer_action(b, sight) == Some(action)
             && (action != EngineerAction::Repair || b.hp < b.max_hp)
     }
 
-    pub fn can_send_engineer(&self, u: &Unit, b: &Building, action: EngineerAction) -> bool {
-        self.engineer_eligible(u, b, action) && self.approach_path(u, b).is_some()
+    pub fn can_send_engineer(
+        &self,
+        u: &Unit,
+        b: &Building,
+        action: EngineerAction,
+        sight: PlayerSight,
+    ) -> bool {
+        self.engineer_eligible(u, b, action, sight) && self.approach_path(u, b).is_some()
     }
 
-    pub(crate) fn order_engineer(&mut self, id: u32, building: u32, action: EngineerAction) {
+    pub(crate) fn order_engineer(
+        &mut self,
+        id: u32,
+        building: u32,
+        action: EngineerAction,
+        sight: PlayerSight,
+    ) {
         let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) else {
             return;
         };
@@ -188,7 +206,7 @@ impl Sim {
             return;
         };
         let u = &self.units[i];
-        if !self.engineer_eligible(u, b, action) {
+        if !self.engineer_eligible(u, b, action, sight) {
             return;
         }
         let Some(path) = self.approach_path(u, b) else {
@@ -254,7 +272,7 @@ impl Sim {
         *credits = credits.saturating_add(value).min(i64::from(i32::MAX));
     }
 
-    pub(crate) fn resolve_engineers(&mut self) {
+    pub(crate) fn resolve_engineers(&mut self, sight: PlayerSight) {
         if self.engineers.orders.is_empty() {
             return;
         }
@@ -274,7 +292,7 @@ impl Sim {
             };
             let b = &self.buildings[j];
             let u = &self.units[i];
-            if b.owner != order.owner || !self.engineer_eligible(u, b, order.action) {
+            if b.owner != order.owner || !self.engineer_eligible(u, b, order.action, sight) {
                 stop_entry(&mut self.units[i]);
                 continue;
             }
@@ -331,7 +349,7 @@ impl Sim {
                 .is_ok_and(|j| {
                     let b = &self.buildings[j];
                     b.owner == order.owner
-                        && self.engineer_eligible(&self.units[i], b, order.action)
+                        && self.engineer_eligible(&self.units[i], b, order.action, sight)
                 })
             {
                 self.engineers.orders.insert(id, order);

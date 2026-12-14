@@ -1,6 +1,6 @@
 //! Integer sight and exploration for skirmish participants.
 
-use crate::{save, Sim, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
+use crate::{save, Building, Sim, TerrainGrid, OWNER_ENEMY, OWNER_NEUTRAL, OWNER_PLAYER};
 
 /// Knowledge of a present map cell from one participant's viewpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,6 +8,39 @@ pub enum CellKnowledge {
     Unexplored,
     Explored,
     Visible,
+}
+
+/// Which contacts are available for direct player orders in this match.
+/// Automatic targeting and computer opponents still use current sight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerSight {
+    Current,
+    Explored,
+}
+
+impl PlayerSight {
+    pub fn cell(self, sim: &Sim, x: i32, y: i32) -> bool {
+        if sim.exploration.is_none() {
+            return true;
+        }
+        let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
+            return false;
+        };
+        match sim.cell_knowledge(OWNER_PLAYER, x, y) {
+            Some(CellKnowledge::Visible) => true,
+            Some(CellKnowledge::Explored) => self == Self::Explored,
+            _ => false,
+        }
+    }
+
+    pub fn building(self, sim: &Sim, b: &Building) -> bool {
+        b.owner == OWNER_PLAYER
+            || sim.exploration.is_none()
+            || (0..i32::from(b.size.1)).any(|dy| {
+                (0..i32::from(b.size.0))
+                    .any(|dx| self.cell(sim, i32::from(b.cell.0) + dx, i32::from(b.cell.1) + dy))
+            })
+    }
 }
 
 /// Native reference bound for `Sight=`. It caps work for authored rules.

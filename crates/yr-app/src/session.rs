@@ -2379,7 +2379,8 @@ impl Session {
     /// Advance the match and re-judge win/lose on owned entities.
     pub fn step(&mut self, commands: &[Command]) {
         self.sample_units();
-        self.sim.step(commands);
+        self.sim
+            .step_with_player_sight(commands, self.sight().policy);
         self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
         if self.outcome != Outcome::Ongoing {

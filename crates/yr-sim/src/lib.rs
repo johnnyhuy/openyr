@@ -34,7 +34,7 @@ pub use building::Building;
 pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
 pub use engineer::{EngineerAction, EngineerRules};
-pub use exploration::CellKnowledge;
+pub use exploration::{CellKnowledge, PlayerSight};
 pub use fix::Fix;
 pub use garrison::{GarrisonFireRules, GarrisonType};
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
@@ -623,6 +623,11 @@ impl Sim {
     /// Advance one tick: apply commands (in order), then move units (in
     /// id order). Phase order is part of the determinism contract.
     pub fn step(&mut self, commands: &[Command]) {
+        self.step_with_player_sight(commands, PlayerSight::Current);
+    }
+
+    /// Apply the scenario's sight policy even on ticks without new orders.
+    pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
         for cmd in commands {
             match *cmd {
@@ -630,7 +635,7 @@ impl Sim {
                     id,
                     building,
                     action,
-                } => self.order_engineer(id, building, action),
+                } => self.order_engineer(id, building, action, sight),
                 Command::EnterBuilding { id, building } => self.order_entry(id, building),
                 Command::Evacuate { building } => {
                     if let Some(b) = self
@@ -942,7 +947,7 @@ impl Sim {
             }
         }
         self.admit_infantry();
-        self.resolve_engineers();
+        self.resolve_engineers(sight);
         self.fire_phase();
         self.projectile_phase();
         self.evacuate_damaged_garrisons();
