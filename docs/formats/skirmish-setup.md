@@ -166,23 +166,47 @@ unverified.
 
 ### Infantry groups at the start
 
-At unit count 10 the Soviet opening had four tight groups of three (#1002).
-The American and Yuri observations also showed groups. These runs establish
-grouping only. OpenYR chooses the following positions within each reserved
-cell, measured from the cell origin in units of 1/256 of a tile.
+I measured the centres of selected infantry health strips in private
+offline skirmishes on The Alamo, start 2 (#1002). Each row records the
+number of people sharing each occupied tile. I used the same strip row for
+every measurement, so the distance from a strip to the ground cancels out.
 
-| People | Positions |
-| ---: | --- |
-| 1 | (128, 128) |
-| 2 | (64, 192), (192, 64) |
-| 3 | (64, 64), (96, 224), (224, 96) |
+| Side | Unit count | Clear ground | All eight starting points blocked |
+| --- | ---: | --- | --- |
+| Russia | 10 | Four trios in both runs | Twelve singles |
+| America | 10 | One trio and two singles | Five singles |
+| Yuri | 10 | One trio and one pair | Unchecked |
+| Russia | 6 | A pair, then two singles | Unchecked |
+| America | 6 | A pair and a single | Unchecked |
 
-The centre of each group stays at the tile centre. A blocked anchor moves
-the whole group to the first free walkable tile in the existing ring search.
-Each vehicle still needs its own tile. The app tests check the offsets for
-both sides on The Alamo and on a four by four patch with a three by three
-yard. Earlier saves retain their separate starting tiles through the setup
-hash. Exact reference offsets on clear and obstructed ground remain unverified.
+All ten clear-ground trios had two strips on the same row, 30 pixels
+apart. The third was midway between them and seven pixels lower. In the
+three pairs, the higher strip was 15 pixels to either side of the lower
+one. For the blocked runs I placed one neutral barricade at each of the
+eight points on the four-cell ring. All 17 infantry positions fitted the
+same three offsets on distinct tiles next to a barricade.
+
+OpenYR uses these offsets from a tile centre. The fixed-point coordinates
+fit the relative screen positions. Internal coordinates remain unknown. The three positions together keep the group's centre on the
+tile centre.
+
+| Position | Offset in 1/256 of a tile | Rounded pixels at 1x |
+| --- | --- | --- |
+| Front | (40, 40) | (0, 5) |
+| Left | (-84, 44) | (-15, -2) |
+| Right | (44, -84) | (15, -2) |
+
+Each side reserves its yard, a tile per vehicle and a tile per infantry
+group before anyone uses spare ground. The last group can spread to unused
+points on the ring. A displaced group tries the neighbouring tiles first.
+If the entire ring of neighbours is blocked, it tries the neighbours of
+its first free tile. Anyone still together uses distinct positions.
+
+A separate generator seeded at setup chooses the side of a pair, the
+position of a single and how many spare points to use. These are native
+choices. Loading a save checks its setup fingerprint against both earlier
+layouts, including the one with each person on a separate tile. The order
+of vehicles around the ring still needs calibration (#1070).
 
 ### Mobile starts beside deposits
 

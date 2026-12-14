@@ -3,17 +3,25 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Layout {
+    Field,
     Grouped,
     Separate,
     LegacyYard,
 }
 
-// Offsets from the centre in 1/256 cell units. The isometric projection
-// puts a pair side by side and a third member above the other two.
-fn slots(size: usize) -> &'static [(i32, i32)] {
-    match size {
-        3 => &[(-64, -64), (-32, 96), (96, -32)],
-        2 => &[(-64, 64), (64, -64)],
+// At 1x the trio projects to (0,5), (-15,-2) and (15,-2). Its
+// offsets sum to zero on each axis. A pair uses either side of the lead.
+const TRIO: [(i32, i32); 3] = [(40, 40), (-84, 44), (44, -84)];
+
+fn slots(layout: Layout, size: usize, rng: &mut yr_sim::Rng) -> &'static [(i32, i32)] {
+    match (layout, size) {
+        (Layout::Field, 3) => &TRIO,
+        (Layout::Field, 1) => std::slice::from_ref(&TRIO[rng.below(3) as usize]),
+        (Layout::Field, 2) if rng.below(2) == 0 => &TRIO[..2],
+        (Layout::Field, 2) => &[TRIO[0], TRIO[2]],
+        // The first shared-tile saves put one member above the other two.
+        (Layout::Grouped, 3) => &[(-64, -64), (-32, 96), (96, -32)],
+        (Layout::Grouped, 2) => &[(-64, 64), (64, -64)],
         _ => &[(0, 0)],
     }
 }
@@ -31,8 +39,8 @@ struct Start {
     centre: StartCell,
 }
 
-fn nearby((x, y): StartCell) -> impl Iterator<Item = StartCell> {
-    (0..16i32).flat_map(move |r| {
+fn nearby((x, y): StartCell, radius: i32) -> impl Iterator<Item = StartCell> {
+    (0..=radius).flat_map(move |r| {
         (-r..=r).flat_map(move |dy| {
             (-r..=r).filter_map(move |dx| {
                 if dx.abs().max(dy.abs()) != r {
@@ -77,7 +85,7 @@ impl Start {
         )
         .ok_or_else(|| format!("Cannot deploy {vehicle} into {building} for this skirmish"))?;
         let (w, h) = (yard.building.w, yard.building.h);
-        for centre in nearby(start) {
+        for centre in nearby(start, 15) {
             let Some((x, y)) = yard.building.deployment_origin(centre) else {
                 continue;
             };
@@ -114,76 +122,130 @@ impl Start {
         ))
     }
 
-    fn place(
-        self,
-        ctx: &mut PlaceCtx<'_>,
+    fn groups(
+        &self,
+        grid: &TerrainGrid,
+        taken: &mut HashSet<StartCell>,
         count: usize,
         layout: Layout,
-        commands: &mut Vec<Command>,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<Opening, String> {
-        let vehicle_id = *ctx.next_id;
+    ) -> Result<Vec<Group>, String> {
         let [mcv, _, vehicle, infantry] = self.side.force();
         let (vehicles, foot) = escorts(self.side, count);
-        let roster = std::iter::once((mcv, Loco::Track, 1))
-            .chain(std::iter::repeat_n((vehicle, Loco::Track, 1), vehicles))
-            .chain(
-                (0..foot)
-                    .step_by(3)
-                    .map(|i| (infantry, Loco::Foot, (foot - i).min(3))),
-            );
-        let offsets = [
-            (-4, -4),
-            (0, -4),
-            (4, -4),
-            (4, 0),
-            (4, 4),
-            (0, 4),
-            (-4, 4),
-            (-4, 0),
-        ];
-        let mut taken: HashSet<_> = ctx.taken_cells.iter().copied().collect();
+        let roster = std::iter::repeat_n((vehicle, Loco::Track, 1), vehicles).chain(
+            (0..foot)
+                .step_by(3)
+                .map(|i| (infantry, Loco::Foot, (foot - i).min(3))),
+        );
+        let mut groups = vec![Group {
+            kind: mcv,
+            loco: Loco::Track,
+            cell: self.centre,
+            anchor: self.centre,
+            size: 1,
+        }];
+        let separate = matches!(layout, Layout::Separate | Layout::LegacyYard);
         for (i, (kind, loco, size)) in roster.enumerate() {
-            let mut cell = self.centre;
-            for member in 0..size {
+            let anchor = ring(self.centre, i);
+            let groups_at_anchor = if separate { size } else { 1 };
+            for _ in 0..groups_at_anchor {
                 if cancelled() {
                     return Err("Initial match placement cancelled".into());
                 }
-                // Old saves reserved one cell per person around the same anchor.
-                if i > 0 && (member == 0 || layout != Layout::Grouped) {
-                    let (dx, dy) = offsets[(i - 1) % offsets.len()];
-                    let anchor = (
-                        self.centre.0.saturating_add_signed(dx),
-                        self.centre.1.saturating_add_signed(dy),
-                    );
-                    cell = nearby(anchor)
-                        .find(|&(x, y)| ctx.grid.passable(loco, x, y) && taken.insert((x, y)))
-                        .ok_or_else(|| format!("No room for {kind} near {:?}", self.centre))?;
-                    ctx.taken_cells.push(cell);
-                }
-                let (x, y) = cell_centre(cell);
-                let (dx, dy) = if layout == Layout::Grouped {
-                    slots(size)[member]
-                } else {
-                    (0, 0)
-                };
-                place_unit(
-                    ctx.kinds,
-                    ctx.next_id,
-                    ctx.rules,
+                let cell = nearby(anchor, 15)
+                    .find(|&(x, y)| grid.passable(loco, x, y) && taken.insert((x, y)))
+                    .ok_or_else(|| format!("No room for {kind} near {:?}", self.centre))?;
+                groups.push(Group {
                     kind,
-                    (x + Fix::from_raw(dx), y + Fix::from_raw(dy)),
-                    self.owner,
-                    commands,
-                )
-                .ok_or_else(|| format!("Missing starting unit {kind}"))?;
+                    loco,
+                    cell,
+                    anchor,
+                    size: if separate { 1 } else { size },
+                });
             }
         }
-        Ok(Opening {
-            owner: self.owner,
-            yard: self.yard,
-            vehicle_id,
-        })
+        Ok(groups)
+    }
+}
+
+const RING: [(i16, i16); 8] = [
+    (-4, -4),
+    (0, -4),
+    (4, -4),
+    (4, 0),
+    (4, 4),
+    (0, 4),
+    (-4, 4),
+    (-4, 0),
+];
+
+fn ring((x, y): StartCell, index: usize) -> StartCell {
+    let (dx, dy) = RING[index % RING.len()];
+    (x.saturating_add_signed(dx), y.saturating_add_signed(dy))
+}
+
+struct Group {
+    kind: &'static str,
+    loco: Loco,
+    cell: StartCell,
+    anchor: StartCell,
+    size: usize,
+}
+
+impl Group {
+    fn positions(
+        &self,
+        grid: &TerrainGrid,
+        taken: &mut HashSet<StartCell>,
+        rng: &mut yr_sim::Rng,
+        spare_ring: Option<StartCell>,
+        layout: Layout,
+    ) -> [(Fix, Fix); 3] {
+        let mut cells = [self.cell; 3];
+        let mut together = self.size;
+        if layout == Layout::Field && self.size > 1 {
+            let free =
+                |&(x, y): &StartCell| grid.passable(Loco::Foot, x, y) && taken.insert((x, y));
+            let mut separate = |cell| {
+                together -= 1;
+                cells[together] = cell;
+            };
+            if self.cell != self.anchor {
+                // Prefer the eight neighbours of the obstruction. If the
+                // entire ring is blocked, gather around the fallback tile.
+                let (x, y) = self.cell;
+                let origin = if x.abs_diff(self.anchor.0).max(y.abs_diff(self.anchor.1)) <= 1 {
+                    self.anchor
+                } else {
+                    self.cell
+                };
+                nearby(origin, 1)
+                    .filter(free)
+                    .take(self.size - 1)
+                    .for_each(&mut separate);
+            } else if let Some(centre) = spare_ring {
+                // A light opening can use spare points on the same ring.
+                (0..RING.len())
+                    .map(|i| ring(centre, i))
+                    .filter(free)
+                    .take(rng.below(self.size as u64) as usize)
+                    .for_each(&mut separate);
+            }
+        }
+        let mut places = cells.map(cell_centre);
+        if self.loco == Loco::Foot {
+            let group = slots(layout, together, rng);
+            for (i, (x, y)) in places[..self.size].iter_mut().enumerate() {
+                let (dx, dy) = if i < together {
+                    group[i]
+                } else {
+                    slots(layout, 1, rng)[0]
+                };
+                *x += Fix::from_raw(dx);
+                *y += Fix::from_raw(dy);
+            }
+        }
+        places
     }
 }
 
@@ -191,6 +253,7 @@ pub(super) fn place_forces(
     ctx: &mut PlaceCtx<'_>,
     starts: impl Iterator<Item = (u8, Side, StartCell)>,
     layout: Layout,
+    seed: u64,
     count: usize,
     commands: &mut Vec<Command>,
     cancelled: &dyn Fn() -> bool,
@@ -200,10 +263,43 @@ pub(super) fn place_forces(
             Start::reserve(ctx, side, owner, cell, layout == Layout::LegacyYard)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    bases
-        .into_iter()
-        .map(|base| base.place(ctx, count, layout, commands, cancelled))
-        .collect()
+    let mut taken: HashSet<_> = ctx.taken_cells.iter().copied().collect();
+    // Reserve a place for every group on every side before using spare ground.
+    let formations = bases
+        .iter()
+        .map(|base| base.groups(ctx.grid, &mut taken, count, layout, cancelled))
+        .collect::<Result<Vec<_>, _>>()?;
+    // Placement never consumes a draw from the match simulation.
+    let mut rng = yr_sim::Rng::new(seed);
+    let mut openings = Vec::new();
+    for (base, groups) in bases.into_iter().zip(formations) {
+        openings.push(Opening {
+            owner: base.owner,
+            yard: base.yard,
+            vehicle_id: *ctx.next_id,
+        });
+        let last = groups.len() - 1;
+        for (i, group) in groups.into_iter().enumerate() {
+            let spare_ring = (i == last && last < RING.len()).then_some(base.centre);
+            let places = group.positions(ctx.grid, &mut taken, &mut rng, spare_ring, layout);
+            for &point in &places[..group.size] {
+                if cancelled() {
+                    return Err("Initial match placement cancelled".into());
+                }
+                place_unit(
+                    ctx.kinds,
+                    ctx.next_id,
+                    ctx.rules,
+                    group.kind,
+                    point,
+                    base.owner,
+                    commands,
+                )
+                .ok_or_else(|| format!("Missing starting unit {}", group.kind))?;
+            }
+        }
+    }
+    Ok(openings)
 }
 
 // Observed escort counts on The Alamo. See docs/formats/skirmish-setup.md
@@ -220,6 +316,66 @@ fn escorts(side: Side, count: usize) -> (usize, usize) {
 mod tests {
     use super::*;
     use yr_sim::terrain::{Ground, Overlay};
+
+    #[test]
+    fn formation_protects_other_reservations_and_shares_the_last_available_tile() {
+        let grid = TerrainGrid::new(0, 0, 8, 8);
+        let group = Group {
+            kind: "E1",
+            loco: Loco::Foot,
+            cell: (2, 2),
+            anchor: (3, 3),
+            size: 3,
+        };
+        let mut taken: HashSet<_> = nearby(group.anchor, 1).collect();
+        let mut rng = yr_sim::Rng::new(42);
+        let tile = |(x, y): (Fix, Fix)| (x.to_int_floor(), y.to_int_floor());
+        let full = group.positions(&grid, &mut taken, &mut rng, None, Layout::Field);
+        assert_eq!(full.map(tile), [(2, 2); 3]);
+        assert_ne!(full[0], full[1]);
+        assert_ne!(full[1], full[2]);
+        assert_ne!(full[2], full[0]);
+
+        taken.remove(&(4, 4));
+        let partial = group.positions(&grid, &mut taken, &mut rng, None, Layout::Field);
+        assert_eq!(partial.map(tile), [(2, 2), (2, 2), (4, 4)]);
+        assert_ne!(partial[0], partial[1]);
+        assert!(taken.contains(&(4, 4)));
+    }
+
+    #[test]
+    fn formation_uses_both_pair_orientations_and_can_split_across_the_ring() {
+        let grid = TerrainGrid::new(0, 0, 16, 16);
+        let group = Group {
+            kind: "E1",
+            loco: Loco::Foot,
+            cell: (12, 8),
+            anchor: (12, 8),
+            size: 2,
+        };
+        let mut seen = [false; 3];
+        for seed in 0..16 {
+            let mut taken = HashSet::from([group.cell]);
+            let [a, b, _] = group.positions(
+                &grid,
+                &mut taken,
+                &mut yr_sim::Rng::new(seed),
+                Some((8, 8)),
+                Layout::Field,
+            );
+            assert_ne!(a, b);
+            if taken.len() == 2 {
+                assert!(taken.contains(&(4, 4)));
+                seen[2] = true;
+            } else {
+                assert_eq!((a.0 - b.0 + a.1 - b.1).raw(), 120);
+                let dx = (b.0 - a.0 - b.1 + a.1).raw();
+                assert_eq!(dx.abs(), 128);
+                seen[usize::from(dx > 0)] = true;
+            }
+        }
+        assert_eq!(seen, [true; 3]);
+    }
 
     #[test]
     fn mobile_start_allows_deposits_and_blocked_dry_edges_but_checks_obstructions() {
