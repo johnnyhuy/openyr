@@ -1,0 +1,415 @@
+use super::*;
+use yr_app::{
+    match_config::{Country, MatchConfig},
+    session::{self, Outcome, StartOptions},
+    sidebar, snapshot,
+};
+use yr_sim::{Role, OWNER_ENEMY, OWNER_PLAYER};
+
+const MAP: &str = "XMP29U2.MAP";
+
+pub(super) fn check_authored_start(root: &str, country: Country) {
+    let mut config = MatchConfig {
+        mobile_start: true,
+        short_game: true,
+        ..Default::default()
+    };
+    for player in &mut config.players {
+        player.country = country;
+    }
+    let mut s =
+        session::load_with_config(root, "MOBILE.MAP", 42, Default::default(), config).unwrap();
+    assert_eq!(s.sim.units().len(), 1);
+    let u = &s.sim.units()[0];
+    assert_eq!(s.kinds[usize::from(u.kind)], country.side().force()[0]);
+    let id = u.id;
+    assert!(icons(&s).is_empty());
+    assert!(s.sim.buildings().is_empty());
+    s.step(&[]);
+    assert_eq!(s.outcome, Outcome::Ongoing);
+    s.step(&[s.deploy(id).unwrap()]);
+    assert_eq!(s.outcome, Outcome::Ongoing);
+    assert!(icons(&s).contains(&country.side().buildings()[1]));
+    s.step(&[Command::Destroy {
+        id: s.sim.buildings()[0].id,
+    }]);
+    assert_eq!(s.outcome, Outcome::Lost);
+}
+
+fn match_on(root: &str, country: Country, units: u16) -> Session {
+    let mut config = MatchConfig {
+        mobile_start: true,
+        short_game: true,
+        ..Default::default()
+    };
+    for (i, player) in config.players.iter_mut().enumerate() {
+        player.start = Some(1 - i as u8);
+        player.country = country;
+    }
+    session::load_with_config(
+        root,
+        MAP,
+        42,
+        StartOptions {
+            units: Some(units),
+            ..Default::default()
+        },
+        config,
+    )
+    .unwrap()
+}
+
+fn icons(s: &Session) -> Vec<&str> {
+    sidebar::Category::ALL
+        .into_iter()
+        .flat_map(|c| sidebar::slots(s, c))
+        .map(|i| s.buildables[i].id.as_str())
+        .collect()
+}
+
+#[test]
+fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let proof = std::env::var_os("OPENYR_OPENING_PRIVATE").map(PathBuf::from);
+    for (country, vehicles, infantry) in [
+        (Country::America, 5, 5),
+        (Country::Russia, 4, 12),
+        (Country::Yuri, 5, 5),
+    ] {
+        let s = match_on(root, country, 10);
+        let [mcv, miner, tank, soldier] = country.side().force();
+        let [yard, power, ..] = country.side().buildings();
+        for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+            let count = |id: &str| {
+                s.sim
+                    .units()
+                    .iter()
+                    .filter(|u| u.owner == owner && s.kinds[usize::from(u.kind)] == id)
+                    .count()
+            };
+            assert_eq!(
+                [mcv, miner, tank, soldier].map(count),
+                [1, 0, vehicles, infantry]
+            );
+            assert!(s.sim.buildings().iter().all(|b| b.owner != owner));
+            assert!(s.sim.production_of(owner).is_empty());
+        }
+        assert!(icons(&s).is_empty());
+        assert!((0..s.buildables.len()).all(|slot| s.produce(slot).is_none()));
+        let id = s
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.owner == OWNER_PLAYER && s.kinds[usize::from(u.kind)] == mcv)
+            .unwrap()
+            .id;
+        eprintln!(
+            "{mcv} tick {} vehicles {vehicles} infantry {infantry} yards 0 icons 0",
+            s.sim.tick()
+        );
+        let centre = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        for u in s
+            .sim
+            .units()
+            .iter()
+            .filter(|u| u.owner == OWNER_PLAYER && s.kinds[usize::from(u.kind)] == tank)
+        {
+            let dx = (u.x.to_int_floor() - centre.x.to_int_floor()).abs();
+            let dy = (u.y.to_int_floor() - centre.y.to_int_floor()).abs();
+            assert_eq!(dx.max(dy), 4, "vehicle spacing on clear ground");
+        }
+        let before = snapshot::encode(&s).unwrap();
+        let mut resumed = match_on(root, country, 10);
+        snapshot::restore(&mut resumed, &before).unwrap();
+        let mut app = new_app(root.into(), MAP.into(), 1);
+        app.map = Some(yr_render::render_map_background(root, MAP, 1).unwrap());
+        app.sprites = load_sprites(root, MAP);
+        app.boundary_masks = yr_render::load_boundary_masks(root);
+        app.session = Some(s);
+        app.selected = [id].into();
+        let size = app.frame_size;
+        point_at(&mut app, id, size);
+        assert_eq!(app.cursor_kind(size), Kind::Deploy);
+        let output = proof.as_ref().map(|path| path.join(mcv));
+        if let Some(path) = &output {
+            std::fs::create_dir_all(path).unwrap();
+            std::fs::write(path.join("start.oyrsave"), before).unwrap();
+        }
+        click(&mut app);
+        assert!(matches!(app.pending.as_slice(),[Command::Deploy{id:who,..}] if *who==id));
+        resumed.step(&app.pending);
+        resumed.sim.drain_events();
+        app.tick_session();
+        let s = app.session.as_mut().unwrap();
+        assert_eq!(
+            snapshot::encode(s).unwrap(),
+            snapshot::encode(&resumed).unwrap()
+        );
+        assert_eq!(s.outcome, Outcome::Ongoing);
+        for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+            let b = s
+                .sim
+                .buildings()
+                .iter()
+                .find(|b| b.owner == owner && b.role == Role::ConstructionYard)
+                .unwrap();
+            assert_eq!(s.kinds[usize::from(b.kind)], yard);
+            assert_eq!(b.hp, b.max_hp);
+        }
+        eprintln!("{mcv} after deployment {:?}", icons(s));
+        assert_eq!(
+            sidebar::slots(s, sidebar::Category::Structures)
+                .map(|i| s.buildables[i].id.as_str())
+                .collect::<Vec<_>>(),
+            [power]
+        );
+        for tab in [sidebar::Category::Infantry, sidebar::Category::Vehicles] {
+            assert!(sidebar::slots(s, tab).next().is_none());
+        }
+        let index = s.buildables.iter().position(|b| b.id == power).unwrap();
+        let order = s.produce(index).expect("first power plant");
+        if let Some(path) = &output {
+            snapshot::save(s, &path.join("deployed.oyrsave")).unwrap();
+        }
+        s.step(&[order]);
+        if let Some(path) = &output {
+            snapshot::save(s, &path.join("queued.oyrsave")).unwrap();
+        }
+        for _ in 0..3600 {
+            if s.sim
+                .buildings()
+                .iter()
+                .any(|b| b.owner == OWNER_ENEMY && s.kinds[usize::from(b.kind)] == power)
+            {
+                break;
+            }
+            s.step(&[]);
+        }
+        eprintln!(
+            "{mcv} tick {} computer built {:?} queue {:?}",
+            s.sim.tick(),
+            s.sim
+                .buildings()
+                .iter()
+                .filter(|b| b.owner == OWNER_ENEMY)
+                .map(|b| &s.kinds[usize::from(b.kind)])
+                .collect::<Vec<_>>(),
+            s.sim
+                .production_of(OWNER_ENEMY)
+                .iter()
+                .map(|o| &s.kinds[usize::from(o.kind)])
+                .collect::<Vec<_>>()
+        );
+        assert!(s
+            .sim
+            .buildings()
+            .iter()
+            .any(|b| b.owner == OWNER_ENEMY && s.kinds[usize::from(b.kind)] == power));
+        assert_eq!(s.ready_structure(), Some(index));
+        let (x, y) = s
+            .sim
+            .buildings()
+            .iter()
+            .find(|b| b.owner == OWNER_PLAYER)
+            .unwrap()
+            .cell;
+        let place = (y.saturating_sub(10)..=y + 10)
+            .find_map(|cy| (x.saturating_sub(10)..=x + 10).find_map(|cx| s.place(index, (cx, cy))))
+            .unwrap();
+        s.step(&[place]);
+        if let Some(path) = &output {
+            snapshot::save(s, &path.join("power.oyrsave")).unwrap();
+        }
+        let refinery = country.side().buildings()[2];
+        assert!(icons(s).contains(&refinery));
+        let has_refinery = |s: &Session| {
+            s.sim
+                .buildings()
+                .iter()
+                .any(|b| b.owner == OWNER_ENEMY && s.kinds[usize::from(b.kind)] == refinery)
+        };
+        for _ in 0..3600 {
+            if has_refinery(s) {
+                break;
+            }
+            s.step(&[]);
+        }
+        assert!(has_refinery(s));
+        if country == Country::Yuri {
+            assert!(s
+                .sim
+                .buildings()
+                .iter()
+                .any(|b| b.owner == OWNER_ENEMY && b.slaves.is_some()));
+        } else {
+            assert!(s.sim.units().iter().any(|u| u.owner == OWNER_ENEMY
+                && u.role == Role::Harvester
+                && s.kinds[usize::from(u.kind)] == miner));
+        }
+        eprintln!(
+            "{mcv} tick {} computer {refinery} with workers",
+            s.sim.tick()
+        );
+    }
+}
+
+#[test]
+fn retail_mobile_opening_has_a_usable_yard_on_every_battle_map() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let fs = AssetFs::open(&dir).unwrap();
+    let maps = yr_app::menu::maps::catalog(&fs).unwrap();
+    assert!(!maps.is_empty());
+    let mut failures = vec![];
+    for map in &maps {
+        let config = MatchConfig {
+            mobile_start: true,
+            short_game: true,
+            ..Default::default()
+        };
+        let mut s = match session::load_with_config(
+            dir.to_str().unwrap(),
+            &map.asset,
+            42,
+            Default::default(),
+            config,
+        ) {
+            Ok(s) => s,
+            Err(error) => {
+                failures.push(format!("{} {error}", map.asset));
+                continue;
+            }
+        };
+        let deploy = s
+            .sim
+            .units()
+            .iter()
+            .find_map(|u| s.deploy(u.id))
+            .unwrap_or_else(|| panic!("{} has no clear starting vehicle", map.asset));
+        s.step(&[deploy]);
+        for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+            if !s
+                .sim
+                .buildings()
+                .iter()
+                .any(|b| b.role == Role::ConstructionYard && b.owner == owner)
+            {
+                failures.push(format!("{} player {owner} could not deploy", map.asset));
+            }
+        }
+    }
+    eprintln!("{} battle maps checked for mobile starts", maps.len());
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn retail_mobile_opening_short_game_counts_packed_yards_but_not_escorts() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let mut config = MatchConfig {
+        mobile_start: true,
+        short_game: true,
+        ..MatchConfig::free_for_all()
+    };
+    config.players[0].country = Country::America;
+    config.players[1].country = Country::Yuri;
+    let mut s = session::load_with_config(
+        root,
+        "XMP26S6.MAP",
+        42,
+        StartOptions {
+            units: Some(0),
+            ..Default::default()
+        },
+        config.clone(),
+    )
+    .unwrap();
+    let owners = [
+        (OWNER_PLAYER, Country::America),
+        (OWNER_ENEMY, Country::Yuri),
+        (yr_app::match_config::SECOND_COMPUTER, Country::Russia),
+    ];
+    for (owner, country) in owners {
+        let units = s
+            .sim
+            .units()
+            .iter()
+            .filter(|u| u.owner == owner)
+            .collect::<Vec<_>>();
+        assert_eq!(units.len(), 1);
+        assert_eq!(
+            s.kinds[usize::from(units[0].kind)],
+            country.side().force()[0]
+        );
+        assert_eq!(s.deploy(units[0].id).is_some(), owner == OWNER_PLAYER);
+    }
+    for _ in 0..30 {
+        s.step(&[]);
+    }
+    assert_eq!(s.outcome, Outcome::Ongoing);
+    for (owner, country) in owners.into_iter().skip(1) {
+        assert!(s
+            .sim
+            .buildings()
+            .iter()
+            .any(|b| b.owner == owner
+                && s.kinds[usize::from(b.kind)] == country.side().buildings()[0]));
+    }
+    let id = s
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER)
+        .unwrap()
+        .id;
+    s.step(&[s.deploy(id).unwrap()]);
+    let yard = s
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.owner == OWNER_PLAYER)
+        .unwrap()
+        .id;
+    s.step(&[s.undeploy(yard).unwrap()]);
+    assert_eq!(s.outcome, Outcome::Ongoing);
+    let id = s
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER)
+        .unwrap()
+        .id;
+    s.step(&[Command::Destroy { id }]);
+    assert_eq!(s.outcome, Outcome::Lost);
+    for short_game in [true, false] {
+        let mut s = match_on(root, Country::Russia, 6);
+        s.match_config.short_game = short_game;
+        let units = s
+            .sim
+            .units()
+            .iter()
+            .filter(|u| u.owner == OWNER_PLAYER)
+            .collect::<Vec<_>>();
+        assert_eq!(units.len(), 6);
+        let id = units
+            .iter()
+            .find(|u| s.kinds[usize::from(u.kind)] == "SMCV")
+            .unwrap()
+            .id;
+        s.step(&[Command::Destroy { id }]);
+        assert_eq!(
+            s.outcome,
+            if short_game {
+                Outcome::Lost
+            } else {
+                Outcome::Ongoing
+            }
+        );
+    }
+}

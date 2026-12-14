@@ -125,7 +125,47 @@ unavailable in the native form. This evidence establishes this 50x24 skin
 composition; other control sizes and game-speed behavior remain uncalibrated.
 Failed models and the original pre-fix differences remain in the proof bundle.
 
-## Session behavior
+## Mobile skirmish openings
+
+Offline observations on The Alamo (`XMP29U2.MAP`, start 2, 10,000 credits,
+Short Game on) showed one construction vehicle, no buildings, no miner and
+an empty production panel before deployment (#935, #1000). The American
+start at zero kept playing with only its construction vehicle. These are
+escort counts from individual starts, excluding the construction vehicle.
+
+| Country | Unit slider | Vehicles | Infantry |
+| --- | ---: | ---: | ---: |
+| America | 0 | 0 | 0 |
+| America | 6 | 3 | 3 |
+| America | 10 | 5 | 5 |
+| Russia | 6 | 3 | 2 |
+| Russia | 10 | 4 | 12 |
+| Yuri | 10 | 5 | 5 |
+
+In the Allied run, moving infantry alongside the vehicle changed the deploy
+cursor to a red prohibition sign. D left the vehicle in place. A neighbouring
+vehicle blocked the Soviet start the same way (#693). After driving clear,
+the Allied second click and Soviet D each produced a primary yard at the
+new vehicle location, in the player's colour with a full health bar.
+Yuri deployed at the start. Each side gained its first power plant icon.
+The Soviet and Yuri defence tabs also became available. These observations
+cover undamaged vehicles. They do not measure warning latency, exact cell
+boundaries or damaged vehicle health conversion.
+
+A separate offline run varied start positions, sight and vehicle durability
+to observe the computer. It fielded a mobile vehicle, then a yard and power
+plant. OpenYR reserves each yard's rules footprint before placing escorts
+and lets the computer deploy on the first live tick. It uses the same
+placement checks as the player. The refinery supplies its configured miner
+or workers. Vehicle centres on clear ground were 120 pixels vertically
+or 240 horizontally from the start at the corners of the formation. OpenYR
+uses a four-cell ring and gives each infantry member a separate cell near
+its group. The exact infantry offsets, computer timing and general force
+selection algorithm remain unverified. Outside the two Soviet samples the
+native split gives half the slider value to vehicles, rounded down, and the
+remainder to infantry.
+
+## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the
 worker refinery at (34,76) leave three walkable cells along the north
@@ -136,11 +176,9 @@ search for an open cell beside their own refinery (#889). If the whole
 perimeter is blocked they retry after ten ticks. The participant test
 resumes at tick 128 and delivers 100 credits on tick 749 in both runs.
 
-Starting-unit count now applies to both generated owners (#166). Zero yields
-no generated starting units; six yields six for each owner. The same credits
-reach both economies. The composition is still the documented Allied sandbox
-with prebuilt bases, not calibrated original MCV deployment or army selection.
-Original AI behavior, factions and full setup rules remain incomplete.
+In the prebuilt demonstration setup the starting count applies to both
+generated owners (#166). Zero gives neither owner any generated units and
+six gives each six. Both economies receive the selected credits.
 
 A live computer harvester now supplies real resource income instead of also
 receiving economy-lite refinery income (#167). Without a live owned harvester,

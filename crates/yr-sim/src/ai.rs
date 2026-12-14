@@ -28,6 +28,14 @@ pub struct AiBuild {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+struct OpeningYard {
+    vehicle: u16,
+    yard: u16,
+    building: crate::BuildingSpec,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct SkirmishAi {
     owner: u8,
     opponent: u8,
@@ -40,6 +48,8 @@ pub struct SkirmishAi {
     /// controller keeps its previous size. Absent on older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attack_team: Option<Box<AttackTeam>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opening: Option<Box<OpeningYard>>,
 }
 
 // A single controller keeps the existing JSON object shape. A local free-for-all
@@ -151,6 +161,15 @@ impl SkirmishAi {
             self.owner != self.opponent && self.groups_sent < u64::MAX / 2,
             "invalid AI owners or group count",
         )?;
+        if let Some(orders) = &self.opening {
+            require(
+                !matches!(self.owner, OWNER_PLAYER | OWNER_NEUTRAL)
+                    && orders.building.role == Role::ConstructionYard
+                    && orders.vehicle != orders.yard,
+                "invalid computer opening yard",
+            )?;
+            crate::save::product(Product::Building(orders.building))?;
+        }
         if let Some(team) = &self.attack_team {
             team.validate()?;
         }
@@ -185,7 +204,17 @@ impl SkirmishAi {
             scout_sent: false,
             attackers: Vec::new(),
             attack_team: None,
+            opening: None,
         }
+    }
+
+    /// Unpack the starting vehicle on the first live tick, before normal production.
+    pub fn set_opening_yard(&mut self, vehicle: u16, yard: u16, building: crate::BuildingSpec) {
+        self.opening = Some(Box::new(OpeningYard {
+            vehicle,
+            yard,
+            building,
+        }));
     }
 
     /// Replace any armed script. The team stays idle until its members exist.
@@ -257,6 +286,16 @@ impl SkirmishAi {
     }
 
     fn step(&mut self, sim: &mut Sim, other_rival: Option<u8>) {
+        if let Some(orders) = self.opening.take() {
+            if let Some(id) = sim
+                .units
+                .iter()
+                .find(|u| u.owner == self.owner && u.kind == orders.vehicle)
+                .map(|u| u.id)
+            {
+                sim.deploy(self.owner, id, orders.vehicle, orders.yard, orders.building);
+            }
+        }
         if !sim.tick.is_multiple_of(30) {
             return;
         }
@@ -552,6 +591,12 @@ impl SkirmishAi {
         h.write_u64(self.attackers.len() as u64);
         for &id in &self.attackers {
             h.write_u64(u64::from(id));
+        }
+        if let Some(orders) = &self.opening {
+            h.write_u64(0x4d435600);
+            h.write_u64(u64::from(orders.vehicle));
+            h.write_u64(u64::from(orders.yard));
+            Product::Building(orders.building).hash(h);
         }
         h.write_u64(self.builds.len() as u64);
         for b in &self.builds {
@@ -1345,6 +1390,42 @@ mod tests {
             free_unit: None,
             slaves: None,
         })
+    }
+
+    #[test]
+    fn mobile_opening_deploys_only_the_computers_vehicle_once_after_restore() {
+        let mut sim = Sim::new(7);
+        sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
+        let player = sim.spawn_owned(4, &soldier(Loco::Track), (4, 4), P);
+        let enemy = sim.spawn_owned(4, &soldier(Loco::Track), (12, 12), E);
+        let Product::Building(yard) = structure(Role::ConstructionYard, 0) else {
+            unreachable!()
+        };
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        sim.set_ai(Some(ai.clone()));
+        let without_order = sim.state_hash();
+        ai.set_opening_yard(4, 5, yard);
+        sim.set_ai(Some(ai));
+        assert_ne!(sim.state_hash(), without_order);
+        assert!(!sim.can_deploy(enemy, 4, &yard));
+        let mut resumed = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for s in [&mut sim, &mut resumed] {
+            s.step(&[Command::Deploy {
+                id: enemy,
+                vehicle_kind: 4,
+                building_kind: 99,
+                building: yard,
+            }]);
+            assert_eq!(s.units().len(), 1);
+            assert_eq!(s.units()[0].id, player);
+            assert_eq!(s.buildings().len(), 1);
+            let b = &s.buildings()[0];
+            assert_eq!((b.owner, b.kind, b.cell), (E, 5, (11, 11)));
+            s.spawn_owned(4, &soldier(Loco::Track), (16, 16), E);
+            s.step(&[]);
+            assert_eq!(s.buildings().len(), 1);
+        }
+        assert_eq!(sim.save_bytes().unwrap(), resumed.save_bytes().unwrap());
     }
 
     #[test]

@@ -334,7 +334,7 @@ fn yuri_skirmish_resumes_ore_production_and_orders_through_match_result() {
     assert_eq!(session.outcome, Outcome::Ongoing);
     assert!(snapshot::encode(&loaded).unwrap() == snapshot::encode(&session).unwrap());
 
-    // Pack or sell the base to give Short Game a controlled ending.
+    // Short Game stays active until the last mobile yard is gone too.
     let buildings: Vec<_> = session
         .sim
         .buildings()
@@ -349,6 +349,11 @@ fn yuri_skirmish_resumes_ore_production_and_orders_through_match_result() {
         session.step(&[order]);
         loaded.step(&[order]);
     }
+    assert_eq!(session.outcome, Outcome::Ongoing);
+    assert_eq!(loaded.outcome, Outcome::Ongoing);
+    let destroy = destroy_vehicles(&session, OWNER_PLAYER, "PCV");
+    session.step(&destroy);
+    loaded.step(&destroy);
     assert!(session.sim.units().iter().any(|u| u.owner == OWNER_PLAYER));
     assert_eq!(session.outcome, Outcome::Lost);
     assert_eq!(loaded.outcome, Outcome::Lost);
@@ -940,8 +945,20 @@ fn footprint_open(session: &session::Session, x: u16, y: u16, w: u16, h: u16) ->
     })
 }
 
+fn destroy_vehicles(s: &session::Session, owner: u8, kind: &str) -> Vec<Command> {
+    let orders: Vec<_> = s
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == owner && s.kinds[usize::from(u.kind)] == kind)
+        .map(|u| Command::Destroy { id: u.id })
+        .collect();
+    assert!(!orders.is_empty());
+    orders
+}
+
 #[test]
-fn auto_start_avoids_explicit_opponent_and_short_game_counts_structures() {
+fn auto_start_avoids_explicit_opponent_and_short_game_counts_mobile_yards() {
     let Some(dir) = install() else { return };
     let mut config = MatchConfig::default();
     config.players[1].start = Some(0);
@@ -968,6 +985,9 @@ fn auto_start_avoids_explicit_opponent_and_short_game_counts_structures() {
     assert_eq!(session.outcome, Outcome::Ongoing);
     session.match_config.short_game = true;
     session.step(&[]);
+    assert_eq!(session.outcome, Outcome::Ongoing);
+    session.step(&destroy_vehicles(&session, OWNER_ENEMY, "AMCV"));
+    assert!(session.sim.units().iter().any(|u| u.owner == OWNER_ENEMY));
     assert_eq!(session.outcome, Outcome::Won);
     assert!(session
         .sim

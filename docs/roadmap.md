@@ -885,10 +885,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored fixtures cover blocked placement, move and retry, the first
       active structure queue and disk restore on both sides of deployment.
       Yuri uses the same order for `PCV` (#741).
-      The starting forces and Short Game elimination policy stay as before.
       See `docs/formats/rules.md` and `docs/formats/save.md`.
-- [ ] Observe valid and blocked MCV deployment in the original game (#693).
-      Confirm yard placement, ownership, health and footprint rules.
+- [x] Observe valid and blocked Allied and Soviet MCV deployment (#693).
+      On The Alamo, a nearby unit blocked deployment. Moving clear gave
+      each player a full-health primary yard at the vehicle's location.
+      See `docs/formats/skirmish-setup.md` for the observations and limits.
 
 - [x] Run two computer controllers in the free-for-all simulation (#695).
       Each owner pays for its own production and can target either rival.
@@ -916,8 +917,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Gate Skirmish Free For All on three distinct, passable start cells
       (#752). Setup shares the match loader's terrain check and omits missing
       or impassable cells from three-player start fields.
-- [ ] Verify mobile-only opening forces and computer base setup before
-      changing the default skirmish start (#935).
+- [x] Start menu skirmishes with mobile construction vehicles (#935).
+      Each side has space to deploy. The sidebar opens production as
+      factories appear. Computer players deploy and build power and income.
+      The old demonstration setup and existing saves keep their bases.
+- [x] Keep a side alive in Short Game with a construction vehicle (#1000).
+      Cover an empty escort force, packing the last yard, destruction
+      and a mixed three-player skirmish.
 - [x] Reserve two-player Skirmish starts across waypoint aliases (#754, #96).
       Pointer and keyboard choices share the cell check. If two retained
       choices refer to one cell after a map change, the computer returns
@@ -1321,7 +1327,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Continue a saved Yuri skirmish through a match result (#686). A retail
       EB1 Short Game resumes the Initiate's move and the active infantry
       queue. Both runs finish production, receive the same slave ore delivery,
-      and reach Lost on the same tick after selling or packing the base.
+      and reach Lost on the same tick after losing the base and last MCV.
       The decisive snapshots match byte for byte.
 - [x] Reject invalid configured data in participant integration tests (#608,
       #96). Country, starting-force, AI, Short Game and version-4 save checks
@@ -1699,6 +1705,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       malformed metadata without truncating tile numbering. Synthetic parser,
       terrain/radar/map-loader and CLI proof cover recovery
       (`docs/formats/map.md`); retail scans remain unavailable.
+- [x] Load all five New Urban battle maps despite the retired rubble
+      set's malformed count (#1001). Preserve adjacent tile numbers and
+      reject malformed counts outside that entry (`docs/formats/map.md`).
 - [x] Bound decoded TMP terrain payloads (#911, #96).
       The reader counts colour, depth and extra layers before copying.
       Authored checks cover exact limits with shared offsets and retain

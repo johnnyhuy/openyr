@@ -80,7 +80,9 @@ pub fn slots(session: &Session, category: Category) -> impl Iterator<Item = usiz
         .buildables
         .iter()
         .enumerate()
-        .filter_map(move |(slot, b)| (b.category == category).then_some(slot))
+        .filter_map(move |(slot, b)| {
+            (b.category == category && session.slot_visible(slot)).then_some(slot)
+        })
 }
 
 /// Native-pixel geometry, also used by window input and proof tests.

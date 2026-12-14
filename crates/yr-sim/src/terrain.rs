@@ -334,6 +334,27 @@ impl TerrainGrid {
         self.speed_factor(loco, x, y).is_some()
     }
 
+    /// Check the terrain under a planned structure, before checking mobile occupants.
+    pub fn supports_foundation(&self, x: u16, y: u16, w: u16, h: u16) -> bool {
+        let (Some(x1), Some(y1), Some(origin)) =
+            (x.checked_add(w), y.checked_add(h), self.cell(x, y))
+        else {
+            return false;
+        };
+        w > 0
+            && h > 0
+            && (y..y1).all(|cy| {
+                (x..x1).all(|cx| {
+                    self.cell(cx, cy).is_some_and(|c| {
+                        c.ramp == 0
+                            && c.height == origin.height
+                            && c.overlay == Overlay::None
+                            && self.passable(Loco::Track, cx, cy)
+                    })
+                })
+            })
+    }
+
     /// Whether `loco` could stand on `(x, y)` once structure occupancy is gone.
     /// Walls and ground class still apply. Used when a building packs into a vehicle.
     pub fn passable_ignoring_buildings(&self, loco: Loco, x: u16, y: u16) -> bool {

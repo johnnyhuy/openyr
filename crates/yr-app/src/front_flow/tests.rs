@@ -202,7 +202,9 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
         assert_eq!(s.sim.credits(), 5000);
         assert_eq!(s.sim.credits_of(yr_sim::OWNER_ENEMY), 5000);
         for owner in [yr_sim::OWNER_PLAYER, yr_sim::OWNER_ENEMY] {
-            assert_eq!(s.sim.units().iter().filter(|u| u.owner == owner).count(), 6);
+            assert!(s.match_config.mobile_start);
+            assert_eq!(s.sim.units().iter().filter(|u| u.owner == owner).count(), 7);
+            assert!(s.sim.buildings().iter().all(|b| b.owner != owner));
         }
     };
     assert_setup(&app);
@@ -2178,13 +2180,14 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     wait(&mut app);
     assert!(!app.menu.front && app.session.as_ref().unwrap().sim.state_hash() == hash);
     let session = app.session.as_ref().unwrap();
-    let yard = session
+    let mcv = session
         .sim
-        .buildings()
+        .units()
         .iter()
-        .find(|b| b.owner == yr_sim::OWNER_PLAYER && b.role == yr_sim::Role::ConstructionYard)
-        .unwrap();
-    let (x, y) = yard.centre();
+        .find(|u| u.owner == yr_sim::OWNER_PLAYER && session.kinds[usize::from(u.kind)] == "AMCV")
+        .expect("the saved opening starts with the construction vehicle");
+    assert!(session.deploy(mcv.id).is_some());
+    let (x, y) = (mcv.x, mcv.y);
     let point = yr_app::interaction::ground_point(
         app.map.as_ref().unwrap(),
         session.sim.terrain(),

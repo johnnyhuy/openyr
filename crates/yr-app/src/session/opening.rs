@@ -1,0 +1,158 @@
+//! A new skirmish reserves a clear yard for each side before placing escorts.
+use super::*;
+
+pub(super) struct Opening {
+    pub owner: u8,
+    pub yard: Deployment,
+    side: Side,
+    centre: StartCell,
+}
+
+fn nearby((x, y): StartCell) -> impl Iterator<Item = StartCell> {
+    (0..16i32).flat_map(move |r| {
+        (-r..=r).flat_map(move |dy| {
+            (-r..=r).filter_map(move |dx| {
+                if dx.abs().max(dy.abs()) != r {
+                    return None;
+                }
+                Some((
+                    u16::try_from(i32::from(x) + dx).ok()?,
+                    u16::try_from(i32::from(y) + dy).ok()?,
+                ))
+            })
+        })
+    })
+}
+
+impl Opening {
+    fn reserve(
+        ctx: &mut PlaceCtx<'_>,
+        side: Side,
+        owner: u8,
+        start: StartCell,
+    ) -> Result<Self, String> {
+        let vehicle = side.force()[0];
+        let building = side.buildings()[0];
+        intern(ctx.kinds, vehicle);
+        let yard = Deployment::load_pair(
+            ctx.rules,
+            ctx.kinds,
+            vehicle,
+            building,
+            Role::ConstructionYard,
+        )
+        .ok_or_else(|| format!("Cannot deploy {vehicle} into {building} for this skirmish"))?;
+        let (w, h) = (yard.building.w, yard.building.h);
+        for centre in nearby(start) {
+            let (Some(x), Some(y)) = (centre.0.checked_sub(w / 2), centre.1.checked_sub(h / 2))
+            else {
+                continue;
+            };
+            if !ctx.grid.supports_foundation(x, y, w, h) {
+                continue;
+            }
+            let cells = (y..y + h).flat_map(|cy| (x..x + w).map(move |cx| (cx, cy)));
+            if cells.clone().any(|p| ctx.taken_cells.contains(&p)) {
+                continue;
+            }
+            ctx.taken_cells.extend(cells);
+            return Ok(Self {
+                owner,
+                yard,
+                side,
+                centre,
+            });
+        }
+        Err(format!(
+            "No clear space for {building} near start {start:?}"
+        ))
+    }
+
+    fn place(
+        &self,
+        ctx: &mut PlaceCtx<'_>,
+        count: usize,
+        commands: &mut Vec<Command>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
+        let [mcv, _, vehicle, infantry] = self.side.force();
+        let (vehicles, foot) = escorts(self.side, count);
+        let roster = std::iter::once(mcv)
+            .chain(std::iter::repeat_n(vehicle, vehicles))
+            .chain(std::iter::repeat_n(infantry, foot));
+        // Four cells from the vehicle on open ground. Infantry share an
+        // anchor in groups of up to three but need separate walkable cells.
+        let offsets = [
+            (-4, -4),
+            (0, -4),
+            (4, -4),
+            (4, 0),
+            (4, 4),
+            (0, 4),
+            (-4, 4),
+            (-4, 0),
+        ];
+        let mut taken: HashSet<_> = ctx.taken_cells.iter().copied().collect();
+        for (i, kind) in roster.enumerate() {
+            if cancelled() {
+                return Err("Initial match placement cancelled".into());
+            }
+            let cell = if i == 0 {
+                self.centre
+            } else {
+                let (loco, group) = if i <= vehicles {
+                    (Loco::Track, i - 1)
+                } else {
+                    (Loco::Foot, vehicles + (i - 1 - vehicles) / 3)
+                };
+                let (dx, dy) = offsets[group % offsets.len()];
+                let anchor = (
+                    self.centre.0.saturating_add_signed(dx),
+                    self.centre.1.saturating_add_signed(dy),
+                );
+                let cell = nearby(anchor)
+                    .find(|&(x, y)| ctx.grid.passable(loco, x, y) && taken.insert((x, y)))
+                    .ok_or_else(|| format!("No room for {kind} near {:?}", self.centre))?;
+                ctx.taken_cells.push(cell);
+                cell
+            };
+            place_unit(
+                ctx.kinds,
+                ctx.next_id,
+                ctx.rules,
+                kind,
+                cell,
+                self.owner,
+                commands,
+            )
+            .ok_or_else(|| format!("Missing starting unit {kind}"))?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn place_forces(
+    ctx: &mut PlaceCtx<'_>,
+    starts: impl Iterator<Item = (u8, Side, StartCell)>,
+    count: usize,
+    commands: &mut Vec<Command>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<Opening>, String> {
+    let bases = starts
+        .map(|(owner, side, cell)| Opening::reserve(ctx, side, owner, cell))
+        .collect::<Result<Vec<_>, _>>()?;
+    for base in &bases {
+        base.place(ctx, count, commands, cancelled)?;
+    }
+    Ok(bases)
+}
+
+// Observed escort counts on The Alamo. See docs/formats/skirmish-setup.md
+// for the sampled slider values and the fallback for unmeasured settings.
+fn escorts(side: Side, count: usize) -> (usize, usize) {
+    match (side, count) {
+        (Side::Soviet, 6) => (3, 2),
+        (Side::Soviet, 10) => (4, 12),
+        _ => (count / 2, count - count / 2),
+    }
+}
