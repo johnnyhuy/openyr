@@ -66,6 +66,7 @@ pub struct Session {
     pub start_options: StartOptions,
     pub sim: Sim,
     pub animations: crate::animation::UnitAnimations,
+    pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
     /// IDs below this boundary existed before the first player order.
     pub(crate) initial_id_limit: u32,
@@ -1637,6 +1638,7 @@ fn setup_profile(
     Ok(Session {
         credit_counter: crate::sidebar::credits::Counter::initial(&sim, config.mobile_start),
         animations: Default::default(),
+        effect_history: Default::default(),
         construction: crate::animation::construction::Construction::load(
             fs, rules, art_ini, &kinds, cancelled,
         )?,
@@ -2634,6 +2636,11 @@ impl Session {
             .step_with_player_sight(commands, self.sight().policy);
         self.credit_counter.advance(displayed, self.sim.credits());
         self.construction.update(&self.sim, first_event);
+        self.effect_history.update(
+            crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog),
+            self.kinds.len(),
+            first_event,
+        );
         self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
         if self.outcome != Outcome::Ongoing {
@@ -3052,6 +3059,7 @@ pub(crate) mod save_tests {
         Session {
             credit_counter: Default::default(),
             animations: Default::default(),
+            effect_history: Default::default(),
             construction: Default::default(),
             initial_id_limit: sim.next_id_peek(),
             building_ui: Default::default(),

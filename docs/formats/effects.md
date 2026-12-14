@@ -120,8 +120,24 @@ not establish original-game cache policy or animation timing.
 At most 256 effects remain active; the oldest is dropped when full. Expired
 clips disappear on simulation updates even without redraws. Cache keys use
 resolved source frames rather than elapsed ticks. Rendering effects does not
-mutate sim hashes, snapshots or RNG. Loading resets transient effects,
-so prior flashes/explosions are not replayed from a snapshot.
+mutate sim hashes, snapshots or RNG.
+
+## Resuming visible effects
+
+Each session records visible unit flashes, occupied window flashes and
+identified impacts as it steps, even without a renderer (#1091). The
+[version 9 save](save.md#visible-effects-1091) stores the last 256 cues
+you could see when they occurred, for up to 120 ticks. The loader checks
+sight again and resolves the clips from the current art. It keeps the
+emission tick, so a four-tick flash loaded at age one lasts three more
+ticks. Missing or expired clips stay off screen. No event or sound is
+sent again.
+
+Window offsets and depth use the surviving building. A missing host
+drops the flash. A unit removed on its firing tick cannot provide a pose
+for the history. Death clips, trails, smoke and older cues still reset.
+The history can include expired clips because a session can advance
+without loading art.
 
 ## Warhead impacts
 
@@ -350,7 +366,7 @@ Rendering never restores occupancy or selection for a dead victim.
 The clip occupies ages 0 through 59 and expires at age 60. Redraws do not
 advance it. Original timing, anchor,
 palette lighting, scorch, animation reports and non-human/per-type exceptions
-remain unverified in #102. Past transients reset on load; saved-flight arrivals
+remain unverified in #102. Past death clips reset on load; saved-flight arrivals
 can still create deaths after the shooter disappears.
 
 Tests cover every source frame and anchor, eligibility, general-setting
@@ -429,7 +445,7 @@ receive no guessed clip. Existing bounded actor and frame caches apply.
 Ages 0 through 12 cover all 13 frames. The clip expires at age 13. Original
 flying fragments, movement, cadence, anchors, palette lighting, normalization,
 crater/scorch and animation reports remain unverified in #102. Presentation
-never changes simulation state or restores a dead actor. Past transients reset
+never changes simulation state or restores a dead actor. Past death clips reset
 on load; later saved-flight arrivals retain the lethal weapon and can create
 new clips after shooter loss.
 
@@ -474,7 +490,7 @@ in world painter order. It creates no simulation entity or occupancy.
 `Rate=500` holds each frame for one simulation tick. The clip uses source
 frame `48 + age` and expires at age 60. Tests compare all 60 independently
 decoded collapse canvases and anchors at that cadence. Redraws preserve
-the simulation hash and complete save bytes. Past transients reset on load;
+the simulation hash and complete save bytes. Past death clips reset on load;
 saved flights can still create burns after shooter loss. The controlled EB1
 proof registers a retail Initiate and fires its actual PsychicJab at a GI,
 using `OPENYR_INFANTRY_DEATH_PROOF` as documented above.

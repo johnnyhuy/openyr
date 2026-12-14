@@ -158,7 +158,7 @@ pub(super) fn house_bank() -> yr_render::sprites::SpriteBank {
         ("RULESMD.INI".into(), rules.to_vec()),
         (
             "ARTMD.INI".into(),
-            b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\n".to_vec(),
+            b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\n[SPARK]\nRate=225\nEnd=1\n".to_vec(),
         ),
         ("GAPOWR.SHP".into(), sheet),
     ]);
@@ -1051,6 +1051,7 @@ fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
         app.pointer_moved((420., 340.));
         assert_eq!(app.current_attack_targets(), [target].into());
         assert!(app.effects.active.iter().any(|fx| fx.name == "SPARK"));
+        app.order_feedback.clear();
         capture(&app, "response-hit");
         let bytes = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
         assert!(snapshot::restore(&mut make("no"), &bytes)
@@ -1059,11 +1060,64 @@ fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
         let mut resumed = make("yes");
         snapshot::restore(&mut resumed, &bytes).unwrap();
         assert_eq!(snapshot::encode(&resumed).unwrap(), bytes);
-        app.session = Some(resumed);
+        let picture = |app: &App| {
+            let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut pixels, size.0, size.1);
+            pixels
+        };
+        let live = picture(&app);
+        app.effects = Default::default();
+        let cleared = picture(&app);
+        capture(&app, "response-cleared");
+        assert!(live != cleared);
+        app.install_session(resumed);
+        capture(&app, "response-resumed");
+        assert!(live == picture(&app), "window flash missing after reload");
+        assert_eq!(app.effects.active.len(), 1);
+        assert!(app.session.as_ref().unwrap().sim.events().is_empty());
+        assert_eq!(
+            snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            bytes
+        );
         press_key(&mut app, KeyCode::KeyS);
         assert_eq!(app.pending, [Command::Stop { id: host }]);
-        for _ in 0..8 {
-            app.tick_session();
+        let born = app.effects.active[0].born;
+        app.tick_session();
+        let checkpoint = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let mut loaded = make("yes");
+        snapshot::restore(&mut loaded, &checkpoint).unwrap();
+        let (mut menu, _, _) = scene(size);
+        let (job, sender, _) = crate::menu_flow::LoadJob::channel(Page::Skirmish);
+        menu.open_menu(Page::Loading);
+        menu.load_job = Some(job);
+        let map = menu.map.take().unwrap();
+        sender
+            .send(Ok(crate::menu_flow::Prepared::Match {
+                map,
+                session: Box::new(loaded),
+                map_name: "TEST.MAP".into(),
+                save_path: Some("test.oyrsave".into()),
+                sprites: Some(Box::new(std::cell::RefCell::new(house_bank()))),
+                audio: Ok(None),
+            }))
+            .ok()
+            .unwrap();
+        menu.poll_menu_load();
+        assert!(!menu.menu.visible());
+        assert_eq!(menu.effects.active[0].born, born);
+        assert!(menu.pending.is_empty());
+        for age in 1..=8 {
+            if age > 1 {
+                app.tick_session();
+                menu.tick_session();
+            }
+            assert_eq!(menu.effects.active.len(), usize::from(age < 4));
+            assert_eq!(menu.effects.active.len(), app.effects.active.len());
+            assert_eq!(
+                menu.session.as_ref().unwrap().sim.state_hash(),
+                app.session.as_ref().unwrap().sim.state_hash()
+            );
+            capture(&app, &format!("response-age-{age}"));
         }
         assert_eq!(health(&app), 90);
         assert_eq!(app.session.as_ref().unwrap().sim.occupants(host)[0].id, id);
