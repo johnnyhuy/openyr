@@ -198,9 +198,9 @@ tile centre.
 
 Each side reserves its yard, a tile per vehicle and a tile per infantry
 group before anyone uses spare ground. The last group can spread to unused
-points on the ring. A displaced group tries the neighbouring tiles first.
-If the entire ring of neighbours is blocked, it tries the neighbours of
-its first free tile. Anyone still together uses distinct positions.
+points on the ring. When all eight points are blocked, displaced groups
+try the neighbours of their assigned point. If those are blocked too,
+they try the neighbours of their first free tile.
 
 ### Which starting points fill first
 
@@ -217,11 +217,6 @@ right and left, leaving five points free.
 | Clear | 10 | 7 | The vehicles could form a single line, split into groups or alternate with infantry. All three Russian starts had four trios. |
 | Three blocked | 6 | 2 | Three vehicles and two occupied infantry points filled the five gaps. |
 | Three blocked | 10 | 2 | Four Russian vehicles and one trio filled the gaps. Nine infantry stood off the ring. Five American vehicles took all five gaps and the five infantry spread out. |
-
-Several displaced strips mapped closer to a vehicle than to a barricade.
-Two mapped to (61,21) in the Russian ten-unit start. OpenYR searches beside
-the obstruction first and separates the group when space permits. More
-captures are needed to check where displaced infantry gather (#1074).
 
 In a six-unit Russian opening, two strips at (1001,425) and (1031,425)
 shared a row. A pair can therefore use the left and right slots together
@@ -241,6 +236,38 @@ simulation. Restart reuses the seed and checks the setup fingerprint.
 Older saves can still select the fixed ring, earlier group offsets or
 separate tiles for each person. For matches with terrain rates, the saved
 barracks exit rule also matters on restart (#1073).
+
+### Infantry around a partly blocked start
+
+In 14 private offline starts with the unit count set to 10, all 90
+displaced infantry stood one tile from one of the eight starting points.
+Every run had at least one person beside a vehicle. Five runs included
+pairs on shared tiles (#1074).
+
+| Map and start | Runs | Beside a vehicle | Beside a barricade | Beside another group | Shared pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| The Alamo (65,20) | 8 | 28 | 19 | 4 | 5 |
+| XEB1.MAP (34,78) | 6 | 21 | 13 | 5 | 2 |
+
+I counted the two ten-unit blocked runs above and twelve more. Both sides
+played both maps with two, three and four neutral barricades. Numbering
+the points clockwise from zero at the top, the sets were (1,4), (0,3,6)
+and (0,2,4,6). The Alamo also had a Russian run with only point 0 blocked.
+All three displaced people in that run stood beside the vehicle at point 6.
+
+Each 13 by 13 patch around the start was flat, at level 2 on The Alamo
+and level 4 on XEB1.MAP. I used vehicle health strips to locate the ring
+in each capture. The three offsets per tile above gave distinct pixel
+positions across each patch. Each capture had exactly one alignment
+that placed all strips on available ground within one tile of the ring.
+Two strips at (61,21) on The Alamo occupied different slots on one tile.
+
+OpenYR samples from the three slots on each passable neighbouring tile
+without replacement. This is a native choice. The observations establish
+which positions can be occupied, but leave their probabilities unknown.
+Vehicles, yard space and other sides' reservations stay fixed. If there
+are too few slots, the original fallback tiles remain reserved. Older
+saves can still select the previous search beside the obstruction.
 
 ### Mobile starts beside deposits
 

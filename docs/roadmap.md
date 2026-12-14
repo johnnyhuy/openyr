@@ -980,8 +980,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       match from the menu. Preserve it on restart and reload (#1072).
 - [x] Restart older matches with their original opening layout and
       barracks exit behaviour (#1073).
-- [ ] Check where displaced infantry gather beside vehicles and whether
-      they share tiles at partly blocked starts (#1074).
+- [x] Let [displaced infantry](formats/skirmish-setup.md#infantry-around-a-partly-blocked-start)
+      share ground beside vehicles, groups and obstructions. Preserve the
+      previous layout for saved matches and keep each person selectable
+      after a reload (#1074).
 - [x] Keep a side alive in Short Game with a construction vehicle (#1000).
       Cover an empty escort force, packing the last yard, destruction
       and a mixed three-player skirmish.

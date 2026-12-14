@@ -204,9 +204,9 @@ const RING: [(i32, i32); 8] = [
     (61, 20),
 ];
 
-fn barricades(dir: &std::path::Path, map: &std::path::Path, anchors: &[(i32, i32)]) {
+fn barricades(dir: &std::path::Path, source: &str, map: &std::path::Path, anchors: &[(i32, i32)]) {
     let assets = AssetFs::open(dir).unwrap();
-    let data = assets.read_map(MAP).unwrap();
+    let data = assets.read_map(source).unwrap();
     let mut structures = String::from("[Structures]");
     for (i, (x, y)) in anchors.iter().enumerate() {
         structures.push_str(&format!(
@@ -227,7 +227,7 @@ fn retail_formation_varies_across_seeds_and_fills_clear_points_first() {
     let scratch = PreferenceDirectory::new();
     let map = scratch.0.join("partial.map");
     let blocked = [RING[0], RING[3], RING[6]];
-    barricades(&dir, &map, &blocked);
+    barricades(&dir, MAP, &map, &blocked);
     let mut app = new_app(root.into(), MAP.into(), 1);
     app.map = Some(yr_render::render_map_background(root, MAP, 1).unwrap());
     app.pointer.focused = true;
@@ -270,9 +270,41 @@ fn retail_formation_varies_across_seeds_and_fills_clear_points_first() {
                     }
                 } else if partial {
                     assert_eq!(occupied.len(), 5);
-                    assert_eq!(groups, if vehicles == 4 { 10 } else { 5 });
+                    let on_ring = s
+                        .sim
+                        .units()
+                        .iter()
+                        .filter(|u| {
+                            u.owner == OWNER_PLAYER
+                                && u.loco == Loco::Foot
+                                && RING.contains(&cell(u))
+                        })
+                        .count();
+                    assert_eq!(on_ring, if vehicles == 4 { 3 } else { 0 });
+                    assert!(
+                        (foot.div_ceil(3)..=foot - on_ring + usize::from(on_ring > 0))
+                            .contains(&groups)
+                    );
                 } else {
                     assert_eq!(occupied.len(), vehicles + groups);
+                }
+                if let Some(folder) = std::env::var_os("OPENYR_PRIOR_RING").map(PathBuf::from) {
+                    let path = folder.join(format!("{country:?}-{count}-{partial}-{seed}.oyrsave"));
+                    let old = snapshot::load(root, name, &path).unwrap();
+                    assert!(snapshot::encode(&old).unwrap() == std::fs::read(path).unwrap());
+                    let unchanged = |session: &Session| {
+                        session
+                            .sim
+                            .units()
+                            .iter()
+                            .filter(|u| {
+                                u.loco == Loco::Track
+                                    || u.owner == OWNER_PLAYER && RING.contains(&cell(u))
+                            })
+                            .map(|u| (u.id, u.x, u.y))
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(unchanged(&s), unchanged(&old));
                 }
                 seen.insert(tracks);
                 if let Some(folder) = std::env::var_os("OPENYR_RING_PRIVATE").map(PathBuf::from) {
@@ -320,6 +352,158 @@ fn retail_formation_varies_across_seeds_and_fills_clear_points_first() {
 }
 
 #[test]
+fn retail_formation_overflow_shares_ground_around_the_whole_ring() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let scratch = PreferenceDirectory::new();
+    for (source, centre) in [(MAP, (65, 20)), ("XEB1.MAP", (34, 78))] {
+        let ring = RING.map(|(x, y)| (x - 65 + centre.0, y - 20 + centre.1));
+        let map = scratch.0.join("overflow.map");
+        let blocked = [ring[0], ring[3], ring[6]];
+        barricades(&dir, source, &map, &blocked);
+        let name = map.to_str().unwrap();
+        let mut app = new_app(root.into(), name.into(), 1);
+        app.map = Some(yr_render::render_map_background(root, name, 1).unwrap());
+        app.pointer.focused = true;
+        let size = app.frame_size;
+        let mut shared = false;
+        let mut by_vehicle = false;
+        let mut by_group = false;
+        let mut by_obstacle = false;
+        for (country, tracks, foot) in [(Country::Russia, 4, 12), (Country::America, 5, 5)] {
+            for seed in [0, 1, 2, 3, 42, 99] {
+                let game = match_on_map_with_seed(root, name, country, 10, seed);
+                check_groups(&game, OWNER_PLAYER, tracks, foot);
+                let own: Vec<_> = game
+                    .sim
+                    .units()
+                    .iter()
+                    .filter(|u| u.owner == OWNER_PLAYER)
+                    .collect();
+                let vehicles: BTreeSet<_> = own
+                    .iter()
+                    .filter(|u| u.loco == Loco::Track)
+                    .map(|u| cell(u))
+                    .collect();
+                let mut outside = std::collections::BTreeMap::new();
+                let mut ids = Vec::new();
+                for u in own.iter().filter(|u| u.loco == Loco::Foot) {
+                    let (x, y) = cell(u);
+                    if ring.contains(&(x, y)) {
+                        continue;
+                    }
+                    ids.push(u.id);
+                    *outside.entry((x, y)).or_insert(0) += 1;
+                    let site = ring
+                        .iter()
+                        .find(|&&(a, b)| x.abs_diff(a).max(y.abs_diff(b)) == 1)
+                        .expect("within one tile of a starting point");
+                    if vehicles.contains(site) {
+                        by_vehicle = true;
+                    } else if blocked.contains(site) {
+                        by_obstacle = true;
+                    } else {
+                        by_group = true;
+                    }
+                }
+                assert_eq!(ids.len(), if tracks == 4 { 9 } else { 5 });
+                shared |= outside.values().any(|&n| n > 1);
+                let path = scratch.0.join("overflow.oyrsave");
+                snapshot::save(&game, &path).unwrap();
+                let restored = snapshot::load(root, name, &path).unwrap();
+                assert!(snapshot::encode(&restored).unwrap() == snapshot::encode(&game).unwrap());
+                app.session = Some(restored);
+                for id in ids {
+                    app.selected.clear();
+                    point_at(&mut app, id, size);
+                    assert_eq!(
+                        app.hover_target(size).unwrap().id,
+                        id,
+                        "{source} {country:?} {seed}"
+                    );
+                    click(&mut app);
+                    assert_eq!(app.selected, [id].into());
+                }
+            }
+        }
+        assert!(
+            by_vehicle && by_group && by_obstacle,
+            "missing neighbours on {source}"
+        );
+        assert!(shared, "no shared overflow on {source}");
+    }
+}
+
+#[test]
+fn retail_formation_issues_separate_moves_to_a_displaced_pair() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let scratch = PreferenceDirectory::new();
+    let map = scratch.0.join("partial.map");
+    barricades(&dir, MAP, &map, &[RING[0], RING[3], RING[6]]);
+    let name = map.to_str().unwrap();
+    let mut app = new_app(root.into(), name.into(), 1);
+    app.map = Some(yr_render::render_map_background(root, name, 1).unwrap());
+    let s = match_on_map(root, name, Country::Russia, 10);
+    let pair: Vec<_> = s
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == OWNER_PLAYER && u.loco == Loco::Foot && cell(u) == (65, 15))
+        .map(|u| u.id)
+        .collect();
+    assert_eq!(pair.len(), 2);
+    let size = app.frame_size;
+    app.pointer.focused = true;
+    app.session = Some(s);
+    let goals = [(63, 13), (67, 13)];
+    for (&id, (x, y)) in pair.iter().zip(goals) {
+        point_at(&mut app, id, size);
+        click(&mut app);
+        assert_eq!(app.selected, [id].into());
+        point_cell(&mut app, (x as f32 + 0.5, y as f32 + 0.5), size);
+        click(&mut app);
+        assert!(matches!(app.pending.last(),Some(Command::Move{id:who,..}) if *who==id));
+    }
+    let mut game = app.session.take().unwrap();
+    let proof = std::env::var_os("OPENYR_OVERFLOW_PRIVATE").map(PathBuf::from);
+    if let Some(folder) = &proof {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::copy(&map, folder.join("partial.map")).unwrap();
+    }
+    let save = |s: &Session| {
+        if let Some(folder) = &proof {
+            snapshot::save(s, &folder.join(format!("tick-{}.oyrsave", s.sim.tick()))).unwrap();
+        }
+    };
+    save(&game);
+    game.step(&app.pending);
+    game.sim.drain_events();
+    save(&game);
+    let path = scratch.0.join("moving.oyrsave");
+    snapshot::save(&game, &path).unwrap();
+    let mut loaded = snapshot::load(root, name, &path).unwrap();
+    while game.sim.tick() < 41 {
+        for s in [&mut game, &mut loaded] {
+            s.step(&[]);
+            s.sim.drain_events();
+        }
+        save(&game);
+    }
+    assert!(snapshot::encode(&loaded).unwrap() == snapshot::encode(&game).unwrap());
+    for (&id, goal) in pair.iter().zip(goals) {
+        assert_eq!(
+            cell(game.sim.units().iter().find(|u| u.id == id).unwrap()),
+            goal
+        );
+    }
+}
+
+#[test]
 fn retail_formation_scatter_avoids_all_eight_blocked_anchors() {
     let Some(dir) = retail_directory() else {
         return;
@@ -327,7 +511,7 @@ fn retail_formation_scatter_avoids_all_eight_blocked_anchors() {
     let root = dir.to_str().unwrap();
     let scratch = PreferenceDirectory::new();
     let map = scratch.0.join("blocked.map");
-    barricades(&dir, &map, &RING);
+    barricades(&dir, MAP, &map, &RING);
     let name = map.to_str().unwrap();
     for (country, vehicles, foot) in [(Country::Russia, 4, 12), (Country::America, 5, 5)] {
         let s = match_on_map(root, name, country, 10);

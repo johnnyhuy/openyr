@@ -3,7 +3,7 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Layout {
-    Varied,
+    Varied { scatter: bool },
     Field,
     Grouped,
     Separate,
@@ -16,9 +16,11 @@ const TRIO: [(i32, i32); 3] = [(40, 40), (-84, 44), (44, -84)];
 
 fn slots(layout: Layout, size: usize, rng: &mut yr_sim::Rng) -> &'static [(i32, i32)] {
     match (layout, size) {
-        (Layout::Varied | Layout::Field, 3) => &TRIO,
-        (Layout::Varied | Layout::Field, 1) => std::slice::from_ref(&TRIO[rng.below(3) as usize]),
-        (Layout::Varied, 2) => match rng.below(3) {
+        (Layout::Varied { .. } | Layout::Field, 3) => &TRIO,
+        (Layout::Varied { .. } | Layout::Field, 1) => {
+            std::slice::from_ref(&TRIO[rng.below(3) as usize])
+        }
+        (Layout::Varied { .. }, 2) => match rng.below(3) {
             0 => &TRIO[..2],
             1 => &[TRIO[0], TRIO[2]],
             _ => &TRIO[1..],
@@ -157,7 +159,7 @@ impl Start {
         });
         for (i, (kind, loco, size)) in roster.enumerate() {
             // Use a clear point before displacing anyone beside an obstruction.
-            if layout == Layout::Varied && i < order.len() {
+            if matches!(layout, Layout::Varied { .. }) && i < order.len() {
                 if let Some(offset) = order[i..]
                     .iter()
                     .position(|&(x, y)| grid.passable(loco, x, y) && !taken.contains(&(x, y)))
@@ -211,7 +213,7 @@ fn escort_order(
     clear: impl Fn(StartCell) -> bool,
 ) -> [StartCell; RING.len()] {
     let mut order = std::array::from_fn(|i| ring(centre, i));
-    if layout != Layout::Varied || !order.iter().copied().any(&clear) {
+    if !matches!(layout, Layout::Varied { .. }) || !order.iter().copied().any(&clear) {
         return order;
     }
     // In the six-unit samples the vehicles took consecutive clear points.
@@ -237,6 +239,10 @@ struct Group {
 }
 
 impl Group {
+    fn displaced_infantry(&self) -> bool {
+        self.loco == Loco::Foot && self.cell != self.anchor
+    }
+
     fn positions(
         &self,
         grid: &TerrainGrid,
@@ -247,7 +253,7 @@ impl Group {
     ) -> [(Fix, Fix); 3] {
         let mut cells = [self.cell; 3];
         let mut together = self.size;
-        if matches!(layout, Layout::Varied | Layout::Field) && self.size > 1 {
+        if matches!(layout, Layout::Varied { .. } | Layout::Field) && self.size > 1 {
             let free =
                 |&(x, y): &StartCell| grid.passable(Loco::Foot, x, y) && taken.insert((x, y));
             let mut separate = |cell| {
@@ -269,7 +275,7 @@ impl Group {
                     .for_each(&mut separate);
             } else if let Some(centre) = spare_ring {
                 // A light opening can use spare points on the same ring.
-                let start = if layout == Layout::Varied {
+                let start = if matches!(layout, Layout::Varied { .. }) {
                     rng.below(RING.len() as u64) as usize
                 } else {
                     0
@@ -298,6 +304,67 @@ impl Group {
     }
 }
 
+// On a partly occupied ring, displaced infantry can stand beside any of
+// the eight points. Keep the local fallback for a completely blocked ring.
+fn scatter_infantry(
+    centre: StartCell,
+    groups: &mut Vec<Group>,
+    grid: &TerrainGrid,
+    taken: &mut HashSet<StartCell>,
+    rng: &mut yr_sim::Rng,
+) {
+    let Some(first) = groups.iter().find(|g| g.displaced_infantry()) else {
+        return;
+    };
+    if !groups.iter().skip(1).any(|g| g.cell == g.anchor) {
+        return;
+    }
+    let kind = first.kind;
+    let mut count = 0;
+    for group in groups.iter().filter(|g| g.displaced_infantry()) {
+        // Release only this side's provisional infantry tiles. Other sides
+        // already hold their construction sites and one tile per group.
+        taken.remove(&group.cell);
+        count += group.size;
+    }
+    let mut cells = std::collections::BTreeSet::new();
+    for i in 0..RING.len() {
+        for (x, y) in nearby(ring(centre, i), 1).skip(1) {
+            if !taken.contains(&(x, y)) && grid.passable(Loco::Foot, x, y) {
+                cells.insert((x, y));
+            }
+        }
+    }
+    // Draw distinct places, allowing up to three people to share a tile.
+    // Keep the original reservations if the whole force cannot fit nearby.
+    let mut pool: Vec<_> = cells.into_iter().flat_map(|c| [c; TRIO.len()]).collect();
+    if pool.len() < count {
+        taken.extend(
+            groups
+                .iter()
+                .filter(|g| g.displaced_infantry())
+                .map(|g| g.cell),
+        );
+        return;
+    }
+    let mut assignments = std::collections::BTreeMap::new();
+    for _ in 0..count {
+        let cell = pool.swap_remove(rng.below(pool.len() as u64) as usize);
+        *assignments.entry(cell).or_insert(0) += 1;
+    }
+    groups.retain(|g| !g.displaced_infantry());
+    for (cell, size) in assignments {
+        taken.insert(cell);
+        groups.push(Group {
+            kind,
+            loco: Loco::Foot,
+            cell,
+            anchor: cell,
+            size,
+        });
+    }
+}
+
 pub(super) fn place_forces(
     ctx: &mut PlaceCtx<'_>,
     starts: impl Iterator<Item = (u8, Side, StartCell)>,
@@ -321,7 +388,10 @@ pub(super) fn place_forces(
         .map(|base| base.groups(ctx.grid, &mut taken, count, layout, &mut rng, cancelled))
         .collect::<Result<Vec<_>, _>>()?;
     let mut openings = Vec::new();
-    for (base, groups) in bases.into_iter().zip(formations) {
+    for (base, mut groups) in bases.into_iter().zip(formations) {
+        if let Layout::Varied { scatter: true } = layout {
+            scatter_infantry(base.centre, &mut groups, ctx.grid, &mut taken, &mut rng);
+        }
         openings.push(Opening {
             owner: base.owner,
             yard: base.yard,
@@ -376,7 +446,13 @@ mod tests {
             let old = escort_order((8, 8), 6, Layout::Field, &mut rng, |_| true);
             assert_eq!(old, fixed);
             assert_eq!(rng.state(), seed);
-            let order = escort_order((8, 8), 6, Layout::Varied, &mut rng, |_| true);
+            let order = escort_order(
+                (8, 8),
+                6,
+                Layout::Varied { scatter: true },
+                &mut rng,
+                |_| true,
+            );
             let first = fixed.iter().position(|&p| p == order[0]).unwrap();
             starts.insert(first);
             for (i, p) in order[..3].iter().enumerate() {
@@ -386,11 +462,50 @@ mod tests {
                 order.into_iter().collect::<HashSet<_>>(),
                 HashSet::from(fixed)
             );
-            pairs.insert(slots(Layout::Varied, 2, &mut rng));
+            pairs.insert(slots(Layout::Varied { scatter: true }, 2, &mut rng));
         }
         assert_eq!(starts.len(), fixed.len());
         assert_eq!(pairs.len(), 3);
         assert!(pairs.contains(&TRIO[1..]));
+    }
+
+    #[test]
+    fn overflow_preserves_reservations_when_the_ring_is_cramped() {
+        let grid = TerrainGrid::new(0, 0, 20, 20);
+        let centre = (9, 9);
+        let track = |p| Group {
+            kind: "MTNK",
+            loco: Loco::Track,
+            cell: p,
+            anchor: p,
+            size: 1,
+        };
+        let foot = |cell| Group {
+            kind: "E1",
+            loco: Loco::Foot,
+            cell,
+            anchor: ring(centre, 0),
+            size: 3,
+        };
+        let mut groups = vec![track(centre), track(ring(centre, 2)), foot((2, 2))];
+        let mut taken: HashSet<_> = nearby(centre, 7).collect();
+        let only = (13, 6);
+        taken.remove(&only);
+        let mut rng = yr_sim::Rng::new(1);
+        scatter_infantry(centre, &mut groups, &grid, &mut taken, &mut rng);
+        assert_eq!((groups[2].cell, groups[2].size), (only, 3));
+        assert!(taken.contains(&only));
+        assert!(!taken.contains(&(2, 2)));
+
+        // A second side cannot take that tile. Its original fallback is
+        // outside the ring and must stay reserved when no nearby place fits.
+        let mut second = vec![track(centre), track(ring(centre, 4)), foot((3, 3))];
+        let reserved = taken.clone();
+        let before = rng.state();
+        scatter_infantry(centre, &mut second, &grid, &mut taken, &mut rng);
+        assert_eq!(second[2].cell, (3, 3));
+        assert_eq!(taken, reserved);
+        assert_eq!(rng.state(), before);
     }
 
     #[test]

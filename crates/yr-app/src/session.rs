@@ -919,7 +919,7 @@ pub(crate) fn load_with_setup(
         match_rules: mode.rules,
         walk_out: mode.walk_out,
         legacy_auto_starts: false,
-        layout: opening::Layout::Varied,
+        layout: opening::Layout::Varied { scatter: true },
         legacy_terrain: false,
         shared_forces: options.shared_forces,
         engineer_slots: true,
@@ -957,6 +957,7 @@ pub(crate) fn load_with_setup(
     };
     if options.shared_forces && config.mobile_start {
         for layout in [
+            opening::Layout::Varied { scatter: false },
             opening::Layout::Field,
             opening::Layout::Grouped,
             opening::Layout::Separate,
@@ -1088,7 +1089,7 @@ pub fn setup(
             match_rules: MatchRules::Current,
             walk_out: true,
             legacy_auto_starts: false,
-            layout: opening::Layout::Varied,
+            layout: opening::Layout::Varied { scatter: true },
             legacy_terrain: false,
             shared_forces: true,
             engineer_slots: true,
