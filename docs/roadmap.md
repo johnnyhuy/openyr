@@ -1039,6 +1039,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#968). See [local building light](formats/map.md#local-building-light).
 - [x] Apply height, ground offset and coloured light posts to terrain in
       previews and matches (#892). See [terrain light](formats/map.md#terrain-light).
+- [x] Use the same light bands up to full visibility on
+      [uniform neutral ground](formats/map.md#uniform-neutral-ground) (#1080).
 - [ ] Refine brightness changes between adjacent bands on The Alamo and
       Hail Mary, and compare stronger coloured lamps (#1031).
 - [x] Vary [repeated ground tiles](formats/map.md#repeated-ground-tiles)
@@ -1066,6 +1068,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Fade the light before rounding it on flat ground. Check the
       [partial shroud](formats/radar.md#partial-shroud-on-ground) on
       The Alamo and EB1 without moving the mask (#1038).
+- [ ] Check shading at the ends of flat tile rows just inside the
+      visible area when a neighbouring tile has a shroud edge (#1082).
 - [x] Measure sight from barracks, a power plant and an occupied office.
       Preserve the final approach and check whether a neutral bunker was
       already scouted on entry (#1041, #1042, #1043). See

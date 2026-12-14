@@ -916,6 +916,41 @@ fn building_anchor_matches_the_first_tile_in_static_and_live_maps() {
 }
 
 #[test]
+fn neutral_terrain_light_matches_across_preview_and_the_last_shroud_step() {
+    let dir = fixture();
+    let root = dir.0.to_str().unwrap();
+    let mut palette = [0; 768];
+    palette[3..6].copy_from_slice(&[54, 46, 28]);
+    fs::write(dir.0.join("ISOTEM.PAL"), palette).unwrap();
+    fs::write(dir.0.join("GRID.MAP"), map("[Lighting]\nAmbient=1\n")).unwrap();
+    let (mut vfs, grid) = load_map_with_cancel(root, "GRID.MAP", &|| false).unwrap();
+    for scale in [1, 2, 4] {
+        let mut render = |layers| {
+            render_parsed_map_with_cancel(&mut vfs, &grid, "GRID.MAP", scale, layers, &|| false)
+                .unwrap()
+        };
+        let preview = render(MapLayers::Full);
+        let live = render(MapLayers::MatchBackground);
+        let coverage = live.terrain_coverage.as_ref().unwrap();
+        assert!(live.lighting.is_none());
+        assert!(preview.rgba == live.rgba && coverage.ground() == live.rgba);
+        let (x, y) = live.terrain_center_pixel(grid.tiles[0]).unwrap();
+        let at = (y * live.width + x) as usize;
+        let colour = live.rgba.as_chunks::<4>().0[at];
+        assert_eq!(colour, [208, 180, 104, 255]);
+        assert_eq!(
+            coverage.shrouded_ground(at, colour, 126),
+            Some([200, 176, 104, 255])
+        );
+        assert_eq!(coverage.shrouded_ground(at, colour, 127), None);
+        assert_eq!(
+            coverage.shrouded_ground(at, [219, 186, 113, 255], 126),
+            None
+        );
+    }
+}
+
+#[test]
 fn terrain_light_matches_preview_and_live_ground_at_every_scale() {
     let dir = fixture();
     let root = dir.0.to_str().unwrap();

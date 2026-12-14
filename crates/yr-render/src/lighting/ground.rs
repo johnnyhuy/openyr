@@ -1,6 +1,6 @@
 //! Per-tile lighting for the TMP diamond and its projecting pixels.
 
-use super::{factor, lit, LightPost, MapLighting, ObjectLights};
+use super::{configured_factor, factor, lit, LightPost, MapLighting, ObjectLights};
 use std::collections::HashMap;
 use yr_formats::{IsoTile, MapFile, Palette};
 use yr_rules::Decimal;
@@ -19,6 +19,19 @@ pub(crate) struct GroundLight {
 }
 
 impl GroundLight {
+    fn new(brightness: Decimal, channels: [i64; 3]) -> Self {
+        // The strongest channel increases brightness. The remaining tint
+        // fits steps of 32 thousandths. See docs/formats/map.md.
+        let peak = channels.into_iter().max().unwrap().clamp(1000, 2000);
+        let milli_bands = brightness.mul_int(26 * peak).clamp(0, i64::from(u32::MAX)) as u32;
+        let tint = if channels == [1000; 3] {
+            [1000; 3]
+        } else {
+            channels.map(|value| (value.clamp(0, peak) * 1000 / peak / 32 * 32) as u16)
+        };
+        Self { milli_bands, tint }
+    }
+
     fn gains(self, index: u8) -> [Decimal; 3] {
         let level = (u64::from(self.milli_bands) * u64::from(index) / 127_000).min(1640);
         let gain = Decimal::trunc_ratio(1, 26)
@@ -44,7 +57,7 @@ impl GroundLight {
 
 pub(crate) struct GroundPalettes<'a> {
     source: &'a Palette,
-    uniform: Option<Colours>,
+    uniform: Option<(Colours, GroundLight)>,
     posts: &'a [LightPost],
     ambient: Decimal,
     step: Decimal,
@@ -74,15 +87,35 @@ impl<'a> GroundPalettes<'a> {
         };
         let ground = offset("Ground");
         let step = offset("Level");
-        let uniform = (posts.is_empty() && ground == Decimal::ZERO && step == Decimal::ZERO)
-            .then(|| std::array::from_fn(|i| lit(lights.world.as_deref(), source.rgba(i as u8))));
+        let configured_ambient = configured_factor(&map.ini, "Ambient");
+        let ambient = configured_ambient
+            .unwrap_or(Decimal::ONE)
+            .saturating_sub(ground);
+        let factors = ["Red", "Green", "Blue"].map(|key| factor(&map.ini, key));
+        let channels = factors.map(|f| f.mul_int(1000));
+        let uniform =
+            (posts.is_empty() && ground == Decimal::ZERO && step == Decimal::ZERO).then(|| {
+                let light = GroundLight::new(ambient, channels);
+                // Explicit neutral light uses the same bands all the way to full
+                // visibility. An omitted Ambient preserves the authored palette.
+                let neutral = configured_ambient.is_some() && factors == [Decimal::ONE; 3];
+                let colours = std::array::from_fn(|i| {
+                    let colour = source.rgba(i as u8);
+                    if neutral {
+                        light.shade(colour, 127)
+                    } else {
+                        lit(lights.world.as_deref(), colour)
+                    }
+                });
+                (colours, light)
+            });
         Ok(Self {
             source,
             uniform,
             posts,
-            ambient: factor(&map.ini, "Ambient").saturating_sub(ground),
+            ambient,
             step,
-            channels: ["Red", "Green", "Blue"].map(|key| factor(&map.ini, key).mul_int(1000)),
+            channels,
             palettes: HashMap::new(),
         })
     }
@@ -111,16 +144,7 @@ impl<'a> GroundPalettes<'a> {
             }
         }
 
-        // The strongest channel increases brightness. The remaining tint
-        // fits steps of 32 thousandths. See docs/formats/map.md.
-        let peak = channels.into_iter().max().unwrap().clamp(1000, 2000);
-        let milli_bands = brightness.mul_int(26 * peak).clamp(0, i64::from(u32::MAX)) as u32;
-        let tint = if channels == [1000; 3] {
-            [1000; 3]
-        } else {
-            channels.map(|value| (value.clamp(0, peak) * 1000 / peak / 32 * 32) as u16)
-        };
-        Ok(GroundLight { milli_bands, tint })
+        Ok(GroundLight::new(brightness, channels))
     }
 
     pub(crate) fn for_tile(
@@ -128,10 +152,10 @@ impl<'a> GroundPalettes<'a> {
         tile: IsoTile,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(&Colours, GroundLight), String> {
-        let light = self.tile_light(tile, cancelled)?;
-        if let Some(colours) = &self.uniform {
-            return Ok((colours, light));
+        if let Some((colours, light)) = &self.uniform {
+            return Ok((colours, *light));
         }
+        let light = self.tile_light(tile, cancelled)?;
         let gains = light.gains(127);
         // Bound the palette cache on custom maps with many distinct tints.
         if self.palettes.len() >= MAX_PALETTES && !self.palettes.contains_key(&gains) {
@@ -176,6 +200,8 @@ mod tests {
     fn partial_shroud_scales_the_light_before_rounding_or_clipping() {
         let (raw, neutral) = tile_colours("", 0);
         assert_eq!(neutral.shade(raw, 48), [48, 52, 48, 255]);
+        assert_eq!(neutral.shade([0, 4, 8, 73], 127), [0, 0, 0, 73]);
+        assert_eq!(neutral.shade([255; 4], 127), [248, 248, 248, 255]);
         for index in 49..=53 {
             assert_eq!(neutral.shade(raw, index), [56, 60, 56, 255]);
         }
@@ -190,7 +216,7 @@ mod tests {
         assert_eq!(tint.shade(raw, 64), [32, 76, 56, 255]);
         for light in [neutral, dim, bright, tint] {
             let mut prev = [0; 3];
-            for i in 1..127 {
+            for i in 1..=127 {
                 let [r, g, b, a] = light.shade(raw, i);
                 assert!(r >= prev[0] && g >= prev[1] && b >= prev[2]);
                 assert_eq!([r & 7, g & 3, b & 7, a], [0, 0, 0, 255]);
@@ -200,7 +226,31 @@ mod tests {
     }
 
     #[test]
-    fn terrain_light_offsets_use_the_tile_height_and_keep_uniform_maps_unchanged() {
+    fn neutral_terrain_light_uses_the_last_shroud_band_only_with_explicit_ambient() {
+        for (ambient, expected) in [
+            ("1", [152, 156, 152, 255]),
+            ("75%", [112, 116, 112, 255]),
+            ("0", [0, 0, 0, 255]),
+        ] {
+            let config = format!("[Lighting]\nAmbient={ambient}\nRed=1\nBlue=100%");
+            let (colour, light) = tile_colours(&config, 0);
+            assert_eq!(colour, expected);
+            assert_eq!(colour, light.shade([162, 162, 162, 255], 127));
+        }
+        for ambient in ["bad", "-1"] {
+            assert_eq!(
+                sample(&format!("[Lighting]\nAmbient={ambient}"), 0),
+                [162, 162, 162, 255]
+            );
+        }
+        assert_eq!(
+            sample("[Lighting]\nAmbient=1\nGreen=.5", 0),
+            [162, 81, 162, 255]
+        );
+    }
+
+    #[test]
+    fn terrain_light_offsets_use_the_tile_height_and_keep_unconfigured_maps_unchanged() {
         assert_eq!(sample("", 2), [162, 162, 162, 255]);
         assert_eq!(
             sample("[Lighting]\nGround=bad\nLevel=NaN", 2),

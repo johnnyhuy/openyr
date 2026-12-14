@@ -109,8 +109,10 @@ result to the six-bit terrain palette and round the RGB565 values for display.
 
 The diamond, extra pixels and covered ground used by shroud share one
 palette per tile. Maps without posts or height and ground adjustments
-retain the map-wide palette. The renderer caches up to 256 terrain
-palettes and limits a map to 67,108,864 tile and post pairs.
+use a single palette. With an explicit non-negative ambient value and
+neutral RGB factors, use the [full light band](#uniform-neutral-ground).
+Otherwise keep the map-wide colours. The renderer caches up to 256
+terrain palettes and limits a map to 67,108,864 tile and post pairs.
 
 The comparison uses the same terrain coordinates before and after #892.
 For each cell with at least 400 ground samples, compare the green channel
@@ -129,6 +131,35 @@ Five of those Hail Mary cells are raised. Of their 7,424 samples, 941
 matched before and 7,070 after. The fit still misses some transitions
 between brightness bands (#1031). The measurements exclude the sidebar
 and do not establish the lighting of overlays, moving lights or scenery.
+
+### Uniform neutral ground
+
+Fully visible ground uses the last step of the
+[partial shroud calculation](radar.md#partial-shroud-on-ground) (#1080).
+At ambient 1, truncating 1/26 to six decimal places before multiplying
+by 26 gives .999986. Apply this gain to the six-bit palette samples
+shifted left by two, then keep the upper 5, 6 and 5 bits. For example,
+the authored entry (54, 46, 28) gives (208, 180, 104). At ambient .75
+the full band is 19. Missing or invalid ambient values leave the
+existing map-wide palette in place.
+
+The private sight-ten captures exposed 64 complete flat cells per scene,
+inside the sight-six edge and outside the central three by three. All
+57,600 samples repeated within each scene. Count exact RGB matches across
+all cells, including [different textures](#repeated-ground-tiles). The
+Alamo controls omit light posts and set all three colour factors to one.
+
+| Scene | Ambient | Matches before | Matches after | Mean error before | Mean error after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| EB1 | 1 | 0 | 46,491 | 11.7094 | 6.1000 |
+| The Alamo | 1 | 0 | 52,017 | 8.9092 | 2.9332 |
+| The Alamo | .75 | 0 | 52,017 | 8.2316 | 2.1816 |
+
+To isolate the light from the texture, keep cells whose green channel
+before the change correlates above .95 with the sight-six capture.
+At sight ten, all 45,900 samples on EB1 and 51,300 in each Alamo control
+then match. At sight six, a few pixels at the ends of the diamond rows
+change even when the cell has no hidden neighbours (#1082).
 
 ### Local building light
 
