@@ -30,6 +30,8 @@ pub mod path;
 mod primary;
 pub mod production;
 mod rng;
+mod routes;
+pub use routes::Routes;
 pub mod save;
 pub mod service;
 pub mod terrain;
@@ -1379,7 +1381,7 @@ impl Sim {
                 return;
             }
             let avoid = self.occupied_cells_except(i);
-            let route = path::find_path_until(grid, u.loco, start, dock, &avoid, |cell| {
+            let route = path::find_path_until(grid.into(), u.loco, start, dock, &avoid, |cell| {
                 self.at_dock(i, cell)
             });
             self.units[i].path = route.unwrap_or_default().into();
@@ -2097,7 +2099,7 @@ impl Sim {
             return;
         };
         let movement = if let Some(goal) = destination {
-            let Some(route) = self.yard_route(building, &vehicle, cell, goal) else {
+            let Some(route) = self.routes().yard_route(building, &vehicle, cell, goal) else {
                 return;
             };
             Some((goal, route))
@@ -2270,27 +2272,7 @@ impl Sim {
     /// Read-only route preview using the same impassable-goal substitution as movement.
     /// Unit occupancy may change before the order takes effect.
     pub fn can_move_to(&self, id: u32, tx: Fix, ty: Fix) -> bool {
-        let Some(unit) = self.units.iter().find(|u| u.id == id && u.hp > 0) else {
-            return false;
-        };
-        let Some(grid) = self.terrain.as_ref() else {
-            return tx.raw() >= 0 && ty.raw() >= 0;
-        };
-        let cell = |x: Fix, y: Fix| {
-            u16::try_from(x.to_int_floor())
-                .ok()
-                .zip(u16::try_from(y.to_int_floor()).ok())
-        };
-        let Some(start) = cell(unit.x, unit.y) else {
-            return false;
-        };
-        let Some(goal) = cell(tx, ty).filter(|&(x, y)| grid.cell(x, y).is_some()) else {
-            return false;
-        };
-        let Some(goal) = movement::move_goal(grid, unit.loco, goal) else {
-            return false;
-        };
-        start == goal || path::find_path(grid, unit.loco, start, goal).is_some()
+        self.routes().can_move_to(id, tx, ty)
     }
 
     fn move_on_grid(&mut self, i: usize, grid: &TerrainGrid, tx: Fix, ty: Fix) {
@@ -2301,14 +2283,9 @@ impl Sim {
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         let start = (ux as u16, uy as u16);
         let requested = (tx.to_int_floor() as u16, ty.to_int_floor() as u16);
-        let Some(goal) = movement::move_goal(grid, loco, requested) else {
+        let Some(mut goal) = movement::move_goal(grid.into(), loco, requested) else {
             self.units[i].target = None;
             return;
-        };
-        let (tx, ty) = if goal == requested {
-            (tx, ty)
-        } else {
-            (centre(goal.0), centre(goal.1))
         };
         let current = self.vehicle_turn_rates.is_some();
         let u = &mut self.units[i];
@@ -2316,15 +2293,25 @@ impl Sim {
             u.path.clear();
             u.blocked = 0;
         }
-        if self.units[i].path.is_empty() && start != goal {
-            match path::find_path(grid, loco, start, goal) {
-                Some(p) => self.units[i].path = p.into(),
-                None => {
-                    self.units[i].target = None;
+        if u.path.is_empty() && start != goal {
+            if let Some(route) = path::find_path(grid, loco, start, goal) {
+                u.path = route.into();
+            } else if !self.rng.is_legacy() && requested == goal {
+                let Some(stop) = u.approach_obstruction(grid, start, goal) else {
+                    u.target = None;
                     return;
-                }
+                };
+                goal = stop;
+            } else {
+                u.target = None;
+                return;
             }
         }
+        let (tx, ty) = if goal == requested {
+            (tx, ty)
+        } else {
+            (centre(goal.0), centre(goal.1))
+        };
         if current {
             self.follow_route(i, grid, goal, (tx, ty));
             return;

@@ -317,3 +317,82 @@ fn yard_move_rechecks_obstructions_and_reservations_before_packing() {
         assert!(sim.events().is_empty(), "{obstruction} {:?}", sim.events());
     }
 }
+
+#[test]
+fn yard_preview_keeps_a_partly_seen_foundation_blocked() {
+    use crate::{CellKnowledge, PlayerSight};
+    let (mut sim, deploy) = start(128, 5);
+    sim.step(&[deploy]);
+    let yard = sim.buildings()[0].id;
+    let vehicle = crate::UnitSpec {
+        loco: Loco::Track,
+        speed: Fix::from_raw(64),
+        hp: 1000,
+        armor: 0,
+        weapon: None,
+        role: Role::Combat,
+    };
+    // A long foundation crosses the map. Seeing its far end reveals the
+    // whole obstacle even when the cell in the direct route stays dark.
+    let scout = sim.next_id_peek();
+    sim.step(&[
+        spawn(16),
+        Command::AssignOwner {
+            id: scout,
+            owner: OWNER_PLAYER,
+        },
+        Command::PlaceBuilding {
+            kind: 1,
+            x: 12,
+            y: 0,
+            w: 1,
+            h: 20,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: OWNER_ENEMY,
+            role: Role::Combat,
+        },
+    ]);
+    sim.enable_exploration(vec![2, 1]);
+    let goal = (15, 8);
+    let preview = |s: &Sim| {
+        s.player_routes(PlayerSight::Current)
+            .can_relocate_yard(yard, 1, &vehicle, goal)
+    };
+    assert_eq!(
+        sim.cell_knowledge(OWNER_PLAYER, 15, 8),
+        Some(CellKnowledge::Visible)
+    );
+    assert!(preview(&sim));
+    assert!(!sim.can_relocate_yard(yard, 1, &vehicle, goal));
+    sim.step(&[Command::Undeploy {
+        id: yard,
+        building_kind: 1,
+        vehicle_kind: 0,
+        vehicle,
+        destination: Some(goal),
+    }]);
+    assert_eq!(sim.buildings()[0].id, yard);
+    let observer = sim.next_id_peek();
+    let mut unit = spawn(13);
+    if let Command::Spawn { ref mut y, .. } = unit {
+        *y = Fix::from_int(1);
+    }
+    sim.step(&[
+        unit,
+        Command::AssignOwner {
+            id: observer,
+            owner: OWNER_PLAYER,
+        },
+    ]);
+    assert_eq!(
+        sim.cell_knowledge(OWNER_PLAYER, 12, 8),
+        Some(CellKnowledge::Unexplored)
+    );
+    assert_eq!(
+        sim.cell_knowledge(OWNER_PLAYER, 12, 1),
+        Some(CellKnowledge::Visible)
+    );
+    assert!(!preview(&sim));
+}

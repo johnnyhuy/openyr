@@ -2420,9 +2420,12 @@ impl Session {
                         g.passable_ignoring_buildings(deployment.vehicle.loco, x, y)
                     })
             }
-            Some(goal) => self
-                .sim
-                .can_relocate_yard(id, building.kind, &deployment.vehicle, goal),
+            Some(goal) => self.sight().routes().can_relocate_yard(
+                id,
+                building.kind,
+                &deployment.vehicle,
+                goal,
+            ),
             None => self
                 .sim
                 .can_undeploy(id, building.kind, &deployment.vehicle),

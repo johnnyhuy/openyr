@@ -84,10 +84,23 @@ impl Sim {
         vehicle: &crate::UnitSpec,
         goal: (u16, u16),
     ) -> bool {
-        let Some(yard) = self.buildings.iter().find(|b| b.id == id) else {
+        self.routes().can_relocate_yard(id, kind, vehicle, goal)
+    }
+}
+
+impl crate::Routes<'_> {
+    pub fn can_relocate_yard(
+        &self,
+        id: u32,
+        kind: u16,
+        vehicle: &crate::UnitSpec,
+        goal: (u16, u16),
+    ) -> bool {
+        let Some(yard) = self.sim.buildings.iter().find(|b| b.id == id) else {
             return false;
         };
-        self.undeploy_cell(yard, kind, vehicle)
+        self.sim
+            .undeploy_cell(yard, kind, vehicle)
             .and_then(|from| self.yard_route(yard, vehicle, from, goal))
             .is_some()
     }
@@ -99,18 +112,19 @@ impl Sim {
         from: (u16, u16),
         goal: (u16, u16),
     ) -> Option<Vec<(u16, u16)>> {
-        let grid = self.terrain.as_ref()?;
+        let grid = self.sim.terrain()?;
         if yard.role != crate::Role::ConstructionYard
             || vehicle.speed <= crate::Fix::ZERO
-            || !grid.passable(vehicle.loco, goal.0, goal.1)
+            || !self.grid(grid).passable(vehicle.loco, goal.0, goal.1)
         {
             return None;
         }
         let at_goal = |(x, y): (crate::Fix, crate::Fix)| {
             x.to_int_floor() == i32::from(goal.0) && y.to_int_floor() == i32::from(goal.1)
         };
-        if self.units.iter().any(|u| {
+        if self.sim.units.iter().any(|u| {
             u.hp > 0
+                && self.knows(u)
                 && u.loco != crate::terrain::Loco::Fly
                 && (at_goal((u.x, u.y))
                     || (u.owner == yard.owner
@@ -122,9 +136,13 @@ impl Sim {
         // real footprint, production host and health untouched.
         let mut open = grid.clone();
         open.set_building(yard.cell.0, yard.cell.1, yard.size.0, yard.size.1, false);
-        crate::path::find_path(&open, vehicle.loco, from, goal)
+        crate::path::find_path_until(self.grid(&open), vehicle.loco, from, goal, &[], |p| {
+            p == goal
+        })
     }
+}
 
+impl Sim {
     pub(super) fn yard_turn_rate(&self, unit: &Unit) -> u8 {
         if !self.uses_yard_turns() {
             return 0;

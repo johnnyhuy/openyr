@@ -372,8 +372,18 @@ impl TerrainGrid {
     /// Walls and buildings block all ground movement; flying ignores
     /// everything except buildings' airspace (allowed in this model).
     pub fn speed_factor(&self, loco: Loco, x: u16, y: u16) -> Option<Fix> {
+        self.route_speed(loco, x, y, || false)
+    }
+
+    pub(crate) fn route_speed(
+        &self,
+        loco: Loco,
+        x: u16,
+        y: u16,
+        ignore_building: impl FnOnce() -> bool,
+    ) -> Option<Fix> {
         let c = self.cell(x, y)?;
-        if c.building && loco != Loco::Fly {
+        if c.building && loco != Loco::Fly && !ignore_building() {
             return None;
         }
         if c.overlay == Overlay::Wall && loco != Loco::Fly {
@@ -454,27 +464,29 @@ impl TerrainGrid {
     /// Whether `loco` could stand on `(x, y)` once structure occupancy is gone.
     /// Walls and ground class still apply. Used when a building packs into a vehicle.
     pub fn passable_ignoring_buildings(&self, loco: Loco, x: u16, y: u16) -> bool {
-        let Some(c) = self.cell(x, y) else {
-            return false;
-        };
-        if c.overlay == Overlay::Wall && loco != Loco::Fly {
-            return false;
-        }
-        self.ground_speed(c.ground, loco).is_some()
+        self.route_speed(loco, x, y, || true).is_some()
     }
 
     /// Can a ground unit step from `(x0, y0)` to adjacent `(x1, y1)`?
     /// Height steps over 1 level need a ramp on either side.
     pub fn can_step(&self, loco: Loco, x0: u16, y0: u16, x1: u16, y1: u16) -> bool {
-        if self.cell(x0, y0).is_none() || !self.passable(loco, x1, y1) {
-            return false;
-        }
-        if loco == Loco::Fly || loco == Loco::Ship {
-            return true;
-        }
+        self.passable(loco, x1, y1) && self.height_allows_step(loco, x0, y0, x1, y1)
+    }
+
+    pub(crate) fn height_allows_step(
+        &self,
+        loco: Loco,
+        x0: u16,
+        y0: u16,
+        x1: u16,
+        y1: u16,
+    ) -> bool {
         let (Some(a), Some(b)) = (self.cell(x0, y0), self.cell(x1, y1)) else {
             return false;
         };
+        if loco == Loco::Fly || loco == Loco::Ship {
+            return true;
+        }
         let dh = (i16::from(a.height) - i16::from(b.height)).abs();
         dh <= 1 || a.ramp != 0 || b.ramp != 0
     }

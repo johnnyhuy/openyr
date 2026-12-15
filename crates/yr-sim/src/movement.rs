@@ -3,13 +3,58 @@
 use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 
 /// Use the same destination for the order cursor and the simulation.
-pub(super) fn move_goal(grid: &TerrainGrid, loco: Loco, cell: (u16, u16)) -> Option<(u16, u16)> {
+pub(super) fn move_goal(
+    grid: crate::path::Grid<'_>,
+    loco: Loco,
+    cell: (u16, u16),
+) -> Option<(u16, u16)> {
     if grid.passable(loco, cell.0, cell.1) {
         Some(cell)
-    } else if grid.blocked_destination(loco, cell) {
+    } else if grid.terrain.blocked_destination(loco, cell) {
         None
     } else {
-        crate::path::nearest_passable(grid, loco, cell, crate::GOAL_SEARCH_CELLS)
+        crate::path::nearest(grid, loco, cell, crate::GOAL_SEARCH_CELLS)
+    }
+}
+
+impl Unit {
+    /// Only after a full detour fails, follow the terrain route to the first
+    /// blocked edge. Check diagonal corners against the actual foundations.
+    pub(super) fn approach_obstruction(
+        &mut self,
+        grid: &TerrainGrid,
+        start: (u16, u16),
+        goal: (u16, u16),
+    ) -> Option<(u16, u16)> {
+        use crate::path;
+        if self.owner != crate::OWNER_PLAYER
+            || self.attack.is_some()
+            || self.harvest != crate::Harvest::Idle
+        {
+            return None;
+        }
+        let route =
+            path::find_path_until(path::Grid::ground(grid), self.loco, start, goal, &[], |p| {
+                p == goal
+            })?;
+        let mut stop = start;
+        for next in route {
+            if !path::legal_step(grid.into(), self.loco, stop, next) {
+                break;
+            }
+            self.path.push_back(next);
+            stop = next;
+        }
+        if stop == start {
+            self.guard = None;
+            return None;
+        }
+        let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
+        self.target = Some((centre(stop.0), centre(stop.1)));
+        if self.guard.is_some() {
+            self.guard = self.target;
+        }
+        Some(stop)
     }
 }
 

@@ -488,7 +488,7 @@ impl App {
         }) else {
             return Kind::Pointer;
         };
-        if self.radar_order_units(&session.sim, x, y).next().is_none() {
+        if self.radar_order_units(session, x, y).next().is_none() {
             Kind::Blocked
         } else if self.attack_move_requested() {
             Kind::AttackMove
@@ -499,16 +499,19 @@ impl App {
 
     fn radar_order_units<'a>(
         &'a self,
-        sim: &'a yr_sim::Sim,
+        session: &'a Session,
         x: Fix,
         y: Fix,
     ) -> impl Iterator<Item = u32> + 'a {
-        sim.units()
+        let routes = session.sight().routes();
+        session
+            .sim
+            .units()
             .iter()
             .filter(move |unit| {
                 unit.owner == yr_sim::OWNER_PLAYER
                     && self.selected.contains(&unit.id)
-                    && sim.can_move_to(unit.id, x, y)
+                    && routes.can_move_to(unit.id, x, y)
             })
             .map(|unit| unit.id)
     }
@@ -583,7 +586,7 @@ impl App {
             let (x, y) = Self::cell_leptons(cell);
             let attack_move = self.attack_move_requested();
             let commands: Vec<_> = self
-                .radar_order_units(&session.sim, x, y)
+                .radar_order_units(session, x, y)
                 .map(|id| {
                     if attack_move {
                         Command::AttackMove { id, x, y }

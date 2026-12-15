@@ -107,7 +107,7 @@ fn follow_moving_carrier_and_resume_with_health_and_ordered_ids() {
     assert_ne!(cell(&s.units[1]), cell(&s.units[2]));
     for guest in &s.units[1..3] {
         assert_eq!((guest.hp, guest.max_hp), (40, 80));
-        assert!(beside(s.terrain().unwrap(), cell(guest), (19, 10)));
+        assert!(beside(s.terrain().unwrap().into(), cell(guest), (19, 10)));
     }
     assert!(s.passengers(1).is_empty());
     resume(&s);

@@ -179,6 +179,35 @@ foundation is still in sight, or has been explored when fog is off.
 The session supplies the same map policy after loading. Computer sight
 and automatic targeting keep their own checks.
 
+### Orders into an enclosure
+
+In three private offline skirmishes I put a ring of neutral 2x2 buildings
+on flat ground. The test layout used eleven buildings with a gap and twelve
+with the ring closed. I selected one tracked unit and pointed at clear
+ground inside. Starting positions varied, so the screen coordinates differed.
+
+| Sight | Ring | Cursor | Position after the click |
+| --- | --- | --- | --- |
+| Short, interior under shroud | Closed | Green move | Outside the ring |
+| Short, interior under shroud | Open | Green move | Inside the ring |
+| Long, interior visible | Closed | Green move | Outside the ring |
+
+The unit drove up to the closed ring in both trials. The shrouded trials
+kept some nearby buildings in sight. The observations cover an enclosure
+on continuous ground. They do not establish the stopping cell for every
+approach, behaviour across water or what active fog remembers (#949).
+
+OpenYR uses the terrain route for a move to clear ground (#1107, #1108).
+The simulation first looks for a complete route around buildings. If that
+fails, it follows the terrain route as far as the actual foundations and
+diagonal corners allow. This choice of stopping cell is an approximation.
+The radar and attack-move use the same rule. Neither was measured separately.
+
+Orders that need to reach a building or vehicle still need an approach.
+Their previews use visible contacts, including the whole footprint of a
+partly visible building. The simulation rechecks the full map before it
+commits a reservation or releases a construction yard.
+
 ### Opening sight
 
 Two private offline starts on The Alamo placed a lone Allied vehicle at
