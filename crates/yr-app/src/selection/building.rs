@@ -5,6 +5,7 @@ use crate::{
     session::Session,
     sidebar::{text::Typeface, Canvas, WIDTH},
 };
+use yr_formats::IniFile;
 use yr_rules::Rules;
 use yr_sim::Building;
 
@@ -15,7 +16,7 @@ type Icon = Vec<(i32, i32, Colour)>;
 pub(crate) struct BuildingUi {
     kinds: Vec<Kind>,
     primary: String,
-    people: Vec<Icon>,
+    occupant_icons: [Option<Icon>; 13],
     health: health::Strip,
 }
 
@@ -25,11 +26,17 @@ struct Kind {
     height: Option<u8>,
     unselectable: bool,
     hidden: bool,
-    person: usize,
+    occupant_frame: usize,
 }
 
 impl BuildingUi {
-    pub(crate) fn load(fs: &AssetFs, rules: &Rules, ids: &[String], names: &SidebarNames) -> Self {
+    pub(crate) fn load(
+        fs: &AssetFs,
+        rules: &Rules,
+        map: &IniFile,
+        ids: &[String],
+        names: &SidebarNames,
+    ) -> Self {
         let kinds = ids
             .iter()
             .map(|id| {
@@ -41,20 +48,7 @@ impl BuildingUi {
                     height: t.art.as_ref().and_then(|a| a.height),
                     unselectable: t.selectable == Some(false),
                     hidden: t.invisible_in_game == Some(true),
-                    person: match t
-                        .occupy_pip
-                        .as_deref()
-                        .unwrap_or("")
-                        .to_ascii_lowercase()
-                        .as_str()
-                    {
-                        "personyellow" => 2,
-                        "personwhite" => 3,
-                        "personred" => 4,
-                        "personblue" => 5,
-                        "personpurple" => 6,
-                        _ => 1,
-                    },
+                    occupant_frame: occupant_frame(map, id, t.occupy_pip.as_deref()),
                 }
             })
             .collect();
@@ -64,10 +58,11 @@ impl BuildingUi {
             ..Default::default()
         };
         if let Some((sheet, palette)) = pip_sheet(fs) {
-            ui.people = (6..=12)
-                .map(|i| decode_icon(&sheet, &palette, i, (5, 1)))
-                .collect::<Option<_>>()
-                .unwrap_or_default();
+            // Both shapes use the same 16x16 canvas, including the short
+            // green mark whose visible pixels start lower and further left.
+            for frame in [1, 6, 7, 8, 9, 10, 11, 12] {
+                ui.occupant_icons[frame] = decode_icon(&sheet, &palette, frame, (5, 1));
+            }
             if let Some(strip) = health::Strip::load(&sheet, &palette) {
                 ui.health = strip;
             }
@@ -77,6 +72,26 @@ impl BuildingUi {
 
     pub(crate) fn hidden(&self, kind: u16) -> bool {
         self.kinds.get(usize::from(kind)).is_some_and(|k| k.hidden)
+    }
+}
+
+fn occupant_frame(map: &IniFile, id: &str, pip: Option<&str>) -> usize {
+    // A map section without OccupyPip resets this one display setting.
+    // The merged rules still supply the other infantry properties.
+    if map
+        .section(id)
+        .is_some_and(|section| section.get("OccupyPip").is_none())
+    {
+        return 1;
+    }
+    match pip.unwrap_or_default().to_ascii_lowercase().as_str() {
+        "green" => 1,
+        "personyellow" => 8,
+        "personwhite" => 9,
+        "personred" => 10,
+        "personblue" => 11,
+        "personpurple" => 12,
+        _ => 7,
     }
 }
 
@@ -119,18 +134,18 @@ impl Session {
         y: i32,
         put: &mut impl FnMut(i32, i32, Colour),
     ) {
-        let person = guest.map_or(0, |u| {
+        let frame = guest.map_or(6, |u| {
             self.building_ui
                 .kinds
                 .get(usize::from(u.kind))
-                .map_or(1, |k| k.person)
+                .map_or(7, |k| k.occupant_frame)
         });
-        if let Some(pixels) = self.building_ui.people.get(person) {
+        if let Some(pixels) = &self.building_ui.occupant_icons[frame] {
             for &(u, v, c) in pixels {
                 put(x + u, y + v, c);
             }
         } else {
-            let color = if person > 0 {
+            let color = if guest.is_some() {
                 [96, 236, 100, 255]
             } else {
                 [76, 82, 91, 255]
@@ -310,10 +325,12 @@ impl Session {
             .draw(left, dy, b, self.sim.red_health(b), &mut put);
         if let Some(capacity) = self.sim.garrison_capacity(b) {
             let guests = self.sim.occupants(b.id);
+            // The first person straddles the left ground corner. Paint towards
+            // the front so each icon covers its neighbour's right edge.
             let columns = (dx / 4).clamp(1, 255) as usize;
             for i in 0..capacity {
-                let x = left.0 + 2 + 4 * (i % columns) as i32;
-                let y = left.1 + lift + 8 + 2 * (i % columns) as i32 + 15 * (i / columns) as i32;
+                let x = left.0 + 3 + 4 * (i % columns) as i32;
+                let y = left.1 + lift - 8 + 2 * (i % columns) as i32 + 15 * (i / columns) as i32;
                 self.draw_seat(guests.get(i), x, y, &mut put);
             }
         }

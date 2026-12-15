@@ -1656,7 +1656,7 @@ fn setup_profile(
             fs, rules, art_ini, &kinds, cancelled,
         )?,
         initial_id_limit: sim.next_id_peek(),
-        building_ui: crate::selection::BuildingUi::load(fs, rules, &kinds, &names),
+        building_ui: crate::selection::BuildingUi::load(fs, rules, &map.ini, &kinds, &names),
         transport_rules: sim.transport_rules().cloned(),
         engineer_rules: sim.engineer_rules().cloned(),
         garrison_rules: sim.garrison_types().to_vec(),

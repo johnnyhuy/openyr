@@ -749,6 +749,10 @@ Johnny on 2026-10-31.
       cursors (#957). Show sloping health bars, selection corners, localised
       names and occupant icons. Selecting an occupied site preserves its
       occupants until a second click or D. See [building actions](formats/cursors.md#observed-building-actions-957).
+- [x] Place the [occupant row](formats/shp.md#occupant-row-1139-1140)
+      on the lower left edge during hover and selection (#1139). Show
+      the short green mark when a map's infantry section omits the
+      occupant icon (#1140).
 - [x] Draw [building health strips](formats/shp.md#building-health-strips-1028)
       with the installed icons and each building's roof height (#1028).
       Hide them when the pointer leaves an unselected damaged building

@@ -3,17 +3,25 @@ use crate::session::save_tests::fresh;
 use yr_formats::IniFile;
 use yr_sim::{Command, Role, OWNER_PLAYER};
 
+mod occupants;
+
 const SIZE: (u32, u32) = (640, 360);
 const BLANK: Colour = [0; 4];
 
 fn scene(fs: &AssetFs, height: u8) -> Session {
-    let mut session = fresh("Scout", 100, None);
+    let mut session = hall();
     let names = SidebarNames::load_with_cancel(fs, &|| false).unwrap();
     let rules = Rules::load(
         &IniFile::parse("[BuildingTypes]\n0=HALL\n[HALL]\nStrength=256\n"),
         &IniFile::parse(&format!("[HALL]\nFoundation=4x4\nHeight={height}\n")),
     );
-    session.building_ui = BuildingUi::load(fs, &rules, &["HALL".into()], &names);
+    session.building_ui =
+        BuildingUi::load(fs, &rules, &IniFile::parse(""), &["HALL".into()], &names);
+    session
+}
+
+fn hall() -> Session {
+    let mut session = fresh("Scout", 100, None);
     session.sim.step(&[Command::PlaceBuilding {
         kind: 0,
         x: 4,
@@ -138,7 +146,9 @@ fn building_health_keeps_native_steps_and_clips_to_the_world() {
     let fs = authored(false);
     let pal = Palette::parse(fs.read("PALETTE.PAL").unwrap()).unwrap();
     let s = scene(&fs, 1);
-    assert!(s.building_ui.people.is_empty());
+    assert!(s.building_ui.occupant_icons[6..]
+        .iter()
+        .all(Option::is_none));
     let mut b = s.sim.buildings()[0].clone();
     b.size = (1, 1);
     b.hp = 128;

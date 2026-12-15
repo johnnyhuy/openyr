@@ -10,6 +10,7 @@ mod evacuation;
 mod group_entry;
 mod roof;
 mod rubble;
+mod seats;
 
 pub(super) fn fixture(capacity: &str) -> Session {
     session_with_rules("[Structures]\n0=Neutral,GAPOWR,256,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",
