@@ -98,7 +98,7 @@ fn stops(grid: path::Grid<'_>, start: Cell, loco: Loco) -> Vec<Cell> {
 }
 
 impl Routes<'_> {
-    fn occupied_places(&self, members: &BTreeSet<u32>) -> BTreeMap<Cell, [bool; 3]> {
+    fn occupied_places(&self, owner: u8, members: &BTreeSet<u32>) -> BTreeMap<Cell, [bool; 3]> {
         let mut used = BTreeMap::<Cell, [bool; 3]>::new();
         for u in &self.sim.units {
             if u.loco == Loco::Fly
@@ -109,13 +109,13 @@ impl Routes<'_> {
             }
             let p = cell(u);
             let taken = used.entry(p).or_default();
-            if let Some(i) = u.infantry_place(OWNER_PLAYER, &infantry_positions(p)) {
+            if let Some(i) = u.infantry_place(owner, &infantry_positions(p)) {
                 taken[i] = true;
             } else {
                 *taken = [true; 3];
             }
             // A visible rival's own destination is still private.
-            if let Some(pos) = u.target.filter(|_| u.owner == OWNER_PLAYER) {
+            if let Some(pos) = u.target.filter(|_| u.owner == owner) {
                 if let (Some(p), Some(i)) = (tile(pos), slot(pos)) {
                     used.entry(p).or_default()[i] = true;
                 }
@@ -126,6 +126,31 @@ impl Routes<'_> {
 }
 
 impl Sim {
+    /// The office filled before these walkers arrived. Take the last
+    /// available place along each existing route, nearest walkers first.
+    pub(crate) fn finish_approaches(&mut self, owner: u8, mut indices: Vec<usize>) {
+        indices.sort_by_key(|&i| self.units[i].path.len());
+        let ids = indices.iter().map(|&i| self.units[i].id).collect();
+        let mut used = self.routes().occupied_places(owner, &ids);
+        for i in indices {
+            let u = &mut self.units[i];
+            let stop = u.path.iter().enumerate().rev().find_map(|(step, &p)| {
+                let taken = used.entry(p).or_default();
+                let slot = taken.iter().position(|&busy| !busy)?;
+                taken[slot] = true;
+                Some((step, infantry_positions(p)[slot]))
+            });
+            if let Some((step, target)) = stop {
+                u.path.truncate(step + 1);
+                u.target = Some(target);
+                u.blocked = 0;
+            } else {
+                used.insert(cell(u), [true; 3]);
+                crate::garrison::stop_entry(u);
+            }
+        }
+    }
+
     pub(crate) fn group_moves(
         &self,
         commands: &[Command],
@@ -170,7 +195,7 @@ impl Sim {
             if !members.iter().any(|u| u.loco == Loco::Foot) {
                 continue;
             }
-            let mut used = routes.occupied_places(ids);
+            let mut used = routes.occupied_places(OWNER_PLAYER, ids);
             let foot = stops(grid, goal, Loco::Foot);
             let mut tracks = None;
             // Reserve whole vehicle tiles first. Other groups on this

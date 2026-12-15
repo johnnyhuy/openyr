@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn mixed_selection_skips_a_walker_who_already_has_a_place() {
+fn mixed_selection_preserves_an_existing_approach_and_moves_the_vehicle() {
     let size = (800, 600);
     let (mut app, _, _) = scene(size);
     let mut s = fixture("2");
@@ -30,24 +30,36 @@ fn mixed_selection_skips_a_walker_who_already_has_a_place() {
     app.session = Some(restored);
     app.selected = [first, second, vehicle].into();
     point_at(&mut app, host, size);
-    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    assert_eq!(app.cursor_kind(size), Kind::Blocked);
     click(&mut app);
+    assert!(matches!(app.pending.as_slice(), [
+        Command::EnterBuilding { id, building },
+        Command::Move { id: accompanying, .. }
+    ] if (*id,*building,*accompanying)==(second,host,vehicle)));
     assert_eq!(
-        app.pending,
-        [Command::EnterBuilding {
-            id: second,
-            building: host
-        }]
+        app.order_feedback.message(Instant::now()),
+        Some("Approach building order sent (2 units)")
     );
     capture(&app, "group-order");
     app.tick_session();
-    assert_eq!(app.cursor_kind(size), Kind::NoEnter);
-    capture(&app, "group-full");
+    assert_eq!(app.cursor_kind(size), Kind::Blocked);
+    capture(&app, "group-walking");
     for _ in 0..60 {
         app.tick_session();
     }
     assert_eq!(app.session.as_ref().unwrap().sim.occupants(host).len(), 2);
     assert_eq!(app.selected, [vehicle].into());
+    let truck = app
+        .session
+        .as_ref()
+        .unwrap()
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.id == vehicle)
+        .unwrap();
+    assert!(truck.target.is_none());
+    assert_ne!((truck.x.to_int_floor(), truck.y.to_int_floor()), (16, 21));
     assert_eq!(app.cursor_kind(size), Kind::Select);
     click(&mut app);
     assert_eq!(app.cursor_kind(size), Kind::Evacuate);
@@ -82,19 +94,20 @@ fn occupied_office_offers_selection_when_the_group_cannot_use_a_place() {
     assert!(app.pending.is_empty());
 
     app.selected = [vehicle, walker].into();
-    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    assert_eq!(app.cursor_kind(size), Kind::Blocked);
     capture(&app, "office-enter");
     click(&mut app);
+    assert!(matches!(app.pending.as_slice(), [
+        Command::EnterBuilding { id, building },
+        Command::Move { id: accompanying, .. }
+    ] if (*id,*building,*accompanying)==(walker,host,vehicle)));
     assert_eq!(
-        app.pending,
-        [Command::EnterBuilding {
-            id: walker,
-            building: host
-        }]
+        app.order_feedback.message(Instant::now()),
+        Some("Approach building order sent (2 units)")
     );
     app.selected = [spare].into();
     app.tick_session();
-    assert_eq!(app.cursor_kind(size), Kind::NoEnter);
+    assert_eq!(app.cursor_kind(size), Kind::Enter);
     assert_eq!(app.session.as_ref().unwrap().sim.occupants(host).len(), 1);
     for _ in 0..30 {
         app.tick_session();

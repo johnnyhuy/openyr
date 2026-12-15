@@ -926,9 +926,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Let occupants respond to nearby units and accept orders against
       visible rivals (#991). Keep the window, report and reload tied to
       the occupant. See [occupied sites](formats/rules.md#responses-from-occupied-sites).
-- [x] Keep the last place available for a new walker on a repeated
-      group order. Wait for a friendly unit to finish entering through
-      [the same door](formats/rules.md#infantry-and-building-entry) (#1064, #1065).
+- [x] Preserve the approach on a repeat click and wait for a friendly
+      walker to finish entering through [the same door](formats/rules.md#infantry-and-building-entry)
+      (#1064, #1065).
+- [x] Fill civilian offices on arrival. Keep the remaining walkers
+      selected outside (#1124). Let a vehicle follow a mixed group
+      and show the [observed cursor](formats/cursors.md#observed-building-actions-957) (#1125).
 - [x] Select a full friendly site with infantry or inspect a partly filled
       office with a vehicle (#1088). See [building cursors](formats/cursors.md#observed-building-actions-957).
 - [x] Share places in neutral bunkers without granting either side control

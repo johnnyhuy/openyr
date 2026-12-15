@@ -5,6 +5,7 @@ use yr_app::{
 };
 use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 
+mod arrival;
 mod evacuation;
 mod group_entry;
 mod roof;
@@ -264,7 +265,7 @@ fn garrison_facade_changes_only_after_arrival_and_restores_the_map_colour() {
 }
 
 #[test]
-fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
+fn garrison_pointer_orders_move_the_whole_group_and_restore_inside() {
     let size = (800, 600);
     let (mut app, _, _) = scene(size);
     app.map.as_mut().unwrap().rgba = [34, 52, 44, 255].repeat(1600 * 1200);
@@ -314,20 +315,18 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
     app.attack_move = true;
     assert_ne!(app.cursor_kind(size), Kind::Enter);
     app.attack_move = false;
-    assert_eq!(app.cursor_kind(size), Kind::Enter);
+    assert_eq!(app.cursor_kind(size), Kind::Blocked);
     assert_eq!(app.hover_target(size).unwrap().id, host);
     capture(&app, "garrison-1-enter");
     click(&mut app);
+    assert_eq!(app.pending.len(), 4);
     assert_eq!(
-        app.pending,
-        ids[..2]
-            .iter()
-            .map(|&id| Command::EnterBuilding { id, building: host })
-            .collect::<Vec<_>>()
+        app.pending[..3],
+        [ids[0], ids[1], ids[3]].map(|id| Command::EnterBuilding { id, building: host })
     );
+    assert!(matches!(app.pending[3],Command::Move{id,..} if id==ids[2]));
     app.tick_session();
-    assert_eq!(app.cursor_kind(size), Kind::NoEnter);
-    assert!(app.world_action(app.cursor).unwrap().commands.is_empty());
+    assert_eq!(app.cursor_kind(size), Kind::Blocked);
     let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     for capacity in ["1", "0"] {
         let mut changed = fixture(capacity);
@@ -341,9 +340,16 @@ fn garrison_pointer_orders_reserve_only_eligible_people_and_restore_inside() {
     for _ in 0..55 {
         app.tick_session()
     }
-    assert_eq!(app.selected, ids[2..].iter().copied().collect());
     let s = app.session.as_ref().unwrap();
     assert_eq!(s.sim.occupants(host).len(), 2);
+    assert!(app.selected.contains(&ids[2]));
+    assert_eq!(
+        app.selected,
+        ids.iter()
+            .copied()
+            .filter(|id| !s.sim.occupants(host).iter().any(|u| u.id == *id))
+            .collect()
+    );
     let bytes = snapshot::encode(s).unwrap();
     let mut fresh = fixture("2");
     snapshot::restore(&mut fresh, &bytes).unwrap();

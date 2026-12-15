@@ -931,7 +931,10 @@ fn group_entry_waits_for_the_first_walker_to_clear_the_door() {
     let (mut sim, first, second) = single_entrance(OWNER_PLAYER);
     for step in 2..=20 {
         step_across_save(&mut sim, &[]);
-        assert_eq!(sim.free_garrison_slots(&sim.buildings[0]), 0);
+        assert_eq!(
+            sim.free_garrison_slots(&sim.buildings[0]),
+            2 - sim.occupants(1).len()
+        );
         if step < 16 {
             assert!(sim.occupants(1).is_empty());
             assert_ne!(cell(&sim.units[0]), cell(&sim.units[1]));
@@ -993,3 +996,5 @@ fn group_entry_repeat_click_does_not_restart_a_final_step() {
 }
 
 mod exits;
+
+mod arrival;

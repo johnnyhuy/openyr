@@ -8,6 +8,7 @@ use yr_rules::Decimal;
 
 mod exits;
 mod fire;
+mod group;
 pub use fire::GarrisonFireRules;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -33,7 +34,7 @@ pub(crate) struct Garrisons {
     // Keep the default implicit so existing matches retain their bytes and hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition_red: Option<Decimal>,
-    // A slot is reserved while a unit walks to the perimeter.
+    // Approaches to civilian sites can outnumber the places inside.
     pub orders: BTreeMap<u32, u32>,
     pub inside: BTreeMap<u32, Vec<Unit>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -281,6 +282,16 @@ impl Sim {
         controller == OWNER_NEUTRAL || controller == owner
     }
 
+    /// On the current infantry routes a civilian office fills as people
+    /// arrive. Bunkers and older matches still reserve places on order.
+    fn fills_on_arrival(&self, b: &Building) -> bool {
+        self.uses_field_timing() && self.civilian_entrance(b)
+    }
+
+    fn approaching_garrison(&self, id: u32, building: u32) -> bool {
+        self.garrisons.orders.get(&id) == Some(&building)
+    }
+
     pub fn free_garrison_slots(&self, b: &Building) -> usize {
         self.slots_for(b, OWNER_PLAYER)
     }
@@ -289,6 +300,13 @@ impl Sim {
     fn slots_for(&self, b: &Building, owner: u8) -> usize {
         if self.red_health(b) || !self.allows_garrison(b, owner) {
             return 0;
+        }
+        let free = self
+            .garrison_capacity(b)
+            .unwrap_or(0)
+            .saturating_sub(self.occupants(b.id).len());
+        if free == 0 || self.fills_on_arrival(b) {
+            return free;
         }
         let reserved = self
             .garrisons
@@ -302,9 +320,7 @@ impl Sim {
                         .is_ok_and(|i| self.units[i].owner == owner)
             })
             .count();
-        self.garrison_capacity(b)
-            .unwrap_or(0)
-            .saturating_sub(self.occupants(b.id).len() + reserved)
+        free.saturating_sub(reserved)
     }
 
     pub(crate) fn entry_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
@@ -318,9 +334,8 @@ impl Sim {
 
 impl crate::Routes<'_> {
     fn entry_path(&self, u: &Unit, b: &Building) -> Option<Vec<(u16, u16)>> {
-        // Group orders spend only the remaining slots. A repeat click
-        // must leave an existing reservation and its route intact.
-        if self.sim.garrisons.orders.get(&u.id) == Some(&b.id)
+        // A repeated order never restarts the final step.
+        if self.sim.approaching_garrison(u.id, b.id)
             || !self.sim.can_occupy(u)
             || self.sim.slots_for(b, u.owner) == 0
         {
@@ -364,6 +379,10 @@ impl crate::Routes<'_> {
 
 impl Sim {
     fn walk_to_entrance(&self, u: &Unit, b: &Building) -> bool {
+        self.civilian_entrance(b) && self.can_occupy(u)
+    }
+
+    fn civilian_entrance(&self, b: &Building) -> bool {
         self.terrain
             .as_ref()
             .is_some_and(|g| g.uses_infantry_routes())
@@ -371,7 +390,6 @@ impl Sim {
                 self.garrisons.types.get(usize::from(b.kind)),
                 Some(GarrisonType::Building(_))
             )
-            && self.can_occupy(u)
     }
 
     pub(crate) fn order_entry(&mut self, id: u32, building: u32) {
@@ -465,17 +483,14 @@ impl Sim {
             let Some(b) = self.buildings.iter().find(|b| b.id == building) else {
                 continue;
             };
-            if self.red_health(b)
-                || !self.can_occupy(u)
-                || !self.allows_garrison(b, u.owner)
-                || self.occupants(building).len() >= self.garrison_capacity(b).unwrap_or(0)
-            {
+            if self.red_health(b) || !self.can_occupy(u) || !self.allows_garrison(b, u.owner) {
                 stop_entry(&mut self.units[i]);
                 continue;
             }
             // Walking across a cell boundary still leaves part of the
             // final step outdoors. An order given at the door has no path.
-            if u.walking_out()
+            if self.occupants(building).len() >= self.garrison_capacity(b).unwrap_or(0)
+                || u.walking_out()
                 || !beside_footprint(b.cell, b.size, cell(u))
                 || (!u.path.is_empty() && self.walk_to_entrance(u, b))
             {
@@ -506,19 +521,28 @@ impl Sim {
                 }
             }
         }
-        // A rival arrival can take a place without taking control. Rebuild
-        // reservations in ID order against the number of places still open.
+        // Recheck after the last arrival. It may have filled the office
+        // or taken control while an earlier unit was still walking.
+        let mut outside = BTreeMap::<u8, Vec<usize>>::new();
         for (id, b, owner) in walking {
             let keep = if self.garrisons.neutral_bunker(b) && !self.occupants(b.id).is_empty() {
                 self.slots_for(b, owner) > 0
             } else {
                 self.allows_garrison(b, owner)
             };
-            if keep {
+            let full = self.garrison_capacity(b) == Some(self.occupants(b.id).len());
+            if keep && !full {
                 self.garrisons.orders.insert(id, b.id);
             } else if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
-                stop_entry(&mut self.units[i]);
+                if keep && self.fills_on_arrival(b) && !self.units[i].path.is_empty() {
+                    outside.entry(owner).or_default().push(i);
+                } else {
+                    stop_entry(&mut self.units[i]);
+                }
             }
+        }
+        for (owner, indices) in outside {
+            self.finish_approaches(owner, indices);
         }
     }
 
@@ -675,14 +699,18 @@ impl Sim {
             )?;
         }
         for ((id, owner), n) in counts {
-            // Every reservation competes with all admitted occupants, including
-            // those from other sides in a neutral bunker.
-            let cap = host(id)
-                .filter(|b| self.allows_garrison(b, owner))
-                .and_then(|b| self.garrison_capacity(b));
+            // An open civilian door admits the first arrivals. Only
+            // occupants count against capacity for this approach.
+            let valid = host(id).is_some_and(|b| {
+                let needed = if self.fills_on_arrival(b) { 1 } else { n };
+                self.allows_garrison(b, owner)
+                    && !self.red_health(b)
+                    && self
+                        .garrison_capacity(b)
+                        .is_some_and(|max| self.occupants(id).len() + needed <= max)
+            });
             require(
-                self.terrain.is_some()
-                    && cap.is_some_and(|max| self.occupants(id).len() + n <= max),
+                self.terrain.is_some() && valid,
                 "missing or overfull garrison",
             )?;
         }
