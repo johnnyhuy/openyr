@@ -957,6 +957,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep [infantry groups](formats/rules.md#infantry-group-moves-1116)
       together on field and radar moves. Preserve separate click targets
       after arrival and after a reload (#1116).
+- [x] Keep a friendly vehicle's stop clear when a second group moves
+      or people leave a building or transport. Let them cross the
+      [reserved tile](formats/rules.md#separate-move-orders-1131) on
+      the way out (#1131).
 - [ ] Check release timing at other speeds and which two places a
       pair uses after unloading (#955).
 - [x] Change the carrier's appearance on entry and exit. Keep the

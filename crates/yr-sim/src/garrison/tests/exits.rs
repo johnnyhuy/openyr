@@ -285,3 +285,34 @@ fn destruction_and_legacy_damage_still_place_survivors_immediately() {
     assert_eq!(legacy.buildings()[0].hp, 25);
     assert!(destroyed.buildings().is_empty());
 }
+
+#[test]
+fn office_walkers_leave_room_for_an_incoming_vehicle() {
+    for speed in [20, 256] {
+        let mut sim = single_opening(8);
+        let id = spawn(&mut sim, (1, 8), 2, OWNER_PLAYER);
+        let truck = sim.units.last_mut().unwrap();
+        truck.loco = Loco::Track;
+        truck.speed = Fix::from_raw(speed);
+        let goal = (6, 8);
+        let (x, y) = centre(goal);
+        sim.step(&[Command::Move { id, x, y }]);
+        assert_eq!(sim.units[0].target, Some((x, y)));
+        sim.step(&[LEAVE]);
+        // Six walkers must pass through the destination on their way out.
+        // The last two wait at the door.
+        assert_eq!(
+            sim.units[..8].iter().filter(|u| u.path.len() == 2).count(),
+            6
+        );
+        finish_walk(&mut sim);
+        assert_eq!(cell(sim.units.last().unwrap()), goal);
+        for p in [(6, 7), (6, 9)] {
+            assert_eq!(sim.units[..8].iter().filter(|u| cell(u) == p).count(), 3);
+        }
+        assert_eq!(
+            sim.units[..8].iter().filter(|u| cell(u) == (7, 8)).count(),
+            2
+        );
+    }
+}

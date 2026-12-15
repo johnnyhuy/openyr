@@ -25,6 +25,22 @@ fn slot(position: Position) -> Option<usize> {
         .position(|&p| p == position)
 }
 
+impl Unit {
+    // Reserve the last stop, never a crossing or another side's orders.
+    // Only a friendly walker heading for an infantry place can share it.
+    pub(super) fn planned_stop(&self, owner: u8) -> Option<(Cell, Option<usize>)> {
+        let target = self.target.filter(|_| self.owner == owner)?;
+        let goal = self.path.back().copied().or_else(|| tile(target))?;
+        let place =
+            if self.loco == Loco::Foot && self.role == Role::Combat && self.master().is_none() {
+                infantry_positions(goal).iter().position(|&p| p == target)
+            } else {
+                None
+            };
+        Some((goal, place))
+    }
+}
+
 // Translate an existing formation, including a repeat click before it
 // arrives. An unrelated route to a cell centre is not an infantry place.
 fn source(u: &Unit) -> Position {
@@ -100,6 +116,14 @@ fn stops(grid: path::Grid<'_>, start: Cell, loco: Loco) -> Vec<Cell> {
 impl Routes<'_> {
     fn occupied_places(&self, owner: u8, members: &BTreeSet<u32>) -> BTreeMap<Cell, [bool; 3]> {
         let mut used = BTreeMap::<Cell, [bool; 3]>::new();
+        let mut reserve = |p, place: Option<usize>| {
+            let taken = used.entry(p).or_default();
+            if let Some(i) = place {
+                taken[i] = true;
+            } else {
+                *taken = [true; 3];
+            }
+        };
         for u in &self.sim.units {
             if u.loco == Loco::Fly
                 || !self.knows(u)
@@ -108,17 +132,9 @@ impl Routes<'_> {
                 continue;
             }
             let p = cell(u);
-            let taken = used.entry(p).or_default();
-            if let Some(i) = u.infantry_place(owner, &infantry_positions(p)) {
-                taken[i] = true;
-            } else {
-                *taken = [true; 3];
-            }
-            // A visible rival's own destination is still private.
-            if let Some(pos) = u.target.filter(|_| u.owner == owner) {
-                if let (Some(p), Some(i)) = (tile(pos), slot(pos)) {
-                    used.entry(p).or_default()[i] = true;
-                }
+            reserve(p, u.infantry_place(owner, &infantry_positions(p)));
+            if let Some((goal, place)) = u.planned_stop(owner) {
+                reserve(goal, place);
             }
         }
         used

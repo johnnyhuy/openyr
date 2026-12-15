@@ -122,6 +122,25 @@ apply. An arriving walker can wait for a friendly walker taking another
 place on that tile, or briefly for traffic crossing it. Crowded corridors
 and the exact tie order in larger groups still need comparison.
 
+### Separate move orders (#1131)
+
+In OpenYR, a group choosing stops looks at existing friendly routes.
+A vehicle or a single walker heading for the centre needs the whole
+tile. A walker heading for one of the three infantry places leaves the
+other two available. The same rule applies outside a full office and
+when people walk out of a building or transport. A new stop or move
+order releases the old destination. Other sides' orders stay private.
+
+A vehicle on its last step can wait for friendly walkers turning across
+its destination. In a test with one opening, six people walked through
+that tile to places on either side. Two stayed at the door. The vehicle
+then parked on the original tile. The wait uses the existing limit of
+512 ticks so an interrupted walk cannot hold up a vehicle indefinitely.
+
+This priority is an OpenYR decision. The [office trials](#where-people-stand-after-an-exit-1120)
+covered parked vehicles. They did not establish priority for a vehicle
+still on the way.
+
 ## Type registration
 
 - Technos come from `[InfantryTypes]`, `[VehicleTypes]`, `[AircraftTypes]` and
