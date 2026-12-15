@@ -283,13 +283,15 @@ fn stopping_or_redirecting_an_exit_never_strands_the_recruit() {
     assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 15, 12), Some(Visible));
     assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 5, 11), Some(Unexplored));
     sim.step(&[Command::EnterBuilding { id, building: 2 }]);
-    assert_eq!(sim.free_garrison_slots(&sim.buildings[1]), 1);
+    assert_eq!(sim.garrisons.orders.get(&id), Some(&2));
+    assert_eq!(sim.free_garrison_slots(&sim.buildings[1]), 2);
     let mut enter = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
     let mut redirected = sim.clone();
     let (x, y) = garrison::centre((8, 10));
     redirected.step(&[Command::Move { id, x, y }]);
     sim.step(&[Command::Stop { id }]);
     for s in [&mut sim, &mut redirected] {
+        assert!(!s.garrisons.orders.contains_key(&id));
         assert_eq!(s.free_garrison_slots(&s.buildings[1]), 2);
     }
     for _ in 0..80 {

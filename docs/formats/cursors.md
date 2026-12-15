@@ -85,8 +85,20 @@ saw entry chevrons until the last arrival. A vehicle saw a selection
 ring as soon as the first person entered. With both places filled, the
 GI also saw the ring. At the same point on the building, the cursor
 matched frame 98 with a place free, 19 when full and 113 after a click.
-That click selected the office. A second click emptied it. OpenYR keeps
-blocked entry for a missing route or a place reserved by a walker.
+That click selected the office. A second click emptied it.
+
+With eight people approaching a two-place office, the cursor matched
+frame 94 before the order and during the walk, then frame 21 when full
+(#1124). At a second office with one opening, a repeat click during the
+walk matched frame 89. A nearby walker still saw frame 97 with one
+place left and four others already approaching. OpenYR keeps the entry
+cursor until the last arrival if a route is available.
+
+With four infantry and one vehicle selected, the cursor matched frame
+41 at both offices before and during the walk (#1125). All 624 bright
+opaque samples matched in each of the four captures. The slashed
+movement symbol accompanied a successful [group order](rules.md#infantry-and-building-entry).
+OpenYR checks the commands before reporting a failed click.
 
 A [neutral bunker](rules.md#competing-orders) showed entry chevrons
 while there was room, a target when full and a pointer when selected.

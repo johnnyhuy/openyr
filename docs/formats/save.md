@@ -411,9 +411,13 @@ Saves and proof captures contain derived retail data. Do not commit them.
 New skirmishes with eligible structures store a per-kind garrison table,
 pending unit-to-building orders and the units inside each building. A unit
 appears once, either on the ground or inside a host. The state hash includes
-the table, reservations and occupants in deterministic order. Loading checks
+the table, approaches and occupants in deterministic order. Loading checks
 the kind table against the match setup and rejects duplicate IDs, missing
-hosts, invalid occupants and overbooked buildings. Evacuation restores
+hosts and occupants beyond capacity. Several people can approach the
+last open place at a civilian office (#1124). When the office fills,
+the remaining walkers keep their ground paths and lose the entry order.
+Bunkers and matches without field timing or infantry routes count
+approaches against capacity. Evacuation restores
 survivors with their original IDs in ground-unit order. A blocked exit
 can leave no survivors. Loading a save taken before the order reproduces
 the same losses, positions and state hash. In matches with field timing,

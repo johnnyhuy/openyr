@@ -444,37 +444,17 @@ fn frame_orders(
                 }
             }
         }
-        // Walkers reserve places, but only arrival changes a full site's cursor.
-        if !attack_move
-            && !sim.red_health(b)
-            && sim
-                .garrison_capacity(b)
-                .is_some_and(|cap| occupants.len() < cap)
-            && sim.allows_garrison(b, OWNER_PLAYER)
-        {
-            let mut eligible = sim
-                .units()
-                .iter()
-                .filter(|u| {
-                    u.owner == OWNER_PLAYER && selected.contains(&u.id) && sim.can_occupy(u)
-                })
-                .peekable();
-            if eligible.peek().is_some() {
-                let mut action = Action::new(Kind::NoEnter);
+        if !attack_move {
+            if let Some(commands) = sight.routes().garrison_group(b, selected) {
+                let mut action = Action::new(match commands.last() {
+                    None => Kind::NoEnter,
+                    // The mixed group shows the slashed movement cursor
+                    // while walkers enter and vehicles stop outside.
+                    Some(Command::Move { .. }) => Kind::Blocked,
+                    _ => Kind::Enter,
+                });
                 action.building_target = Some(b.id);
-                let routes = sight.routes();
-                action.commands.extend(
-                    eligible
-                        .filter(|u| routes.can_enter(u, b))
-                        .take(sim.free_garrison_slots(b))
-                        .map(|u| Command::EnterBuilding {
-                            id: u.id,
-                            building: b.id,
-                        }),
-                );
-                if !action.commands.is_empty() {
-                    action.cursor = Kind::Enter;
-                }
+                action.commands = commands;
                 return action;
             }
         }

@@ -173,6 +173,11 @@ impl Feedback {
                     ("Board transport", PLAYER_COL)
                 }
                 Kind::Enter => ("Enter building", PLAYER_COL),
+                Kind::Blocked
+                    if matches!(commands.first(), Some(Command::EnterBuilding { .. })) =>
+                {
+                    ("Approach building", PLAYER_COL)
+                }
                 Kind::Evacuate => ("Evacuate", PLAYER_COL),
                 _ => ("Move", PLAYER_COL),
             };

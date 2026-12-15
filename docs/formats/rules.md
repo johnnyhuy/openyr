@@ -345,15 +345,35 @@ acknowledgement appearance/timing remains uncalibrated under #97.
 
 ## Infantry and building entry
 
-Select infantry and click a visible neutral or friendly building. An entry
-order reserves a place for each eligible unit with a route to the perimeter.
-Other units in a mixed selection stay outside. Reservations count against
-the limit for that side while units are walking. Occupancy leaves
-property ownership unchanged.
+Select infantry and click a visible neutral or friendly building. A
+civilian office fills in arrival order. Everyone eligible with a route
+can start while a place is open. A repeat click keeps the routes of
+people already walking there (#1064). The map owner stays the same.
 
-A repeat click skips people already walking to the same building (#1064).
-They keep their routes. A new walker can reserve the last place even if
-someone ahead in the selection has already claimed a different place.
+For #1124 I placed two neutral offices with two places each in a private
+offline match. Eight infantry approached the open office. Two entered
+and six stayed selected on the ground beside it. I sent those six to
+the second office through a single gap and clicked again during the
+walk. Two entered and four stayed selected outside.
+
+I emptied the first office and sent one person back in. Four more set
+off from the second office. I then sent a person standing beside the
+first office. That person took the last place. All four earlier walkers
+finished the trip and stopped outside.
+
+In two more trials a ground vehicle travelled with four infantry (#1125).
+At both offices the vehicle and the two remaining walkers stayed
+selected outside. See [building cursors](cursors.md#observed-building-actions-957)
+for the mixed selection.
+
+In OpenYR, field timing and infantry routes enable this behaviour.
+Walkers who miss the last place use the nearest available infantry
+positions along their existing routes, starting at the entrance.
+Their orders become ordinary walks. A new vacancy needs a new click.
+Accompanying ground vehicles stop within two cells of the foundation,
+leaving the last two steps of the infantry paths clear. The specific
+positions and the unit ID tie break for simultaneous arrivals are
+estimates. Bunkers and older matches still reserve places on order.
 
 If two people from the same side approach the same door, the second
 waits for the first to enter (#1065). Reaching the cell centre clears
@@ -551,8 +571,9 @@ stay private.
 OpenYR resolves competition as follows. These are implementation choices.
 The recordings do not establish the tie break or computer decision rate.
 
-- Each side can reserve up to the remaining capacity. The first arrival
-  controls a civilian site and other sides stop their approaches.
+- The first arrival controls a civilian site and other sides stop
+  their approaches. Friendly walkers finish outside when the site fills
+  [during the walk](#infantry-and-building-entry).
   A player-built bunker admits its owner only.
 - A neutral bunker stays neutral. Occupants share its capacity. Each side
   inside sees the foundation. After arrivals, walkers keep reservations
