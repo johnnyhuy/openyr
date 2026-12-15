@@ -974,6 +974,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Measure [passenger exit timing](formats/rules.md#passenger-exit-timing)
       at speeds 1, 3 and 5. Apply the map rate and preserve the remaining
       wait across a reload (#1148, #1149).
+- [x] Keep the carrier's exit turn and passenger release countdown
+      running through Stop and reload (#1152).
 - [ ] Check who leaves first and which two places a pair uses after
       unloading (#955).
 - [x] Change the carrier's appearance on entry and exit. Keep the

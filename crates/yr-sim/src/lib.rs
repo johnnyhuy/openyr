@@ -899,6 +899,12 @@ impl Sim {
                     }
                 }
                 Command::Stop { id } => {
+                    // The carrier finishes releasing passengers and turning in place.
+                    if self.transports.unloading.contains(&id)
+                        || self.transports.exit_turns.contains(&id)
+                    {
+                        continue;
+                    }
                     self.stop_garrison_attack(id);
                     if let Some(u) = self.interrupt_unit(id) {
                         u.attack = None;
