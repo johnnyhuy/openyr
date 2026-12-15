@@ -6,6 +6,7 @@ use yr_formats::{IniFile, MapFile};
 
 mod boarding;
 mod construction;
+mod cursor_timing;
 mod engineer;
 mod garrison;
 mod idle_reload;

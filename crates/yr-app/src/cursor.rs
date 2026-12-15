@@ -1,5 +1,6 @@
 //! Retail mouse canvases. Hotspots/cadence are documented in formats/cursors.md.
 
+use crate::match_config::GameSpeed;
 use yr_assets::AssetFs;
 use yr_formats::{Palette, ShpFile};
 
@@ -115,7 +116,7 @@ impl Kind {
         match self {
             Self::Pointer => (0, 1),
             Self::Select => (18, 13),
-            Self::Enter => (90, 9),
+            Self::Enter => (89, 10),
             Self::NoEnter => (99, 1),
             Self::Deploy | Self::Evacuate => (110, 9),
             Self::NoDeploy => (119, 1),
@@ -135,16 +136,24 @@ impl Kind {
         }
     }
 
-    fn ticks_per_frame(self) -> u64 {
+    fn ticks_per_frame(self, speed: GameSpeed) -> u64 {
         match self {
-            Self::Select | Self::Enter | Self::Deploy | Self::Evacuate => 4,
+            // These actions advance about 15 times per second, at most once
+            // per tick on slower settings. See docs/formats/cursors.md.
+            Self::Move | Self::Select | Self::Enter | Self::Deploy | Self::Evacuate => {
+                u64::from(speed.ticks_per_second().div_ceil(15))
+            }
             _ => 2,
         }
     }
 
     pub fn frame(self, tick: u64) -> usize {
+        self.frame_at_speed(tick, GameSpeed::default())
+    }
+
+    fn frame_at_speed(self, tick: u64, speed: GameSpeed) -> usize {
         let (first, count) = self.frames();
-        first + (tick / self.ticks_per_frame() % count as u64) as usize
+        first + (tick / self.ticks_per_frame(speed) % count as u64) as usize
     }
 
     pub fn hotspot(self) -> (i32, i32) {
@@ -250,6 +259,18 @@ impl Art {
 
     /// UI pixels and hotspot coordinates never pass through the map zoom.
     pub fn draw(&self, frame: &mut [u8], size: (u32, u32), pos: (f64, f64), kind: Kind, tick: u64) {
+        self.draw_at_speed(frame, size, pos, kind, tick, GameSpeed::default());
+    }
+
+    pub fn draw_at_speed(
+        &self,
+        frame: &mut [u8],
+        size: (u32, u32),
+        pos: (f64, f64),
+        kind: Kind,
+        tick: u64,
+        speed: GameSpeed,
+    ) {
         let (width, height) = size;
         let Some(bytes) = (width as usize)
             .checked_mul(height as usize)
@@ -267,7 +288,7 @@ impl Art {
         {
             return;
         }
-        let Some(image) = self.frames.get(kind.frame(tick)) else {
+        let Some(image) = self.frames.get(kind.frame_at_speed(tick, speed)) else {
             return;
         };
         let hotspot = kind.hotspot();

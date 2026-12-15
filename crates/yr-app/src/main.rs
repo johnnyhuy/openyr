@@ -1714,12 +1714,18 @@ impl App {
             }
         }
         if let Some(art) = self.custom_cursor_art((fw, fh)) {
-            art.draw(
+            let speed = self
+                .session
+                .as_ref()
+                .map(|s| s.match_config.speed)
+                .unwrap_or_default();
+            art.draw_at_speed(
                 frame,
                 (fw, fh),
                 self.cursor,
                 self.cursor_kind((fw, fh)),
                 tick,
+                speed,
             );
         }
     }

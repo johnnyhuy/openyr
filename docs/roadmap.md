@@ -753,6 +753,9 @@ Johnny on 2026-10-31.
       with the installed icons and each building's roof height (#1028).
       Hide them when the pointer leaves an unselected damaged building
       (#1029). See [health visibility](order-feedback.md#unit-selection-and-health).
+- [x] Match movement and building [cursor timing](formats/cursors.md#cursor-timing)
+      to the skirmish speed (#1110). Keep both resting positions when
+      the building entry chevrons loop (#1111).
 - [ ] Contextual animated game cursor parity (#98): observed retail frames,
       palettes and hotspots for selection, movement, attack, harvesting,
       placement and other supported commands. Match actual command validation,
