@@ -102,7 +102,8 @@ impl Indicator {
     }
 
     /// Keep the strip four pixels high at every zoom. Only a selection
-    /// has an outline and a background under the missing health.
+    /// has an outline and a background under the missing health. Return
+    /// the top left corner so adjacent labels follow the same rounding.
     pub fn draw(
         &self,
         frame: &mut [u8],
@@ -111,7 +112,7 @@ impl Indicator {
         scale: f32,
         health: f32,
         selected: bool,
-    ) {
+    ) -> Option<(i64, i64)> {
         let (width, height) = size;
         let world = width.saturating_sub(crate::sidebar::WIDTH);
         if !centre.0.is_finite()
@@ -124,7 +125,7 @@ impl Indicator {
                 .and_then(|n| n.checked_mul(4))
                 != Some(frame.len())
         {
-            return;
+            return None;
         }
         let cx = i64::from(centre.0.round() as i32) + i64::from(self.width == 18);
         let cy = i64::from(centre.1.round() as i32);
@@ -165,6 +166,7 @@ impl Indicator {
             pixel(x, top + 2, pip[2]);
             pixel(x + 1, top + 2, pip[3]);
         }
+        Some((cx + i64::from(left), top))
     }
 }
 

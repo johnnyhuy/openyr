@@ -257,12 +257,7 @@ impl Sim {
             self.units.windows(2).all(|p| p[0].id < p[1].id),
             "unit ids not ordered or next id stale",
         )?;
-        for u in self
-            .units
-            .iter()
-            .chain(self.garrisons.inside.values().flatten())
-            .chain(self.transports.inside.values().flatten())
-        {
+        for u in self.units.iter().chain(self.contained_units()) {
             require(
                 u.id > 0 && u.id < self.next_id && ids.insert(u.id),
                 "unit ids not ordered or next id stale",

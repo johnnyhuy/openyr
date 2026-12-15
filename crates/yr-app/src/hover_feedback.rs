@@ -137,20 +137,16 @@ impl App {
         let Some(contact) = session.sight().contact(target.id) else {
             return;
         };
-        let (half, health, indicator, building) = match contact {
+        let (half, brackets) = match contact {
             Contact::Unit(u) => (
                 (14.0 * self.view.zoom).max(5.0),
-                hp_frac(u.hp, u.max_hp),
-                session.unit_indicator(u.kind),
-                None,
+                session.unit_indicator(u.kind).is_none(),
             ),
             Contact::Building(b) => (
                 ((f32::from(b.size.0) + f32::from(b.size.1)) * 15.0 / map.scale.max(1) as f32
                     * self.view.zoom)
                     .max(8.0),
-                hp_frac(b.hp, b.max_hp),
-                None,
-                Some(b),
+                false,
             ),
         };
         let point = contact.displayed_position(&session.animations);
@@ -159,40 +155,26 @@ impl App {
             (x - self.view.cam_x) * self.view.zoom,
             (y - self.view.cam_y) * self.view.zoom,
         );
-        if (building.is_none() && indicator.is_none())
-            || target.color == ENEMY_COL
-            || self.service_mode != ServiceMode::None
-        {
+        if brackets || target.color == ENEMY_COL || self.service_mode != ServiceMode::None {
             draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);
         }
-        if show_health {
-            let scale = self.view.zoom / map.scale.max(1) as f32;
-            if let Some(b) = building {
-                // The world pass already drew selected buildings.
-                if !self.selected.contains(&b.id) {
+        if !show_health {
+            return;
+        }
+        // The world pass already drew the complete selected status.
+        let selected = self.selected.contains(&target.id);
+        match contact {
+            Contact::Building(b) => {
+                if !selected {
+                    let scale = self.view.zoom / map.scale.max(1) as f32;
                     session.draw_building_status(frame, size, b, center, scale, false);
                 }
                 if self.menu.settings.tooltips && self.service_mode == ServiceMode::None {
                     session.draw_building_name(frame, size, b.kind, self.cursor);
                 }
-                return;
             }
-            // The world pass has already drawn the complete selected strip.
-            if self.selected.contains(&target.id) {
-                return;
-            }
-            session.draw_passengers(frame, size, target.id, center);
-            if let Some(indicator) = indicator {
-                indicator.draw(frame, size, center, scale, health, false);
-                return;
-            }
-            unit_status::draw_health(
-                frame,
-                size,
-                (center.0, center.1 - (half.max(8.0) + 6.0) * 0.5 - 6.0),
-                half * 2.0,
-                health,
-            );
+            Contact::Unit(u) if !selected => self.draw_mobile_status(frame, size, u, center),
+            Contact::Unit(_) => {}
         }
     }
 }

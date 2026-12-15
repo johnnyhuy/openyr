@@ -2017,6 +2017,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       visible feedback. Repeat/modal/focus guards and match replacement keep
       input isolated; grouping preserves match save bytes. Native policies and
       physical-input limits are in `docs/control-groups.md`.
+- [x] Preserve [numbered teams](control-groups.md#team-recall-in-the-field-1133-1134-1135)
+      through boarding, garrison duty and exit. Keep one number per unit,
+      clear stale selection on plain empty recall and show the number on
+      selection and hover (#1133, #1134, #1135).
 - [x] Run native tactical input checks against configured retail data (#528,
       #97). Team shortcuts, world clicks and order feedback use
       `OPENYR_GAMEDIR` when set. An invalid explicit path fails the tests;

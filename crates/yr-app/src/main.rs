@@ -1105,7 +1105,7 @@ impl App {
         // borrowed, so gather screen positions first).
         struct Marker<'a> {
             object_id: u32,
-            indicator: Option<&'a yr_app::selection::Indicator>,
+            selected_unit: Option<&'a yr_sim::Unit>,
             footprint: yr_render::depth::Footprint,
             /// Window position of the sprite anchor.
             ax: f32,
@@ -1115,8 +1115,6 @@ impl App {
             wy: f32,
             half_w: f32,
             fallback: Option<[u8; 4]>,
-            selected: bool,
-            hp: f32,
             /// Rules id + sim facing + owner, when art may exist.
             art: Option<(String, u8, u8)>,
             passenger: Option<&'a str>,
@@ -1245,7 +1243,7 @@ impl App {
                 let display_owner = animation.garrison_owner.unwrap_or(b.owner);
                 markers.push(Marker {
                     object_id: if contact { b.id } else { 0 },
-                    indicator: None,
+                    selected_unit: None,
                     footprint: yr_render::depth::Footprint {
                         x: f32::from(b.cell.0),
                         y: f32::from(b.cell.1),
@@ -1259,8 +1257,6 @@ impl App {
                     half_w: half,
                     fallback: contact
                         .then(|| selected_owner_col(self.session.as_ref(), display_owner)),
-                    selected: false,
-                    hp: hp_frac(b.hp, b.max_hp),
                     art: kind.cloned().map(|id| (id, 0, display_owner)),
                     passenger: None,
                     animation: Default::default(),
@@ -1307,9 +1303,7 @@ impl App {
                     wy,
                     half_w: (14.0 * zoom).max(5.0),
                     fallback: Some(selected_owner_col(self.session.as_ref(), u.owner)),
-                    indicator: session.unit_indicator(u.kind),
-                    selected: self.selected.contains(&u.id),
-                    hp: hp_frac(u.hp, u.max_hp),
+                    selected_unit: self.selected.contains(&u.id).then_some(u),
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
                         .then(|| kind_id(u.kind).map(|k| (k, facing, u.owner)))
                         .flatten(),
@@ -1348,11 +1342,9 @@ impl App {
                     ay: wy,
                     wx,
                     wy,
-                    indicator: None,
+                    selected_unit: None,
                     half_w: 0.0,
                     fallback: None,
-                    selected: false,
-                    hp: 1.0,
                     art: Some((death.kind.clone(), death.facing, death.owner)),
                     passenger: None,
                     animation: Default::default(),
@@ -1648,21 +1640,8 @@ impl App {
         drop(hits);
         drop(bank);
         for m in &markers {
-            if m.building.is_none() && m.selected {
-                if let Some(session) = &self.session {
-                    session.draw_passengers(frame, (fw, fh), m.object_id, (m.wx, m.wy));
-                }
-                if let Some(indicator) = m.indicator {
-                    indicator.draw(frame, (fw, fh), (m.wx, m.wy), k, m.hp, true);
-                    continue;
-                }
-                unit_status::draw_health(
-                    frame,
-                    (fw, fh),
-                    (m.wx, m.wy - (m.half_w.max(8.0) + 6.0) * 0.5 - 6.0),
-                    m.half_w * 2.0,
-                    m.hp,
-                );
+            if let Some(u) = m.selected_unit {
+                self.draw_mobile_status(frame, (fw, fh), u, (m.wx, m.wy));
             }
         }
         if let Some(session) = &self.session {

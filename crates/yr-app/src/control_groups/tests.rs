@@ -4,9 +4,12 @@ use super::*;
 fn teams_replace_extend_and_prune_without_crossing_slots() {
     let mut groups = ControlGroups::default();
     let mut selected = [1, 2, 99].into();
-    let mut owned = [1, 2, 3].into();
+    let mut owned = Roster {
+        field: [1, 2, 3].into(),
+        ..Default::default()
+    };
     let now = Instant::now();
-    for index in 0..9 {
+    for index in (0..9).rev() {
         groups.activate(index, &mut selected, &owned, true, false, now);
     }
     assert_eq!(selected, [1, 2].into());
@@ -20,19 +23,24 @@ fn teams_replace_extend_and_prune_without_crossing_slots() {
         groups.recalled.is_none(),
         "additive recall never arms centering"
     );
-    owned.remove(&1);
-    owned.remove(&2);
-    groups.activate(0, &mut selected, &owned, false, false, now);
+    assert!(
+        groups.members[8].is_empty(),
+        "moving a unit releases its old number"
+    );
+    owned.field.remove(&1);
+    owned.field.remove(&2);
+    groups.activate(0, &mut selected, &owned, false, true, now);
     assert_eq!(
         selected,
         [3].into(),
-        "empty recall keeps the surviving selection"
+        "empty additive recall keeps survivors"
+    );
+    groups.activate(0, &mut selected, &owned, false, false, now);
+    assert!(
+        selected.is_empty(),
+        "plain empty recall clears the selection"
     );
     assert!(groups.members[0].is_empty());
-    assert!(
-        groups.members[8].is_empty(),
-        "prune every team after ownership/death changes"
-    );
     assert_eq!(groups.message(now), Some("Team 1 is empty"));
     selected.clear();
     groups.activate(1, &mut selected, &owned, true, false, now);
@@ -44,10 +52,14 @@ fn teams_replace_extend_and_prune_without_crossing_slots() {
 #[test]
 fn centering_requires_two_deliberate_same_team_recalls_within_the_native_window() {
     let mut groups = ControlGroups::default();
-    let owned = [1, 2].into();
+    let owned = Roster {
+        field: [1, 2].into(),
+        ..Default::default()
+    };
     let mut selected = [1].into();
     let now = Instant::now();
     groups.activate(0, &mut selected, &owned, true, false, now);
+    selected = [2].into();
     groups.activate(1, &mut selected, &owned, true, false, now);
     assert!(
         !groups
@@ -96,7 +108,7 @@ fn centering_requires_two_deliberate_same_team_recalls_within_the_native_window(
             )
             .center
     );
-    selected.insert(2);
+    selected.insert(1);
     assert!(
         !groups
             .activate(
