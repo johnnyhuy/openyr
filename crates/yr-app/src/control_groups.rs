@@ -12,27 +12,56 @@ pub(super) struct ControlGroups {
     notice: Option<(String, Instant)>,
 }
 
+#[derive(Default)]
+struct Roster {
+    field: BTreeSet<u32>,
+    inside: BTreeSet<u32>,
+}
+
+impl Roster {
+    fn new(sim: &yr_sim::Sim) -> Self {
+        let owned = |u: &yr_sim::Unit| (u.owner == OWNER_PLAYER && u.hp > 0).then_some(u.id);
+        Self {
+            field: sim.units().iter().filter_map(owned).collect(),
+            inside: sim.contained_units().filter_map(owned).collect(),
+        }
+    }
+}
+
 struct Activation {
     center: bool,
     recalled: bool,
 }
 
 impl ControlGroups {
+    pub(super) fn number(&self, id: u32) -> Option<u8> {
+        self.members
+            .iter()
+            .position(|group| group.contains(&id))
+            .map(|i| i as u8 + 1)
+    }
+
     fn activate(
         &mut self,
         index: usize,
         selected: &mut BTreeSet<u32>,
-        owned: &BTreeSet<u32>,
+        owned: &Roster,
         control: bool,
         shift: bool,
         now: Instant,
     ) -> Activation {
+        selected.retain(|id| owned.field.contains(id));
         for group in &mut self.members {
-            group.retain(|id| owned.contains(id));
+            group.retain(|id| {
+                owned.inside.contains(id)
+                    || (owned.field.contains(id) && !(control && selected.contains(id)))
+            });
         }
-        selected.retain(|id| owned.contains(id));
+        // Members inside a host keep their number but cannot receive orders.
+        let members = &self.members[index];
+        let available: BTreeSet<_> = members.intersection(&owned.field).copied().collect();
         let mut center = false;
-        let recalled = !control && !self.members[index].is_empty();
+        let recalled = !control && !available.is_empty();
         let text = if control {
             self.members[index] = selected.clone();
             self.recalled = None;
@@ -46,20 +75,26 @@ impl ControlGroups {
                     if selected.len() == 1 { "unit" } else { "units" }
                 )
             }
-        } else if self.members[index].is_empty() {
+        } else if available.is_empty() {
             self.recalled = None;
-            format!("Team {} is empty", index + 1)
+            if !shift {
+                selected.clear();
+            }
+            if members.is_empty() {
+                format!("Team {} is empty", index + 1)
+            } else {
+                format!("Team {} has no units on the field", index + 1)
+            }
         } else {
-            let group = &self.members[index];
             center = !shift
-                && *selected == *group
+                && *selected == available
                 && self.recalled.is_some_and(|(last, at)| {
                     last == index && now >= at && now.duration_since(at) <= DOUBLE_PRESS
                 });
             if !shift {
                 selected.clear();
             }
-            selected.extend(group);
+            selected.extend(available);
             self.recalled = (!shift).then_some((index, now));
             format!(
                 "{} team {} ({} {} selected)",
@@ -127,13 +162,7 @@ impl App {
             self.view.dirty = true;
             return true;
         }
-        let owned: BTreeSet<_> = session
-            .sim
-            .units()
-            .iter()
-            .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.hp > 0)
-            .map(|u| u.id)
-            .collect();
+        let owned = Roster::new(&session.sim);
         let activation = self.groups.activate(
             index,
             &mut self.selected,

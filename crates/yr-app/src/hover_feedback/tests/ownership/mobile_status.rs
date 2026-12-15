@@ -226,3 +226,74 @@ fn inspect_a_neutral_body_without_commands_and_drop_it_on_lost_sight() {
     paint(&app);
     assert_eq!(app.order_point(app.cursor).unwrap().unit, None);
 }
+
+#[test]
+fn team_numbers_follow_selected_and_hovered_units_without_becoming_hits() {
+    let (mut app, _, _) = scene(SIZE);
+    boarding::prepare_scene(&mut app);
+    app.sprites = Some(std::cell::RefCell::new(boarding::shuttle_map(OBJECTS)));
+    app.session = Some(fixture());
+    let before = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let number_pixels = |app: &App| {
+        let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+        app.compose(&mut frame, SIZE.0, SIZE.1);
+        frame
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                matches!(*p, [255, 222, 83, 255] | [24, 22, 15, 255]).then_some((i, *p))
+            })
+            .collect::<Vec<_>>()
+    };
+    for name in ["E1", "MTNK"] {
+        let s = app.session.as_ref().unwrap();
+        let id = s
+            .sim
+            .units()
+            .iter()
+            .find(|u| s.kinds[u.kind as usize] == name)
+            .unwrap()
+            .id;
+        for zoom in [0.5, 1., 2.] {
+            app.view.zoom = zoom;
+            point_at(&mut app, id, SIZE);
+            let point = app.cursor;
+            app.selected = [id].into();
+            app.control = true;
+            press_key(&mut app, KeyCode::Digit3);
+            let three = number_pixels(&app);
+            assert_eq!(three.len(), 100);
+            press_key(&mut app, KeyCode::Digit7);
+            app.control = false;
+            let seven = number_pixels(&app);
+            assert_ne!(three, seven);
+            assert_eq!(seven.len(), 100);
+            assert!(seven.iter().all(|(i, _)| {
+                let (x, y) = (i % SIZE.0 as usize, i / SIZE.0 as usize);
+                app.object_hits
+                    .borrow()
+                    .at(&app, (x as f64, y as f64))
+                    .is_none()
+            }));
+            if zoom == 1. {
+                capture(&app, &format!("number-{name}-selected"));
+            }
+            app.selected.clear();
+            assert_eq!(number_pixels(&app), seven);
+            if zoom == 1. {
+                capture(&app, &format!("number-{name}-hover"));
+            }
+            app.pointer_moved((point.0 - 110., point.1 + 82.));
+            assert!(number_pixels(&app).is_empty());
+            app.control = true;
+            press_key(&mut app, KeyCode::Digit7);
+            app.control = false;
+            app.pointer_moved(point);
+            assert!(number_pixels(&app).is_empty());
+        }
+    }
+    assert!(app.pending.is_empty());
+    assert!(before == snapshot::encode(app.session.as_ref().unwrap()).unwrap());
+}

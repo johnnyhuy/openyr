@@ -1,5 +1,7 @@
 use super::*;
 
+mod inside;
+
 const DIGITS: [KeyCode; 9] = [
     KeyCode::Digit1,
     KeyCode::Digit2,
@@ -238,4 +240,33 @@ fn proof(app: &App, name: &str) {
         "sim_hash":format!("{:016x}",session.sim.state_hash()),"snapshot_bytes":saved(app).len(),
         "group_notice":app.groups.message(Instant::now()),"retail_art":false
     })).unwrap()).unwrap();
+}
+
+#[test]
+fn moving_one_member_to_another_team_changes_only_that_members_number() {
+    let (mut app, first, _) = scene((800, 600));
+    app.pointer.focused = true;
+    let second = type_selection::spawn(&mut app, 1, (5, 4), yr_sim::OWNER_PLAYER);
+    app.selected = [first, second].into();
+    assign(&mut app, KeyCode::Digit5);
+    app.selected = [first].into();
+    assign(&mut app, KeyCode::Digit6);
+    tap(&mut app, KeyCode::Digit5);
+    assert_eq!(app.selected, [second].into());
+    app.shift = true;
+    tap(&mut app, KeyCode::Digit6);
+    assert_eq!(app.selected, [first, second].into());
+}
+
+#[test]
+fn an_empty_number_does_not_leave_the_previous_team_under_command() {
+    let (mut app, first, _) = scene((800, 600));
+    app.pointer.focused = true;
+    assign(&mut app, KeyCode::Digit2);
+    let before = saved(&app);
+    app.pending.push(Command::Stop { id: first });
+    tap(&mut app, KeyCode::Digit9);
+    assert!(app.selected.is_empty());
+    assert_eq!(app.pending, [Command::Stop { id: first }]);
+    assert!(saved(&app) == before);
 }

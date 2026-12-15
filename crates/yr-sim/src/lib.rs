@@ -685,6 +685,15 @@ impl Sim {
         &self.units
     }
 
+    /// Units off the field that keep their identity until release or loss.
+    pub fn contained_units(&self) -> impl Iterator<Item = &Unit> {
+        self.garrisons
+            .inside
+            .values()
+            .chain(self.transports.inside.values())
+            .flatten()
+    }
+
     fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
         self.transports.cancel_unload(id);
         self.cancel_entry(id);
