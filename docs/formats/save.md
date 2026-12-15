@@ -539,9 +539,15 @@ neither field has no pending turn or wait. A walker without a target
 still finishes on its reserved tile. Future releases use the new
 [landing search](rules.md#landing-groups).
 
-Loading checks the live carrier, each passenger's size, and total space
-including walkers. It rejects duplicate IDs, competing entry orders and
-stale destinations. The session compares the table with the active rules.
+A boarding order may carry `waiting: true` when the remaining space is
+promised to someone else (#1137). Only waiting orders add the extra
+hash tag. Older orders omit the flag and keep their reservation. Earlier
+movement profiles reject waiting orders.
+
+Loading counts passengers and reserved walkers against capacity. Each
+waiting walker must fit the carrier's size limit and the space still
+empty on board. Loading also checks the live carrier and rejects
+duplicate IDs, competing entry orders and stale destinations. The session compares the table with the active rules.
 Saves without the table acquire it after the saved hash matches. The
 setup fingerprint and wrapper version stay unchanged.
 

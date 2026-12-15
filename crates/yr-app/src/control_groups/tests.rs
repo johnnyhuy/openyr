@@ -391,3 +391,33 @@ fn proof(app: &App, name: &str) {
     )
     .unwrap();
 }
+
+#[test]
+fn boarding_order_tracks_only_new_additions_until_the_selection_changes() {
+    let mut groups = ControlGroups::default();
+    let owned = Roster {
+        field: [1, 2, 3, 4].into(),
+        ..Default::default()
+    };
+    let now = Instant::now();
+    let mut selected = BTreeSet::new();
+    for (i, ids) in [vec![1], vec![2, 3], vec![4]].into_iter().enumerate() {
+        selected = ids.into_iter().collect();
+        groups.activate(i, &mut selected, &owned, true, false, now);
+    }
+    for i in [0, 1, 2, 1, 8] {
+        groups.activate(i, &mut selected, &owned, false, i != 0, now);
+    }
+    let board = |id| Command::Board { id, carrier: 5 };
+    let mut orders = [1, 2, 3, 4].map(board);
+    groups.order_boarders(&mut orders);
+    assert_eq!(orders, [4, 2, 3, 1].map(board));
+    let mut stops = [1, 2, 3, 4].map(|id| Command::Stop { id });
+    let original = stops;
+    groups.order_boarders(&mut stops);
+    assert_eq!(stops, original);
+    groups.activate(0, &mut selected, &owned, false, false, now);
+    let mut orders = [1, 2, 3, 4].map(board);
+    groups.order_boarders(&mut orders);
+    assert_eq!(orders, [1, 2, 3, 4].map(board));
+}

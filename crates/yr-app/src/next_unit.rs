@@ -44,6 +44,7 @@ impl App {
             .unwrap_or_default();
         let changed = self.selected != selected;
         self.selected = selected;
+        self.groups.reset_selection_order();
         self.interrupt_type_press();
         self.groups.interrupt();
         self.cancel_pointer_action();

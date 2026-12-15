@@ -122,22 +122,19 @@ fn boarding_pointer_group_limits_and_both_unload_gestures() {
     click(&mut app);
     assert_eq!(
         app.pending,
-        [
-            Command::Board {
-                id: a,
-                carrier: host
-            },
-            Command::Board {
-                id: b,
-                carrier: host
-            }
-        ]
+        [a, b, c].map(|id| Command::Board { id, carrier: host })
     );
     app.tick_session();
     app.selected = [c].into();
-    assert_eq!(app.cursor_kind(SIZE), Kind::NoEnter);
+    assert_eq!(app.cursor_kind(SIZE), Kind::Enter);
     click(&mut app);
-    assert!(app.pending.is_empty());
+    assert_eq!(
+        app.pending,
+        [Command::Board {
+            id: c,
+            carrier: host
+        }]
+    );
     for i in 0..40 {
         capture(&app, &format!("shuttle-walk-{i:02}"));
         if app.session.as_ref().unwrap().sim.passengers(host).len() == 2 {
@@ -165,6 +162,10 @@ fn boarding_pointer_group_limits_and_both_unload_gestures() {
     let mut loaded = fixture("2");
     snapshot::restore(&mut loaded, &bytes).unwrap();
     assert_eq!(s.sim.state_hash(), loaded.sim.state_hash());
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoEnter);
+    click(&mut app);
+    assert!(app.pending.is_empty());
+    assert_eq!(app.selected, [c].into());
     capture(&app, "shuttle-full");
     app.selected.clear();
     click(&mut app);
@@ -310,11 +311,15 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         let walkers: Vec<_> = (0..places)
             .map(|i| garrison::spawn(&mut s, person, x - 4, y + i as i32 - 2, Loco::Foot))
             .collect();
+        // One closer walker arrives while every seat is promised.
+        let extra = garrison::spawn(&mut s, person, x + 2, y + 1, Loco::Foot);
         let host = s.sim.units().iter().find(|u| u.id == carrier).unwrap();
         assert_eq!(s.sim.transport_capacity(host), Some(places));
         let commands: Vec<_> = walkers
             .iter()
-            .map(|&id| Command::Board { id, carrier })
+            .copied()
+            .chain([extra])
+            .map(|id| Command::Board { id, carrier })
             .collect();
         let capture = crate::menu_flow::Scratch::new();
         let mut audio =
@@ -324,6 +329,17 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         s.step(&commands);
         let events = s.sim.drain_events();
         audio.update(&s, &events);
+        let waiting = |s: &Session| {
+            s.sim
+                .units()
+                .iter()
+                .find(|u| u.id == extra)
+                .unwrap()
+                .target
+                .is_some()
+        };
+        assert!(waiting(&s));
+        assert!(s.sim.passengers(carrier).is_empty());
         let bytes = snapshot::encode(&s).unwrap();
         let mut copy = create();
         snapshot::restore(&mut copy, &bytes).unwrap();
@@ -343,6 +359,9 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             }
         }
         assert_eq!(s.sim.passengers(carrier).len(), places, "{vehicle}");
+        assert!(!waiting(&s));
+        assert!(s.sight().contact(extra).is_some());
+        eprintln!("{vehicle} walker {extra} outside at tick {}", s.sim.tick());
         check_seats(&s, carrier, vehicle, places);
         assert!(walkers.iter().all(|&id| s.sight().contact(id).is_none()));
         assert_eq!(s.sim.state_hash(), copy.sim.state_hash());

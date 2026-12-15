@@ -147,3 +147,108 @@ fn a_passenger_returns_to_the_team_after_a_partial_recall() {
     assert_eq!(app.selected, [guest, other].into());
     capture(&app, "passengers-recalled");
 }
+
+#[test]
+fn the_last_added_team_gets_the_seat_and_both_people_start_walking() {
+    let make = || {
+        let mut s = session_with_rules("", "[MTNK]\nPassengers=1\nSizeLimit=1\n[E1]\nSize=1\n");
+        s.sim.set_ai(None);
+        s.sim.set_field_timing(vec![5; s.kinds.len()]);
+        s
+    };
+    for (label, far_first, cancel) in [
+        ("far", true, false),
+        ("near", false, false),
+        ("stop", true, true),
+    ] {
+        let (mut app, _, _) = scene(SIZE);
+        boarding::prepare_scene(&mut app);
+        app.sprites = Some(std::cell::RefCell::new(boarding::shuttle_map("")));
+        let mut s = make();
+        let carrier = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
+        let near = garrison::spawn(&mut s, "E1", 18, 19, Loco::Foot);
+        let far = garrison::spawn(&mut s, "E1", 12, 16, Loco::Foot);
+        app.session = Some(s);
+        for (id, key) in [(far, KeyCode::Digit1), (near, KeyCode::Digit2)] {
+            app.selected = [id].into();
+            assign(&mut app, key);
+        }
+        let (first, second, reserved, waiting) = if far_first {
+            (KeyCode::Digit2, KeyCode::Digit1, far, near)
+        } else {
+            (KeyCode::Digit1, KeyCode::Digit2, near, far)
+        };
+        let before = saved(&app);
+        tap(&mut app, first);
+        app.shift = true;
+        tap(&mut app, second);
+        app.shift = false;
+        point_at(&mut app, carrier, SIZE);
+        assert_eq!(app.cursor_kind(SIZE), Kind::Enter);
+        capture(&app, &format!("race-{label}-00"));
+        click(&mut app);
+        assert_eq!(
+            app.pending,
+            [reserved, waiting].map(|id| Command::Board { id, carrier })
+        );
+        assert!(saved(&app) == before);
+        app.order_feedback.clear();
+        let (traveller, outside) = if cancel {
+            (waiting, reserved)
+        } else {
+            (reserved, waiting)
+        };
+        let mut copy = make();
+        let mut boarded = false;
+        for n in 1..=32 {
+            if cancel && n == 15 {
+                tap(&mut app, second);
+                tap(&mut app, KeyCode::KeyS);
+                assert_eq!(app.pending, [Command::Stop { id: reserved }]);
+            }
+            let commands = app.pending.clone();
+            app.tick_session();
+            let s = app.session.as_ref().unwrap();
+            if n == 1 {
+                assert!(s
+                    .sim
+                    .units()
+                    .iter()
+                    .filter(|u| [near, far].contains(&u.id))
+                    .all(|u| u.target.is_some()));
+                yr_app::snapshot::restore(&mut copy, &saved(&app)).unwrap();
+            } else {
+                copy.step(&commands);
+                // The app drains events for effects and audio at the end of each tick.
+                let entries = copy.sim.drain_events().into_iter().filter(|e| {
+                    matches!(e, yr_sim::Event::Passenger { carrier: id, entered: true, .. } if *id == carrier)
+                }).count();
+                assert_eq!(
+                    entries,
+                    usize::from(!boarded && !s.sim.passengers(carrier).is_empty())
+                );
+                assert!(yr_app::snapshot::encode(&copy).unwrap() == saved(&app));
+            }
+            capture(&app, &format!("race-{label}-{n:02}"));
+            if s.sim.passengers(carrier).is_empty() {
+                assert_eq!(app.selected, [near, far].into());
+                assert_eq!(app.cursor_kind(SIZE), Kind::Enter);
+            } else {
+                assert_eq!(s.sim.passengers(carrier)[0].id, traveller);
+                assert_eq!(app.selected, [outside].into());
+                assert_eq!(app.cursor_kind(SIZE), Kind::NoEnter);
+                if !boarded {
+                    eprintln!("{label} boarded on tick {}", s.sim.tick());
+                    boarded = true;
+                }
+            }
+        }
+        assert!(boarded);
+        click(&mut app);
+        assert!(app.pending.is_empty());
+        assert_eq!(app.selected, [outside].into());
+        point_cell(&mut app, (14.5, 17.5), SIZE);
+        click(&mut app);
+        assert!(matches!(app.pending.as_slice(), [Command::Move { id, .. }] if *id == outside));
+    }
+}

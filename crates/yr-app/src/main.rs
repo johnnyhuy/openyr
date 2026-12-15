@@ -255,6 +255,7 @@ impl App {
         self.order_feedback.clear();
         if !additive || (target.is_some() && self.individual_selection()) {
             self.selected.clear();
+            self.groups.reset_selection_order();
         }
         if let Some(id) = target {
             if !additive || !self.selected.remove(&id) {
@@ -273,6 +274,7 @@ impl App {
         self.order_feedback.clear();
         if !additive || self.individual_selection() {
             self.selected.clear();
+            self.groups.reset_selection_order();
         }
         let Some(bounds) = selection_box::Bounds::new(a, b, self.camera_size()) else {
             return;
@@ -299,7 +301,7 @@ impl App {
     fn world_action(&self, pos: (f64, f64)) -> Option<yr_app::interaction::Action> {
         let session = self.session.as_ref()?;
         let hit = self.order_point(pos)?;
-        Some(yr_app::interaction::at_frame(
+        let mut action = yr_app::interaction::at_frame(
             session,
             &session.animations,
             &self.selected,
@@ -307,7 +309,11 @@ impl App {
             self.attack_move_requested(),
             self.shift && !self.control,
             self.service_mode,
-        ))
+        );
+        if session.sim.uses_field_timing() {
+            self.groups.order_boarders(&mut action.commands);
+        }
+        Some(action)
     }
 
     fn left_click(&mut self, pos: (f64, f64)) {
@@ -410,6 +416,7 @@ impl App {
             && !self.attack_move
         {
             self.selected.clear();
+            self.groups.reset_selection_order();
         }
         self.service_mode = ServiceMode::None;
         self.attack_move = false;
@@ -751,6 +758,7 @@ impl App {
             self.order_feedback.clear();
             self.interrupt_type_press();
             self.selected.clear();
+            self.groups.reset_selection_order();
             self.attack_move = false;
             self.placing = None;
             self.view.dirty = true;
@@ -869,6 +877,7 @@ impl App {
                 };
                 if self.selected.contains(&source) {
                     self.selected = [id].into();
+                    self.groups.reset_selection_order();
                     break;
                 }
             }

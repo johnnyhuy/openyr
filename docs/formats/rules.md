@@ -457,9 +457,10 @@ accepts normal and CrusherAll movement zones, or an omitted zone.
 
 Select infantry and click a friendly carrier. The cursor shows whether
 any selected unit can reach it and fit. Shift keeps selection available.
-Orders reserve places in unit ID order. Walkers follow a moving vehicle
-until they reach an adjacent cell with a legal step. Only then do they
-leave the map and fill the indicators. Select the vehicle and click it
+Each eligible walker can head for a physically empty place, even when
+another walker has a reservation. Walkers follow a moving vehicle.
+Only a reserved walker who reaches an adjacent cell with a legal step
+can leave the map and fill the indicator. Select the vehicle and click it
 again or press D to unload. Passengers start their walk in arrival order.
 If every neighbouring cell is blocked they wait inside for another order.
 
@@ -483,6 +484,34 @@ open under #955. Run
 `cargo test --release -p yr-app --bin openyr -- boarding --nocapture`
 with `OPENYR_GAMEDIR` set to check both carriers, sound cues, input and
 [save handling](save.md#ground-transports).
+
+### The last transport seat (#1137)
+
+In one private offline skirmish I assigned two engineers to 1 and 2.
+They approached a one-seat vehicle from different distances. The vehicle
+was on the right of the screen. I checked who remained selected and
+recalled both numbers separately before unloading.
+
+| Order | What happened |
+| --- | --- |
+| 1, Shift+2, click | Both walked. The nearer person, 2, boarded. The other stopped short and stayed selected. |
+| 2, Shift+1, click | Both walked. The nearer person reached the vehicle and waited. The farther person, 1, boarded. |
+| Send 1 first, then send 2 separately | The vehicle still offered entry to 2. The nearer person waited for 1 and stayed outside. |
+| 2, Shift+1, click, then 1 and Stop | The waiting person, 2, boarded without another order. |
+
+The full vehicle showed the barred cursor. Clicking it left the person
+outside selected. The runs used the same two people and different
+starting positions. They do not establish priority for a box selection
+or the order of several waiting people.
+
+OpenYR gives the most recent Shift+number additions first choice on a
+boarding click. Within each set it keeps unit ID order. A separate
+later order keeps an earlier reservation intact. An eligible walker
+without a place can follow the carrier and wait nearby. A cancellation
+offers the place to waiting walkers in unit ID order. Once the seats
+actually fill, any walker who no longer fits stops. The entry sound
+and filled indicator both follow admission. See the
+[save checks](save.md#ground-transports).
 
 ### Exit direction
 
