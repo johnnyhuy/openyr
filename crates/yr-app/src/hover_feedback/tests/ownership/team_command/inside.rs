@@ -108,9 +108,9 @@ fn a_passenger_returns_to_the_team_after_a_partial_recall() {
     assign(&mut app, KeyCode::Digit2);
     app.selected = [guest, other].into();
     assign(&mut app, KeyCode::Digit5);
+    point_at(&mut app, carrier, SIZE);
     capture(&app, "passengers-before");
     app.selected = [guest].into();
-    point_at(&mut app, carrier, SIZE);
     click(&mut app);
     assert_eq!(app.pending, [Command::Board { id: guest, carrier }]);
     app.tick_session();
