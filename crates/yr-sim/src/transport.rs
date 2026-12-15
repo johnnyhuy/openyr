@@ -16,6 +16,13 @@ type Cell = (u16, u16);
 // A carrier pointing along -y turns one eighth clockwise as the passenger
 // leaves. The observed release is mid-turn. See docs/formats/rules.md.
 const EXIT_TURN: u8 = 32;
+// Four intervals took 7.78 to 8.01 seconds including capture time.
+const RELEASE_TICKS: u8 = 19;
+
+struct Exit {
+    first: Cell,
+    onward: Option<(Fix, Fix)>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +55,8 @@ pub(crate) struct Transports {
     pub unloading: BTreeSet<u32>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub exit_turns: BTreeSet<u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    release_wait: BTreeMap<u32, u8>,
 }
 
 impl Transports {
@@ -57,6 +66,13 @@ impl Transports {
             && self.inside.is_empty()
             && self.unloading.is_empty()
             && self.exit_turns.is_empty()
+            && self.release_wait.is_empty()
+    }
+
+    pub(super) fn cancel_unload(&mut self, id: u32) {
+        self.unloading.remove(&id);
+        self.exit_turns.remove(&id);
+        self.release_wait.remove(&id);
     }
 
     pub(crate) fn same_carrier(&self, a: u32, b: u32) -> bool {
@@ -102,6 +118,14 @@ impl Transports {
             h.write_u64(self.exit_turns.len() as u64);
             for &id in &self.exit_turns {
                 h.write_u64(id.into());
+            }
+        }
+        if !self.release_wait.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"EXITWAIT"));
+            h.write_u64(self.release_wait.len() as u64);
+            for (&id, &ticks) in &self.release_wait {
+                h.write_u64(id.into());
+                h.write_u64(ticks.into());
             }
         }
         h.write_u64(self.inside.len() as u64);
@@ -390,20 +414,60 @@ impl Sim {
             from.0.checked_add_signed(dx as i16)?,
             from.1.checked_add_signed(dy as i16)?,
         );
-        (self.free_exit(dest)
-            && path::legal_step(self.terrain.as_ref()?.into(), Loco::Foot, from, dest))
-        .then_some(dest)
+        path::legal_step(self.terrain.as_ref()?.into(), Loco::Foot, from, dest).then_some(dest)
     }
 
-    // Start opposite the nearest eighth turn. Search outwards, clockwise
-    // first on ties, so a blocked rear door still has a usable side exit.
-    fn exit(&self, host: &Unit, facing: u8) -> Option<(Cell, usize)> {
+    fn passenger_destination(&self, owner: u8, dest: Cell) -> Option<(Fix, Fix)> {
+        if !self.uses_field_timing() {
+            return self.free_exit(dest).then(|| centre(dest));
+        }
+        let places = crate::movement::infantry_positions(dest);
+        let mut taken = [false; 3];
+        for u in &self.units {
+            if u.loco == Loco::Fly {
+                continue;
+            }
+            if cell(u) == dest {
+                taken[u.infantry_place(owner, &places)?] = true;
+            } else if let Some(target) = u.target {
+                // A second carrier can release on the same tick.
+                if let Some(i) = places.iter().position(|&p| p == target) {
+                    taken[i] = true;
+                }
+            }
+        }
+        // The upper pair fills first in the clear-ground observation.
+        [1, 2, 0]
+            .into_iter()
+            .find(|&i| !taken[i])
+            .map(|i| places[i])
+    }
+
+    // A full or blocked group moves clockwise around the carrier.
+    // Keep the first one-step exit for a confined space.
+    fn exit(&self, host: &Unit, facing: u8) -> Option<Exit> {
         let rear = usize::from(facing.wrapping_add(128 + 16) / 32);
-        [0, 1, 7, 2, 6, 3, 5, 4].into_iter().find_map(|offset| {
+        let mut short = None;
+        for offset in 0..8 {
             let direction = (rear + offset) % 8;
-            self.exit_step(cell(host), direction)
-                .map(|dest| (dest, direction))
-        })
+            let Some(first) = self
+                .exit_step(cell(host), direction)
+                .filter(|&p| self.free_exit(p))
+            else {
+                continue;
+            };
+            let onward = self
+                .exit_step(first, direction)
+                .and_then(|p| self.passenger_destination(host.owner, p));
+            if onward.is_some() {
+                return Some(Exit { first, onward });
+            }
+            short.get_or_insert(Exit {
+                first,
+                onward: None,
+            });
+        }
+        short
     }
 
     pub fn can_unload(&self, host: &Unit) -> bool {
@@ -440,12 +504,23 @@ impl Sim {
         for &id in &turning {
             if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
                 let (rate, _) = self.drive_step(i);
-                if !self.units[i].turn_towards(EXIT_TURN, rate) {
+                // Remember the original rear for the whole group.
+                if !self.units[i].turn_towards(EXIT_TURN, rate)
+                    || self.transports.unloading.contains(&id)
+                {
                     self.transports.exit_turns.insert(id);
                 }
             }
         }
         for id in std::mem::take(&mut self.transports.unloading) {
+            if let Some(wait) = self.transports.release_wait.get_mut(&id) {
+                *wait -= 1;
+                if *wait != 0 {
+                    self.transports.unloading.insert(id);
+                    continue;
+                }
+                self.transports.release_wait.remove(&id);
+            }
             if self.units.iter().any(|u| u.exit_from == Some(id)) {
                 self.transports.unloading.insert(id);
                 continue;
@@ -462,21 +537,29 @@ impl Sim {
             } else {
                 host.facing
             };
-            let Some((dest, direction)) = self.exit(host, facing) else {
+            let Some(Exit {
+                first: dest,
+                onward,
+            }) = self.exit(host, facing)
+            else {
                 self.transports.exit_turns.remove(&id);
                 continue;
             };
-            // Only the first step reserves ground. The second is a normal
-            // walk that can yield to another unit or a player's new order.
-            let onward = self.exit_step(dest, direction).map(centre);
+            let finished_turn = host.facing == EXIT_TURN;
             let kind = host.kind;
             let origin = (host.x, host.y);
             let group = self.transports.inside.get_mut(&id).unwrap();
             let mut guest = group.remove(0);
             if group.is_empty() {
                 self.transports.inside.remove(&id);
+                if finished_turn {
+                    self.transports.exit_turns.remove(&id);
+                }
             } else {
                 self.transports.unloading.insert(id);
+                if self.uses_field_timing() {
+                    self.transports.release_wait.insert(id, RELEASE_TICKS);
+                }
             }
             (guest.x, guest.y) = origin;
             let (tx, ty) = centre(dest);
@@ -495,8 +578,7 @@ impl Sim {
     }
 
     pub(crate) fn lose_transport(&mut self, id: u32) {
-        self.transports.unloading.remove(&id);
-        self.transports.exit_turns.remove(&id);
+        self.transports.cancel_unload(id);
         if let Some(group) = self.transports.inside.remove(&id) {
             self.events
                 .extend(group.into_iter().map(|u| Event::Died { id: u.id }));
@@ -574,11 +656,20 @@ impl Sim {
                 "invalid unloading carrier",
             )?;
         }
+        for (&id, &wait) in &state.release_wait {
+            require(
+                self.uses_field_timing()
+                    && state.unloading.contains(&id)
+                    && (1..=RELEASE_TICKS).contains(&wait),
+                "invalid passenger release interval",
+            )?;
+        }
         for &id in &state.exit_turns {
             require(
                 self.ground_unit(id).is_some_and(|u| {
                     self.seats(u).is_some()
-                        && (1..EXIT_TURN).contains(&u.facing)
+                        && ((1..EXIT_TURN).contains(&u.facing)
+                            || (u.facing == EXIT_TURN && state.unloading.contains(&id)))
                         && (u.facing >= EXIT_TURN / 2 || state.unloading.contains(&id))
                         && u.target.is_none()
                         && u.path.is_empty()

@@ -1,5 +1,6 @@
 //! A new skirmish reserves a clear yard for each side before placing escorts.
 use super::*;
+use yr_sim::INFANTRY_OFFSETS as TRIO;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Layout {
@@ -9,10 +10,6 @@ pub(super) enum Layout {
     Separate,
     LegacyYard,
 }
-
-// At 1x the trio projects to (0,5), (-15,-2) and (15,-2). Its
-// offsets sum to zero on each axis. A pair uses any two slots.
-const TRIO: [(i32, i32); 3] = [(40, 40), (-84, 44), (44, -84)];
 
 fn slots(layout: Layout, size: usize, rng: &mut yr_sim::Rng) -> &'static [(i32, i32)] {
     match (layout, size) {
@@ -435,6 +432,7 @@ fn escorts(side: Side, count: usize) -> (usize, usize) {
 mod tests {
     use super::*;
     use yr_sim::terrain::{Ground, Overlay};
+    use yr_sim::INFANTRY_OFFSETS as TRIO;
 
     #[test]
     fn six_unit_starts_rotate_the_vehicles_and_use_all_three_pairs() {

@@ -941,8 +941,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Use the carrier's [heading](formats/rules.md#exit-direction) to
       choose a rear exit. Walk a second cell when clear and resume the
       turn and walk after a save (#1113).
-- [ ] Measure the spacing of several passengers sharing a landing area
-      and the interval between releases (#1114).
+- [x] Measure [landing groups](formats/rules.md#landing-groups) and
+      release intervals at speed 1. Restore the wait and individual
+      positions after a save (#1114). Keep diagonal approaches out of
+      occupied side tiles (#1117).
+- [ ] Keep infantry together after an ordinary group move (#1116).
+      Check release timing at other speeds and which two places a
+      pair uses after unloading (#955).
 - [x] Change the carrier's appearance on entry and exit. Keep the
       passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)
       while moving, turning and reloading (#1104).
