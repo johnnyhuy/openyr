@@ -73,7 +73,7 @@ fn shuttle_bank() -> yr_render::sprites::SpriteBank {
     yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap()
 }
 
-fn prepare_scene(app: &mut App) {
+pub(super) fn prepare_scene(app: &mut App) {
     let map = app.map.as_mut().unwrap();
     map.rgba = [39, 64, 63, 255].repeat(1600 * 1200);
     for x in 5..28 {

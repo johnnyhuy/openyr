@@ -6,6 +6,7 @@ use crate::{
 use std::collections::BTreeMap;
 use yr_rules::Decimal;
 
+mod exits;
 mod fire;
 pub use fire::GarrisonFireRules;
 
@@ -531,16 +532,18 @@ impl Sim {
                 .all(|u| u.loco == Loco::Fly || cell(u) != p)
     }
 
-    fn exit_stand(&self, b: &Building) -> Option<(u16, u16)> {
-        let (x, y) = (b.cell.0, b.cell.1);
+    fn open_perimeter(&self, b: &Building) -> impl Iterator<Item = (u16, u16)> + '_ {
+        let origin = b.cell;
+        let size = b.size;
+        let (x, y) = origin;
         let right = x.saturating_add(b.size.0);
         let bottom = y.saturating_add(b.size.1);
         let left = x.saturating_sub(1);
         let top = y.saturating_sub(1);
         (left..=right)
-            .flat_map(|cx| [(cx, bottom), (cx, top)])
-            .chain((y..bottom).flat_map(|cy| [(left, cy), (right, cy)]))
-            .find(|&p| beside_footprint(b.cell, b.size, p) && self.free_exit(p))
+            .flat_map(move |cx| [(cx, bottom), (cx, top)])
+            .chain((y..bottom).flat_map(move |cy| [(left, cy), (right, cy)]))
+            .filter(move |&p| beside_footprint(origin, size, p) && self.free_exit(p))
     }
 
     /// Only the controlling player can order a voluntary exit.
@@ -574,9 +577,14 @@ impl Sim {
                 }
             }
         }
+        if reason == Evacuation::Ordered && self.uses_field_timing() {
+            self.walk_from_garrison(b, group);
+            return;
+        }
         let mut exits = std::collections::VecDeque::<(u16, u16)>::new();
         for mut u in group {
-            let dest = self.exit_stand(b).or_else(|| match reason {
+            let first = self.open_perimeter(b).next();
+            let dest = first.or_else(|| match reason {
                 Evacuation::Removal => self.exit_cell(Loco::Foot, b.cell, b.size),
                 // Fan out through actual openings. Never jump a sealed ring.
                 Evacuation::Ordered | Evacuation::Damage => {

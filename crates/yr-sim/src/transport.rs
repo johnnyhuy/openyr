@@ -422,20 +422,7 @@ impl Sim {
             return self.free_exit(dest).then(|| centre(dest));
         }
         let places = crate::movement::infantry_positions(dest);
-        let mut taken = [false; 3];
-        for u in &self.units {
-            if u.loco == Loco::Fly {
-                continue;
-            }
-            if cell(u) == dest {
-                taken[u.infantry_place(owner, &places)?] = true;
-            } else if let Some(target) = u.target {
-                // A second carrier can release on the same tick.
-                if let Some(i) = places.iter().position(|&p| p == target) {
-                    taken[i] = true;
-                }
-            }
-        }
+        let taken = self.infantry_places_taken(owner, dest)?;
         // The upper pair fills first in the clear-ground observation.
         [1, 2, 0]
             .into_iter()

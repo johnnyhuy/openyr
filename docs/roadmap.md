@@ -914,6 +914,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the only exit is blocked (#985). Keep a player-built bunker selected
       and release a neutral office (#987). See
       [voluntary evacuation](formats/rules.md#voluntary-evacuation).
+- [x] Walk out of a garrison through one opening and spread out on
+      nearby ground. Keep everyone at the opening when the next step
+      is blocked (#1120). See [exit positions](formats/rules.md#where-people-stand-after-an-exit-1120).
 - [x] Let computer infantry contest visible sites (#989). On arrival,
       show the controlling side and switch opposing infantry from entry
       to attack. See [competing orders](formats/rules.md#competing-orders).

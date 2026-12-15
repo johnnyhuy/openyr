@@ -86,7 +86,7 @@ fn mid_route_and_indoor_saves_preserve_people_sight_and_identity() {
         sim.units().iter().map(|u| u.id).collect::<Vec<_>>(),
         [first, second, extra]
     );
-    assert_ne!(cell(&sim.units()[0]), cell(&sim.units()[1]));
+    assert_ne!(sim.units()[0].target, sim.units()[1].target);
     for u in &sim.units()[..2] {
         assert_eq!((u.hp, u.max_hp, u.owner), (40, 80, OWNER_PLAYER));
         assert!(beside_footprint((8, 8), (2, 2), cell(u)));
@@ -204,10 +204,16 @@ fn garrison_ordered_exit_uses_the_opening_or_loses_every_occupant() {
             }
             assert!(sim.events.is_empty());
             assert_eq!(sim.units.iter().map(|u| u.id).collect::<Vec<_>>(), ids);
-            assert_eq!(
-                sim.units.iter().map(cell).collect::<Vec<_>>(),
-                &[(7, 8), (6, 8), (6, 9)][..ids.len()]
-            );
+            assert!(sim.units.iter().all(|u| cell(u) == (7, 8)));
+            for _ in 0..48 {
+                sim.step(&[]);
+            }
+            let mut positions = std::collections::BTreeSet::new();
+            for u in &sim.units {
+                assert!(u.target.is_none());
+                assert!(matches!(cell(u), (6, 7..=9)));
+                assert!(positions.insert((u.x, u.y)));
+            }
             assert_eq!(blocked.units.len(), 1);
             assert_eq!(blocked.units[0].id, blocker);
             assert_eq!(
@@ -978,3 +984,5 @@ fn group_entry_repeat_click_does_not_restart_a_final_step() {
     sim.step(&[]);
     assert_eq!(sim.occupants(1)[0].id, first);
 }
+
+mod exits;

@@ -29,6 +29,14 @@ impl Unit {
         places.iter().position(|&p| p == (self.x, self.y))
     }
 
+    pub(super) fn heading_for_place(&self, p: (u16, u16)) -> bool {
+        self.loco == Loco::Foot
+            && self.speed > Fix::ZERO
+            && self
+                .target
+                .is_some_and(|pos| infantry_positions(p).contains(&pos))
+    }
+
     // A converging walker may be inside the tile but still a few
     // steps short of its place. Wait outside until it settles.
     pub(super) fn approaching_together(&self, other: &Unit, goal: (u16, u16)) -> bool {
@@ -185,6 +193,26 @@ impl Unit {
 }
 
 impl Sim {
+    /// Check the ground and destinations reserved by walkers approaching
+    /// it. A vehicle, another side or a moving occupant needs the whole tile.
+    pub(super) fn infantry_places_taken(&self, owner: u8, dest: (u16, u16)) -> Option<[bool; 3]> {
+        let places = infantry_positions(dest);
+        let mut taken = [false; 3];
+        for u in &self.units {
+            if u.loco == Loco::Fly {
+                continue;
+            }
+            if crate::garrison::cell(u) == dest {
+                taken[u.infantry_place(owner, &places)?] = true;
+            } else if let Some(target) = u.target {
+                if let Some(i) = places.iter().position(|&p| p == target) {
+                    taken[i] = true;
+                }
+            }
+        }
+        Some(taken)
+    }
+
     /// Indexed by the same kind tags as spawned and produced units. A zero
     /// rate turns instantly. None preserves the route rules of older saves.
     pub fn set_vehicle_turn_rates(&mut self, rates: Option<Vec<u8>>) {

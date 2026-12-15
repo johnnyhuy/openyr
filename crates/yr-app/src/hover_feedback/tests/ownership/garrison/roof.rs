@@ -17,7 +17,7 @@ fn house(zoom: f32) -> (App, u32) {
     app.pointer.focused = true;
     (app, walker)
 }
-fn paint(app: &App) -> Vec<u8> {
+pub(super) fn paint(app: &App) -> Vec<u8> {
     let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
     app.compose(&mut frame, SIZE.0, SIZE.1);
     frame
