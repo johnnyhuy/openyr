@@ -2,7 +2,7 @@ use super::*;
 use map_unit_lifetime::voxel_part;
 
 // A postal van with a flat rack and two interchangeable cargo boxes.
-fn van_bank() -> yr_render::sprites::SpriteBank {
+pub(super) fn van_bank() -> yr_render::sprites::SpriteBank {
     let mut pal = vec![0u8; 768];
     for (i, rgb) in [
         [4, 8, 12],
@@ -120,7 +120,7 @@ fn delivery() -> Session {
     s
 }
 
-fn paint(app: &App) -> Vec<u8> {
+pub(super) fn paint(app: &App) -> Vec<u8> {
     let (w, h) = SIZE;
     let mut frame = vec![0; (w * h * 4) as usize];
     app.compose(&mut frame, w, h);

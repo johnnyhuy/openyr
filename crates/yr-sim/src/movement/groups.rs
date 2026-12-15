@@ -1,0 +1,228 @@
+//! Allocate stops once for a ground order. Movement, saves and replays
+//! use each unit's ordinary fixed-point destination from then on.
+use super::infantry_positions;
+use crate::{
+    garrison::{cell, centre},
+    path,
+    terrain::Loco,
+    Command, Fix, PlayerSight, Role, Routes, Sim, Unit, GOAL_SEARCH_CELLS, OWNER_PLAYER,
+};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+type Cell = (u16, u16);
+type Position = (Fix, Fix);
+
+fn tile((x, y): Position) -> Option<Cell> {
+    Some((
+        u16::try_from(x.to_int_floor()).ok()?,
+        u16::try_from(y.to_int_floor()).ok()?,
+    ))
+}
+
+fn slot(position: Position) -> Option<usize> {
+    infantry_positions(tile(position)?)
+        .iter()
+        .position(|&p| p == position)
+}
+
+// Translate an existing formation, including a repeat click before it
+// arrives. An unrelated route to a cell centre is not an infantry place.
+fn source(u: &Unit) -> Position {
+    u.target
+        .filter(|&p| u.loco == Loco::Track || slot(p).is_some())
+        .unwrap_or((u.x, u.y))
+}
+
+// Compress each axis separately. A dense band stays at the click. A
+// wider selection keeps its outer bands on either side of the middle.
+fn offsets(members: &[&Unit], axis: impl Fn(Position) -> Fix) -> Vec<i32> {
+    let mut counts = BTreeMap::<i32, usize>::new();
+    let columns: Vec<_> = members
+        .iter()
+        .map(|u| axis(source(u)).to_int_floor())
+        .collect();
+    for &x in &columns {
+        *counts.entry(x).or_default() += 1;
+    }
+    let (&low, &left) = counts.first_key_value().unwrap();
+    let (&high, &right) = counts.last_key_value().unwrap();
+    let origin = if counts.len() == 2 && left > right {
+        low
+    } else {
+        *counts.keys().nth(counts.len() / 2).unwrap()
+    };
+    // Two equally populated, separated bands left one walker in
+    // the middle. Use unit order to break ties within the far band.
+    let spread = counts.len() == 2 && high - low > 1 && left == right;
+    let middle = columns.iter().position(|&x| x == origin).unwrap();
+    columns
+        .into_iter()
+        .enumerate()
+        .map(|(i, x)| {
+            if spread && x == origin && i != middle {
+                1
+            } else {
+                (x - origin).signum()
+            }
+        })
+        .collect()
+}
+
+fn stops(grid: path::Grid<'_>, start: Cell, loco: Loco) -> Vec<Cell> {
+    let Some(start) = super::move_goal(grid, loco, start) else {
+        return Vec::new();
+    };
+    let mut seen = BTreeSet::from([start]);
+    let mut queue = VecDeque::from([start]);
+    let mut out = Vec::new();
+    while let Some(p) = queue.pop_front() {
+        out.push(p);
+        for (dx, dy) in path::DIRS {
+            let (Some(x), Some(y)) = (
+                p.0.checked_add_signed(dx as i16),
+                p.1.checked_add_signed(dy as i16),
+            ) else {
+                continue;
+            };
+            let next = (x, y);
+            if x.abs_diff(start.0).max(y.abs_diff(start.1)) <= GOAL_SEARCH_CELLS as u16
+                && !seen.contains(&next)
+                && path::legal_step(grid, loco, p, next)
+            {
+                seen.insert(next);
+                queue.push_back(next);
+            }
+        }
+    }
+    out
+}
+
+impl Routes<'_> {
+    fn occupied_places(&self, members: &BTreeSet<u32>) -> BTreeMap<Cell, [bool; 3]> {
+        let mut used = BTreeMap::<Cell, [bool; 3]>::new();
+        for u in &self.sim.units {
+            if u.loco == Loco::Fly
+                || !self.knows(u)
+                || (members.contains(&u.id) && !u.walking_out())
+            {
+                continue;
+            }
+            let p = cell(u);
+            let taken = used.entry(p).or_default();
+            if let Some(i) = u.infantry_place(OWNER_PLAYER, &infantry_positions(p)) {
+                taken[i] = true;
+            } else {
+                *taken = [true; 3];
+            }
+            // A visible rival's own destination is still private.
+            if let Some(pos) = u.target.filter(|_| u.owner == OWNER_PLAYER) {
+                if let (Some(p), Some(i)) = (tile(pos), slot(pos)) {
+                    used.entry(p).or_default()[i] = true;
+                }
+            }
+        }
+        used
+    }
+}
+
+impl Sim {
+    pub(crate) fn group_moves(
+        &self,
+        commands: &[Command],
+        sight: PlayerSight,
+    ) -> BTreeMap<(u32, Position), Position> {
+        let mut result = BTreeMap::new();
+        if commands.len() < 2 || !self.uses_field_timing() {
+            return result;
+        }
+        let Some(terrain) = self.terrain() else {
+            return result;
+        };
+        let mut orders = BTreeMap::<Cell, BTreeSet<u32>>::new();
+        for cmd in commands {
+            let Command::Move { id, x, y } = *cmd else {
+                continue;
+            };
+            let Some(p) = tile((x, y)).filter(|&p| centre(p) == (x, y)) else {
+                continue;
+            };
+            let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) else {
+                continue;
+            };
+            let u = &self.units[i];
+            if u.owner == OWNER_PLAYER
+                && u.hp > 0
+                && u.speed > Fix::ZERO
+                && (u.loco == Loco::Track
+                    || (u.loco == Loco::Foot && u.role == Role::Combat && u.master().is_none()))
+            {
+                orders.entry(p).or_default().insert(id);
+            }
+        }
+        let routes = self.player_routes(sight);
+        let grid = routes.grid(terrain);
+        let mut reserved = BTreeSet::new();
+        for (&goal, ids) in &orders {
+            if ids.len() < 2 || terrain.cell(goal.0, goal.1).is_none() {
+                continue;
+            }
+            let mut members: Vec<_> = self.units.iter().filter(|u| ids.contains(&u.id)).collect();
+            if !members.iter().any(|u| u.loco == Loco::Foot) {
+                continue;
+            }
+            let mut used = routes.occupied_places(ids);
+            let foot = stops(grid, goal, Loco::Foot);
+            let mut tracks = None;
+            // Reserve whole vehicle tiles first. Other groups on this
+            // tick retain their own clicks and any stops already assigned.
+            members.sort_by_key(|u| u.loco == Loco::Foot);
+            let xs = offsets(&members, |p| p.0);
+            let ys = offsets(&members, |p| p.1);
+            let mut assigned = BTreeSet::new();
+            for ((u, dx), dy) in members.into_iter().zip(xs).zip(ys) {
+                let vehicle = u.loco == Loco::Track;
+                let cells = if vehicle {
+                    tracks.get_or_insert_with(|| stops(grid, goal, Loco::Track))
+                } else {
+                    &foot
+                };
+                let Some(&(cx, cy)) = cells.first() else {
+                    continue;
+                };
+                let x = i32::from(cx) + dx;
+                let y = i32::from(cy) + dy;
+                let best = cells
+                    .iter()
+                    .copied()
+                    .filter(|&p| {
+                        if (p != goal && orders.contains_key(&p)) || reserved.contains(&p) {
+                            return false;
+                        }
+                        let taken = used.get(&p).copied().unwrap_or_default();
+                        if vehicle {
+                            !taken.contains(&true)
+                        } else {
+                            taken.contains(&false)
+                        }
+                    })
+                    .min_by_key(|&p| x.abs_diff(i32::from(p.0)) + y.abs_diff(i32::from(p.1)));
+                let Some(p) = best else { continue };
+                let taken = used.entry(p).or_default();
+                let stop = if vehicle {
+                    *taken = [true; 3];
+                    centre(p)
+                } else {
+                    let i = slot(source(u))
+                        .filter(|&i| !taken[i])
+                        .unwrap_or_else(|| taken.iter().position(|v| !*v).unwrap());
+                    taken[i] = true;
+                    infantry_positions(p)[i]
+                };
+                assigned.insert(p);
+                result.insert((u.id, centre(goal)), stop);
+            }
+            reserved.extend(assigned);
+        }
+        result
+    }
+}

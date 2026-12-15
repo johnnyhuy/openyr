@@ -546,3 +546,86 @@ fn retail_formation_scatter_avoids_all_eight_blocked_anchors() {
         }
     }
 }
+
+#[test]
+fn retail_group_walk_from_a_shared_start_reaches_three_individual_stops() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let root = dir.to_str().unwrap();
+    let mut app = new_app(root.into(), MAP.into(), 1);
+    app.map = Some(yr_render::render_map_background(root, MAP, 1).unwrap());
+    let s = match_on(root, Country::Russia, 10);
+    let walkers: Vec<_> = s
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == OWNER_PLAYER && u.loco == Loco::Foot)
+        .take(3)
+        .collect();
+    let (x, y) = cell(walkers[0]);
+    assert!(walkers.iter().all(|u| cell(u) == (x, y)));
+    let ids: BTreeSet<_> = walkers.iter().map(|u| u.id).collect();
+    assert_eq!(ids.len(), 3);
+    let goal = (x - 2, y - 2);
+    let size = app.frame_size;
+    app.pointer.focused = true;
+    app.selected = ids.clone();
+    app.session = Some(s);
+    point_cell(&mut app, (goal.0 as f32 + 0.5, goal.1 as f32 + 0.5), size);
+    click(&mut app);
+    assert_eq!(app.pending.len(), 3);
+    assert!(app
+        .pending
+        .iter()
+        .all(|cmd| matches!(cmd,Command::Move{id,..} if ids.contains(id))));
+    let mut s = app.session.take().unwrap();
+    s.step(&app.pending);
+    s.sim.drain_events();
+    let save = |s: &Session, name: &str| {
+        if let Some(dir) = std::env::var_os("OPENYR_WALK_PRIVATE") {
+            let dir = PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            snapshot::save(s, &dir.join(format!("{name}.oyrsave"))).unwrap();
+        }
+    };
+    save(&s, "walking");
+    let mut copy = match_on(root, Country::Russia, 10);
+    snapshot::restore(&mut copy, &snapshot::encode(&s).unwrap()).unwrap();
+    let mut arrived = None;
+    for _ in 0..96 {
+        for game in [&mut s, &mut copy] {
+            game.step(&[]);
+            game.sim.drain_events();
+        }
+        assert_eq!(s.sim.state_hash(), copy.sim.state_hash());
+        if s.sim
+            .units()
+            .iter()
+            .filter(|u| ids.contains(&u.id))
+            .all(|u| u.target.is_none())
+        {
+            arrived.get_or_insert(s.sim.tick());
+        }
+    }
+    let mut stops = BTreeSet::new();
+    for u in s.sim.units().iter().filter(|u| ids.contains(&u.id)) {
+        assert_eq!(cell(u), goal);
+        assert!(stops.insert((u.x, u.y)));
+    }
+    assert_eq!(stops.len(), 3);
+    assert!(snapshot::encode(&s).unwrap() == snapshot::encode(&copy).unwrap());
+    eprintln!(
+        "retail trio arrived at tick {} with stops {stops:?}",
+        arrived.unwrap()
+    );
+    save(&s, "arrived");
+    app.pending.clear();
+    app.session = Some(s);
+    for &id in &ids {
+        app.selected.clear();
+        point_at(&mut app, id, size);
+        click(&mut app);
+        assert_eq!(app.selected, [id].into());
+    }
+}

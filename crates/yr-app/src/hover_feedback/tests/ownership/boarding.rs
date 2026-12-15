@@ -3,6 +3,7 @@ use yr_app::{match_config::Country, snapshot};
 use yr_sim::{terrain::Loco, OWNER_PLAYER};
 
 mod appearance;
+mod group_walk;
 
 const SIZE: (u32, u32) = (800, 600);
 
