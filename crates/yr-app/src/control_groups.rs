@@ -8,6 +8,8 @@ const NOTICE_TIME: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub(super) struct ControlGroups {
     members: [BTreeSet<u32>; 9],
+    // Most recent Shift+number additions board first. Other orders keep ID order.
+    additions: std::collections::BTreeMap<u32, usize>,
     recalled: Option<(usize, Instant)>,
     notice: Option<(String, Instant)>,
 }
@@ -60,6 +62,17 @@ impl ControlGroups {
         // Members inside a host keep their number but cannot receive orders.
         let members = &self.members[index];
         let available: BTreeSet<_> = members.intersection(&owned.field).copied().collect();
+        if !control {
+            if shift {
+                self.additions.retain(|id, _| selected.contains(id));
+                let next = self.additions.values().copied().max().unwrap_or(0) + 1;
+                for &id in available.difference(selected) {
+                    self.additions.insert(id, next);
+                }
+            } else {
+                self.additions.clear();
+            }
+        }
         let mut center = false;
         let recalled = !control && !available.is_empty();
         let text = if control {
@@ -106,6 +119,22 @@ impl ControlGroups {
         };
         self.notice = Some((text, now));
         Activation { center, recalled }
+    }
+
+    pub(super) fn reset_selection_order(&mut self) {
+        self.additions.clear();
+    }
+
+    pub(super) fn order_boarders(&self, commands: &mut [Command]) {
+        if self.additions.is_empty() || !matches!(commands.first(), Some(Command::Board { .. })) {
+            return;
+        }
+        commands.sort_by_key(|cmd| {
+            std::cmp::Reverse(match cmd {
+                Command::Board { id, .. } => self.additions.get(id).copied().unwrap_or_default(),
+                _ => 0,
+            })
+        });
     }
 
     pub(super) fn interrupt(&mut self) {

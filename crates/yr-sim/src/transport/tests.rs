@@ -72,8 +72,9 @@ fn follow_moving_carrier_and_resume_with_health_and_ordered_ids() {
         travel(1, (14, 10)),
     ]);
     assert_eq!(s.free_seats(&s.units[0]), 0);
-    assert!(s.ground_unit(extra).unwrap().target.is_none());
-    assert_eq!(s.transports.orders.len(), 2);
+    assert!(s.ground_unit(extra).unwrap().target.is_some());
+    assert!(s.transports.orders[&extra].waiting);
+    assert_eq!(s.transports.orders.len(), 3);
     let mut copy = resume(&s);
     for _ in 0..100 {
         s.step(&[]);
@@ -137,7 +138,7 @@ fn invalid_orders_preserve_routes_and_interruptions_release_space() {
         id: a,
         carrier: rival,
     }]);
-    assert!(s.transports.reserved(a, 1));
+    assert!(s.transports.approaching(a, 1));
     s.step(&[Command::Stop { id: a }]);
     assert_eq!(s.free_seats(&s.units[0]), 3);
     s.step(&[board(a), travel(a, (1, 6))]);
@@ -259,7 +260,7 @@ fn a_new_building_or_transport_order_replaces_the_previous_reservation() {
     assert_eq!(s.free_seats(&s.units[0]), 3);
     assert_eq!(s.garrisons.orders.get(&id), Some(&building));
     s.step(&[board(id)]);
-    assert!(s.transports.reserved(id, 1));
+    assert!(s.transports.approaching(id, 1));
     assert!(s.garrisons.orders.is_empty());
     resume(&s);
 }
@@ -342,9 +343,9 @@ fn valid_unload_releases_reservations_and_rejects_conflicting_orders() {
     let b = spawn(&mut s, 1, (9, 10));
     let walker = spawn(&mut s, 1, (1, 1));
     s.step(&[board(a), board(b), board(walker)]);
-    assert!(s.transports.reserved(walker, 1));
+    assert!(s.transports.approaching(walker, 1));
     s.step(&[UNLOAD, board(walker)]);
-    assert!(!s.transports.reserved(walker, 1));
+    assert!(!s.transports.approaching(walker, 1));
     assert!(s.ground_unit(walker).unwrap().target.is_none());
     assert_eq!(s.passengers(1).len(), 1);
     s.step(&[Command::Destroy { id: a }]);
@@ -728,4 +729,139 @@ fn passengers_leave_room_for_an_incoming_vehicle() {
     assert!(s.units[1..6]
         .iter()
         .all(|u| cell(u) != goal && u.target.is_none()));
+}
+
+fn one_seat() -> Sim {
+    let mut s = scene();
+    s.transports
+        .rules
+        .as_mut()
+        .unwrap()
+        .carriers
+        .get_mut(&0)
+        .unwrap()
+        .capacity = 1;
+    s
+}
+
+#[test]
+fn two_people_can_approach_one_place_and_keep_their_pending_order_on_reload() {
+    let mut s = one_seat();
+    let first = spawn(&mut s, 1, (1, 10));
+    let next = spawn(&mut s, 1, (12, 10));
+    assert_eq!(
+        s.boarding_group(&s.units[0], s.units[1..].iter()),
+        [first, next]
+    );
+    s.step(&[board(first)]);
+    assert_eq!(s.free_seats(&s.units[0]), 0);
+    assert_eq!(s.boarding_group(&s.units[0], s.units[2..].iter()), [next]);
+    s.step(&[board(next)]);
+    assert_eq!(s.transports.orders.len(), 2);
+    assert!(s.passengers(1).is_empty());
+    let mut copy = resume(&s);
+    for _ in 0..35 {
+        s.step(&[]);
+        copy.step(&[board(first), board(next)]);
+        assert_eq!(s.state_hash(), copy.state_hash());
+    }
+    assert_eq!(s.passengers(1).len(), 1);
+    assert_eq!(s.passengers(1)[0].id, first);
+    assert!(s.transports.orders.is_empty());
+    assert!(s.ground_unit(next).unwrap().target.is_none());
+    resume(&s);
+}
+
+#[test]
+fn a_waiting_walker_boards_when_the_reserved_walker_stops() {
+    let mut s = one_seat();
+    let closer = spawn(&mut s, 1, (12, 10));
+    let first = spawn(&mut s, 1, (1, 10));
+    s.step(&[board(first), board(closer)]);
+    for _ in 0..3 {
+        s.step(&[]);
+    }
+    assert!(s.transports.orders[&closer].waiting);
+    assert!(s.passengers(1).is_empty());
+    assert_eq!(cell(s.ground_unit(closer).unwrap()), (11, 10));
+    let mut copy = resume(&s);
+    let mut invalid = s.clone();
+    invalid.transports.orders.get_mut(&closer).unwrap().waiting = false;
+    assert_ne!(invalid.state_hash(), s.state_hash());
+    assert!(invalid.validate_transports().is_err());
+    for sim in [&mut s, &mut copy] {
+        sim.drain_events();
+        sim.step(&[Command::Stop { id: first }]);
+        assert_eq!(sim.passengers(1)[0].id, closer);
+        assert_eq!(sim.passengers(1).len(), 1);
+        assert!(sim.transports.orders.is_empty());
+        assert!(sim.ground_unit(first).unwrap().target.is_none());
+        assert_eq!(
+            sim.events()
+                .iter()
+                .filter(|e| matches!(e, Event::Passenger { entered: true, .. }))
+                .count(),
+            1
+        );
+    }
+    assert_eq!(copy.save_bytes().unwrap(), s.save_bytes().unwrap());
+}
+
+#[test]
+fn a_large_waiter_cannot_take_the_last_small_place() {
+    let mut s = scene();
+    let first = spawn(&mut s, 2, (8, 10));
+    let extra = spawn(&mut s, 2, (1, 10));
+    let small = spawn(&mut s, 1, (20, 10));
+    s.step(&[board(first), board(extra), board(small)]);
+    assert!(s.transports.orders[&extra].waiting);
+    assert!(!s.transports.orders[&small].waiting);
+    resume(&s);
+    for _ in 0..3 {
+        s.step(&[]);
+    }
+    assert_eq!(s.passengers(1)[0].id, first);
+    assert!(s.ground_unit(extra).unwrap().target.is_none());
+    assert!(!s.transports.orders.contains_key(&extra));
+    assert!(s
+        .boarding_group(&s.units[0], std::iter::once(s.ground_unit(extra).unwrap()))
+        .is_empty());
+    resume(&s);
+    for _ in 0..40 {
+        s.step(&[]);
+    }
+    assert_eq!(
+        s.passengers(1).iter().map(|u| u.id).collect::<Vec<_>>(),
+        [first, small]
+    );
+    assert!(s.transports.orders.is_empty());
+}
+
+#[test]
+fn a_lost_carrier_stops_waiting_and_reserved_walkers() {
+    let mut s = one_seat();
+    let a = spawn(&mut s, 1, (1, 10));
+    let b = spawn(&mut s, 1, (20, 10));
+    s.step(&[board(a), board(b)]);
+    assert!(s.transports.orders[&b].waiting);
+    s.step(&[Command::Remove { id: 1 }]);
+    assert!(s.transports.orders.is_empty());
+    assert!(s.units().iter().all(|u| u.target.is_none()));
+    resume(&s);
+}
+
+#[test]
+fn earlier_movement_profiles_accept_only_promised_places() {
+    let mut s = one_seat();
+    s.set_vehicle_turn_rates(None);
+    let a = spawn(&mut s, 1, (1, 10));
+    let b = spawn(&mut s, 1, (20, 10));
+    assert_eq!(s.boarding_group(&s.units[0], s.units[1..].iter()), [a]);
+    s.step(&[board(a), board(b)]);
+    assert_eq!(s.transports.orders.len(), 1);
+    assert!(!s.transports.orders[&a].waiting);
+    assert!(s.ground_unit(b).unwrap().target.is_none());
+    resume(&s);
+    s.transports.orders.get_mut(&a).unwrap().waiting = true;
+    assert!(s.validate_transports().is_err());
 }

@@ -101,6 +101,7 @@ impl App {
         };
         let changed = self.selected != selected;
         self.selected = selected;
+        self.groups.reset_selection_order();
         self.type_press = (!types.is_empty()).then(|| (now, types, self.selected.clone()));
         self.groups.interrupt();
         self.cancel_pointer_action();
