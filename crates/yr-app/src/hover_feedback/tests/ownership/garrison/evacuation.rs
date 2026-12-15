@@ -10,6 +10,14 @@ fn office() -> Session {
     s
 }
 
+fn office_scene() -> App {
+    let (mut app, _, _) = scene(SIZE);
+    boarding::prepare_scene(&mut app);
+    app.view.zoom = 2.;
+    app.sprites = Some(std::cell::RefCell::new(house_with_courier()));
+    app
+}
+
 fn full_office() -> (Session, [u32; 8]) {
     let mut s = office();
     let people = [
@@ -34,10 +42,7 @@ fn evacuation_walk_keeps_the_group_selectable_and_matches_both_controls() {
     let inside = snapshot::encode(&s).unwrap();
     let mut hashes = Vec::new();
     for keyboard in [false, true] {
-        let (mut app, _, _) = scene(SIZE);
-        boarding::prepare_scene(&mut app);
-        app.view.zoom = 2.;
-        app.sprites = Some(std::cell::RefCell::new(house_with_courier()));
+        let mut app = office_scene();
         let mut loaded = office();
         snapshot::restore(&mut loaded, &inside).unwrap();
         app.session = Some(loaded);
@@ -110,8 +115,104 @@ fn evacuation_walk_keeps_the_group_selectable_and_matches_both_controls() {
     }
 }
 
+// One hit takes a standing office exactly to the red threshold.
+fn red_health_hit(s: &Session, host: u32) -> [Command; 3] {
+    let b = s.sim.buildings().iter().find(|b| b.id == host).unwrap();
+    let kind = s.sim.occupants(host)[0].kind;
+    let id = s.sim.next_id_peek();
+    let [mut source, _] = armed_scout(kind, id);
+    let Command::Spawn {
+        x,
+        y,
+        weapon: Some(hit),
+        ..
+    } = &mut source
+    else {
+        unreachable!()
+    };
+    *x = Fix::from_int(i32::from(b.cell.0) - 3);
+    *y = Fix::from_int(i32::from(b.cell.1));
+    hit.damage = b.hp - s.sim.condition_red().mul_int(b.max_hp);
+    hit.range = Fix::from_int(6);
+    [
+        source,
+        Command::AssignOwner {
+            id,
+            owner: yr_sim::OWNER_ENEMY,
+        },
+        Command::Attack { id, target: host },
+    ]
+}
+
+#[test]
+fn red_health_exit_replaces_the_occupied_exterior_and_releases_the_group() {
+    use yr_app::animation::building_animation;
+    let (s, people) = full_office();
+    let mut app = office_scene();
+    let source = s.sim.next_id_peek();
+    let hit = red_health_hit(&s, HOST);
+    let body = |s: &Session| building_animation(&s.sim, &s.sim.buildings()[0]);
+    assert_eq!(body(&s).garrison_owner, Some(OWNER_PLAYER));
+    assert!(!body(&s).red_health);
+    app.session = Some(s);
+    app.selected.clear();
+    point_at(&mut app, HOST, SIZE);
+    click(&mut app);
+    assert_eq!(app.cursor_kind(SIZE), Kind::Evacuate);
+    app.pending.extend(hit);
+    app.pointer.inside = false;
+    app.order_feedback.clear();
+    for n in 0..=32 {
+        if n != 0 {
+            app.tick_session();
+        }
+        if n == 1 {
+            let s = app.session.as_ref().unwrap();
+            let office = &s.sim.buildings()[0];
+            assert_eq!(office.hp, s.sim.condition_red().mul_int(office.max_hp));
+            assert_eq!(body(s).garrison_owner, None);
+            assert!(body(s).red_health && body(s).damaged);
+            assert!(s.sim.occupants(HOST).is_empty());
+            assert!(!s.sim.can_evacuate(office));
+            for id in people {
+                let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+                assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), (20, 19));
+                assert!(u.target.is_some() && !s.sim.can_enter(u, office));
+            }
+            point_at(&mut app, HOST, SIZE);
+            assert_eq!(app.cursor_kind(SIZE), Kind::Pointer);
+            app.pointer.inside = false;
+            app.pending.push(Command::Remove { id: source });
+        }
+        if n == 4 {
+            let before = roof::paint(&app);
+            let mut copy = office();
+            snapshot::restore(
+                &mut copy,
+                &snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            )
+            .unwrap();
+            app.session = Some(copy);
+            assert!(before == roof::paint(&app));
+        }
+        capture(&app, &format!("red-{n:02}"));
+    }
+    app.select_box((103., 308.), (539., 527.), false);
+    assert_eq!(app.selected, people.into_iter().collect());
+    capture(&app, "red-selected");
+}
+
 #[test]
 fn retail_evacuation_walk_on_the_alamo_resumes_at_the_office_door() {
+    office_walk_on_the_alamo(false);
+}
+
+#[test]
+fn retail_red_health_exit_resumes_at_the_office_door() {
+    office_walk_on_the_alamo(true);
+}
+
+fn office_walk_on_the_alamo(damaged: bool) {
     let Some(dir) = retail_directory() else {
         return;
     };
@@ -147,7 +248,15 @@ fn retail_evacuation_walk_on_the_alamo_resumes_at_the_office_door() {
         assert_eq!(s.sim.occupants(host).len(), ids.len());
     }
     s.sim.drain_events();
-    s.step(&[Command::Evacuate { building: host }]);
+    let source = s.sim.next_id_peek();
+    if damaged {
+        s.step(&red_health_hit(&s, host));
+        let office = s.sim.buildings().iter().find(|b| b.id == host).unwrap();
+        assert!(s.sim.red_health(office));
+        assert_eq!(s.sim.building_controller(office), OWNER_NEUTRAL);
+    } else {
+        s.step(&[Command::Evacuate { building: host }]);
+    }
     s.sim.drain_events();
     assert!(s.sim.occupants(host).is_empty());
     for id in &ids {
@@ -155,8 +264,17 @@ fn retail_evacuation_walk_on_the_alamo_resumes_at_the_office_door() {
         assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), door);
         assert!(u.target.is_some());
     }
+    if damaged {
+        s.step(&[Command::Remove { id: source }]);
+        s.sim.drain_events();
+    }
+    let folder = if damaged {
+        "OPENYR_RED_PRIVATE"
+    } else {
+        "OPENYR_EXIT_PRIVATE"
+    };
     let keep = |s: &Session, label: &str| {
-        if let Some(folder) = std::env::var_os("OPENYR_EXIT_PRIVATE").map(PathBuf::from) {
+        if let Some(folder) = std::env::var_os(folder).map(PathBuf::from) {
             std::fs::create_dir_all(&folder).unwrap();
             snapshot::save(s, &folder.join(format!("{label}.oyrsave"))).unwrap();
         }
@@ -195,7 +313,7 @@ fn retail_evacuation_walk_on_the_alamo_resumes_at_the_office_door() {
     );
     keep(&s, "arrived");
     println!(
-        "Office exit at {door:?} on tick {first}, {count} separate stops by tick {}, end tick {}",
+        "Office walk at {door:?} saved on tick {first}, {count} separate stops by tick {}, end tick {}",
         arrived.unwrap(),
         s.sim.tick()
     );
@@ -203,16 +321,33 @@ fn retail_evacuation_walk_on_the_alamo_resumes_at_the_office_door() {
 
 #[test]
 fn evacuation_walk_recovers_every_id_after_a_one_tile_pocket_is_cleared() {
+    recover_after_traffic(false);
+}
+
+#[test]
+fn red_health_exit_keeps_everyone_selectable_in_a_one_tile_pocket() {
+    recover_after_traffic(true);
+}
+
+fn recover_after_traffic(damaged: bool) {
     let (mut s, people) = full_office();
-    let mut traffic = Vec::new();
+    let mut blockers = Vec::new();
     for x in 18..=21 {
         for y in 17..=19 {
             if (x, y) != (19, 18) && (x, y) != (20, 18) {
-                traffic.push(spawn(&mut s, "MTNK", x, y, Loco::Track));
+                blockers.push(spawn(&mut s, "MTNK", x, y, Loco::Track));
             }
         }
     }
-    s.step(&[Command::Evacuate { building: HOST }]);
+    let label = if damaged {
+        blockers.push(s.sim.next_id_peek());
+        s.step(&red_health_hit(&s, HOST));
+        assert!(s.sim.red_health(&s.sim.buildings()[0]));
+        "red-recover"
+    } else {
+        s.step(&[Command::Evacuate { building: HOST }]);
+        "recover"
+    };
     assert!(s.sim.occupants(HOST).is_empty());
     for id in people {
         let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
@@ -222,15 +357,12 @@ fn evacuation_walk_recovers_every_id_after_a_one_tile_pocket_is_cleared() {
     let mut loaded = office();
     snapshot::restore(&mut loaded, &snapshot::encode(&s).unwrap()).unwrap();
     loaded.step(
-        &traffic
+        &blockers
             .into_iter()
             .map(|id| Command::Destroy { id })
             .collect::<Vec<_>>(),
     );
-    let (mut app, _, _) = scene(SIZE);
-    boarding::prepare_scene(&mut app);
-    app.view.zoom = 2.;
-    app.sprites = Some(std::cell::RefCell::new(house_with_courier()));
+    let mut app = office_scene();
     app.session = Some(loaded);
     point_cell(&mut app, (20.5, 18.5), SIZE);
     app.select_box((280., 260.), (352., 335.), false);
@@ -249,7 +381,7 @@ fn evacuation_walk_recovers_every_id_after_a_one_tile_pocket_is_cleared() {
         if n != 0 {
             app.tick_session();
         }
-        capture(&app, &format!("recover-{n:02}"));
+        capture(&app, &format!("{label}-{n:02}"));
     }
     let sim = &app.session.as_ref().unwrap().sim;
     let mut stops = std::collections::BTreeSet::new();

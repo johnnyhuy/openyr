@@ -416,12 +416,13 @@ the kind table against the match setup and rejects duplicate IDs, missing
 hosts, invalid occupants and overbooked buildings. Evacuation restores
 survivors with their original IDs in ground-unit order. A blocked exit
 can leave no survivors. Loading a save taken before the order reproduces
-the same losses, positions and state hash. A voluntary exit in a match
-with field timing uses each person's existing route and destination.
-A save during the walk preserves the turn past a wall and the wait
-for a shared tile. Earlier saves without the table retain their old
-rules and hashes. Start a new skirmish to use
-building entry.
+the same losses, positions and state hash. In matches with field timing,
+voluntary exits and exits from damaged offices use each person's existing
+route and destination. Saving on the damage tick preserves everyone
+waiting in the opening. Saving during the walk preserves the turn past
+a wall and the wait for a shared tile. Earlier saves without the table
+retain their old rules and hashes. Start a new skirmish to use building
+entry.
 
 The normal red health threshold is implicit. A different `condition_red`
 is stored in millionths and included in the state hash. Restore checks

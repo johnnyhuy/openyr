@@ -577,7 +577,7 @@ impl Sim {
                 }
             }
         }
-        if reason == Evacuation::Ordered && self.uses_field_timing() {
+        if reason != Evacuation::Removal && self.uses_field_timing() {
             self.walk_from_garrison(b, group);
             return;
         }
