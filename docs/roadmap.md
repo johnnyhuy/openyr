@@ -941,6 +941,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Share places in neutral bunkers without granting either side control
       or evacuation (#1089). See [competing orders](formats/rules.md#competing-orders).
 - [ ] Check allied access and timing with multiple occupants (#963).
+- [x] Recover infantry and vehicle health while their owner holds a
+      hospital or machine shop (#1142). Show the active benefit on hover
+      and selection (#1143). See [site recovery](formats/rules.md#hospital-and-machine-shop-recovery-1142).
 - [x] Train each side's engineer and distinguish capture from repair
       (#993). Preserve damage on capture, apply oil income and restore
       orders in progress. See [engineer orders](formats/rules.md#engineer-orders).

@@ -5,6 +5,7 @@ const SIZE: (u32, u32) = (256, 128);
 fn authored() -> Indicator {
     Indicator {
         width: 18,
+        benefit: None,
         rise: 23.0,
         outline: [12; 4],
         pips: [1, 2, 3, 4].map(|v| [[v; 4]; 4]),
@@ -250,4 +251,45 @@ fn passenger_bevel_shades_the_active_colour_without_tinting_alpha() {
         seat_tint(light, [200, 100, 40, 255]),
         [light, mid, mid, [140, 70, 28, 255]]
     );
+}
+
+#[test]
+fn retail_benefit_icons_follow_the_rounded_bar_at_all_zooms() {
+    let dir = crate::retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let fs = AssetFs::open(&dir).unwrap();
+    let art = SelectionArt::load(&fs).unwrap();
+    let sheet = ShpFile::parse(fs.read("PIPS.SHP").unwrap()).unwrap();
+    let palette = Palette::parse(fs.read("PALETTE.PAL").unwrap()).unwrap();
+    for (indicator, index, dx, pixels) in [(&art.infantry, 13, 18, 48), (&art.vehicle, 20, 32, 60)]
+    {
+        let data = sheet.decode_frame(index).unwrap();
+        let width = sheet.frames[index].width as i64;
+        for scale in [0.5, 1., 2.] {
+            for selected in [false, true] {
+                let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+                let bar = indicator
+                    .draw(&mut frame, SIZE, (40.6, 82.4), scale, 1., selected)
+                    .unwrap();
+                let mut drawn = Vec::new();
+                assert!(indicator.draw_benefit(bar, |x, y, c| drawn.push((x, y, c))));
+                let expected: Vec<_> = data
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| **i != 0)
+                    .map(|(j, &i)| {
+                        (
+                            bar.0 + dx + j as i64 % width,
+                            bar.1 - 2 + j as i64 / width,
+                            palette.rgba(i),
+                        )
+                    })
+                    .collect();
+                assert_eq!(drawn.len(), pixels);
+                assert_eq!(drawn, expected);
+            }
+        }
+    }
 }

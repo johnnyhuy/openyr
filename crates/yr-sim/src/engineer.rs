@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Rules, TechnoKind};
 
+mod recovery;
+use recovery::Recovery;
+pub use recovery::SiteBenefit;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EngineerAction {
     Capture,
@@ -34,6 +38,8 @@ struct Site {
 pub struct EngineerRules {
     infantry: BTreeSet<u16>,
     sites: BTreeMap<u16, Site>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    recovery: BTreeMap<SiteBenefit, Recovery>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -74,6 +80,14 @@ impl Engineers {
             }
             for n in [site.startup, site.amount, site.delay] {
                 h.write_u64(n.into());
+            }
+        }
+        if !rules.recovery.is_empty() {
+            h.write_u64(0x4845_414c);
+            h.write_u64(rules.recovery.len() as u64);
+            for (&benefit, recovery) in &rules.recovery {
+                h.write_u64(benefit as u64);
+                recovery.hash(h);
             }
         }
         h.write_u64(self.orders.len() as u64);
@@ -128,6 +142,11 @@ impl Sim {
             }
         }
         if !table.infantry.is_empty() && !table.sites.is_empty() {
+            for benefit in [SiteBenefit::Hospital, SiteBenefit::MachineShop] {
+                if let Some(r) = Recovery::load(benefit, rules, kinds, &table.sites) {
+                    table.recovery.insert(benefit, r);
+                }
+            }
             self.engineers.rules = Some(table);
         }
     }
@@ -140,6 +159,16 @@ impl Sim {
     pub fn restore_engineers(&mut self, expected: Option<&EngineerRules>) -> bool {
         if self.engineers.empty() {
             self.engineers.rules = expected.cloned();
+        }
+        if let (Some(saved), Some(current)) = (&mut self.engineers.rules, expected) {
+            // Saves from before site recovery have the engineer table without
+            // either benefit. Preserve every previously checked rule.
+            if saved.recovery.is_empty()
+                && saved.sites == current.sites
+                && saved.infantry == current.infantry
+            {
+                saved.recovery.clone_from(&current.recovery);
+            }
         }
         self.engineer_rules() == expected
     }
@@ -373,6 +402,7 @@ impl Sim {
         require(
             !rules.infantry.is_empty()
                 && !rules.sites.is_empty()
+                && rules.recovery.values().all(|r| r.valid(rules))
                 && rules.infantry.iter().all(|k| !rules.sites.contains_key(k)),
             "invalid engineer rules",
         )?;

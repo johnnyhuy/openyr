@@ -706,6 +706,23 @@ trial. The bottom edge moves with zoom while the strip stays four pixels
 high. Missing or incompatible sheets keep the native fallback.
 Buildings have a [separate strip](#building-health-strips-1028).
 
+### Recovery indicators (#1143)
+
+I compared the nontransparent pixels of `PIPS.SHP` against private
+offline captures at RGB565 precision. Offsets run from the top left
+of the health outline to the top left of the stored frame rectangle.
+
+| Site | Frame | Offset | Matched pixels |
+| --- | --- | --- | --- |
+| Hospital | 13 | (+18, -2) | 48 of 48 |
+| Machine shop | 20 | (+32, -2) | 60 of 60 |
+
+The cross followed the pointer onto an unselected engineer, disappeared
+on pointer exit and returned on selection. Two selected vehicles had
+the same spanner offset. One spanner disappeared in an intermediate
+capture. OpenYR draws a steady symbol on the local player's visible
+health strips, including at full health. Flash timing remains open.
+
 ### Vehicle passenger indicators (#1102)
 
 In two private offline skirmishes the FV showed one small square and the

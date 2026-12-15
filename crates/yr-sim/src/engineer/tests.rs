@@ -251,3 +251,5 @@ fn capturing_an_older_yard_preserves_the_players_primary() {
     assert!(!s.is_primary_factory(&s.buildings[0]));
     assert!(s.is_primary_factory(&s.buildings[1]));
 }
+
+mod recovery;
