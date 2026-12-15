@@ -43,6 +43,7 @@ pub use engineer::{EngineerAction, EngineerRules};
 pub use exploration::{CellKnowledge, PlayerSight};
 pub use fix::Fix;
 pub use garrison::{GarrisonFireRules, GarrisonType};
+pub use movement::INFANTRY_OFFSETS;
 pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, UnitSpec};
 pub use rng::Rng;
 pub use service::RepairSpec;
@@ -685,8 +686,7 @@ impl Sim {
     }
 
     fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
-        self.transports.unloading.remove(&id);
-        self.transports.exit_turns.remove(&id);
+        self.transports.cancel_unload(id);
         self.cancel_entry(id);
         let unit = self.units.iter_mut().find(|u| u.id == id)?;
         unit.pending_yard = None;
@@ -2385,11 +2385,16 @@ impl Sim {
         goal: (u16, u16),
     ) -> bool {
         let loco = self.units[i].loco;
-        // Ground units may not enter a cell another ground unit holds.
+        // Check every holder, including other walkers sharing a destination.
         if loco != terrain::Loco::Fly {
             let walker = &self.units[i];
             if let Some(holder) = self.units.iter().find(|o| {
-                o.id != walker.id && o.loco != terrain::Loco::Fly && garrison::cell(o) == (wx, wy)
+                o.id != walker.id
+                    && o.loco != terrain::Loco::Fly
+                    && garrison::cell(o) == (wx, wy)
+                    && !(walker.path.len() == 1
+                        && self.uses_field_timing()
+                        && walker.can_stand_beside(o, goal))
             }) {
                 if walker.path.len() == 1
                     && (self.garrisons.shares_entrance(walker, holder)

@@ -328,3 +328,89 @@ fn van_turn_and_courier_exit_match_across_a_reload() {
         assert!(walker.target.is_none() && !walker.disembarking());
     }
 }
+
+#[test]
+fn five_couriers_can_be_selected_together_and_individually_after_unloading() {
+    for (label, parked) in [("open", false), ("parked", true)] {
+        let (mut app, _, _) = scene(SIZE);
+        prepare_scene(&mut app);
+        app.view.zoom = 2.;
+        app.sprites = Some(std::cell::RefCell::new(van_bank()));
+        let mut s = fixture("5");
+        let host = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
+        let people = [(18, 15), (19, 16), (17, 16), (18, 17), (19, 17)]
+            .map(|(x, y)| garrison::spawn(&mut s, "E1", x, y, Loco::Foot));
+        if parked {
+            garrison::spawn(&mut s, "MTNK", 16, 18, Loco::Track);
+        }
+        s.sim.set_field_timing(vec![5; s.kinds.len()]);
+        s.step(&people.map(|id| Command::Board { id, carrier: host }));
+        s.step(&[Command::SetMapUnitFacing {
+            id: host,
+            facing: 32,
+        }]);
+        assert_eq!(s.sim.passengers(host).len(), 5);
+        app.session = Some(s);
+        app.selected = [host].into();
+        point_at(&mut app, host, SIZE);
+        assert_eq!(app.cursor_kind(SIZE), Kind::Evacuate);
+        click(&mut app);
+        assert_eq!(app.pending, [Command::Unload { id: host }]);
+        app.pointer.inside = false;
+        for n in 0..=96 {
+            capture(&app, &format!("party-{label}-{n:02}"));
+            let s = app.session.as_ref().unwrap();
+            if n == 31 || n == 63 {
+                let before = paint(&app);
+                let mut restored = fixture("5");
+                restored.sim.set_field_timing(vec![5; restored.kinds.len()]);
+                snapshot::restore(&mut restored, &snapshot::encode(s).unwrap()).unwrap();
+                app.session = Some(restored);
+                assert!(paint(&app) == before);
+            }
+            if n < 96 {
+                app.tick_session();
+            }
+        }
+        let s = app.session.as_ref().unwrap();
+        let first = if parked { (16, 16) } else { (16, 18) };
+        let second = if parked { (16, 14) } else { (16, 16) };
+        for (id, expected) in people
+            .into_iter()
+            .zip([first, first, first, second, second])
+        {
+            let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+            assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), expected);
+            assert!(u.target.is_none() && !u.disembarking());
+        }
+        app.selected.clear();
+        paint(&app);
+        let mut hits = std::collections::BTreeMap::new();
+        for y in 0..SIZE.1 {
+            for x in 0..SIZE.0 - SIDEBAR_W {
+                let pos = (f64::from(x), f64::from(y));
+                if let Some(id) = app.object_hits.borrow().at(&app, pos) {
+                    hits.entry(id).or_insert(pos);
+                }
+            }
+        }
+        for id in people {
+            app.selected.clear();
+            app.pointer_moved(hits[&id]);
+            assert_eq!(app.hover_target(SIZE).unwrap().id, id);
+            click(&mut app);
+            assert_eq!(app.selected, [id].into());
+        }
+        app.pointer.inside = false;
+        app.selected.clear();
+        let (x, y) = (f64::from(SIZE.0 - SIDEBAR_W) / 2., f64::from(SIZE.1) / 2.);
+        let (cx, cy) = if parked {
+            (x - 120., y - 30.)
+        } else {
+            (x - 240., y + 30.)
+        };
+        app.select_box((cx - 38., cy - 18.), (cx + 38., cy + 18.), false);
+        assert_eq!(app.selected, people[..3].iter().copied().collect());
+        capture(&app, &format!("party-{label}-trio"));
+    }
+}

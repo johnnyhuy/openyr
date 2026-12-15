@@ -175,7 +175,7 @@ fn boarding_pointer_group_limits_and_both_unload_gestures() {
     let bytes = snapshot::encode(s).unwrap();
     let mut mid = fixture("2");
     snapshot::restore(&mut mid, &bytes).unwrap();
-    for i in 0..20 {
+    for i in 0..44 {
         capture(&app, &format!("shuttle-exit-{i:02}"));
         let s = app.session.as_ref().unwrap();
         assert_eq!(s.sim.state_hash(), mid.sim.state_hash());
@@ -422,6 +422,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             s.step(&[]);
             copy.step(&[]);
             let events = s.sim.drain_events();
+            assert_eq!(events, copy.sim.drain_events());
             audio.update(&s, &events);
             assert_eq!(s.sim.state_hash(), copy.sim.state_hash());
             if s.sim.passengers(carrier).len() != count {
@@ -431,23 +432,26 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             }
         }
         assert_eq!(releases.len(), places);
-        let mut stops = std::collections::BTreeSet::new();
+        let mut stops = std::collections::BTreeMap::new();
+        let mut positions = std::collections::BTreeSet::new();
         for u in s.sim.units().iter().filter(|u| walkers.contains(&u.id)) {
             assert!(!u.disembarking() && u.target.is_none());
             let dx = u.x.to_int_floor() - x;
             let dy = u.y.to_int_floor() - y;
-            assert!(stops.insert((dx, dy)));
+            assert!(positions.insert((u.x, u.y)));
+            *stops.entry((dx, dy)).or_insert(0) += 1;
         }
         eprintln!("{vehicle} exit offsets {stops:?}");
-        assert_eq!(stops.len(), places);
-        assert!(stops.contains(&(0, -2)));
-        for &(dx, dy) in &stops {
-            assert!((-2..=-1).contains(&dy) && dx.abs() <= -dy);
-            if dy == -1 {
-                // A short walk on this clear field needs a passenger ahead.
-                assert!(stops.contains(&(2 * dx, 2 * dy)));
-            }
+        assert_eq!(positions.len(), places);
+        assert_eq!(stops.get(&(0, -2)), Some(&places.min(3)));
+        if places == 5 {
+            assert_eq!(stops.get(&(2, -2)), Some(&2));
+            assert!(releases.windows(2).all(|t| t[1] - t[0] == 19));
         }
+        assert_eq!(
+            snapshot::encode(&copy).unwrap(),
+            snapshot::encode(&s).unwrap()
+        );
         eprintln!(
             "{vehicle} exit ticks {releases:?}, last step finished at {}",
             s.sim.tick()

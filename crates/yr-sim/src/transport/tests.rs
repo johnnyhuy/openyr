@@ -95,7 +95,7 @@ fn follow_moving_carrier_and_resume_with_health_and_ordered_ids() {
     assert_eq!(s.passengers(1).len(), 1);
     assert!(s.transports.unloading.contains(&1));
     let mut copy = resume(&s);
-    for _ in 0..16 {
+    for _ in 0..36 {
         s.step(&[]);
         copy.step(&[UNLOAD]);
         assert_eq!(s.state_hash(), copy.state_hash());
@@ -104,12 +104,13 @@ fn follow_moving_carrier_and_resume_with_health_and_ordered_ids() {
         s.units.iter().map(|u| u.id).collect::<Vec<_>>(),
         [1, a, b, extra]
     );
-    assert_ne!(cell(&s.units[1]), cell(&s.units[2]));
+    assert_eq!(cell(&s.units[1]), cell(&s.units[2]));
+    assert_ne!(s.units[1].x, s.units[2].x);
     for guest in &s.units[1..3] {
         assert_eq!((guest.hp, guest.max_hp), (40, 80));
         let (x, y) = cell(guest);
         assert_eq!(x.abs_diff(19).max(y.abs_diff(10)), 2);
-        assert_eq!((guest.x, guest.y), centre((x, y)));
+        assert!(crate::movement::infantry_positions((x, y)).contains(&(guest.x, guest.y)));
         assert!(guest.target.is_none());
     }
     assert!(s.passengers(1).is_empty());
@@ -170,7 +171,7 @@ fn passengers_wait_for_distinct_legal_exits() {
     s.step(&[Command::Remove { id: block }, UNLOAD]);
     assert_eq!(cell(s.ground_unit(a).unwrap()), (10, 9));
     assert_eq!(s.passengers(1)[0].id, b);
-    for _ in 0..16 {
+    for _ in 0..RELEASE_TICKS {
         s.step(&[]);
     }
     assert!(!s.transports.unloading.contains(&1));
@@ -347,6 +348,10 @@ fn valid_unload_releases_reservations_and_rejects_conflicting_orders() {
     assert!(s.ground_unit(walker).unwrap().target.is_none());
     assert_eq!(s.passengers(1).len(), 1);
     s.step(&[Command::Destroy { id: a }]);
+    assert!(s.ground_unit(b).is_none());
+    for _ in 1..RELEASE_TICKS {
+        s.step(&[]);
+    }
     assert!(s.ground_unit(b).unwrap().disembarking());
     assert!(s.passengers(1).is_empty());
     resume(&s);
@@ -403,7 +408,8 @@ fn clear_exits_follow_the_carrier_for_two_cells() {
         s.step(&[UNLOAD]);
         let walker = s.ground_unit(guest).unwrap();
         assert_eq!(walker.landing, Some(behind(1)), "heading {heading}");
-        assert_eq!(walker.target, Some(centre(behind(2))));
+        let stop = crate::movement::infantry_positions(behind(2))[1];
+        assert_eq!(walker.target, Some(stop));
         assert_eq!(
             s.events()
                 .iter()
@@ -418,7 +424,7 @@ fn clear_exits_follow_the_carrier_for_two_cells() {
             assert_eq!(s.state_hash(), copy.state_hash());
         }
         let walker = s.ground_unit(guest).unwrap();
-        assert_eq!((walker.x, walker.y), centre(behind(2)));
+        assert_eq!((walker.x, walker.y), stop);
         assert!(walker.target.is_none() && !walker.disembarking());
     }
 }
@@ -430,7 +436,10 @@ fn the_follow_on_walk_yields_to_orders_and_occupied_ground() {
         let guest = spawn(&mut s, 1, (11, 10));
         s.step(&[board(guest)]);
         s.step(&[UNLOAD]);
-        assert_eq!(s.ground_unit(guest).unwrap().target, Some(centre((10, 8))));
+        assert_eq!(
+            s.ground_unit(guest).unwrap().target,
+            Some(crate::movement::infantry_positions((10, 8))[1])
+        );
         if blocked {
             spawn(&mut s, 1, (10, 8));
         } else {
@@ -458,13 +467,20 @@ fn rear_search_checks_diagonal_corners_on_both_steps() {
     // A north-west step through a closed corner is illegal even if its
     // own destination is clear. North is the nearest opening.
     block(&mut s, 9, 10);
-    assert_eq!(s.exit(&s.units[0], s.units[0].facing).unwrap().0, (10, 9));
+    assert_eq!(
+        s.exit(&s.units[0], s.units[0].facing).unwrap().first,
+        (10, 9)
+    );
     s.terrain.as_mut().unwrap().set_building(9, 10, 1, 1, false);
     block(&mut s, 8, 9);
     s.step(&[UNLOAD]);
     let walker = s.ground_unit(guest).unwrap();
-    assert_eq!(walker.landing, Some((9, 9)));
-    assert!(walker.target.is_none());
+    // The rear second step is blocked. The next clockwise route is clear.
+    assert_eq!(walker.landing, Some((10, 9)));
+    assert_eq!(
+        walker.target,
+        Some(crate::movement::infantry_positions((10, 8))[1])
+    );
 }
 
 #[test]
@@ -511,4 +527,185 @@ fn the_exit_turn_continues_after_release_and_round_trips_on_both_sides() {
     assert!(bad.save_bytes().is_err());
     bad.transports.exit_turns = [guest].into();
     assert!(bad.save_bytes().is_err());
+}
+
+fn five_passengers(facing: u8) -> Sim {
+    let mut s = scene();
+    s.transports
+        .rules
+        .as_mut()
+        .unwrap()
+        .carriers
+        .get_mut(&0)
+        .unwrap()
+        .capacity = 5;
+    let orders =
+        [(10, 9), (11, 10), (9, 10), (10, 11), (11, 11)].map(|p| board(spawn(&mut s, 1, p)));
+    s.step(&orders);
+    assert_eq!(s.passengers(1).len(), 5);
+    s.units[0].facing = facing;
+    s
+}
+
+#[test]
+fn five_walkers_make_a_trio_and_a_pair_even_beside_a_parked_vehicle() {
+    // Stopped facing screen right. Block either step behind the vehicle.
+    for blocked in [None, Some((9, 11)), Some((8, 12))] {
+        let mut s = five_passengers(32);
+        if let Some(p) = blocked {
+            spawn(&mut s, 0, p);
+        }
+        s.step(&[UNLOAD]);
+        let mut arrivals = vec![s.tick()];
+        let mut saved = resume(&s);
+        for n in 1..=100 {
+            let before = s.passengers(1).len();
+            s.step(&[]);
+            saved.step(&[UNLOAD]);
+            assert_eq!(s.state_hash(), saved.state_hash());
+            if s.passengers(1).len() != before {
+                arrivals.push(s.tick());
+            }
+            if n % 7 == 0 {
+                saved = resume(&s);
+            }
+        }
+        let (trio, pair) = if blocked.is_none() {
+            ((8, 12), (8, 10))
+        } else {
+            ((8, 10), (8, 8))
+        };
+        let mut places = BTreeSet::new();
+        for (u, expected) in s.units[1..6].iter().zip([trio, trio, trio, pair, pair]) {
+            assert_eq!(cell(u), expected, "blocked {blocked:?}, unit {}", u.id);
+            assert!(u.target.is_none() && !u.walking_out());
+            assert!(places.insert((u.x.raw(), u.y.raw())));
+        }
+        assert_eq!(arrivals.len(), 5);
+        assert!(arrivals.windows(2).all(|p| p[1] - p[0] == 19));
+        assert!(s.passengers(1).is_empty());
+        assert!(!s.free_exit(trio));
+        assert!(!s.free_exit(pair));
+    }
+}
+
+#[test]
+fn wait_belongs_to_an_active_carrier_and_survives_the_end_of_a_turn() {
+    let mut s = five_passengers(0);
+    s.set_field_timing(vec![5, 0, 0, 0]);
+    s.step(&[UNLOAD]);
+    for _ in 1..9 {
+        s.step(&[]);
+    }
+    assert_eq!(s.units[0].facing, EXIT_TURN);
+    assert!(s.transports.exit_turns.contains(&1));
+    assert_eq!(s.transports.release_wait[&1], 14);
+    let mut copy = resume(&s);
+    for (id, n) in [(1, 0), (1, 20), (2, 1)] {
+        let mut bad = s.clone();
+        bad.transports.release_wait.insert(id, n);
+        assert_ne!(bad.state_hash(), s.state_hash());
+        assert!(bad.save_bytes().is_err());
+    }
+    for cmd in [
+        Command::Stop { id: 1 },
+        travel(1, (14, 10)),
+        Command::Destroy { id: 1 },
+    ] {
+        let mut changed = resume(&s);
+        changed.step(&[cmd]);
+        assert!(changed.transports.release_wait.is_empty());
+        assert!(changed.transports.exit_turns.is_empty());
+        resume(&changed);
+    }
+    for _ in 0..96 {
+        s.step(&[]);
+        copy.step(&[]);
+        assert_eq!(copy.state_hash(), s.state_hash());
+    }
+    assert!(s.transports.exit_turns.is_empty());
+    assert!(s.transports.release_wait.is_empty());
+    assert_eq!(
+        s.units[1..].iter().map(cell).collect::<Vec<_>>(),
+        [(10, 12), (10, 12), (10, 12), (8, 12), (8, 12)]
+    );
+    resume(&s);
+}
+
+#[test]
+fn final_positions_only_share_with_friendly_infantry_at_separate_stops() {
+    let mut s = scene();
+    let dest = (10, 8);
+    let [front, left, right] = crate::movement::infantry_positions(dest);
+    let a = spawn(&mut s, 1, dest);
+    let b = spawn(&mut s, 1, (10, 9));
+    (s.units[1].x, s.units[1].y) = left;
+    let trial = |owner, loco, target| {
+        let mut copy = s.clone();
+        copy.units[1].owner = owner;
+        copy.units[2].loco = loco;
+        let (x, y) = target;
+        copy.step(&[Command::Move { id: b, x, y }]);
+        for _ in 0..9 {
+            copy.step(&[]);
+        }
+        let u = copy.ground_unit(b).unwrap();
+        assert!(u.target.is_none());
+        assert_eq!(cell(copy.ground_unit(a).unwrap()), dest);
+        cell(u)
+    };
+    for spot in [right, front] {
+        assert_eq!(trial(OWNER_PLAYER, Loco::Foot, spot), dest);
+        assert_eq!(trial(OWNER_ENEMY, Loco::Foot, spot), (10, 9));
+        assert_eq!(trial(OWNER_PLAYER, Loco::Track, spot), (10, 9));
+    }
+    for spot in [left, centre(dest)] {
+        assert_eq!(trial(OWNER_PLAYER, Loco::Foot, spot), (10, 9));
+    }
+    s.units[2].target = Some(right);
+    assert_eq!(s.passenger_destination(OWNER_PLAYER, dest), Some(front));
+    s.units[1].owner = OWNER_ENEMY;
+    assert_eq!(s.passenger_destination(OWNER_PLAYER, dest), None);
+}
+
+#[test]
+fn diagonal_approach_to_an_offset_never_claims_a_side_cell() {
+    for (facing, first, dest) in [
+        (32, (9, 11), (8, 12)),
+        (96, (9, 9), (8, 8)),
+        (160, (11, 9), (12, 8)),
+        (224, (11, 11), (12, 12)),
+    ] {
+        for rough in [false, true] {
+            let mut s = scene();
+            let id = spawn(&mut s, 1, (10, 9));
+            s.step(&[board(id)]);
+            spawn(&mut s, 0, (dest.0, first.1));
+            spawn(&mut s, 0, (first.0, dest.1));
+            if rough {
+                s.terrain
+                    .as_mut()
+                    .unwrap()
+                    .cell_mut(first.0, first.1)
+                    .unwrap()
+                    .ground = crate::terrain::Ground::Rough;
+            }
+            s.units[0].facing = facing;
+            s.step(&[UNLOAD]);
+            let mut crossed = false;
+            for _ in 0..24 {
+                let held = cell(s.ground_unit(id).unwrap());
+                assert!(held == first || held == dest, "occupied {held:?}");
+                if held == dest && !crossed {
+                    s = resume(&s);
+                    crossed = true;
+                }
+                s.step(&[]);
+            }
+            assert!(crossed);
+            let u = s.ground_unit(id).unwrap();
+            assert_eq!((u.x, u.y), crate::movement::infantry_positions(dest)[1]);
+            assert!(u.target.is_none());
+        }
+    }
 }

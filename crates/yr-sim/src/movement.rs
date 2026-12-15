@@ -2,6 +2,44 @@
 
 use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 
+/// At 1x the trio projects to (0,5), (-15,-2) and (15,-2). Its
+/// offsets sum to zero on each axis. A pair uses any two slots.
+pub const INFANTRY_OFFSETS: [(i32, i32); 3] = [(40, 40), (-84, 44), (44, -84)];
+
+pub(super) fn infantry_positions(p: (u16, u16)) -> [(Fix, Fix); 3] {
+    let (x, y) = crate::garrison::centre(p);
+    INFANTRY_OFFSETS.map(|(dx, dy)| (x + Fix::from_raw(dx), y + Fix::from_raw(dy)))
+}
+
+impl Unit {
+    // Only a stationary friendly walker at a known position can share
+    // the final step. The doorway and intermediate waypoints stay exclusive.
+    pub(super) fn infantry_place(&self, owner: u8, places: &[(Fix, Fix); 3]) -> Option<usize> {
+        if self.owner != owner
+            || self.loco != Loco::Foot
+            || self.walking_out()
+            || self.target.is_some()
+            || self.role != crate::Role::Combat
+            || self.master().is_some()
+        {
+            return None;
+        }
+        places.iter().position(|&p| p == (self.x, self.y))
+    }
+
+    pub(super) fn can_stand_beside(&self, other: &Unit, goal: (u16, u16)) -> bool {
+        if self.loco != Loco::Foot || self.role != crate::Role::Combat || self.master().is_some() {
+            return false;
+        }
+        let places = infantry_positions(goal);
+        self.target.is_some_and(|pos| {
+            pos != (other.x, other.y)
+                && places.contains(&pos)
+                && other.infantry_place(self.owner, &places).is_some()
+        })
+    }
+}
+
 /// Use the same destination for the order cursor and the simulation.
 pub(super) fn move_goal(
     grid: crate::path::Grid<'_>,
@@ -262,7 +300,20 @@ impl Sim {
             let u = &self.units[i];
             let start = (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16);
             let waypoint = u.path.front().copied().unwrap_or(goal);
-            let (px, py) = if waypoint == goal {
+            // A straight line to an off-centre place can briefly occupy
+            // either side of a diagonal. Cross the common corner first.
+            let corner = waypoint == goal
+                && start.0.abs_diff(goal.0) == 1
+                && start.1.abs_diff(goal.1) == 1
+                && u.loco == Loco::Foot
+                && self.uses_field_timing()
+                && infantry_positions(goal).contains(&target);
+            let (px, py) = if corner {
+                let edge = |a: u16, b: u16| {
+                    Fix::from_int(i32::from(b)) + Fix::from_raw(if a < b { 0 } else { 255 })
+                };
+                (edge(start.0, goal.0), edge(start.1, goal.1))
+            } else if waypoint == goal {
                 target
             } else {
                 (centre(waypoint.0), centre(waypoint.1))
@@ -293,6 +344,14 @@ impl Sim {
                         as i32,
                 );
                 (u.x, u.y) = native::approach(u.x, u.y, px, py, remaining);
+            }
+            if corner {
+                // A one-lepton stride can finish one axis a tick early.
+                // Cross both boundaries together and keep the final target.
+                if u.x == px || u.y == py {
+                    (u.x, u.y) = (px, py);
+                }
+                return;
             }
             factor = next;
             if (u.x, u.y) != (px, py) {

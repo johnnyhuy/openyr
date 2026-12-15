@@ -429,14 +429,53 @@ turn rate and releases at the midpoint, an estimate since screenshot
 writes stall play. The exit uses the heading before the turn. On clear
 ground the first step reserves a cell behind the vehicle. A second step
 in the same direction is an ordinary movement order that can be replaced
-or stopped. If the second cell is occupied or cannot be reached directly,
-the passenger can stay in the first. Both steps check terrain and diagonal
-corners. When the first step is blocked, the search fans out to either
-side, clockwise first for a tie. This tie-break still needs measurement.
+or stopped. Both steps check terrain and diagonal corners.
 
-Five passengers in an earlier run stood in two tight groups. OpenYR still
-assigns one cell to each person. The interval between releases and
-positions within each group remain open (#1114).
+### Landing groups
+
+I unloaded five infantry from a stationary carrier facing screen right at
+speed 1. I repeated the run after parking another vehicle on the usual
+landing tile, then again with the vehicle one step closer. The same five
+infantry boarded between trials. Coordinates below are centres of the
+first green row of each selection bar in the private captures. The
+carrier bar stayed at (1083, 372).
+
+| Ground behind carrier | Upper pair of the trio | Lower member | Other two |
+| --- | --- | --- | --- |
+| Clear | (949, 373), (979, 373) | (964, 380) | (1009, 343), (1039, 343) |
+| Second step occupied | (1009, 343), (1039, 343) | (1024, 350) | (1084, 320), (1099, 313) |
+| First step occupied | (1009, 343), (1039, 343) | (1024, 350) | (1084, 320), (1099, 313) |
+
+I checked the boots in the preceding unselected frames. In a 14-pixel
+strip around each bar centre, the lowest dark, non-black boot pixels were
+27 pixels below the bar in 14 of the 15 samples and 28 in one. The black
+shadow extended farther. Changing pose shifted the boot centres sideways
+by up to five pixels. The bar spacing matches the [starting
+positions](skirmish-setup.md#infantry-groups-at-the-start). A separate
+move order to clear ground produced the same trio and a pair one tile
+away (#1116).
+
+In the three runs the first visible drop in the passenger count to the
+last spanned 7.78, 7.90 and 8.01 seconds across four intervals. These
+are file timestamps sampled during play. Screenshot writes and uneven
+sampling limit precision. OpenYR estimates a minimum of 19 simulation
+ticks between releases at 10 ticks per second. A slow first step can
+take longer. The interval at other speeds still needs measurement.
+
+In a current match each landing tile takes up to three infantry. The
+simulation tries the upper two places first, then the lower one. A
+different pair appeared in the blocked runs. The choice of places within
+a pair remains approximate. Full or blocked paths advance clockwise to
+the next two-step route. If none fits, one clear first step suffices.
+Blocking every first step keeps the remaining passengers aboard (#1114).
+
+Only stationary friendly infantry at distinct known positions can share
+a final tile. The first step, ordinary routes through the tile, other
+owners and vehicles keep whole-cell occupancy. On a diagonal approach,
+walking directly to an offset can cross a parked vehicle in a side tile.
+Walkers now cross the common corner before heading to their place (#1117).
+The tests cover both sides of all four diagonals on clear and rough
+ground and a save just after crossing.
 
 ## Competing orders
 
