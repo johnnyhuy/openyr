@@ -381,7 +381,9 @@ fn garrison_pointer_orders_move_the_whole_group_and_restore_inside() {
         .map(|(i, _)| i as u32 / size.0)
         .collect();
     assert_eq!(pips.len(), 36);
-    assert!(pips.iter().all(|&y| y > size.1 / 2));
+    // Two six-pixel fallback marks descend two pixels between places.
+    assert_eq!(pips.first(), Some(&(size.1 / 2 - 8)));
+    assert_eq!(pips.last(), Some(&(size.1 / 2 - 1)));
     app.pointer_moved((90.0, 100.0));
     app.tick_session();
     assert_eq!(app.selected, [host].into());
