@@ -39,7 +39,7 @@ pub mod terrain;
 pub use building::Building;
 pub use building::SlaveMiner;
 pub use combat::WeaponSpec;
-pub use engineer::{EngineerAction, EngineerRules};
+pub use engineer::{EngineerAction, EngineerRules, SiteBenefit};
 pub use exploration::{CellKnowledge, PlayerSight};
 pub use fix::Fix;
 pub use garrison::{GarrisonFireRules, GarrisonType};
@@ -948,6 +948,7 @@ impl Sim {
         self.production_phase();
         self.service_phase();
         self.cash_phase();
+        self.recovery_phase();
         self.slave_phase();
         self.harvest_phase();
         // Idle armed units defend themselves: an idle combat unit (no

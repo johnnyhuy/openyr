@@ -502,6 +502,13 @@ remaining ticks for periodic income. The state hash includes these tables.
 Loading checks the saved rules against the reconstructed match and rejects
 missing targets, conflicting entry orders and invalid countdowns.
 
+A match with support sites also stores each recovery interval and
+amount, the granting building types and the eligible unit types.
+The simulation hashes these in sorted order. The saved tick determines
+the next recovery step. A save predating recovery can acquire the
+table after hash verification if its other engineer rules agree.
+A populated table must match the current rules exactly.
+
 The additional sidebar slot can shift later numeric type tags. When loading
 an earlier match from disk, setup can rebuild the earlier catalogue without
 that slot. It must reproduce the saved setup key before restoring entities.

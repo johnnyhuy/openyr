@@ -132,7 +132,8 @@ impl App {
         };
         session.draw_passengers(frame, size, unit.id, center);
         let health = hp_frac(unit.hp, unit.max_hp);
-        let bar = if let Some(indicator) = session.unit_indicator(unit.kind) {
+        let indicator = session.unit_indicator(unit.kind);
+        let bar = if let Some(indicator) = indicator {
             let scale = self.view.zoom / map.scale.max(1) as f32;
             indicator.draw(
                 frame,
@@ -152,9 +153,44 @@ impl App {
                 health,
             )
         };
-        if unit.owner == OWNER_PLAYER && unit.hp > 0 {
-            if let (Some(anchor), Some(number)) = (bar, self.groups.number(unit.id)) {
-                team_number(frame, size, anchor, number);
+        let Some(anchor) = bar else { return };
+        if unit.owner != OWNER_PLAYER || unit.hp <= 0 {
+            return;
+        }
+        if let Some(number) = self.groups.number(unit.id) {
+            team_number(frame, size, anchor, number);
+        }
+        if let Some(benefit) = session.sim.site_benefit(unit) {
+            let edge = i64::from(size.0.saturating_sub(SIDEBAR_W));
+            let mut put = |x: i64, y: i64, colour: [u8; 4]| {
+                if (0..edge).contains(&x) && (0..i64::from(size.1)).contains(&y) {
+                    let i = 4 * (y as usize * size.0 as usize + x as usize);
+                    frame[i..i + 4].copy_from_slice(&colour);
+                }
+            };
+            if !indicator.is_some_and(|art| art.draw_benefit(anchor, &mut put)) {
+                let right = 2 * i64::from(center.0.round() as i32) - anchor.0;
+                fallback_benefit(benefit, (right + 3, anchor.1 - 2), put);
+            }
+        }
+    }
+}
+
+fn fallback_benefit(
+    kind: yr_sim::SiteBenefit,
+    (x, y): (i64, i64),
+    mut put: impl FnMut(i64, i64, [u8; 4]),
+) {
+    let (rows, colour) = match kind {
+        yr_sim::SiteBenefit::Hospital => ([0x18, 0x18, 0x7e, 0x7e, 0x18, 0x18], [245, 88, 75, 255]),
+        yr_sim::SiteBenefit::MachineShop => {
+            ([0x0a, 0x0e, 0x0c, 0x18, 0x30, 0x60], [211, 232, 250, 255])
+        }
+    };
+    for (row, mask) in rows.into_iter().enumerate() {
+        for col in 0..8 {
+            if mask & (0x80 >> col) != 0 {
+                put(x + col, y + row as i64, colour);
             }
         }
     }

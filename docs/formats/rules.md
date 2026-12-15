@@ -677,6 +677,34 @@ building's production role and preserves its health. A repair restores
 health and stops a paid repair. Computer orders, allied access, bridge
 huts and other special rewards still need separate checks.
 
+### Hospital and machine shop recovery (#1142)
+
+In two private offline skirmishes I sent an engineer into a neutral
+site and watched an injured unit away from the building. After taking
+`CAMACH`, the vehicle went from 8 filled places out of 17 to 17.
+After taking `CATHOSP`, the engineer still in the field went from 4 out
+of 8 through 5 and 7 to 8. Both maps used 32-frame intervals to make
+the change easy to see. The vehicle trial used 10 health per step and
+the infantry trial used 20. The [symbols](shp.md#recovery-indicators-1143)
+remained visible at full health.
+
+The installed rules give `CAHOSP` and `CATHOSP` one level of
+`InfantryGainSelfHeal` and `CAMACH` one level of `UnitsGainSelfHeal`.
+These values come from the installed `[General]` section.
+
+| Class | Interval | Health per level |
+| --- | --- | --- |
+| Infantry | `SelfHealInfantryFrames` = 50 | `SelfHealInfantryAmount` = 20 |
+| Vehicles | `SelfHealUnitFrames` = 75 | `SelfHealUnitAmount` = 5 |
+
+OpenYR checks the current owner of each live site on multiples of the
+interval, before resolving engineer arrivals. It adds the levels for
+each side and caps recovery at maximum health. A missing, nonpositive
+or invalid setting disables that contribution. Only living units in
+the field receive health. Neutral owners, aircraft and passengers are
+outside this rule. The trials leave the precise phase, stacking and
+those exclusions unconfirmed.
+
 ## Damage and garrisons
 
 For #962 I ran offline skirmishes in a disposable installation. I placed

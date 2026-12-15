@@ -5,6 +5,8 @@ use yr_app::{
 };
 use yr_sim::{terrain::Loco, EngineerAction, Role, OWNER_NEUTRAL, OWNER_PLAYER};
 
+mod recovery;
+
 fn fixture(capturable: &str) -> Session {
     session_with_rules(
         "[Structures]\n0=Neutral,GAPOWR,96,19,18,0,None,1,0,1,0,0,None,None,None,0,0\n",

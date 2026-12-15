@@ -8,6 +8,30 @@ pub(crate) use building::BuildingUi;
 
 type Colour = [u8; 4];
 type Pip = [Colour; 4];
+type Icon = Vec<(i32, i32, Colour)>;
+
+fn decode_icon(
+    sheet: &ShpFile<'_>,
+    palette: &Palette,
+    frame: usize,
+    (x, y): (i32, i32),
+) -> Option<Icon> {
+    let pixels: Icon = sheet
+        .decode_frame_canvas(frame)
+        .ok()?
+        .into_iter()
+        .enumerate()
+        .filter(|(_, index)| *index != 0)
+        .map(|(j, index)| {
+            (
+                (j % 16) as i32 - x,
+                (j / 16) as i32 - y,
+                palette.rgba(index),
+            )
+        })
+        .collect();
+    (!pixels.is_empty()).then_some(pixels)
+}
 
 pub(crate) struct SelectionArt {
     infantry: Indicator,
@@ -20,6 +44,7 @@ pub struct Indicator {
     rise: f32,
     outline: Colour,
     pips: [Pip; 4],
+    benefit: Option<Icon>,
 }
 
 impl SelectionArt {
@@ -39,10 +64,12 @@ impl SelectionArt {
             (!pixels.contains(&0)).then(|| pixels.map(|index| palette.rgba(index)))
         };
         let pips = [pip(16)?, pip(17)?, pip(18)?, pip(19)?];
-        Some(Self {
-            infantry: Indicator::decode(&select, 2, 18, &palette, pips)?,
-            vehicle: Indicator::decode(&select, 3, 36, &palette, pips)?,
-        })
+        let mut infantry = Indicator::decode(&select, 2, 18, &palette, pips)?;
+        let mut vehicle = Indicator::decode(&select, 3, 36, &palette, pips)?;
+        // The two canvases share a horizontal origin at the end of the bar.
+        infantry.benefit = decode_icon(&sheet, &palette, 13, (4, 6));
+        vehicle.benefit = decode_icon(&sheet, &palette, 20, (4, 2));
+        Some(Self { infantry, vehicle })
     }
 
     pub(crate) fn for_class(&self, class: TechnoKind) -> Option<&Indicator> {
@@ -98,7 +125,23 @@ impl Indicator {
             rise: f32::from(mid - f.y) - if width == 18 { 4.0 } else { 0.0 },
             outline: outline?,
             pips,
+            benefit: None,
         })
+    }
+
+    /// Draw relative to the same rounded corner as the health strip.
+    pub fn draw_benefit(&self, anchor: (i64, i64), mut put: impl FnMut(i64, i64, Colour)) -> bool {
+        let Some(icon) = &self.benefit else {
+            return false;
+        };
+        for &(x, y, c) in icon {
+            put(
+                anchor.0 + i64::from(self.width + x),
+                anchor.1 + i64::from(y),
+                c,
+            );
+        }
+        true
     }
 
     /// Keep the strip four pixels high at every zoom. Only a selection

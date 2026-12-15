@@ -1,5 +1,5 @@
 //! Screen-space building status. The foundation follows zoom, the UI pixels do not.
-use super::{AssetFs, Colour, Palette, ShpFile, TechnoKind};
+use super::{decode_icon, AssetFs, Colour, Icon, Palette, ShpFile, TechnoKind};
 use crate::{
     localization::SidebarNames,
     session::Session,
@@ -10,7 +10,6 @@ use yr_rules::Rules;
 use yr_sim::Building;
 
 mod health;
-type Icon = Vec<(i32, i32, Colour)>;
 
 #[derive(Default)]
 pub(crate) struct BuildingUi {
@@ -101,29 +100,6 @@ fn pip_sheet(fs: &AssetFs) -> Option<(ShpFile<'_>, Palette)> {
         return None;
     }
     Some((sheet, Palette::parse(fs.read("PALETTE.PAL")?)?))
-}
-
-fn decode_icon(
-    sheet: &ShpFile<'_>,
-    palette: &Palette,
-    frame: usize,
-    (x, y): (i32, i32),
-) -> Option<Icon> {
-    let pixels: Icon = sheet
-        .decode_frame_canvas(frame)
-        .ok()?
-        .into_iter()
-        .enumerate()
-        .filter(|(_, index)| *index != 0)
-        .map(|(j, index)| {
-            (
-                (j % 16) as i32 - x,
-                (j / 16) as i32 - y,
-                palette.rgba(index),
-            )
-        })
-        .collect();
-    (!pixels.is_empty()).then_some(pixels)
 }
 
 impl Session {
