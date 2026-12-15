@@ -263,3 +263,68 @@ fn a_water_click_shares_the_accessible_bank_without_crossing_it() {
     settle(&mut s, &[1, 2, 3].map(|id| order(id, goal)));
     assert_eq!(positions(&s), infantry_positions((9, 7)).into());
 }
+
+#[test]
+fn separate_orders_keep_an_incoming_vehicles_stop_clear() {
+    let goal = (12, 13);
+    let mut s = party(&[((10, 13), 3)]);
+    let truck = unit(&mut s, Loco::Track, centre((21, 13)));
+    s.step(&[order(truck, goal)]);
+    assert_eq!(s.units[3].target, Some(centre(goal)));
+    settle(&mut s, &[1, 2, 3].map(|id| order(id, goal)));
+    assert_eq!(cell(&s.units[3]), goal);
+    assert!(s.units[..3].iter().all(|u| cell(u) != goal));
+    assert_eq!(positions(&s).len(), 3);
+}
+
+#[test]
+fn a_cancelled_or_rival_move_does_not_reserve_the_players_destination() {
+    let goal = (12, 13);
+    let mut s = party(&[((10, 13), 3)]);
+    let truck = unit(&mut s, Loco::Track, centre((21, 13)));
+    s.step(&[order(truck, goal)]);
+    for cmd in [
+        Command::Stop { id: truck },
+        order(truck, (18, 15)),
+        Command::AssignOwner {
+            id: truck,
+            owner: crate::OWNER_ENEMY,
+        },
+    ] {
+        let mut trial = s.clone();
+        trial.step(&[cmd]);
+        trial.step(&[1, 2, 3].map(|id| order(id, goal)));
+        for u in &trial.units[..3] {
+            assert!(infantry_positions(goal).contains(&u.target.unwrap()));
+        }
+    }
+}
+
+#[test]
+fn only_an_incoming_friendly_foot_position_can_share_a_stop() {
+    let goal = (12, 13);
+    let [first, second, third] = infantry_positions(goal);
+    for (loco, pos, expected) in [
+        (Loco::Foot, first, Some([true, false, false])),
+        (Loco::Track, first, None),
+        (Loco::Foot, centre(goal), None),
+        (Loco::Fly, centre(goal), Some([false; 3])),
+    ] {
+        let mut s = party(&[((10, 13), 2)]);
+        let id = unit(&mut s, loco, centre((21, 13)));
+        s.step(&[Command::Move {
+            id,
+            x: pos.0,
+            y: pos.1,
+        }]);
+        assert_eq!(s.infantry_places_taken(OWNER_PLAYER, goal), expected);
+        assert_eq!(
+            s.infantry_places_taken(crate::OWNER_ENEMY, goal),
+            Some([false; 3])
+        );
+        if loco == Loco::Foot && pos == first {
+            settle(&mut s, &[1, 2].map(|id| order(id, goal)));
+            assert_eq!(positions(&s), [first, second, third].into());
+        }
+    }
+}

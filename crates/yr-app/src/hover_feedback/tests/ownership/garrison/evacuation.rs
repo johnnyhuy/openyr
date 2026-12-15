@@ -204,15 +204,27 @@ fn red_health_exit_replaces_the_occupied_exterior_and_releases_the_group() {
 
 #[test]
 fn retail_evacuation_walk_on_the_alamo_resumes_at_the_office_door() {
-    office_walk_on_the_alamo(false);
+    office_walk_on_the_alamo(Exit::Clear);
 }
 
 #[test]
 fn retail_red_health_exit_resumes_at_the_office_door() {
-    office_walk_on_the_alamo(true);
+    office_walk_on_the_alamo(Exit::Damage);
 }
 
-fn office_walk_on_the_alamo(damaged: bool) {
+#[test]
+fn retail_office_exit_keeps_the_approaching_vehicle_on_course() {
+    office_walk_on_the_alamo(Exit::Traffic);
+}
+
+enum Exit {
+    Clear,
+    Damage,
+    Traffic,
+}
+
+fn office_walk_on_the_alamo(exit: Exit) {
+    let damaged = matches!(exit, Exit::Damage);
     let Some(dir) = retail_directory() else {
         return;
     };
@@ -247,6 +259,16 @@ fn office_walk_on_the_alamo(damaged: bool) {
         ids.push(id);
         assert_eq!(s.sim.occupants(host).len(), ids.len());
     }
+    let traffic = if matches!(exit, Exit::Traffic) {
+        let id = spawn(&mut s, "MTNK", door.0 + 5, door.1, Loco::Track);
+        let (x, y) = App::cell_leptons((door.0 as f32 + 1.5, door.1 as f32 + 0.5));
+        s.step(&[Command::Move { id, x, y }]);
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        assert_eq!(u.target, Some((x, y)));
+        Some((id, x, y))
+    } else {
+        None
+    };
     s.sim.drain_events();
     let source = s.sim.next_id_peek();
     if damaged {
@@ -268,10 +290,10 @@ fn office_walk_on_the_alamo(damaged: bool) {
         s.step(&[Command::Remove { id: source }]);
         s.sim.drain_events();
     }
-    let folder = if damaged {
-        "OPENYR_RED_PRIVATE"
-    } else {
-        "OPENYR_EXIT_PRIVATE"
+    let folder = match exit {
+        Exit::Damage => "OPENYR_RED_PRIVATE",
+        Exit::Clear => "OPENYR_EXIT_PRIVATE",
+        Exit::Traffic => "OPENYR_TRAFFIC_PRIVATE",
     };
     let keep = |s: &Session, label: &str| {
         if let Some(folder) = std::env::var_os(folder).map(PathBuf::from) {
@@ -307,6 +329,14 @@ fn office_walk_on_the_alamo(damaged: bool) {
         .map(|u| (u.x, u.y))
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(positions.len(), count);
+    if let Some((id, x, y)) = traffic {
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        assert_eq!((u.x, u.y), (x, y));
+        assert!(u.target.is_none());
+        assert!(positions
+            .iter()
+            .all(|(a, b)| (a.to_int_floor(), b.to_int_floor()) != (door.0 + 1, door.1)));
+    }
     assert_eq!(
         snapshot::encode(&s).unwrap(),
         snapshot::encode(&copy).unwrap()

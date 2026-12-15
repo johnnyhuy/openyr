@@ -8,16 +8,10 @@ fn walkers() -> Session {
     s
 }
 
-#[test]
-fn field_click_and_radar_keep_a_pair_beside_the_trio() {
-    let (mut app, _, _) = scene(SIZE);
-    prepare_scene(&mut app);
-    app.view.zoom = 2.;
-    app.sprites = Some(std::cell::RefCell::new(van_bank()));
-    let mut s = walkers();
+fn add_walkers(s: &mut Session, columns: &[(i32, &[(i32, i32)])]) -> Vec<u32> {
     let kind = s.kinds.iter().position(|k| k == "E1").unwrap() as u16;
     let mut people = Vec::new();
-    for (column, slots) in [(14, &INFANTRY_OFFSETS[1..]), (16, &INFANTRY_OFFSETS[..])] {
+    for &(column, slots) in columns {
         for &(dx, dy) in slots {
             let id = s.sim.next_id_peek();
             let x = Fix::from_int(column) + Fix::from_raw(128 + dx);
@@ -41,6 +35,20 @@ fn field_click_and_radar_keep_a_pair_beside_the_trio() {
             people.push(id);
         }
     }
+    people
+}
+
+#[test]
+fn field_click_and_radar_keep_a_pair_beside_the_trio() {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    app.view.zoom = 2.;
+    app.sprites = Some(std::cell::RefCell::new(van_bank()));
+    let mut s = walkers();
+    let people = add_walkers(
+        &mut s,
+        &[(14, &INFANTRY_OFFSETS[1..]), (16, &INFANTRY_OFFSETS)],
+    );
     app.session = Some(s);
     app.selected = people.iter().copied().collect();
     for (name, dest) in [("field", (18, 13)), ("radar", (16, 16))] {
@@ -105,4 +113,70 @@ fn field_click_and_radar_keep_a_pair_beside_the_trio() {
     for u in s.sim.units().iter().filter(|u| people.contains(&u.id)) {
         assert_eq!(u.target.is_some(), u.id == last);
     }
+}
+
+#[test]
+fn a_second_group_click_keeps_the_vans_stop_clear() {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    app.sprites = Some(std::cell::RefCell::new(van_bank()));
+    let mut s = walkers();
+    let people = add_walkers(&mut s, &[(15, &INFANTRY_OFFSETS)]);
+    let van = garrison::spawn(&mut s, "MTNK", 22, 16, Loco::Track);
+    app.session = Some(s);
+    let goal = (18.5, 16.5);
+    let (x, y) = App::cell_leptons(goal);
+    app.selected = [van].into();
+    point_cell(&mut app, goal, SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::Move);
+    click(&mut app);
+    assert_eq!(app.pending, [Command::Move { id: van, x, y }]);
+    app.tick_session();
+    app.selected = people.iter().copied().collect();
+    point_cell(&mut app, goal, SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::Move);
+    click(&mut app);
+    assert_eq!(
+        app.pending,
+        people
+            .iter()
+            .map(|&id| Command::Move { id, x, y })
+            .collect::<Vec<_>>()
+    );
+    app.pointer.inside = false;
+    app.order_feedback.clear();
+    for n in 0..=64 {
+        if n != 0 {
+            app.tick_session();
+        }
+        if n == 9 {
+            let frame = paint(&app);
+            let mut restored = walkers();
+            snapshot::restore(
+                &mut restored,
+                &snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            )
+            .unwrap();
+            app.session = Some(restored);
+            assert!(paint(&app) == frame);
+        }
+        capture(&app, &format!("traffic-{n:02}"));
+    }
+    let s = app.session.as_ref().unwrap();
+    let at = |id| {
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        assert!(u.target.is_none());
+        (u.x, u.y)
+    };
+    assert_eq!(at(van), (x, y));
+    let stops = people
+        .iter()
+        .copied()
+        .map(at)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(stops.len(), 3);
+    assert!(stops
+        .iter()
+        .all(|(a, b)| (a.to_int_floor(), b.to_int_floor()) != (18, 16)));
+    assert_eq!(app.selected, people.into_iter().collect());
 }

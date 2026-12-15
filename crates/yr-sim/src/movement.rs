@@ -193,8 +193,8 @@ impl Unit {
 }
 
 impl Sim {
-    /// Check the ground and destinations reserved by walkers approaching
-    /// it. A vehicle, another side or a moving occupant needs the whole tile.
+    /// Current occupants and friendly destinations leave only compatible
+    /// infantry places free. A whole-cell stop rules out this tile.
     pub(super) fn infantry_places_taken(&self, owner: u8, dest: (u16, u16)) -> Option<[bool; 3]> {
         let places = infantry_positions(dest);
         let mut taken = [false; 3];
@@ -204,9 +204,9 @@ impl Sim {
             }
             if crate::garrison::cell(u) == dest {
                 taken[u.infantry_place(owner, &places)?] = true;
-            } else if let Some(target) = u.target {
-                if let Some(i) = places.iter().position(|&p| p == target) {
-                    taken[i] = true;
+            } else if let Some((goal, place)) = u.planned_stop(owner) {
+                if goal == dest {
+                    taken[place?] = true;
                 }
             }
         }

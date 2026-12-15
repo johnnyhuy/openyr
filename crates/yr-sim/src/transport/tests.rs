@@ -709,3 +709,23 @@ fn diagonal_approach_to_an_offset_never_claims_a_side_cell() {
         }
     }
 }
+
+#[test]
+fn passengers_leave_room_for_an_incoming_vehicle() {
+    let mut s = five_passengers(32);
+    let id = spawn(&mut s, 0, (8, 21));
+    let goal = (8, 12);
+    s.step(&[travel(id, goal)]);
+    s.step(&[UNLOAD]);
+    let mut copy = resume(&s);
+    for _ in 0..120 {
+        s.step(&[]);
+        copy.step(&[]);
+        assert_eq!(s.state_hash(), copy.state_hash());
+    }
+    assert_eq!(cell(s.ground_unit(id).unwrap()), goal);
+    assert!(s.passengers(1).is_empty());
+    assert!(s.units[1..6]
+        .iter()
+        .all(|u| cell(u) != goal && u.target.is_none()));
+}
