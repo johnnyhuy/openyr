@@ -976,8 +976,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       wait across a reload (#1148, #1149).
 - [x] Keep the carrier's exit turn and passenger release countdown
       running through Stop and reload (#1152).
-- [ ] Check who leaves first and which two places a pair uses after
-      unloading (#955).
+- [x] Release the last passenger aboard first on ground transports
+      and check numbered team selection after each exit (#1151).
+- [ ] Repeat the original exit-order observation with different boarding
+      orders (#1151). Check which two places a pair uses after unloading (#955).
 - [x] Change the carrier's appearance on entry and exit. Keep the
       passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)
       while moving, turning and reloading (#1104).

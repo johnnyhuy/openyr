@@ -383,6 +383,7 @@ fn five_couriers_can_be_selected_together_and_individually_after_unloading() {
         let second = if parked { (16, 14) } else { (16, 16) };
         for (id, expected) in people
             .into_iter()
+            .rev()
             .zip([first, first, first, second, second])
         {
             let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
@@ -416,7 +417,7 @@ fn five_couriers_can_be_selected_together_and_individually_after_unloading() {
             (x - 240., y + 30.)
         };
         app.select_box((cx - 38., cy - 18.), (cx + 38., cy + 18.), false);
-        assert_eq!(app.selected, people[..3].iter().copied().collect());
+        assert_eq!(app.selected, people[2..].iter().copied().collect());
         capture(&app, &format!("party-{label}-trio"));
     }
 }

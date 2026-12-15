@@ -461,7 +461,10 @@ Each eligible walker can head for a physically empty place, even when
 another walker has a reservation. Walkers follow a moving vehicle.
 Only a reserved walker who reaches an adjacent cell with a legal step
 can leave the map and fill the indicator. Select the vehicle and click it
-again or press D to unload. Passengers start their walk in arrival order.
+again or press D to unload. In the recorded #1151 trial, passengers
+assigned to teams 1, 2 and 3 boarded in that order and exited 3, 2, 1.
+OpenYR releases the most recent passenger aboard first. A second
+original-game trial with a different boarding order is pending.
 If every neighbouring cell is blocked they wait inside for another order.
 
 In a private offline skirmish a second click emptied the selected FV.

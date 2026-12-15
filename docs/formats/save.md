@@ -521,7 +521,10 @@ A match with ground carriers and eligible infantry saves their size and
 capacity tables. A boarding order records the carrier ID and its last
 cell. Each carrier stores the units aboard in arrival order. Their IDs
 share the same namespace as active units and building occupants.
-The state hash includes the rules, orders and passengers.
+The state hash includes the rules, orders and passengers. Unloading
+takes the last unit in the stored arrival list first (#1151).
+When an earlier save is opened, passengers already on the field
+finish their saved walks. Those still aboard exit in reverse arrival order.
 
 During an unload, `unloading` holds the IDs of carriers waiting to release
 another passenger. A walker records the carrier ID in `exit_from` and
