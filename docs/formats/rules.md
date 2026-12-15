@@ -715,11 +715,41 @@ The occupied exterior cleared in both cases. The order was available even
 with the vehicle in place. Moving it away afterwards did not release any
 more people. A second click and D gave the same result.
 
-OpenYR uses the same exit search as [damage](#damage-and-garrisons).
-Each survivor needs a distinct reachable cell. The test does not establish
-the original subcell positions, the order of departure or what happens in
-a pocket too small for the group. OpenYR records a loss for each person
-it cannot place. Building removal keeps its separate exit search.
+### Where people stand after an exit (#1120)
+
+In a private offline skirmish at speed 3 I used two offices on level
+ground. Both had eight places, increased sight nearby and protection
+from damage. I counted the occupied indicators before evacuation. I
+measured the first green row of the selection bars before issuing any
+new move, then sent the group into the open to separate overlaps.
+
+| Outside the office | Observations |
+| --- | --- |
+| Clear perimeter | Three people finished on the same side. Their bar centres were (978,317), (948,332) and (933,354). |
+| Clear, eight people | Both the second click and D emptied the building. The first image after D showed people together below the front corner. They walked apart. Two trials gave different final positions, including a trio at (978,317), (1008,317) and (993,324). |
+| Only one opening | Eight people left through it. Seven bars were distinguishable after the walk. All eight entered again. |
+| Vehicle one step beyond that opening | Five bars were distinct. After I moved the vehicle and sent the group across the field, eight bars were visible. |
+| Three vehicles across the far side of the opening | One bar was visible at (483,302). Clearing the vehicles and moving the group recovered all eight. |
+
+In the last trial the vehicles left the doorway itself free. A vehicle
+on the doorway in #985 prevented any survivors. Counting the bars at a
+crowded exit alone cannot establish losses.
+
+In matches with field timing, OpenYR uses the free perimeter cell closest
+to the front corner (both map coordinates increasing). Walkers start
+together there. They use the [infantry places](skirmish-setup.md#infantry-groups-at-the-start)
+on neighbouring ground outside the perimeter, turning around a wall
+where needed. Walkers turning a corner get time to pass before someone
+stops there. A person without a reachable place waits at the opening.
+A new order can interrupt the walk. The whole group is lost only if
+there is no open perimeter cell.
+
+The nearest opening, the order of people and the rotation of free
+places with the tick are estimates. The observations do not determine
+exact routes around a parked vehicle. The same voluntary exit rule
+applies to player-built bunkers. [Forced exits](#damage-and-garrisons),
+building removal and older matches without field timing retain their
+separate placement rules.
 
 ## Harvester docking
 

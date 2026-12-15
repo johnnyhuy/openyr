@@ -2390,6 +2390,31 @@ impl Sim {
         // Check every holder, including other walkers sharing a destination.
         if loco != terrain::Loco::Fly {
             let walker = &self.units[i];
+            // Allow a two-step route at one lepton per tick. An
+            // interrupted crossing must not reserve the turn forever.
+            const TURN_WAIT: u16 = 2 * Fix::ONE.raw() as u16;
+            let taking_place = walker.blocked < TURN_WAIT
+                && walker.path.len() == 1
+                && start != goal
+                && self.uses_field_timing()
+                && walker.heading_for_place(goal);
+            if taking_place
+                && self.units.iter().any(|other| {
+                    other.owner == walker.owner
+                        && other.path.len() == 2
+                        && other.path.front() == Some(&goal)
+                        && garrison::cell(other) == start
+                        && other
+                            .path
+                            .back()
+                            .is_some_and(|&p| other.heading_for_place(p))
+                })
+            {
+                // Let walkers from the same tile turn the corner before
+                // someone stops in the only opening.
+                self.units[i].blocked += 1;
+                return true;
+            }
             if let Some(holder) = self.units.iter().find(|o| {
                 o.id != walker.id
                     && o.loco != terrain::Loco::Fly
@@ -2407,18 +2432,18 @@ impl Sim {
                 {
                     return true;
                 }
-                // A unit travelling through the destination can clear it
-                // before the group arrives. Bound the wait for crossing routes.
-                if walker.path.len() == 1
-                    && start != goal
-                    && self.uses_field_timing()
-                    && walker.blocked < BLOCKED_REPLAN_TICKS
+                // A slow walker may take longer than the ordinary
+                // replan interval to cross the destination. Keep waiting
+                // while it moves on to a different place.
+                if taking_place
                     && walker.owner == holder.owner
-                    && walker.loco == terrain::Loco::Foot
-                    && walker
-                        .target
-                        .is_some_and(|p| movement::infantry_positions(goal).contains(&p))
-                    && holder.path.back().is_some_and(|&p| p != goal)
+                    && holder.path.back().is_some_and(|&p| {
+                        p != goal
+                            && (walker.blocked < BLOCKED_REPLAN_TICKS
+                                || (holder.blocked == 0
+                                    && p != start
+                                    && holder.heading_for_place(p)))
+                    })
                 {
                     self.units[i].blocked += 1;
                     return true;

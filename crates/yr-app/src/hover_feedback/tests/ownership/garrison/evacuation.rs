@@ -1,0 +1,261 @@
+use super::*;
+
+const SIZE: (u32, u32) = (800, 600);
+const HOST: u32 = 1;
+
+fn office() -> Session {
+    let mut s = fixture("8");
+    s.sim.set_ai(None);
+    s.sim.set_field_timing(vec![5; s.kinds.len()]);
+    s
+}
+
+fn full_office() -> (Session, [u32; 8]) {
+    let mut s = office();
+    let people = [
+        (18, 17),
+        (19, 17),
+        (20, 17),
+        (18, 18),
+        (20, 18),
+        (18, 19),
+        (19, 19),
+        (20, 19),
+    ]
+    .map(|(x, y)| spawn(&mut s, "E1", x, y, Loco::Foot));
+    s.step(&people.map(|id| Command::EnterBuilding { id, building: HOST }));
+    assert_eq!(s.sim.occupants(HOST).len(), 8);
+    (s, people)
+}
+
+#[test]
+fn evacuation_walk_keeps_the_group_selectable_and_matches_both_controls() {
+    let (s, people) = full_office();
+    let inside = snapshot::encode(&s).unwrap();
+    let mut hashes = Vec::new();
+    for keyboard in [false, true] {
+        let (mut app, _, _) = scene(SIZE);
+        boarding::prepare_scene(&mut app);
+        app.view.zoom = 2.;
+        app.sprites = Some(std::cell::RefCell::new(house_with_courier()));
+        let mut loaded = office();
+        snapshot::restore(&mut loaded, &inside).unwrap();
+        app.session = Some(loaded);
+        app.selected.clear();
+        point_at(&mut app, HOST, SIZE);
+        click(&mut app);
+        assert_eq!(app.cursor_kind(SIZE), Kind::Evacuate);
+        if keyboard {
+            press_key(&mut app, KeyCode::KeyD);
+        } else {
+            click(&mut app);
+        }
+        assert_eq!(app.pending, [Command::Evacuate { building: HOST }]);
+        app.pointer.inside = false;
+        app.order_feedback.clear();
+        for n in 0..=32 {
+            if n != 0 {
+                app.tick_session();
+            }
+            if n == 1 {
+                let sim = &app.session.as_ref().unwrap().sim;
+                assert!(app.selected.is_empty());
+                assert!(sim.occupants(HOST).is_empty());
+                assert_eq!(
+                    sim.units()
+                        .iter()
+                        .filter(|u| people.contains(&u.id) && u.target.is_some())
+                        .count(),
+                    8
+                );
+            }
+            if keyboard && n == 3 {
+                let before = roof::paint(&app);
+                let mut restored = office();
+                snapshot::restore(
+                    &mut restored,
+                    &snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                )
+                .unwrap();
+                app.session = Some(restored);
+                assert!(before == roof::paint(&app));
+            }
+            let hash = app.session.as_ref().unwrap().sim.state_hash();
+            if keyboard {
+                assert_eq!(hash, hashes[n]);
+            } else {
+                hashes.push(hash);
+                capture(&app, &format!("leave-{n:02}"));
+            }
+        }
+        let sim = &app.session.as_ref().unwrap().sim;
+        let mut positions = std::collections::BTreeSet::new();
+        for id in people {
+            let u = sim.units().iter().find(|u| u.id == id).unwrap();
+            assert!(u.target.is_none() && positions.insert((u.x, u.y)));
+        }
+        app.select_box((103., 308.), (539., 527.), false);
+        assert_eq!(app.selected, people.into_iter().collect());
+        if !keyboard {
+            capture(&app, "leave-selected");
+        }
+        for id in people {
+            app.selected.clear();
+            point_at(&mut app, id, SIZE);
+            roof::paint(&app);
+            assert_eq!(app.hover_target(SIZE).unwrap().id, id);
+            click(&mut app);
+            assert_eq!(app.selected, [id].into());
+        }
+    }
+}
+
+#[test]
+fn retail_evacuation_walk_on_the_alamo_resumes_at_the_office_door() {
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let start = || {
+        super::super::mobile_opening::match_on_map_with_seed(
+            dir.to_str().unwrap(),
+            "XMP29U2.MAP",
+            Country::America,
+            0,
+            42,
+        )
+    };
+    let mut s = start();
+    let office = s
+        .sim
+        .buildings()
+        .iter()
+        .find(|b| b.cell == (70, 37))
+        .unwrap();
+    let host = office.id;
+    let door = (
+        i32::from(office.cell.0 + office.size.0),
+        i32::from(office.cell.1 + office.size.1),
+    );
+    let count = s.sim.garrison_capacity(office).unwrap();
+    assert!(count >= 3);
+    let mut ids = Vec::new();
+    // Stage the group at the same open entrance, one arrival at a time.
+    for _ in 0..count {
+        let id = spawn(&mut s, "E1", 70, 36, Loco::Foot);
+        s.step(&[Command::EnterBuilding { id, building: host }]);
+        ids.push(id);
+        assert_eq!(s.sim.occupants(host).len(), ids.len());
+    }
+    s.sim.drain_events();
+    s.step(&[Command::Evacuate { building: host }]);
+    s.sim.drain_events();
+    assert!(s.sim.occupants(host).is_empty());
+    for id in &ids {
+        let u = s.sim.units().iter().find(|u| u.id == *id).unwrap();
+        assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), door);
+        assert!(u.target.is_some());
+    }
+    let keep = |s: &Session, label: &str| {
+        if let Some(folder) = std::env::var_os("OPENYR_EXIT_PRIVATE").map(PathBuf::from) {
+            std::fs::create_dir_all(&folder).unwrap();
+            snapshot::save(s, &folder.join(format!("{label}.oyrsave"))).unwrap();
+        }
+    };
+    let first = s.sim.tick();
+    keep(&s, "walking");
+    let mut copy = start();
+    snapshot::restore(&mut copy, &snapshot::encode(&s).unwrap()).unwrap();
+    let mut arrived = None;
+    for _ in 0..96 {
+        for state in [&mut s, &mut copy] {
+            state.step(&[]);
+            state.sim.drain_events();
+        }
+        assert_eq!(copy.sim.state_hash(), s.sim.state_hash());
+        if s.sim
+            .units()
+            .iter()
+            .filter(|u| ids.contains(&u.id))
+            .all(|u| u.target.is_none())
+        {
+            arrived.get_or_insert(s.sim.tick());
+        }
+    }
+    let positions = s
+        .sim
+        .units()
+        .iter()
+        .filter(|u| ids.contains(&u.id))
+        .map(|u| (u.x, u.y))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(positions.len(), count);
+    assert_eq!(
+        snapshot::encode(&s).unwrap(),
+        snapshot::encode(&copy).unwrap()
+    );
+    keep(&s, "arrived");
+    println!(
+        "Office exit at {door:?} on tick {first}, {count} separate stops by tick {}, end tick {}",
+        arrived.unwrap(),
+        s.sim.tick()
+    );
+}
+
+#[test]
+fn evacuation_walk_recovers_every_id_after_a_one_tile_pocket_is_cleared() {
+    let (mut s, people) = full_office();
+    let mut traffic = Vec::new();
+    for x in 18..=21 {
+        for y in 17..=19 {
+            if (x, y) != (19, 18) && (x, y) != (20, 18) {
+                traffic.push(spawn(&mut s, "MTNK", x, y, Loco::Track));
+            }
+        }
+    }
+    s.step(&[Command::Evacuate { building: HOST }]);
+    assert!(s.sim.occupants(HOST).is_empty());
+    for id in people {
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        assert_eq!((u.x.to_int_floor(), u.y.to_int_floor()), (20, 18));
+        assert!(u.target.is_none());
+    }
+    let mut loaded = office();
+    snapshot::restore(&mut loaded, &snapshot::encode(&s).unwrap()).unwrap();
+    loaded.step(
+        &traffic
+            .into_iter()
+            .map(|id| Command::Destroy { id })
+            .collect::<Vec<_>>(),
+    );
+    let (mut app, _, _) = scene(SIZE);
+    boarding::prepare_scene(&mut app);
+    app.view.zoom = 2.;
+    app.sprites = Some(std::cell::RefCell::new(house_with_courier()));
+    app.session = Some(loaded);
+    point_cell(&mut app, (20.5, 18.5), SIZE);
+    app.select_box((280., 260.), (352., 335.), false);
+    assert_eq!(app.selected, people.into_iter().collect());
+    point_cell(&mut app, (24.5, 18.5), SIZE);
+    click(&mut app);
+    assert_eq!(app.pending.len(), 8);
+    assert!(app
+        .pending
+        .iter()
+        .all(|cmd| matches!(cmd,Command::Move{id,..} if people.contains(id))));
+    app.center_world_at((22.5, 18.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    app.pointer.inside = false;
+    app.order_feedback.clear();
+    for n in 0..=64 {
+        if n != 0 {
+            app.tick_session();
+        }
+        capture(&app, &format!("recover-{n:02}"));
+    }
+    let sim = &app.session.as_ref().unwrap().sim;
+    let mut stops = std::collections::BTreeSet::new();
+    for id in people {
+        let u = sim.units().iter().find(|u| u.id == id).unwrap();
+        assert!(u.target.is_none() && u.x.to_int_floor() > 20);
+        assert!(stops.insert((u.x, u.y)));
+    }
+}

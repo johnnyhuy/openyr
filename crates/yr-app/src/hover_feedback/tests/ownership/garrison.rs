@@ -5,6 +5,7 @@ use yr_app::{
 };
 use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 
+mod evacuation;
 mod group_entry;
 mod roof;
 mod rubble;
@@ -1490,6 +1491,10 @@ fn check_office_entry(
     println!("Landed on tick {} at {exit:?}", s.sim.tick());
     save(&s, "recruited");
     let view = |session: &Session| session.sim.cell_knowledge(OWNER_PLAYER, 70, 28).unwrap();
+    // The front exit keeps the eastern cell in the walker's sight.
+    // The opposite side is visible only from inside the office.
+    let west = |s: &Session| s.sim.cell_knowledge(OWNER_PLAYER, 58, 30).unwrap();
+    assert_eq!(west(&s), Unexplored);
     let action = yr_app::interaction::at(
         &s,
         &[id].into(),
@@ -1554,17 +1559,22 @@ fn check_office_entry(
         assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 57, 27), Some(Unexplored));
     }
     assert_eq!(view(&s), Visible);
+    assert_eq!(west(&s), Visible);
     assert_eq!(s.sim.cell_knowledge(OWNER_PLAYER, 65, 36), Some(Unexplored));
     println!("Admitted on tick {}", s.sim.tick());
     save(&s, "inside");
     let mut restored = start();
     snapshot::restore(&mut restored, &snapshot::encode(&s).unwrap()).unwrap();
     assert_eq!(view(&restored), Visible);
+    assert_eq!(west(&restored), Visible);
     for session in [&mut s, &mut restored] {
         session.step(&[Command::Evacuate { building: host }]);
         session.sim.drain_events();
         assert!(session.sim.occupants(host).is_empty());
-        assert_eq!(view(session), Explored);
+        let walker = session.sim.units().iter().find(|u| u.id == id).unwrap();
+        assert_eq!(position(walker), (67, 32));
+        assert_eq!(view(session), Visible);
+        assert_eq!(west(session), Explored);
     }
     assert_eq!(
         snapshot::encode(&restored).unwrap(),
