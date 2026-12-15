@@ -346,6 +346,52 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             s.sim.tick(),
             s.sim.state_hash()
         );
+        let before = snapshot::encode(&s).unwrap();
+        let mut turning = create();
+        snapshot::restore(&mut turning, &before).unwrap();
+        turning.step(&[Command::SetMapUnitFacing {
+            id: carrier,
+            facing: 0,
+        }]);
+        turning.step(&[Command::Unload { id: carrier }]);
+        let heading = |session: &Session| {
+            session
+                .sim
+                .units()
+                .iter()
+                .find(|u| u.id == carrier)
+                .unwrap()
+                .facing
+        };
+        assert!((1..32).contains(&heading(&turning)));
+        if let Some(path) = std::env::var_os("OPENYR_BOARD_PRIVATE") {
+            snapshot::save(
+                &turning,
+                &PathBuf::from(path).join(format!("{vehicle}-turn.oyrsave")),
+            )
+            .unwrap();
+        }
+        snapshot::restore(&mut copy, &snapshot::encode(&turning).unwrap()).unwrap();
+        let mut first = None;
+        for _ in 0..96 {
+            turning.step(&[]);
+            copy.step(&[]);
+            assert_eq!(turning.sim.state_hash(), copy.sim.state_hash());
+            if turning.sim.passengers(carrier).len() < places {
+                first.get_or_insert(heading(&turning));
+            }
+        }
+        assert_eq!(heading(&turning), 32);
+        assert!((16..=32).contains(&first.unwrap()));
+        assert!(turning.sim.passengers(carrier).is_empty());
+        assert_eq!(
+            snapshot::encode(&turning).unwrap(),
+            snapshot::encode(&copy).unwrap()
+        );
+        eprintln!(
+            "{vehicle} first release at heading {first:?}, turn and restart matched for 96 ticks"
+        );
+
         s.step(&[Command::Unload { id: carrier }]);
         let events = s.sim.drain_events();
         audio.update(&s, &events);
@@ -364,7 +410,13 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         let mut releases = vec![s.sim.tick()];
         for _ in 0..96 {
             let count = s.sim.passengers(carrier).len();
-            if count == 0 && !s.sim.units().iter().any(|u| u.disembarking()) {
+            if count == 0
+                && !s
+                    .sim
+                    .units()
+                    .iter()
+                    .any(|u| walkers.contains(&u.id) && (u.disembarking() || u.target.is_some()))
+            {
                 break;
             }
             s.step(&[]);
@@ -379,7 +431,23 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             }
         }
         assert_eq!(releases.len(), places);
-        assert!(!s.sim.units().iter().any(|u| u.disembarking()));
+        let mut stops = std::collections::BTreeSet::new();
+        for u in s.sim.units().iter().filter(|u| walkers.contains(&u.id)) {
+            assert!(!u.disembarking() && u.target.is_none());
+            let dx = u.x.to_int_floor() - x;
+            let dy = u.y.to_int_floor() - y;
+            assert!(stops.insert((dx, dy)));
+        }
+        eprintln!("{vehicle} exit offsets {stops:?}");
+        assert_eq!(stops.len(), places);
+        assert!(stops.contains(&(0, -2)));
+        for &(dx, dy) in &stops {
+            assert!((-2..=-1).contains(&dy) && dx.abs() <= -dy);
+            if dy == -1 {
+                // A short walk on this clear field needs a passenger ahead.
+                assert!(stops.contains(&(2 * dx, 2 * dy)));
+            }
+        }
         eprintln!(
             "{vehicle} exit ticks {releases:?}, last step finished at {}",
             s.sim.tick()

@@ -13,6 +13,10 @@ use yr_rules::{Rules, TechnoKind};
 
 type Cell = (u16, u16);
 
+// A carrier pointing along -y turns one eighth clockwise as the passenger
+// leaves. The observed release is mid-turn. See docs/formats/rules.md.
+const EXIT_TURN: u8 = 32;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Seats {
@@ -42,6 +46,8 @@ pub(crate) struct Transports {
     pub inside: BTreeMap<u32, Vec<Unit>>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unloading: BTreeSet<u32>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub exit_turns: BTreeSet<u32>,
 }
 
 impl Transports {
@@ -50,6 +56,7 @@ impl Transports {
             && self.orders.is_empty()
             && self.inside.is_empty()
             && self.unloading.is_empty()
+            && self.exit_turns.is_empty()
     }
 
     pub(crate) fn same_carrier(&self, a: u32, b: u32) -> bool {
@@ -88,6 +95,13 @@ impl Transports {
             h.write_u64(self.unloading.len() as u64);
             for &carrier in &self.unloading {
                 h.write_u64(carrier.into());
+            }
+        }
+        if !self.exit_turns.is_empty() {
+            h.write_u64(u64::from_be_bytes(*b"EXITTURN"));
+            h.write_u64(self.exit_turns.len() as u64);
+            for &id in &self.exit_turns {
+                h.write_u64(id.into());
             }
         }
         h.write_u64(self.inside.len() as u64);
@@ -370,23 +384,32 @@ impl Sim {
         }
     }
 
-    fn exits(&self, host: &Unit) -> impl Iterator<Item = Cell> + '_ {
-        let start = cell(host);
-        path::DIRS.into_iter().filter_map(move |(dx, dy)| {
-            let dest = (
-                start.0.checked_add_signed(dx as i16)?,
-                start.1.checked_add_signed(dy as i16)?,
-            );
-            (self.free_exit(dest)
-                && path::legal_step(self.terrain.as_ref()?.into(), Loco::Foot, start, dest))
-            .then_some(dest)
+    fn exit_step(&self, from: Cell, direction: usize) -> Option<Cell> {
+        let (dx, dy) = path::DIRS[direction];
+        let dest = (
+            from.0.checked_add_signed(dx as i16)?,
+            from.1.checked_add_signed(dy as i16)?,
+        );
+        (self.free_exit(dest)
+            && path::legal_step(self.terrain.as_ref()?.into(), Loco::Foot, from, dest))
+        .then_some(dest)
+    }
+
+    // Start opposite the nearest eighth turn. Search outwards, clockwise
+    // first on ties, so a blocked rear door still has a usable side exit.
+    fn exit(&self, host: &Unit, facing: u8) -> Option<(Cell, usize)> {
+        let rear = usize::from(facing.wrapping_add(128 + 16) / 32);
+        [0, 1, 7, 2, 6, 3, 5, 4].into_iter().find_map(|offset| {
+            let direction = (rear + offset) % 8;
+            self.exit_step(cell(host), direction)
+                .map(|dest| (dest, direction))
         })
     }
 
     pub fn can_unload(&self, host: &Unit) -> bool {
         !self.passengers(host.id).is_empty()
             && self.seats(host).is_some()
-            && self.exits(host).next().is_some()
+            && self.exit(host, host.facing).is_some()
     }
 
     pub(crate) fn unload(&mut self, id: u32) {
@@ -401,6 +424,9 @@ impl Sim {
         stop_entry(host);
         host.attack = None;
         host.guard = None;
+        if host.facing == 0 {
+            self.transports.exit_turns.insert(id);
+        }
         self.cancel_boarders(id);
         self.transports.unloading.insert(id);
     }
@@ -408,6 +434,17 @@ impl Sim {
     /// A passenger reserves an adjacent stand and walks there at its own
     /// speed. Never release the next passenger through a walker in the doorway.
     pub(crate) fn release_passengers(&mut self) {
+        // The final passenger can already be outside when the turn ends.
+        // Keep the original heading for the release, even on an instant turn.
+        let turning = std::mem::take(&mut self.transports.exit_turns);
+        for &id in &turning {
+            if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
+                let (rate, _) = self.drive_step(i);
+                if !self.units[i].turn_towards(EXIT_TURN, rate) {
+                    self.transports.exit_turns.insert(id);
+                }
+            }
+        }
         for id in std::mem::take(&mut self.transports.unloading) {
             if self.units.iter().any(|u| u.exit_from == Some(id)) {
                 self.transports.unloading.insert(id);
@@ -416,9 +453,22 @@ impl Sim {
             let Some(host) = self.ground_unit(id) else {
                 continue;
             };
-            let Some(dest) = self.exits(host).next() else {
+            let facing = if turning.contains(&id) {
+                if host.facing < EXIT_TURN / 2 {
+                    self.transports.unloading.insert(id);
+                    continue;
+                }
+                0
+            } else {
+                host.facing
+            };
+            let Some((dest, direction)) = self.exit(host, facing) else {
+                self.transports.exit_turns.remove(&id);
                 continue;
             };
+            // Only the first step reserves ground. The second is a normal
+            // walk that can yield to another unit or a player's new order.
+            let onward = self.exit_step(dest, direction).map(centre);
             let kind = host.kind;
             let origin = (host.x, host.y);
             let group = self.transports.inside.get_mut(&id).unwrap();
@@ -432,6 +482,7 @@ impl Sim {
             let (tx, ty) = centre(dest);
             guest.align_for_move(tx, ty, 0);
             guest.landing = Some(dest);
+            guest.target = onward;
             guest.exit_from = Some(id);
             let i = self.units.partition_point(|u| u.id < guest.id);
             self.units.insert(i, guest);
@@ -445,6 +496,7 @@ impl Sim {
 
     pub(crate) fn lose_transport(&mut self, id: u32) {
         self.transports.unloading.remove(&id);
+        self.transports.exit_turns.remove(&id);
         if let Some(group) = self.transports.inside.remove(&id) {
             self.events
                 .extend(group.into_iter().map(|u| Event::Died { id: u.id }));
@@ -520,6 +572,20 @@ impl Sim {
                             && host.attack.is_none()
                     }),
                 "invalid unloading carrier",
+            )?;
+        }
+        for &id in &state.exit_turns {
+            require(
+                self.ground_unit(id).is_some_and(|u| {
+                    self.seats(u).is_some()
+                        && (1..EXIT_TURN).contains(&u.facing)
+                        && (u.facing >= EXIT_TURN / 2 || state.unloading.contains(&id))
+                        && u.target.is_none()
+                        && u.path.is_empty()
+                        && u.guard.is_none()
+                        && u.attack.is_none()
+                }),
+                "invalid transport turn",
             )?;
         }
         for (&id, o) in &state.orders {

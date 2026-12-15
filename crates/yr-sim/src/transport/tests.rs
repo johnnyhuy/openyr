@@ -107,7 +107,10 @@ fn follow_moving_carrier_and_resume_with_health_and_ordered_ids() {
     assert_ne!(cell(&s.units[1]), cell(&s.units[2]));
     for guest in &s.units[1..3] {
         assert_eq!((guest.hp, guest.max_hp), (40, 80));
-        assert!(beside(s.terrain().unwrap().into(), cell(guest), (19, 10)));
+        let (x, y) = cell(guest);
+        assert_eq!(x.abs_diff(19).max(y.abs_diff(10)), 2);
+        assert_eq!((guest.x, guest.y), centre((x, y)));
+        assert!(guest.target.is_none());
     }
     assert!(s.passengers(1).is_empty());
     resume(&s);
@@ -152,7 +155,9 @@ fn passengers_wait_for_distinct_legal_exits() {
     s.step(&[board(b), board(a)]);
     assert_eq!(s.passengers(1).len(), 2);
     let block = spawn(&mut s, 1, (10, 9));
-    for (x, y) in [(9, 10), (11, 10), (10, 11)] {
+    // The narrow opening ends at a wall. The first passenger must stay
+    // on that one free cell until a different exit opens.
+    for (x, y) in [(9, 10), (11, 10), (10, 11), (10, 8)] {
         s.terrain.as_mut().unwrap().set_building(x, y, 1, 1, true);
     }
     assert!(!s.can_unload(&s.units[0]));
@@ -384,4 +389,126 @@ fn exits_start_at_the_carrier_position_between_cell_centres() {
         assert_eq!(s.state_hash(), restored.state_hash());
     }
     assert!(!s.ground_unit(id).unwrap().disembarking());
+}
+
+#[test]
+fn clear_exits_follow_the_carrier_for_two_cells() {
+    for (heading, (dx, dy)) in path::DIRS.into_iter().enumerate() {
+        let mut s = scene();
+        let guest = spawn(&mut s, 1, (10, 9));
+        s.step(&[board(guest)]);
+        s.units[0].facing = (heading * 32) as u8;
+        s.drain_events();
+        let behind = |n| ((10 - n * dx) as u16, (10 - n * dy) as u16);
+        s.step(&[UNLOAD]);
+        let walker = s.ground_unit(guest).unwrap();
+        assert_eq!(walker.landing, Some(behind(1)), "heading {heading}");
+        assert_eq!(walker.target, Some(centre(behind(2))));
+        assert_eq!(
+            s.events()
+                .iter()
+                .filter(|e| matches!(e, Event::Passenger { entered: false, .. }))
+                .count(),
+            1
+        );
+        let mut copy = resume(&s);
+        for _ in 0..20 {
+            s.step(&[]);
+            copy.step(&[]);
+            assert_eq!(s.state_hash(), copy.state_hash());
+        }
+        let walker = s.ground_unit(guest).unwrap();
+        assert_eq!((walker.x, walker.y), centre(behind(2)));
+        assert!(walker.target.is_none() && !walker.disembarking());
+    }
+}
+
+#[test]
+fn the_follow_on_walk_yields_to_orders_and_occupied_ground() {
+    for blocked in [true, false] {
+        let mut s = scene();
+        let guest = spawn(&mut s, 1, (11, 10));
+        s.step(&[board(guest)]);
+        s.step(&[UNLOAD]);
+        assert_eq!(s.ground_unit(guest).unwrap().target, Some(centre((10, 8))));
+        if blocked {
+            spawn(&mut s, 1, (10, 8));
+        } else {
+            s.step(&[travel(guest, (14, 9))]);
+        }
+        let mut loaded = resume(&s);
+        for _ in 0..32 {
+            s.step(&[]);
+            loaded.step(&[]);
+            assert_eq!(s.state_hash(), loaded.state_hash());
+        }
+        let u = s.ground_unit(guest).unwrap();
+        assert_eq!(cell(u), if blocked { (10, 9) } else { (14, 9) });
+        assert!(u.target.is_none());
+    }
+}
+
+#[test]
+fn rear_search_checks_diagonal_corners_on_both_steps() {
+    let mut s = scene();
+    let guest = spawn(&mut s, 1, (11, 10));
+    s.step(&[board(guest)]);
+    s.units[0].facing = 96;
+    let block = |s: &mut Sim, x, y| s.terrain.as_mut().unwrap().set_building(x, y, 1, 1, true);
+    // A north-west step through a closed corner is illegal even if its
+    // own destination is clear. North is the nearest opening.
+    block(&mut s, 9, 10);
+    assert_eq!(s.exit(&s.units[0], s.units[0].facing).unwrap().0, (10, 9));
+    s.terrain.as_mut().unwrap().set_building(9, 10, 1, 1, false);
+    block(&mut s, 8, 9);
+    s.step(&[UNLOAD]);
+    let walker = s.ground_unit(guest).unwrap();
+    assert_eq!(walker.landing, Some((9, 9)));
+    assert!(walker.target.is_none());
+}
+
+#[test]
+fn the_exit_turn_continues_after_release_and_round_trips_on_both_sides() {
+    let mut s = scene();
+    s.set_field_timing(vec![5, 0, 0, 0]);
+    let guest = spawn(&mut s, 1, (11, 10));
+    s.step(&[board(guest), Command::SetMapUnitFacing { id: 1, facing: 0 }]);
+    s.drain_events();
+    for n in 1..=8 {
+        let mut copy = resume(&s);
+        s.step(&[UNLOAD, UNLOAD]);
+        copy.step(if n == 1 { &[UNLOAD] } else { &[] });
+        assert_eq!(copy.state_hash(), s.state_hash());
+        assert_eq!(s.units[0].facing, n * 4);
+        assert_eq!(s.passengers(1).len(), usize::from(n < 4));
+        assert_eq!(s.transports.exit_turns.contains(&1), n < 8);
+        let releases = s
+            .drain_events()
+            .into_iter()
+            .filter(|e| matches!(e, Event::Passenger { entered: false, .. }))
+            .count();
+        assert_eq!(releases, usize::from(n == 4));
+        if n == 4 {
+            assert_eq!(s.ground_unit(guest).unwrap().landing, Some((10, 11)));
+        }
+        if n == 2 || n == 5 {
+            let mut stopped = resume(&s);
+            stopped.step(&[Command::Stop { id: 1 }]);
+            assert!(stopped.transports.exit_turns.is_empty());
+            assert!(stopped.transports.unloading.is_empty());
+            assert_eq!(stopped.units[0].facing, n * 4);
+            assert_eq!(stopped.passengers(1).len(), usize::from(n < 4));
+            resume(&stopped);
+            let mut lost = s.clone();
+            lost.step(&[Command::Destroy { id: 1 }]);
+            assert!(lost.transports.exit_turns.is_empty());
+            assert_eq!(lost.ground_unit(guest).is_some(), n >= 4);
+            resume(&lost);
+        }
+    }
+    let mut bad = s.clone();
+    bad.transports.exit_turns.insert(1);
+    assert!(bad.save_bytes().is_err());
+    bad.transports.exit_turns = [guest].into();
+    assert!(bad.save_bytes().is_err());
 }

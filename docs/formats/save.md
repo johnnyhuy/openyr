@@ -515,6 +515,15 @@ each carrier. The ID records where the walk began. The walker can finish
 that step after a stop order or the loss of its carrier. The new fields
 contribute to the hash only when present and are omitted when idle.
 
+A carrier can still be turning when its last passenger steps outside.
+The optional `exit_turns` set records these carriers from the start of
+the turn until alignment. Its IDs contribute to the state hash only when
+present. A turn before the release point needs an active unload. Each
+turn requires a stationary carrier with a heading between 0 and 32,
+exclusive. The second step uses the passenger's existing movement target.
+Earlier saves have no pending turn and a walker without a target still
+finishes on the reserved cell. Future releases use the new exit search.
+
 Loading checks the live carrier, each passenger's size, and total space
 including walkers. It rejects duplicate IDs, competing entry orders and
 stale destinations. The session compares the table with the active rules.

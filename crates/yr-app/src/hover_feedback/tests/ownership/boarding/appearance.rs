@@ -267,3 +267,64 @@ fn drive(app: &mut App, host: u32, label: &str) {
     }
     assert!(headings.len() >= 2);
 }
+
+#[test]
+fn van_turn_and_courier_exit_match_across_a_reload() {
+    for (heading, dx, dy) in [(0, 0, 2), (64, -2, 0), (128, 0, -2), (192, 2, 0)] {
+        let (mut app, _, _) = scene(SIZE);
+        prepare_scene(&mut app);
+        app.view.zoom = 2.0;
+        app.sprites = Some(std::cell::RefCell::new(van_bank()));
+        let mut s = delivery();
+        let host = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
+        let id = garrison::spawn(&mut s, "E1", 17, 16, Loco::Foot);
+        s.sim.set_field_timing(vec![5; s.kinds.len()]);
+        s.step(&[
+            Command::SetMapUnitFacing {
+                id: host,
+                facing: heading,
+            },
+            Command::Board { id, carrier: host },
+        ]);
+        assert_eq!(s.sim.passengers(host).len(), 1);
+        app.session = Some(s);
+        app.selected = [host].into();
+        point_at(&mut app, host, SIZE);
+        assert_eq!(app.cursor_kind(SIZE), Kind::Evacuate);
+        if heading == 0 {
+            press_key(&mut app, KeyCode::KeyD);
+        } else {
+            click(&mut app);
+        }
+        assert_eq!(app.pending, [Command::Unload { id: host }]);
+        app.pointer.inside = false;
+        for step in 0..=24 {
+            let s = app.session.as_ref().unwrap();
+            let vehicle = s.sim.units().iter().find(|u| u.id == host).unwrap();
+            let expected = if heading == 0 {
+                (step * 4).min(32)
+            } else {
+                heading
+            };
+            assert_eq!(vehicle.facing, expected);
+            capture(&app, &format!("drop-{heading}-{step:02}"));
+            if step == 2 || step == 5 {
+                let frame = paint(&app);
+                let bytes = snapshot::encode(s).unwrap();
+                let mut restored = delivery();
+                restored.sim.set_field_timing(vec![5; restored.kinds.len()]);
+                snapshot::restore(&mut restored, &bytes).unwrap();
+                app.session = Some(restored);
+                assert!(paint(&app) == frame);
+            }
+            app.tick_session();
+        }
+        let s = app.session.as_ref().unwrap();
+        let walker = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        assert_eq!(
+            (walker.x.to_int_floor(), walker.y.to_int_floor()),
+            (18 + dx, 16 + dy)
+        );
+        assert!(walker.target.is_none() && !walker.disembarking());
+    }
+}
