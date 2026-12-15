@@ -538,9 +538,16 @@ heading above 0 and at most 32. A carrier at 32 can stay in this set
 only while unloading. The passenger's movement target holds its exact
 second step, including the place within a shared tile.
 
-The optional `release_wait` map records the remaining 1 to 19 ticks
-between passengers on each unloading carrier with field timing. A
-new carrier order or carrier loss cancels that wait. The set and map
+The transport table holds the [interval between exits](rules.md#passenger-exit-timing)
+in `release_ticks`. This positive tick count contributes to the state
+hash and must match the reconstructed rules. A table without an interval
+can acquire one after hash verification if the sizes and capacities agree.
+
+The optional `release_wait` map records the remaining ticks for each
+unloading carrier with field timing. A positive wait may run up to the
+configured interval or 19 ticks, whichever is longer. This lets a wait
+from an earlier save finish before the next interval uses the map rate.
+A new carrier order or carrier loss cancels that wait. The set and map
 contribute to the state hash only when present. An earlier save with
 neither field has no pending turn or wait. A walker without a target
 still finishes on its reserved tile. Future releases use the new

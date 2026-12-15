@@ -537,6 +537,8 @@ pub struct Globals {
     pub refund_percent: Option<Decimal>,
     pub repair_percent: Option<Decimal>,
     pub repair_rate: Option<Decimal>,
+    /// Delay in game minutes between passenger exits, from `[Unload] Rate`.
+    pub unload_rate: Option<Decimal>,
     pub repair_step: Option<i64>,
     pub self_heal_infantry_frames: Option<i64>,
     pub self_heal_infantry_amount: Option<i64>,
@@ -1188,6 +1190,7 @@ fn load_globals(rules: &IniFile) -> Globals {
         refund_percent: dec(g, "RefundPercent"),
         repair_percent: dec(g, "RepairPercent"),
         repair_rate: dec(g, "RepairRate"),
+        unload_rate: dec(rules.section("Unload"), "Rate"),
         repair_step: int(g, "RepairStep"),
         self_heal_infantry_frames: int(g, "SelfHealInfantryFrames"),
         self_heal_infantry_amount: int(g, "SelfHealInfantryAmount"),
