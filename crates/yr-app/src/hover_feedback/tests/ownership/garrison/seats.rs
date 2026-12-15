@@ -12,6 +12,10 @@ fn occupant_marks_follow_arrivals_selection_and_evacuation() {
     s.sim.set_ai(None);
     s.sim.set_field_timing(vec![5; s.kinds.len()]);
     let people = [(16, 18), (14, 19)].map(|(x, y)| spawn(&mut s, "E1", x, y, Loco::Foot));
+    let audio = PreferenceDirectory::new();
+    s.match_config.speed = yr_app::match_config::GameSpeed::Slow;
+    let start = s.sim.tick();
+    app.audio = Some(entry_audio::record(&s, &audio));
     app.session = Some(s);
     app.selected = people.into();
     point_at(&mut app, 1, size);
@@ -40,20 +44,21 @@ fn occupant_marks_follow_arrivals_selection_and_evacuation() {
         }
         assert_eq!(s.sim.state_hash(), before);
     };
-    let mut seen = [false; 3];
+    let mut seen = [None; 3];
     for step in 0..=48 {
         capture(&app, &format!("seats-walk-{step:02}"));
         let count = app.session.as_ref().unwrap().sim.occupants(1).len();
-        if !seen[count] {
+        if seen[count].is_none() {
             check(&app, &format!("seats-{count}"), count);
-            seen[count] = true;
+            seen[count] = Some(app.session.as_ref().unwrap().sim.tick());
         }
         if count == 2 {
             break;
         }
         app.tick_session();
     }
-    assert_eq!(seen, [true; 3]);
+    let [empty, inside, full] = seen.map(Option::unwrap);
+    assert!(empty < inside && inside < full);
     click(&mut app);
     assert_eq!(app.selected, [1].into());
     app.pointer.inside = false;
@@ -63,4 +68,10 @@ fn occupant_marks_follow_arrivals_selection_and_evacuation() {
     click(&mut app);
     app.tick_session();
     check(&app, "seats-out", 0);
+    let exit = app.session.as_ref().unwrap().sim.tick();
+    for _ in 0..4 {
+        app.tick_session();
+    }
+    app.audio.take().unwrap().finish().unwrap();
+    entry_audio::verify(&audio, start, inside, exit);
 }

@@ -1219,6 +1219,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Preserve the spoken line between radio clicks (#938). Play the
       opening and closing groups of visible movement loops (#939).
       See [audio evidence](formats/audio.md).
+- [x] Play the building effect on the first visible arrival (#1145).
+      Announce local entry and evacuation in the player's chosen voice
+      (#1146). See [garrison audio](formats/audio.md#garrison-entry-and-evacuation-1145-1146).
 - [x] Play the EVA warning for blocked vehicle deployment (#832).
       Authored cue logs cover mute, cooldown and clear retries. The vehicle
       remains selected and its save bytes are preserved

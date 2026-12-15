@@ -6,6 +6,7 @@ use yr_app::{
 use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 
 mod arrival;
+mod entry_audio;
 mod evacuation;
 mod group_entry;
 mod roof;
@@ -919,11 +920,13 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
             std::fs::create_dir_all(folder).unwrap();
             app.sprites = load_sprites(&app.gamedir, map);
             app.boundary_masks = yr_render::load_boundary_masks(&app.gamedir);
-            app.audio = Some(
-                yr_app::audio::AudioScene::capture(&app.gamedir, map, &s, folder.to_str().unwrap())
-                    .unwrap(),
-            );
         }
+        let temp = PreferenceDirectory::new();
+        let audio_dir = capture.as_ref().unwrap_or(&temp.0);
+        app.audio = Some(
+            yr_app::audio::AudioScene::capture(&app.gamedir, map, &s, audio_dir.to_str().unwrap())
+                .unwrap(),
+        );
         app.selected.insert(id);
         app.session = Some(s);
         point_at(&mut app, host.id, size);
@@ -955,8 +958,11 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
                 building: host.id
             }]
         );
-        for _ in 0..500 {
+        for step in 0..500 {
             advance(&mut app);
+            if step == 0 {
+                keep(app.session.as_ref().unwrap(), "walking");
+            }
             if !app
                 .session
                 .as_ref()
@@ -973,7 +979,6 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
         assert!(app.selected.is_empty());
         assert_eq!(appearance(s), Some(OWNER_PLAYER));
         let inside = s.sim.tick();
-        let temp = PreferenceDirectory::new();
         let file = temp.0.join("inside.oyrsave");
         snapshot::save(s, &file).unwrap();
         let loaded = snapshot::load(dir.to_str().unwrap(), map, &file).unwrap();
@@ -1014,8 +1019,27 @@ fn retail_garrison_all_three_sides_enter_and_evacuate_on_the_alamo() {
             for _ in 0..second {
                 advance(&mut app);
             }
-            app.audio.take().unwrap().finish().unwrap();
         }
+        app.audio.take().unwrap().finish().unwrap();
+        let log = std::fs::read_to_string(audio_dir.join("audio-cues.tsv")).unwrap();
+        let cues: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("Garrisoned") || line.contains("StructureAbandoned"))
+            .collect();
+        use yr_app::match_config::Side;
+        let voice = match country.side() {
+            Side::Allied => "ceva",
+            Side::Soviet => "csof",
+            Side::Yuri => "cyur",
+        };
+        assert_eq!(
+            cues,
+            [
+                format!("{inside}\tEffect\tBuildingGarrisoned\tugarris"),
+                format!("{inside}\tEva\tEVA_StructureGarrisoned\t{voice}107"),
+                format!("{exit}\tEva\tEVA_StructureAbandoned\t{voice}108"),
+            ]
+        );
     }
 }
 

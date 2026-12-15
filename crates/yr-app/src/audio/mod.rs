@@ -27,6 +27,7 @@ struct Entity {
     kind: String,
     owner: u8,
     is_building: bool,
+    first_occupant_owner: Option<u8>,
     in_sight: bool,
     motion: Option<Motion>,
 }
@@ -384,6 +385,7 @@ impl AudioScene {
                         kind: kind.clone(),
                         owner: u.owner,
                         is_building: false,
+                        first_occupant_owner: None,
                         in_sight: visible,
                         motion: Some(Motion {
                             position: (u.x, u.y),
@@ -407,17 +409,41 @@ impl AudioScene {
             }
         }
         for b in sim.buildings() {
-            if let Some(kind) = session.kinds.get(usize::from(b.kind)) {
-                self.entities.insert(
-                    b.id,
-                    Entity {
-                        kind: kind.clone(),
-                        owner: b.owner,
-                        is_building: true,
-                        in_sight: session.sight().building(b),
-                        motion: None,
-                    },
-                );
+            let Some(kind) = session.kinds.get(usize::from(b.kind)) else {
+                continue;
+            };
+            // A shared bunker stays neutral even when a local unit enters it.
+            let first_owner = sim.occupants(b.id).first().map(|u| u.owner);
+            let in_sight = session.sight().building(b);
+            let previous = self.entities.insert(
+                b.id,
+                Entity {
+                    kind: kind.clone(),
+                    owner: b.owner,
+                    is_building: true,
+                    first_occupant_owner: first_owner,
+                    in_sight,
+                    motion: None,
+                },
+            );
+            // Seed the state on reload. Remember hidden arrivals too, so a
+            // scout revealing an occupied site cannot replay its entry cue.
+            if initial {
+                continue;
+            }
+            match (previous.and_then(|e| e.first_occupant_owner), first_owner) {
+                (None, Some(owner)) => {
+                    if in_sight {
+                        self.audio_visual_effect(sim.tick(), "BuildingGarrisonedSound");
+                    }
+                    if owner == OWNER_PLAYER {
+                        self.event(sim.tick(), "EVA_StructureGarrisoned", Bus::Eva, 0);
+                    }
+                }
+                (Some(OWNER_PLAYER), None) => {
+                    self.event(sim.tick(), "EVA_StructureAbandoned", Bus::Eva, 0);
+                }
+                _ => {}
             }
         }
     }
