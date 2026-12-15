@@ -151,26 +151,34 @@ fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
             );
         }
     }
+    // The two adjacent rest frames straddle the boundary of the entry loop.
+    for index in [92, 95, 98] {
+        assert_eq!(art.frames[89], art.frames[index]);
+    }
+    assert_ne!(art.frames[89], art.frames[90]);
+    assert_ne!(art.frames[98], art.frames[99]);
     for kind in Kind::ALL {
         let (start, count) = kind.frames();
         for offset in 0..count {
-            let tick = offset as u64 * kind.ticks_per_frame();
-            let mut frame = vec![0; 140 * 110 * 4];
-            art.draw(&mut frame, (140, 110), (65.75, 55.5), kind, tick);
             let raw = source.decode_frame_canvas(start + offset).unwrap();
-            let (hx, hy) = kind.hotspot();
-            for (p, &index) in raw.iter().enumerate() {
-                let (x, y) = (65 - hx + (p % 55) as i32, 55 - hy + (p / 55) as i32);
-                let at = (y * 140 + x) as usize * 4;
-                assert_eq!(
-                    &frame[at..at + 4],
-                    &if index == 0 {
-                        [0; 4]
-                    } else {
-                        palette.rgba(index)
-                    },
-                    "draw {kind:?}, phase {offset}, pixel {p}"
-                );
+            for speed in GameSpeed::ALL {
+                let tick = offset as u64 * kind.ticks_per_frame(speed);
+                let mut frame = vec![0; 140 * 110 * 4];
+                art.draw_at_speed(&mut frame, (140, 110), (65.75, 55.5), kind, tick, speed);
+                let (hx, hy) = kind.hotspot();
+                for (p, &index) in raw.iter().enumerate() {
+                    let (x, y) = (65 - hx + (p % 55) as i32, 55 - hy + (p / 55) as i32);
+                    let at = (y * 140 + x) as usize * 4;
+                    assert_eq!(
+                        &frame[at..at + 4],
+                        &if index == 0 {
+                            [0; 4]
+                        } else {
+                            palette.rgba(index)
+                        },
+                        "draw {kind:?} at {speed:?}, phase {offset}, pixel {p}"
+                    );
+                }
             }
         }
     }
@@ -182,7 +190,7 @@ fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
     .is_err());
     assert!(Art::decode(yr, &[0; 767], &|| false).is_err());
     println!(
-        "Checked {} cursor frames, {} RA2 prefix frames and all supported hotspot-relative phases.",
+        "Checked {} cursor frames, {} RA2 prefix frames and all supported hotspot-relative phases at all four speeds.",
         source.frames.len(),
         old.frames.len()
     );
@@ -198,7 +206,7 @@ fn retail_yr_and_ra2_frames_palette_and_final_hotspot_pixels_match_source() {
                     (140, 110),
                     (65.0, 55.0),
                     kind,
-                    phase as u64 * kind.ticks_per_frame(),
+                    phase as u64 * kind.ticks_per_frame(GameSpeed::default()),
                 );
                 std::fs::write(
                     path.join(format!("{kind:?}-{phase:02}.png")),
@@ -253,19 +261,30 @@ fn scroll_canvases_remain_inside_each_viewport_edge() {
 }
 
 #[test]
-fn building_cursors_use_the_observed_frames_and_centred_hotspots() {
+fn movement_and_building_cursors_use_the_observed_frames_and_centred_hotspots() {
     for (kind, start, count) in [
+        (Kind::Move, 31, 10),
         (Kind::Select, 18, 13),
-        (Kind::Enter, 90, 9),
+        (Kind::Enter, 89, 10),
         (Kind::NoEnter, 99, 1),
         (Kind::Evacuate, 110, 9),
         (Kind::Deploy, 110, 9),
         (Kind::NoDeploy, 119, 1),
     ] {
         assert_eq!(kind.hotspot(), (27, 21));
-        for phase in 0..count * 2 {
-            for tick in 0..4 {
-                assert_eq!(kind.frame((phase * 4 + tick) as u64), start + phase % count);
+        for (speed, hold) in [
+            (GameSpeed::Slow, 1),
+            (GameSpeed::Normal, 1),
+            (GameSpeed::Fast, 2),
+            (GameSpeed::VeryFast, 4),
+        ] {
+            for tick in (0..2 * count * hold).chain([u64::MAX]) {
+                let expected = start + (tick / hold % count) as usize;
+                assert_eq!(
+                    kind.frame_at_speed(tick, speed),
+                    expected,
+                    "{kind:?} {speed:?} tick {tick}"
+                );
             }
         }
     }

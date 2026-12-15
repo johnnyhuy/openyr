@@ -32,7 +32,7 @@ building observations below cover part of #98.
 | Blocked | 41 | 1 | Slashed movement arrows |
 | Attack | 53 | 5 | Red targeting ring |
 | Attack-move | 404 | 9 | Rotating red/green target |
-| Building entry | 90 | 9 | Gold stacked downward chevrons |
+| Building entry | 89 | 10 | Gold stacked downward chevrons |
 | Blocked entry | 99 | 1 | Slashed chevrons |
 | Deploy vehicle or evacuate building | 110 | 9 | Gold folding arrows |
 | Blocked deployment or exit | 119 | 1 | Slashed arrows |
@@ -49,10 +49,10 @@ radial icons at (27,21), inferred from the 55x43 canvas geometry. Scroll
 arrows instead use inward placement: horizontal hotspot 0/27/54 for
 west/neutral/east, vertical hotspot 0/21/42 for north/neutral/south. This keeps
 the complete 55x43 canvas inside the world viewport at its edges and corners.
-Each scroll direction has one static frame. Select, Enter, Deploy and
-Evacuate advance once every four simulation ticks. Other animated cursors
-advance every two ticks. Each icon keeps its UI size across map zooms.
-Drawing never steps the simulation or consumes its RNG.
+Each scroll direction has one static frame. Move, Select, Enter, Deploy
+and Evacuate follow the [match speed](#cursor-timing). Other animated
+cursors advance every two ticks. Each icon keeps its UI size across map
+zooms. Drawing never steps the simulation or consumes its RNG.
 
 The [engineer tests](rules.md#engineer-orders) showed the gold entry
 chevrons on a capturable site, the green wrench on a damaged friendly
@@ -73,9 +73,8 @@ Window captures sampled at game resolution were compared with the local
 sheet at the recorded pointer coordinates. Matches included frame 30 for
 selection, 91 for entry, 111 for evacuation and 113 for deployment at
 hotspot (27, 21). The sequences advanced about once every four frames
-at 60 FPS. This sets the native cadence at 60 simulation ticks per second.
-Other speeds, the slashed variants and the separate harvest assignment
-still need direct comparison. Captures stay private.
+at 60 FPS. The slashed variants and the separate harvest assignment
+still need direct timing comparisons. Captures stay private.
 
 At red health, an armed GI over a neutral office or bunker saw the target
 cursor. Above the boundary the same GI saw entry chevrons while a place
@@ -98,6 +97,44 @@ arrows when a vehicle blocked the only exit (#985). After either a second
 click or D, the empty office lost selection and showed a green ring.
 The empty bunker retained its white corners and showed a pointer (#987).
 See [voluntary evacuation](rules.md#voluntary-evacuation).
+
+## Cursor timing
+
+The [speed 5 recording](rules.md#vehicle-movement-885-to-888) shows the Move cursor at a
+fixed point for 3.64 seconds (#1110). Matching green pixels to frames
+31 through 40 gave 57 consecutive phases. All 56 transitions advanced by
+one position including wraps. The median hold between transitions was
+66.6 ms, about 15 changes per second. The old two-tick hold at 60 ticks
+per second took 33.3 ms.
+
+In three more offline skirmishes, 75 Move, 51 Select, 37 Enter and 18
+Deploy screenshots matched a canvas at the centred hotspot. Each match
+compared bright opaque pixels at the known pointer position. Saving a
+screenshot briefly stalls play. For each series, I fitted the phase
+difference between successive samples modulo the cycle length, allowing
+a constant delay per capture. Move and Select gave roughly 16 changes
+per second at settings 4 and 5 and 12 at setting 1. Deploy at setting 1
+gave about 13. These are estimates. The uninterrupted recording gives
+the stronger timing reference.
+
+The entry loop has two consecutive resting positions across its boundary
+(#1111). In a separate speed 5 recording sampled at 60 Hz, the distinctive
+frame 90 first appeared at sample indices 30, 69 and 107 within a 1.95 s
+clip. Frame 93 appeared at 3, 42 and 80. Both repeat every 38 or 39
+samples, consistent with ten positions at about four samples each.
+Frames 89, 92, 95 and 98 decode to identical pixels. The eight samples of
+rest immediately before each frame 90 fit the wrap from 98 to 89. Starting
+at 90 dropped half that rest. Frame 99 is the separate blocked cursor.
+The speed 4 screenshots also show the entry chevrons, but a single still
+cannot distinguish the repeated positions.
+
+OpenYR uses the match tick for these five actions. At 10, 15, 30 and 60
+ticks per second a position lasts 1, 1, 2 and 4 ticks respectively. The
+slowest preset advances once per tick. The presets do not map exactly to
+every measured setting. This keeps repeated draws of a tick stable in
+both the window and headless output. The lower-speed evacuation timing
+uses the same folding arrows as Deploy and still needs direct measurement.
+The provisional harvest cycle is unchanged.
 
 ## Input and cursor agreement
 
@@ -199,8 +236,8 @@ hotspots or timing. Video compression changes pixels. Short selection
 samples held a matched phase for about six recorded frames, while the wrench
 samples advanced with substantial apparent skipping/aliasing. The recording's
 speed setting, frame handling and editing are not established. Applying a
-single measured period from it would give conflicting rates, so playback
-cadence remains provisional pending a controlled original capture. No source
+single period to these clips would give conflicting rates. The controlled
+[offline observations](#cursor-timing) cover a subset of actions. No source
 or executable implementation was used in this comparison.
 
 ## Edge-scroll feedback
