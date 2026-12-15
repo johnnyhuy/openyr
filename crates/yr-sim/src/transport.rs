@@ -625,7 +625,7 @@ impl Sim {
             let kind = host.kind;
             let origin = (host.x, host.y);
             let group = self.transports.inside.get_mut(&id).unwrap();
-            let mut guest = group.remove(0);
+            let mut guest = group.pop().unwrap();
             if group.is_empty() {
                 self.transports.inside.remove(&id);
                 if finished_turn {

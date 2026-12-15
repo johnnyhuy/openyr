@@ -149,6 +149,76 @@ fn a_passenger_returns_to_the_team_after_a_partial_recall() {
 }
 
 #[test]
+fn the_last_passenger_returns_to_their_team_first() {
+    let (mut app, _, _) = scene(SIZE);
+    boarding::prepare_scene(&mut app);
+    app.sprites = Some(std::cell::RefCell::new(boarding::shuttle_map("")));
+    let mut s = session_with_rules("", "[MTNK]\nPassengers=3\nSizeLimit=1\n[E1]\nSize=1\n");
+    s.sim.set_ai(None);
+    s.sim.set_field_timing(vec![5; s.kinds.len()]);
+    let carrier = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
+    let passengers = [(17, 16), (19, 16), (18, 17)]
+        .map(|(x, y)| garrison::spawn(&mut s, "E1", x, y, Loco::Foot));
+    app.session = Some(s);
+    let keys = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
+    for (id, key) in passengers.into_iter().zip(keys) {
+        app.selected = [id].into();
+        assign(&mut app, key);
+    }
+    // Board 2, 3, 1 so release order differs from both key and unit ID order.
+    let boarding = [1, 2, 0];
+    for index in boarding {
+        app.pending.push(Command::Board {
+            id: passengers[index],
+            carrier,
+        });
+        app.tick_session();
+    }
+    let s = app.session.as_mut().unwrap();
+    assert_eq!(
+        s.sim
+            .passengers(carrier)
+            .iter()
+            .map(|u| u.id)
+            .collect::<Vec<_>>(),
+        boarding.map(|index| passengers[index])
+    );
+    s.step(&[Command::SetMapUnitFacing {
+        id: carrier,
+        facing: 32,
+    }]);
+    app.center_world_at((18., 16.), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    app.selected = [carrier].into();
+    capture(&app, "exit-order-00-aboard");
+    press_key(&mut app, KeyCode::KeyD);
+    assert_eq!(app.pending, [Command::Unload { id: carrier }]);
+    for (released, index) in boarding.into_iter().rev().enumerate() {
+        for _ in 0..40 {
+            if app.session.as_ref().unwrap().sim.passengers(carrier).len() <= 2 - released {
+                break;
+            }
+            app.tick_session();
+        }
+        assert_eq!(
+            app.session.as_ref().unwrap().sim.passengers(carrier).len(),
+            2 - released
+        );
+        let before = saved(&app);
+        for (offset, team) in boarding.into_iter().rev().enumerate() {
+            tap(&mut app, keys[team]);
+            assert_eq!(app.selected.contains(&passengers[team]), offset <= released);
+        }
+        tap(&mut app, keys[index]);
+        assert_eq!(app.selected, [passengers[index]].into());
+        assert!(app.pending.is_empty() && saved(&app) == before);
+        capture(
+            &app,
+            &format!("exit-order-0{}-team-{}", released + 1, index + 1),
+        );
+    }
+}
+
+#[test]
 fn the_last_added_team_gets_the_seat_and_both_people_start_walking() {
     let make = || {
         let mut s = session_with_rules("", "[MTNK]\nPassengers=1\nSizeLimit=1\n[E1]\nSize=1\n");

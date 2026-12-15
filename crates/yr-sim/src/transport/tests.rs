@@ -155,8 +155,12 @@ fn passengers_wait_for_distinct_legal_exits() {
     let mut s = scene();
     let a = spawn(&mut s, 1, (10, 9));
     let b = spawn(&mut s, 1, (10, 11));
-    s.step(&[board(b), board(a)]);
-    assert_eq!(s.passengers(1).len(), 2);
+    s.step(&[board(b)]);
+    s.step(&[board(a)]);
+    assert_eq!(
+        s.passengers(1).iter().map(|u| u.id).collect::<Vec<_>>(),
+        [b, a]
+    );
     let block = spawn(&mut s, 1, (10, 9));
     // The narrow opening ends at a wall. The first passenger must stay
     // on that one free cell until a different exit opens.
@@ -171,7 +175,7 @@ fn passengers_wait_for_distinct_legal_exits() {
         .iter()
         .any(|e| matches!(e, Event::Passenger { entered: false, .. })));
     s.step(&[Command::Remove { id: block }, UNLOAD]);
-    assert_eq!(cell(s.ground_unit(a).unwrap()), (10, 9));
+    assert_eq!(s.ground_unit(a).map(cell), Some((10, 9)));
     assert_eq!(s.passengers(1)[0].id, b);
     for _ in 0..DEFAULT_RELEASE_TICKS {
         s.step(&[]);
@@ -284,14 +288,14 @@ fn older_matches_acquire_seats_without_changing_the_setup_fingerprint() {
 
 fn unloading_pair() -> (Sim, u32, u32) {
     let mut s = scene();
-    let first = spawn(&mut s, 1, (10, 9));
-    let last = spawn(&mut s, 1, (9, 10));
-    s.step(&[board(first), board(last)]);
+    let aboard = spawn(&mut s, 1, (10, 9));
+    let released = spawn(&mut s, 1, (9, 10));
+    s.step(&[board(aboard), board(released)]);
     s.drain_events();
     s.step(&[UNLOAD]);
     assert_eq!(s.passengers(1).len(), 1);
-    assert_eq!(s.passengers(1)[0].id, last);
-    let u = s.ground_unit(first).unwrap();
+    assert_eq!(s.passengers(1)[0].id, aboard);
+    let u = s.ground_unit(released).unwrap();
     assert!(u.disembarking() && !u.leaving_barracks());
     assert_eq!((u.x, u.y), centre((10, 10)));
     assert_eq!(cell(u), (10, 9));
@@ -302,7 +306,7 @@ fn unloading_pair() -> (Sim, u32, u32) {
             .count(),
         1
     );
-    (s, first, last)
+    (s, released, aboard)
 }
 
 #[test]
@@ -345,12 +349,12 @@ fn valid_unload_releases_reservations_and_rejects_conflicting_orders() {
     assert!(!s.transports.approaching(walker, 1));
     assert!(s.ground_unit(walker).unwrap().target.is_none());
     assert_eq!(s.passengers(1).len(), 1);
-    s.step(&[Command::Destroy { id: a }]);
-    assert!(s.ground_unit(b).is_none());
+    s.step(&[Command::Destroy { id: b }]);
+    assert!(s.ground_unit(a).is_none());
     for _ in 1..DEFAULT_RELEASE_TICKS {
         s.step(&[]);
     }
-    assert!(s.ground_unit(b).unwrap().disembarking());
+    assert!(s.ground_unit(a).unwrap().disembarking());
     assert!(s.passengers(1).is_empty());
     resume(&s);
 }
@@ -573,7 +577,11 @@ fn five_walkers_make_a_trio_and_a_pair_even_beside_a_parked_vehicle() {
             ((8, 10), (8, 8))
         };
         let mut places = BTreeSet::new();
-        for (u, expected) in s.units[1..6].iter().zip([trio, trio, trio, pair, pair]) {
+        for (u, expected) in s.units[1..6]
+            .iter()
+            .rev()
+            .zip([trio, trio, trio, pair, pair])
+        {
             assert_eq!(cell(u), expected, "blocked {blocked:?}, unit {}", u.id);
             assert!(u.target.is_none() && !u.walking_out());
             assert!(places.insert((u.x.raw(), u.y.raw())));
@@ -739,7 +747,7 @@ fn wait_belongs_to_an_active_carrier_and_survives_the_end_of_a_turn() {
     assert!(s.transports.release_wait.is_empty());
     assert_eq!(
         s.units[1..].iter().map(cell).collect::<Vec<_>>(),
-        [(10, 12), (10, 12), (10, 12), (8, 12), (8, 12)]
+        [(8, 12), (8, 12), (10, 12), (10, 12), (10, 12)]
     );
     resume(&s);
 }
