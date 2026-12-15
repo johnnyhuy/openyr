@@ -733,8 +733,34 @@ places stayed black. The hover label used the localised building name.
 
 On the installed 16 by 16 `PIPS.SHP` sheet, frames 6 to 12 show empty,
 green, yellow, white, red, blue and purple people through `PALETTE.PAL`.
-OpenYR maps infantry `OccupyPip` names to those frames and uses a plain
-mark if the sheet is unavailable. Empty places include reservations.
+An empty place stays black until someone arrives. OpenYR uses a plain
+mark for an unavailable icon.
+
+### Occupant row (#1139, #1140)
+
+In an offline skirmish the office's left ground corner was at (283,320)
+and its first empty figure started at (286,312). A bunker at (493,635)
+started at (496,627). Locate the left corner as for the
+[health strip](#building-health-strips-1028), omitting the roof lift.
+Place the 16x16 canvas two pixels left and nine up from that corner.
+Advance four right and two down per place. The later icon covers the
+earlier one. Keep the canvas origin when the icon shape changes.
+
+Three trials sent two GIs to the same two-place office. Only the
+infantry section changed between maps.
+
+| Map settings | Filled frame | First visible box relative to the corner |
+| --- | --- | --- |
+| No `[E1]` section | 11, blue figure | (+3,-8) |
+| `[E1]` with `Sight=18` | 1, short green mark | (+1,-4) |
+| Same sight plus `OccupyPip=PersonBlue` | 11, blue figure | (+3,-8) |
+
+OpenYR applies this reset to an infantry section that omits `OccupyPip`.
+It leaves the merged simulation rules alone. The comparison covered
+18 unobscured rows with two, five or ten places. After RGB565 conversion
+all 4,437 visible icon pixels matched, including empty places and red
+and purple figures. The count excludes the rest of the scene. Zoom,
+wrapping and the fallback marks are OpenYR choices.
 
 ### Building pointer targets (#1068)
 

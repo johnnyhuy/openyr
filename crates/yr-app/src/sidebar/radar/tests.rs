@@ -897,7 +897,8 @@ fn building_light_post_has_no_contact_or_pointer_target() {
         ),
         &IniFile::parse(""),
     );
-    session.building_ui = BuildingUi::load(&fs, &rules, &session.kinds, &names);
+    session.building_ui =
+        BuildingUi::load(&fs, &rules, &IniFile::parse(""), &session.kinds, &names);
     assert!(!session.sight().building(&session.sim.buildings()[1]));
     assert!(empty == radar(&session));
     for mode in [ServiceMode::None, ServiceMode::Sell, ServiceMode::Repair] {
