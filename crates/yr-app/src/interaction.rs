@@ -164,6 +164,21 @@ pub fn at_frame(
         action.commands.extend(command);
         return action;
     }
+    // Inspect only a painted map unit that the player can still see.
+    // Keep a neutral selection out of order and deployment resolution.
+    let empty = std::collections::BTreeSet::new();
+    let selected = if inspecting_unit(session, selected) {
+        &empty
+    } else {
+        selected
+    };
+    if selected.is_empty() && !attack_move && !selection_only {
+        if let Some(id) = hit.unit.filter(|&id| inspectable_unit(session, id)) {
+            let mut action = Action::new(Kind::Select);
+            action.select = Some(id);
+            return action;
+        }
+    }
     let mut action = frame_orders(
         session.sight(),
         frame,
@@ -245,6 +260,23 @@ fn orders(
         attack_move,
         selection_only,
     )
+}
+
+fn inspectable_unit(session: &Session, id: u32) -> bool {
+    matches!(
+        session.sight().contact(id),
+        Some(crate::visibility::Contact::Unit(u))
+            if u.owner == yr_sim::OWNER_NEUTRAL
+                && u.loco != yr_sim::terrain::Loco::Fly
+                && session.map_unit_house(u).is_some_and(|h| h.eq_ignore_ascii_case("Neutral"))
+    )
+}
+
+pub fn inspecting_unit(session: &Session, selected: &std::collections::BTreeSet<u32>) -> bool {
+    selected.len() == 1
+        && selected
+            .first()
+            .is_some_and(|&id| inspectable_unit(session, id))
 }
 
 /// Buildings are selected individually.

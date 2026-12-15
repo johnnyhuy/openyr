@@ -360,6 +360,13 @@ of the facing wall or a diagonal final step to a corner. Obstacles,
 different ground speeds or extra steps keep the search result.
 The walk finishes at the last cell centre before the office grants sight.
 
+The [infantry health strip](shp.md#mobile-health-on-the-field-1127-1128)
+locates the sprite independently of the ground cell. Subtract one from
+the reported x and add 26 to the first green row to recover the body
+anchor. For the left and right recruits that gives (759,345) and
+(819,375). This does not establish when each recruit crossed the tile
+boundary.
+
 The exit probabilities, precise subcell offsets and time inside the
 doorway remain unmeasured (#1057). The right trial cannot distinguish
 (64, 28) from (65, 28) by explored ground alone. OpenYR uses (65, 28)

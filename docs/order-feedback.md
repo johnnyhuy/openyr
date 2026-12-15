@@ -297,30 +297,27 @@ parity or physical Mac/Retina delivery.
 
 ## Unit selection and health
 
-Selected units draw no white corner or square overlay. Selection stays
-visible through the health bar, the cursor and command feedback, while the
-green/red corner brackets remain reserved for resolved hover, service and
-attack-target previews. The old white ground diamond stays removed. Health is a four-pixel-high black frame with
-two-pixel pips, one-pixel separators and a darker lower edge. Green, yellow and
-red indicate the existing above-50%, above-25% and remaining health bands.
-Zero health has no colored pip; positive fractions retain at least one pip.
-Both overlays clip to the world viewport before the sidebar. Corner length,
-bar height and pip pitch stay in UI pixels; footprint width follows map zoom,
-with health width bounded to 127 pixels. Selected and damaged mobile units
-keep their health visible. Resolved hover previews also show health
-(#335), including healthy unselected owned units, hostile attack targets and
-repair/sell structure previews. Hover health uses the same target and guards as
-the existing brackets, including non-actionable service-target previews. It
-disappears when that preview ends; persistent attack-target brackets alone do
-not reveal a healthy target's bar. No separate hit test or selection mutation
-is introduced. This presentation does not change simulation or save formats.
+A visible mobile unit shows its remaining health on hover. A click
+adds a white border around the strip and shows the empty places.
+Moving the pointer away keeps the selected strip. Deselecting hides it
+even if the unit is damaged. Command and service previews keep their
+own target feedback. See the [field measurements](formats/shp.md#mobile-health-on-the-field-1127-1128).
+Without compatible art, the native fallback uses spaced pips in a
+black frame and coloured hover brackets. Both paths clip at the sidebar.
+
+In the same offline tests I clicked a neutral bus and a civilian with
+no player units selected (#1129). Each kept the strip when I moved the
+pointer away. A right click cleared it. OpenYR allows inspection on a
+painted pixel of a visible ground unit from the Neutral map house.
+The inspection grants no orders, selection voice or group membership.
+A new selection replaces it. Losing sight clears it under active fog.
+The tests check a stale painted pixel after the scout leaves.
 
 The public [Red Alert 2 manual, printed pages 5-6](https://static.wikia.nocookie.net/cnc_gamepedia_en/images/3/3b/CCUC-RA2-pcMANOLeUS.pdf/revision/latest)
 backs left-click selection/orders, right-click deselection/cancellation,
 box selection and green movement/red targeting cursor roles. The existing
 retail cursor sheet remains the source of cursor artwork when data is supplied.
-The [mobile selection measurements](formats/shp.md#mobile-selection-and-health-907)
-cover the installed art. Physical Mac and Retina input still need checking
+Physical Mac and Retina input still need checking
 under #97 and #98.
 
 For #1029, the pointer moved between damaged offices and bunkers in an

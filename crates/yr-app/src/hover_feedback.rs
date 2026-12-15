@@ -159,7 +159,9 @@ impl App {
             (x - self.view.cam_x) * self.view.zoom,
             (y - self.view.cam_y) * self.view.zoom,
         );
-        if building.is_none() || target.color == ENEMY_COL || self.service_mode != ServiceMode::None
+        if (building.is_none() && indicator.is_none())
+            || target.color == ENEMY_COL
+            || self.service_mode != ServiceMode::None
         {
             draw_brackets(frame, size, center, half.max(8.0) + 6.0, target.color);
         }
@@ -175,9 +177,11 @@ impl App {
                 }
                 return;
             }
-            if !self.selected.contains(&target.id) {
-                session.draw_passengers(frame, size, target.id, center);
+            // The world pass has already drawn the complete selected strip.
+            if self.selected.contains(&target.id) {
+                return;
             }
+            session.draw_passengers(frame, size, target.id, center);
             if let Some(indicator) = indicator {
                 indicator.draw(frame, size, center, scale, health, false);
                 return;

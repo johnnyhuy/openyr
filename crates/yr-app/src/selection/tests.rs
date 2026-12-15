@@ -5,9 +5,8 @@ const SIZE: (u32, u32) = (256, 128);
 fn authored() -> Indicator {
     Indicator {
         width: 18,
-        rise: 27.0,
-        outline: vec![(-9, 0, [12; 4])],
-        corners: vec![(8, 7, [15; 4])],
+        rise: 23.0,
+        outline: [12; 4],
         pips: [1, 2, 3, 4].map(|v| [[v; 4]; 4]),
     }
 }
@@ -23,7 +22,7 @@ fn pip_thresholds_and_empty_slots_preserve_the_source_colours() {
     let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
     for (hp, tint, filled) in [
         (1.0, 1, 8),
-        (0.51, 1, 5),
+        (0.51, 1, 4),
         (0.5, 2, 4),
         (0.25, 3, 2),
         (0.001, 3, 1),
@@ -32,10 +31,10 @@ fn pip_thresholds_and_empty_slots_preserve_the_source_colours() {
         frame.fill(0);
         art.draw(&mut frame, SIZE, (40.0, 80.0), 1.0, hp, false);
         for x in 0..16 {
-            for y in 50..52 {
+            for y in 54..56 {
                 assert_eq!(
-                    at(&frame, 32 + x, y),
-                    [if x < filled * 2 { tint } else { 4 }; 4]
+                    at(&frame, 33 + x, y),
+                    [if x < filled * 2 { tint } else { 0 }; 4]
                 );
             }
         }
@@ -47,16 +46,16 @@ fn pip_thresholds_and_empty_slots_preserve_the_source_colours() {
 fn zoom_lifts_the_bar_while_clipping_the_selection_to_the_world() {
     let art = authored();
     let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
-    for (zoom, y) in [(0.5, 102), (1.0, 89), (2.0, 62), (4.0, 8)] {
+    for (zoom, y) in [(0.5, 104), (1.0, 93), (2.0, 70), (4.0, 24)] {
         frame.fill(0);
         art.draw(&mut frame, SIZE, (40.0, 120.0), zoom, 1.0, true);
-        assert_eq!(at(&frame, 31, y), [12; 4]);
-        assert_eq!(at(&frame, 48, 127), [15; 4]);
+        assert_eq!(at(&frame, 32, y), [12; 4]);
+        assert_eq!(at(&frame, 48, 127), [0; 4]);
         assert_eq!(at(&frame, 40, y + 4), [0; 4]);
     }
     frame.fill(0);
     art.draw(&mut frame, SIZE, (87.0, 80.0), 1.0, 1.0, true);
-    assert_eq!(at(&frame, 87, 50), [1; 4]);
+    assert_eq!(at(&frame, 87, 54), [1; 4]);
     for row in frame.as_chunks::<{ SIZE.0 as usize * 4 }>().0 {
         assert!(row[88 * 4..].iter().all(|&v| v == 0));
     }
@@ -80,7 +79,7 @@ fn missing_or_truncated_art_requests_native_fallback() {
 }
 
 #[test]
-fn retail_selection_matches_both_sheet_frames_and_every_pip_pixel() {
+fn retail_selection_uses_the_upper_outline_and_every_health_pixel() {
     let dir = crate::retail_directory();
     if !dir.is_dir() {
         return;
@@ -91,26 +90,26 @@ fn retail_selection_matches_both_sheet_frames_and_every_pip_pixel() {
     let pips = ShpFile::parse(fs.read("PIPS.SHP").unwrap()).unwrap();
     let select = ShpFile::parse(fs.read("SELECT.SHP").unwrap()).unwrap();
     for (class, i, width, y) in [
-        (TechnoKind::Infantry, 2, 18, 49),
+        (TechnoKind::Infantry, 2, 18, 53),
         (TechnoKind::Vehicle, 3, 36, 48),
         (TechnoKind::Aircraft, 3, 36, 48),
     ] {
         let indicator = art.for_class(class).unwrap();
         assert_eq!(indicator.width, width);
         let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
-        for (health, n) in [(1.0, 16), (0.5, 17), (0.25, 18), (0.0, 19)] {
+        for (health, n) in [(1.0, 16), (0.5, 17), (0.25, 18)] {
             indicator.draw(&mut frame, SIZE, (40.0, 80.0), 1.0, health, true);
-            let left = 40 - width as usize / 2;
+            let left = 40 + usize::from(width == 18) - width as usize / 2;
             let canvas = select.decode_frame_canvas(i).unwrap();
-            for (off, &v) in canvas.iter().enumerate().filter(|(_, v)| **v != 0) {
+            for (off, _) in canvas.iter().enumerate().filter(|(_, v)| **v != 0) {
                 let x = left + off % 75 - usize::from(select.frames[i].x);
                 let row = off / 75;
-                let py = if row < 32 {
-                    80 + row - 36
+                if row < 32 {
+                    let py = y + row - usize::from(select.frames[i].y);
+                    assert_eq!(at(&frame, x, py), palette.rgba(15));
                 } else {
-                    80 + row - 32
-                };
-                assert_eq!(at(&frame, x, py), palette.rgba(v));
+                    assert_eq!(at(&frame, x, 80 + row - 32), [0; 4]);
+                }
             }
             let pip = pips.decode_frame_canvas(n).unwrap();
             for dy in 0..2 {
@@ -124,6 +123,78 @@ fn retail_selection_matches_both_sheet_frames_and_every_pip_pixel() {
         }
     }
     assert!(art.for_class(TechnoKind::Building).is_none());
+}
+
+#[test]
+fn retail_mobile_status_tracks_hover_selection_and_health_on_the_field() {
+    let dir = crate::retail_directory();
+    if !dir.is_dir() {
+        return;
+    }
+    let fs = AssetFs::open(&dir).unwrap();
+    let art = SelectionArt::load(&fs).unwrap();
+    let palette = Palette::parse(fs.read("PALETTE.PAL").unwrap()).unwrap();
+    let sheet = ShpFile::parse(fs.read("PIPS.SHP").unwrap()).unwrap();
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    for (class, x, y, count, levels) in [
+        (TechnoKind::Infantry, 32, 53, 8, [1, 1, 3, 4, 7, 8]),
+        (TechnoKind::Vehicle, 22, 48, 17, [1, 3, 7, 10, 15, 17]),
+    ] {
+        let bar = art.for_class(class).unwrap();
+        for (hp, filled) in [3, 48, 108, 156, 239, 256].into_iter().zip(levels) {
+            let tint = if hp <= 64 {
+                18
+            } else if hp <= 128 {
+                17
+            } else {
+                16
+            };
+            let pip = sheet.decode_frame(tint).unwrap();
+            for selected in [true, false] {
+                frame.fill(11);
+                bar.draw(&mut frame, SIZE, (40., 80.), 1., hp as f32 / 256., selected);
+                for dy in 0..4 {
+                    for dx in 0..2 * count + 2 {
+                        let edge = dy == 0 || dy == 3 || dx == 0 || dx == 2 * count + 1;
+                        let expected = if edge {
+                            if selected {
+                                palette.rgba(15)
+                            } else {
+                                [11; 4]
+                            }
+                        } else if dx <= 2 * filled {
+                            palette.rgba(pip[2 * (dy - 1) + (dx - 1) % 2])
+                        } else if !selected {
+                            [11; 4]
+                        } else if (dx % 2 == 0) == (count == 8) {
+                            palette.rgba(141)
+                        } else {
+                            palette.rgba(12)
+                        };
+                        assert_eq!(
+                            at(&frame, x + dx, y + dy),
+                            expected,
+                            "{class:?} at {dx},{dy} with {hp}, selected {selected}"
+                        );
+                    }
+                }
+                let drawn = frame
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[3] != 11)
+                    .count();
+                assert_eq!(
+                    drawn,
+                    if selected {
+                        4 * (2 * count + 2)
+                    } else {
+                        4 * filled
+                    }
+                );
+            }
+        }
+    }
 }
 
 #[test]
