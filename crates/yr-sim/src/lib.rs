@@ -686,6 +686,7 @@ impl Sim {
 
     fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
         self.transports.unloading.remove(&id);
+        self.transports.exit_turns.remove(&id);
         self.cancel_entry(id);
         let unit = self.units.iter_mut().find(|u| u.id == id)?;
         unit.pending_yard = None;
@@ -946,6 +947,7 @@ impl Sim {
             if u.role != Role::Combat
                 || u.deploying()
                 || self.transports.unloading.contains(&u.id)
+                || self.transports.exit_turns.contains(&u.id)
                 || u.walking_out()
                 || u.guard.is_some()
                 || u.attack.is_some()

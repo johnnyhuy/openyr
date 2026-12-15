@@ -938,6 +938,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       vehicle (#1102). See [passenger indicators](formats/shp.md#vehicle-passenger-indicators-1102).
 - [x] Walk passengers out one at a time and resume unloading
       after a reload (#1103). See [transport saves](formats/save.md#ground-transports).
+- [x] Use the carrier's [heading](formats/rules.md#exit-direction) to
+      choose a rear exit. Walk a second cell when clear and resume the
+      turn and walk after a save (#1113).
+- [ ] Measure the spacing of several passengers sharing a landing area
+      and the interval between releases (#1114).
 - [x] Change the carrier's appearance on entry and exit. Keep the
       passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)
       while moving, turning and reloading (#1104).

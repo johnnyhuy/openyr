@@ -376,8 +376,8 @@ any selected unit can reach it and fit. Shift keeps selection available.
 Orders reserve places in unit ID order. Walkers follow a moving vehicle
 until they reach an adjacent cell with a legal step. Only then do they
 leave the map and fill the indicators. Select the vehicle and click it
-again or press D to unload. Passengers use free neighbouring cells in
-arrival order. Blocked passengers wait inside for another unload order.
+again or press D to unload. Passengers start their walk in arrival order.
+If every neighbouring cell is blocked they wait inside for another order.
 
 In a private offline skirmish a second click emptied the selected FV.
 In a separate run, pressing D with five passengers aboard the HTK gave
@@ -385,7 +385,7 @@ successive counts of 5, 4, 3, 3, 2, 1, 1, 1, 1 and 0. The first passengers
 were already walking outside while later ones were still aboard. The
 samples cover uneven intervals and cannot establish a tick rate.
 
-OpenYR waits for each passenger to reach its reserved cell before
+OpenYR waits for each passenger to reach its first reserved cell before
 releasing the next (#1103). Each walk starts at the vehicle's position
 and uses the passenger's speed on the exit terrain. Each release clears
 a place and triggers the configured sound. Repeating D cannot speed this
@@ -393,13 +393,50 @@ up. Moving or stopping the carrier cancels further releases. A passenger
 who has started walking finishes that step.
 
 The FV changes [appearance](vxl.md#passenger-appearance-1104) while
-occupied. The turn before exit, choice of exit and interval still need
-measurement. Losing the carrier currently removes its remaining
-passengers. Survival, changes to the carrier's abilities and firing from
-inside remain open under #955. Run
+occupied. Losing the carrier currently removes its remaining passengers.
+Survival, changes to the carrier's abilities and firing from inside remain
+open under #955. Run
 `cargo test --release -p yr-app --bin openyr -- boarding --nocapture`
 with `OPENYR_GAMEDIR` set to check both carriers, sound cues, input and
 [save handling](save.md#ground-transports).
+
+### Exit direction
+
+In a private offline match at speed 1, a single passenger boarded an
+HTK, rode to a clear patch of level ground and got out. I repeated this
+at each of the eight screen headings, waiting for the vehicle to stop.
+D and a second click on the carrier both released the passenger behind
+the original heading (#1113).
+
+For example, a leftward approach left the passenger on the right. After
+a rightward approach the passenger stood on the left. Yellow pixels on
+the passenger were 132 and 139 pixels from the centre of the carrier bar
+along the horizontal axis. Two diagonal map steps project to 120 pixels
+on that axis. Across the other axis, up and down gave about 60 pixels of
+separation after allowing for the bar height. These are consistent with
+a two-cell walk plus a small offset within the cell. They do not identify
+the exact foot position.
+
+The up-right approach (cell -y) gave a different vehicle pose. With both
+a click and D, the vehicle began turning towards screen right before its
+red passenger indicator disappeared. The walker moved down and left while
+the turn finished. An earlier FV capture shows the same change of pose.
+The other seven stopped approaches kept their heading. In a separate trial
+D stopped a moving vehicle short of the requested destination.
+
+OpenYR starts a clockwise eighth turn at heading zero. It uses the driving
+turn rate and releases at the midpoint, an estimate since screenshot
+writes stall play. The exit uses the heading before the turn. On clear
+ground the first step reserves a cell behind the vehicle. A second step
+in the same direction is an ordinary movement order that can be replaced
+or stopped. If the second cell is occupied or cannot be reached directly,
+the passenger can stay in the first. Both steps check terrain and diagonal
+corners. When the first step is blocked, the search fans out to either
+side, clockwise first for a tie. This tie-break still needs measurement.
+
+Five passengers in an earlier run stood in two tight groups. OpenYR still
+assigns one cell to each person. The interval between releases and
+positions within each group remain open (#1114).
 
 ## Competing orders
 
