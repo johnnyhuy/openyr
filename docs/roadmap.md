@@ -910,6 +910,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Keep the remains out of selection, movement and radar.
 - [x] Block entry at red health. Evacuate civilian buildings and keep
       bunker occupants inside (#962). See [damage and garrisons](formats/rules.md#damage-and-garrisons).
+- [x] Keep the group together when damage forces people out of an
+      office and the only free tile is the opening. Preserve the group
+      across a save and let everyone move once traffic clears (#1122).
 - [x] Empty an occupied building on a second click or D, even when
       the only exit is blocked (#985). Keep a player-built bunker selected
       and release a neutral office (#987). See

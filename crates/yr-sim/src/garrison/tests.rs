@@ -296,10 +296,17 @@ fn garrison_damage_uses_one_real_exit_and_cannot_cross_a_sealed_ring() {
     step_across_save(&mut sim, &[]);
     assert!(sim.occupants(1).is_empty());
     assert_eq!(sim.units.iter().map(|u| u.id).collect::<Vec<_>>(), ids);
-    assert_eq!(
-        sim.units.iter().map(cell).collect::<Vec<_>>(),
-        [(7, 8), (6, 8), (6, 9)]
-    );
+    assert!(sim
+        .units
+        .iter()
+        .all(|u| cell(u) == (7, 8) && u.target.is_some()));
+    for _ in 0..30 {
+        step_across_save(&mut sim, &[]);
+    }
+    assert!(sim.units.iter().all(|u| u.target.is_none()));
+    let mut stops = sim.units.iter().map(cell).collect::<Vec<_>>();
+    stops.sort();
+    assert_eq!(stops, [(6, 7), (6, 8), (6, 9)]);
     next_hit(&mut blocked, 76);
     step_across_save(&mut blocked, &[]);
     assert!(blocked.occupants(1).is_empty());

@@ -643,10 +643,24 @@ one point at a time. An engineer restores the whole building on arrival.
 OpenYR uses the negative tech level of the 163 civilian hosts to
 distinguish them from the one buildable bunker. A host without a tech
 level defaults to civilian behaviour. Damage releases reservations but
-leaves the route intact. After all impacts, people leave through open
-perimeter cells in a fixed order. If several share an opening, OpenYR
-assigns distinct free cells connected to it. A sealed perimeter causes
-losses. The exact exit positions and order are native choices.
+leaves the route intact. OpenYR checks the offices still standing after
+all impacts. In matches with field timing their occupants use the same
+[walk from the opening](#where-people-stand-after-an-exit-1120) as a
+voluntary exit. They appear together on the damage tick. Movement can
+start on the next tick.
+
+For #1122 I used two offices at 65/256 health with strength 1,024.
+On clear ground three people appeared together below the damaged
+office and walked apart. For the other office I left one opening at
+(53,60) and parked vehicles on (54,59), (54,60) and (54,61).
+
+Six places were filled and two infantry were outside. When the bar
+turned red the trim changed, all six places cleared and I saw one
+infantry bar in the opening. I moved the vehicles and sent the group
+onto clear ground. Eight bars were visible with the office still
+standing. I excluded two earlier counts because the office had already
+collapsed. These observations establish the survivor count. The precise
+tick of the first step remains an estimate.
 
 The captures stay private. Run `cargo test --release --workspace garrison`
 to check the boundary, repairs, exit paths, session restore and artwork.
@@ -746,10 +760,10 @@ there is no open perimeter cell.
 
 The nearest opening, the order of people and the rotation of free
 places with the tick are estimates. The observations do not determine
-exact routes around a parked vehicle. The same voluntary exit rule
-applies to player-built bunkers. [Forced exits](#damage-and-garrisons),
-building removal and older matches without field timing retain their
-separate placement rules.
+exact routes around a parked vehicle. Player-built bunkers use this
+walk on a voluntary exit. Civilian buildings also use it when
+[damage forces people out](#damage-and-garrisons). Building removal
+and matches without field timing keep their immediate placement rules.
 
 ## Harvester docking
 

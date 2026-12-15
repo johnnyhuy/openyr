@@ -218,3 +218,70 @@ fn a_cancelled_turn_releases_the_opening() {
         );
     }
 }
+
+#[test]
+fn red_health_leaves_the_group_at_the_opening_when_the_next_step_is_blocked() {
+    use crate::exploration::{CellKnowledge::*, SightGeometry::BuildingOrigin};
+    for owner in [OWNER_PLAYER, OWNER_ENEMY] {
+        let mut s = single_opening(5);
+        let ids = s.occupants(1).iter().map(|u| u.id).collect::<Vec<_>>();
+        for u in s.garrisons.inside.get_mut(&1).unwrap() {
+            u.owner = owner;
+        }
+        for y in 7..=9 {
+            spawn(&mut s, (6, y), 2, owner);
+            s.units.last_mut().unwrap().loco = Loco::Track;
+        }
+        s.enable_exploration_with_geometry(vec![6, 2, 0], BuildingOrigin);
+        next_hit(&mut s, 74);
+        step_across_save(&mut s, &[]);
+        assert_eq!(s.buildings()[0].hp, 26);
+        assert_eq!(s.occupants(1).len(), 5);
+        assert_eq!(s.cell_knowledge(owner, 14, 9), Some(Visible));
+        let mut sealed = s.clone();
+        spawn(&mut sealed, (7, 8), 2, owner);
+        sealed.units.last_mut().unwrap().loco = Loco::Track;
+        for state in [&mut s, &mut sealed] {
+            next_hit(state, 1);
+            step_across_save(state, &[]);
+            let office = &state.buildings()[0];
+            assert!(state.occupants(1).is_empty());
+            assert_eq!(state.building_controller(office), OWNER_NEUTRAL);
+            assert_eq!(office.hp, 25);
+            assert_eq!(state.cell_knowledge(owner, 14, 9), Some(Explored));
+            assert_eq!(state.free_garrison_slots(office), 0);
+        }
+        assert_eq!(sealed.units.len(), 4);
+        assert_eq!(s.units.len(), 8);
+        for id in ids {
+            assert!(!sealed.units.iter().any(|u| u.id == id));
+            let u = s.units.iter().find(|u| u.id == id).unwrap();
+            assert_eq!(
+                (cell(u), u.owner, u.hp, u.target),
+                ((7, 8), owner, 40, None)
+            );
+        }
+        step_across_save(&mut s, &[]);
+    }
+}
+
+#[test]
+fn destruction_and_legacy_damage_still_place_survivors_immediately() {
+    let mut legacy = single_opening(3);
+    let mut destroyed = legacy.clone();
+    legacy.vehicle_turn_rates = None;
+    next_hit(&mut legacy, 75);
+    next_hit(&mut destroyed, 75);
+    next_hit(&mut destroyed, 25);
+    for sim in [&mut legacy, &mut destroyed] {
+        step_across_save(sim, &[]);
+        assert!(sim.occupants(1).is_empty());
+        assert!(sim
+            .units
+            .iter()
+            .all(|u| u.target.is_none() && u.path.is_empty()));
+        assert_eq!(sim.units.iter().map(cell).collect::<BTreeSet<_>>().len(), 3);
+    }
+    assert_eq!(legacy.buildings()[0].hp, 25);
+    assert!(destroyed.buildings().is_empty());
+}
