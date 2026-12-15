@@ -359,6 +359,40 @@ selection, a held repeat or a muted match leaves the warning silent.
 Repeated rejections share a 15-tick speech cooldown in OpenYR. Original
 repeat timing remains unmeasured.
 
+## Garrison entry and evacuation (#1145, #1146)
+
+An offline match used a neutral office with two places. Selecting a
+person and giving the order each started a response. Two more sounds
+started together when the first person reached the office. A second
+arrival filled the other place silently. Pressing D to empty the office
+started one voice. Sending both people back produced one pair again.
+Two people entering an empty neutral bunker also produced one pair.
+
+I repeated the office trial with three sound substitutions in a private
+copy. The table gives the time between the first DirectSound play and
+stop calls for each buffer, rounded to hundredths of a second. The
+voice channel was muted. These times identify which setting the game
+used. They include buffering and do not set playback durations.
+
+| Setting | Installed | With replacement |
+| --- | ---: | ---: |
+| `BuildingGarrisoned` sample | 2.32 s | 0.26 s |
+| `EVA_StructureGarrisoned` Allied line | 1.28 s | 0.52 s |
+| `EVA_StructureAbandoned` Allied line | 1.31 s | 4.12 s |
+
+The installed `[AudioVisual] BuildingGarrisonedSound` selects
+`BuildingGarrisoned`. Its `SOUNDMD.INI` entry names `ugarris` at 55 percent
+volume. The mono sample has 47,888 frames at 22,050 Hz. The two lines
+in `EVAMD.INI` use suffixes 107 and 108 with `ceva`, `csof` or `cyur`.
+
+OpenYR remembers the first occupant's side separately from ownership.
+It plays the effect for a visible transition from empty to occupied
+and queues speech for the local side. It seeds occupancy when loading
+a match and follows changes outside sight silently for rivals. A
+surviving building emptied by damage uses the same announcement as
+an ordered exit. Rival audibility, forced exits and mixed-side arrivals
+remain assumptions. Destruction has its own effects.
+
 ## Building repair completion (#567)
 
 Retail `RULESMD.INI` sets `[AudioVisual] BuildingRepairedSound=BuildingRepaired`.

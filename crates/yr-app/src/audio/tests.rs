@@ -624,6 +624,7 @@ fn only_buildings_inherit_the_configured_death_sound() {
             kind: kind.into(),
             owner: OWNER_PLAYER,
             is_building,
+            first_occupant_owner: None,
             in_sight: true,
             motion: None,
         }
