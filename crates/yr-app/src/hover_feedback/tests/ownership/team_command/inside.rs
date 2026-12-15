@@ -104,8 +104,11 @@ fn a_passenger_returns_to_the_team_after_a_partial_recall() {
     let other = garrison::spawn(&mut s, "E1", 14, 16, Loco::Foot);
     app.session = Some(s);
     app.sprites = Some(std::cell::RefCell::new(boarding::shuttle_map("")));
+    app.selected = [carrier].into();
+    assign(&mut app, KeyCode::Digit2);
     app.selected = [guest, other].into();
     assign(&mut app, KeyCode::Digit5);
+    capture(&app, "passengers-before");
     app.selected = [guest].into();
     point_at(&mut app, carrier, SIZE);
     click(&mut app);
@@ -115,11 +118,19 @@ fn a_passenger_returns_to_the_team_after_a_partial_recall() {
         app.session.as_ref().unwrap().sim.passengers(carrier).len(),
         1
     );
+    let before = saved(&app);
+    tap(&mut app, KeyCode::Digit2);
+    assert_eq!(app.selected, [carrier].into());
+    assert_eq!(app.groups.number(guest), Some(5));
     tap(&mut app, KeyCode::Digit5);
     assert_eq!(app.selected, [other].into());
+    capture(&app, "passengers-split");
     let action = app.world_action(app.cursor).unwrap();
     assert!(action.commands.is_empty());
-    app.selected = [carrier].into();
+    tap(&mut app, KeyCode::Digit2);
+    assert_eq!(app.selected, [carrier].into());
+    assert!(app.pending.is_empty());
+    assert!(saved(&app) == before);
     press_key(&mut app, KeyCode::KeyD);
     assert_eq!(app.pending, [Command::Unload { id: carrier }]);
     for _ in 0..40 {
@@ -134,4 +145,5 @@ fn a_passenger_returns_to_the_team_after_a_partial_recall() {
         .is_empty());
     tap(&mut app, KeyCode::Digit5);
     assert_eq!(app.selected, [guest, other].into());
+    capture(&app, "passengers-recalled");
 }
