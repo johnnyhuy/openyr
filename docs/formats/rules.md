@@ -629,6 +629,12 @@ fall back to 15. The chosen game speed controls the clock. The
 simulation waits longer if the previous passenger is still stepping
 out. See [transport saves](save.md#ground-transports) for older waits.
 
+In two offline trials with three passengers aboard, Stop between the
+first and second exits left the unload running (#1152). The second
+trial reselected the carrier before Stop. OpenYR keeps the exit turn
+and release countdown active through Stop. A movement order still
+cancels future exits and a passenger already outside finishes walking.
+
 ## Competing orders
 
 In two offline skirmishes, computer infantry entered an empty office

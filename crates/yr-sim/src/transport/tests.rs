@@ -307,11 +307,7 @@ fn unloading_pair() -> (Sim, u32, u32) {
 
 #[test]
 fn interruption_stops_the_queue_but_keeps_the_open_step() {
-    for cmd in [
-        Command::Stop { id: 1 },
-        travel(1, (16, 10)),
-        Command::Destroy { id: 1 },
-    ] {
+    for cmd in [travel(1, (16, 10)), Command::Destroy { id: 1 }] {
         let (mut s, first, last) = unloading_pair();
         s.step(&[cmd, Command::Stop { id: first }]);
         assert!(!s.transports.unloading.contains(&1));
@@ -511,11 +507,10 @@ fn the_exit_turn_continues_after_release_and_round_trips_on_both_sides() {
         }
         if n == 2 || n == 5 {
             let mut stopped = resume(&s);
+            let mut uninterrupted = s.clone();
             stopped.step(&[Command::Stop { id: 1 }]);
-            assert!(stopped.transports.exit_turns.is_empty());
-            assert!(stopped.transports.unloading.is_empty());
-            assert_eq!(stopped.units[0].facing, n * 4);
-            assert_eq!(stopped.passengers(1).len(), usize::from(n < 4));
+            uninterrupted.step(&[]);
+            assert_eq!(stopped.state_hash(), uninterrupted.state_hash());
             resume(&stopped);
             let mut lost = s.clone();
             lost.step(&[Command::Destroy { id: 1 }]);
@@ -722,20 +717,22 @@ fn wait_belongs_to_an_active_carrier_and_survives_the_end_of_a_turn() {
         assert_ne!(bad.state_hash(), s.state_hash());
         assert!(bad.save_bytes().is_err());
     }
-    for cmd in [
-        Command::Stop { id: 1 },
-        travel(1, (14, 10)),
-        Command::Destroy { id: 1 },
-    ] {
+    for cmd in [travel(1, (14, 10)), Command::Destroy { id: 1 }] {
         let mut changed = resume(&s);
         changed.step(&[cmd]);
         assert!(changed.transports.release_wait.is_empty());
         assert!(changed.transports.exit_turns.is_empty());
         resume(&changed);
     }
-    for _ in 0..96 {
+    for tick in 0..96 {
         s.step(&[]);
-        copy.step(&[]);
+        if tick == 0 {
+            copy.step(&[Command::Stop { id: 1 }]);
+            assert_eq!(copy.transports.release_wait.get(&1), Some(&9));
+            copy = resume(&copy);
+        } else {
+            copy.step(&[]);
+        }
         assert_eq!(copy.state_hash(), s.state_hash());
     }
     assert!(s.transports.exit_turns.is_empty());

@@ -547,7 +547,8 @@ The optional `release_wait` map records the remaining ticks for each
 unloading carrier with field timing. A positive wait may run up to the
 configured interval or 19 ticks, whichever is longer. This lets a wait
 from an earlier save finish before the next interval uses the map rate.
-A new carrier order or carrier loss cancels that wait. The set and map
+A movement order or carrier loss cancels that wait. Stop leaves an active
+unload, its turn and countdown intact (#1152). The set and map
 contribute to the state hash only when present. An earlier save with
 neither field has no pending turn or wait. A walker without a target
 still finishes on its reserved tile. Future releases use the new

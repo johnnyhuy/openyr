@@ -204,6 +204,84 @@ fn boarding_pointer_group_limits_and_both_unload_gestures() {
 }
 
 #[test]
+fn stop_key_keeps_a_started_passenger_unload_running() {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    app.sprites = Some(std::cell::RefCell::new(appearance::van_bank()));
+    let mut session = fixture("3");
+    session.sim.set_field_timing(vec![5; session.kinds.len()]);
+    let host = garrison::spawn(&mut session, "MTNK", 18, 16, Loco::Track);
+    let passengers = [(17, 16), (19, 16), (18, 17)]
+        .map(|(x, y)| garrison::spawn(&mut session, "E1", x, y, Loco::Foot));
+    let orders = passengers.map(|id| Command::Board { id, carrier: host });
+    session.step(&orders);
+    assert_eq!(session.sim.passengers(host).len(), 3);
+    session.step(&[Command::SetMapUnitFacing {
+        id: host,
+        facing: 32,
+    }]);
+    app.session = Some(session);
+    app.center_world_at((18., 16.), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    app.selected = [host].into();
+    point_at(&mut app, host, SIZE);
+    capture(&app, "transport-stop-01-aboard");
+    press_key(&mut app, KeyCode::KeyD);
+    assert_eq!(app.pending, [Command::Unload { id: host }]);
+    app.tick_session();
+    let session = app.session.as_ref().unwrap();
+    assert_eq!(session.sim.passengers(host).len(), 2);
+    assert!(session.sim.units().iter().any(|unit| unit.disembarking()));
+
+    // Re-select the carrier before pressing Stop, as in the second observation.
+    app.selected.clear();
+    click(&mut app);
+    assert_eq!(app.selected, [host].into());
+    press_key(&mut app, KeyCode::KeyS);
+    assert_eq!(app.pending, [Command::Stop { id: host }]);
+    app.tick_session();
+    capture(&app, "transport-stop-02-after-stop");
+    let bytes = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let mut restored = fixture("3");
+    restored.sim.set_field_timing(vec![5; restored.kinds.len()]);
+    snapshot::restore(&mut restored, &bytes).unwrap();
+    for _ in 0..80 {
+        if restored.sim.passengers(host).is_empty()
+            && restored.sim.units().iter().all(|unit| !unit.disembarking())
+        {
+            break;
+        }
+        app.tick_session();
+        restored.step(&[]);
+        restored.sim.drain_events();
+        assert_eq!(
+            app.session.as_ref().unwrap().sim.state_hash(),
+            restored.sim.state_hash()
+        );
+    }
+    let session = app.session.as_ref().unwrap();
+    assert!(session.sim.passengers(host).is_empty());
+    assert!(
+        snapshot::encode(session).unwrap() == snapshot::encode(&restored).unwrap(),
+        "the resumed unload must produce the same final save"
+    );
+    for id in passengers {
+        let unit = session
+            .sim
+            .units()
+            .iter()
+            .find(|unit| unit.id == id)
+            .unwrap();
+        assert!(!unit.disembarking());
+    }
+    assert_eq!(app.selected, [host].into());
+    capture(&app, "transport-stop-03-empty");
+    println!(
+        "Stop during the wait: all three passengers left by tick {}, including after reload.",
+        session.sim.tick()
+    );
+}
+
+#[test]
 fn boarding_rejects_missing_limits_and_non_ground_profiles() {
     for extra in [
         "",
