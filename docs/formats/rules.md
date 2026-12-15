@@ -77,6 +77,51 @@ sub-cell position, even when the destination is in the current cell.
 An amended move order discards the old route. Repeating an identical
 order preserves progress and the wait for a blocked cell.
 
+## Infantry group moves (#1116)
+
+In a private offline skirmish on level ground at speed 3, I selected
+infantry by dragging a box and sent them to clear tiles. After each
+move I compared the centres of the first green row on the selection
+bars. The offsets below use the same 1x projection as the [starting
+groups](skirmish-setup.md#infantry-groups-at-the-start).
+
+| Selection | Observed stops |
+| --- | --- |
+| Starting trio | The upper two bars stayed 30 pixels apart. The middle bar was seven pixels lower on both moves. |
+| Pair selected from four | The upper bar stayed 15 pixels to the right of the lower one. |
+| Pair and trio | The two tiles began two steps apart. They finished one step apart on the outward and return orders. |
+| Same five and a vehicle | The vehicle stopped one tile to screen left of the pair. The trio was a step down and right of the pair. The next move preserved all three groups. |
+| Two widely separated pairs | The four stopped as a pair and two singles on three consecutive tiles. A repeated click in flight and two subsequent orders kept that distribution. |
+
+For example, the trio's three bar centres moved from (611, 553),
+(641, 553) and (626, 560) to (851, 613), (881, 613) and (866, 620).
+The next order put them at (1031, 523), (1061, 523) and (1046, 530).
+In the first mixed move the vehicle bar was centred at x=865, the pair
+around x=926 and the trio around x=956. The three x coordinates shifted
+by 120 pixels on the return move. The measurements identify positions,
+not the identity of each walker or the internal placement rule.
+
+OpenYR resolves ordinary player moves to the same tile centre on the same
+tick as a group in matches with field timing. World and radar commands
+keep the original click. Single moves, precise destinations, attack-move
+and other owners keep their existing behaviour. No random draw or new
+save field is needed. Each walker saves its final place and path.
+
+On each axis the simulation keeps the more populated of two columns
+at the destination. With more columns it uses the middle one. Outer
+columns compress to one step on each side. Two equally populated
+columns with a gap can use three columns at the destination. These
+choices and ties within a column are estimates.
+
+A vehicle takes a whole tile first. Infantry can use free places beside
+stationary friendly walkers. Candidate tiles must connect to the goal
+or its accessible bank by legal steps for that unit. The search uses
+the player's view of buildings and units. It ignores other owners'
+destinations. During movement the actual occupants and terrain still
+apply. An arriving walker can wait for a friendly walker taking another
+place on that tile, or briefly for traffic crossing it. Crowded corridors
+and the exact tie order in larger groups still need comparison.
+
 ## Type registration
 
 - Technos come from `[InfantryTypes]`, `[VehicleTypes]`, `[AircraftTypes]` and

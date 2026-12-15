@@ -1,5 +1,7 @@
 //! Turn and travel on the simulation clock. The renderer reads the resulting pose.
 
+mod groups;
+
 use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 
 /// At 1x the trio projects to (0,5), (-15,-2) and (15,-2). Its
@@ -25,6 +27,26 @@ impl Unit {
             return None;
         }
         places.iter().position(|&p| p == (self.x, self.y))
+    }
+
+    // A converging walker may be inside the tile but still a few
+    // steps short of its place. Wait outside until it settles.
+    pub(super) fn approaching_together(&self, other: &Unit, goal: (u16, u16)) -> bool {
+        let (Some(here), Some(there)) = (self.target, other.target) else {
+            return false;
+        };
+        let places = infantry_positions(goal);
+        here != there
+            && self.owner == other.owner
+            && [self, other].iter().all(|u| {
+                u.loco == Loco::Foot
+                    && u.role == crate::Role::Combat
+                    && u.master().is_none()
+                    && !u.walking_out()
+                    && u.speed > Fix::ZERO
+            })
+            && places.contains(&here)
+            && places.contains(&there)
     }
 
     pub(super) fn can_stand_beside(&self, other: &Unit, goal: (u16, u16)) -> bool {
@@ -374,3 +396,6 @@ impl Sim {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod group_tests;

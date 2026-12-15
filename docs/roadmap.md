@@ -945,8 +945,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       release intervals at speed 1. Restore the wait and individual
       positions after a save (#1114). Keep diagonal approaches out of
       occupied side tiles (#1117).
-- [ ] Keep infantry together after an ordinary group move (#1116).
-      Check release timing at other speeds and which two places a
+- [x] Keep [infantry groups](formats/rules.md#infantry-group-moves-1116)
+      together on field and radar moves. Preserve separate click targets
+      after arrival and after a reload (#1116).
+- [ ] Check release timing at other speeds and which two places a
       pair uses after unloading (#955).
 - [x] Change the carrier's appearance on entry and exit. Keep the
       passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)

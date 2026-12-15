@@ -706,6 +706,7 @@ impl Sim {
     /// Apply the scenario's sight policy even on ticks without new orders.
     pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
+        let group_moves = self.group_moves(commands, sight);
         for cmd in commands {
             match *cmd {
                 Command::Engineer {
@@ -898,6 +899,7 @@ impl Sim {
                     }
                 }
                 Command::Move { id, x, y } => {
+                    let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
                     let clear_route = self.vehicle_turn_rates.is_some();
                     if let Some(u) = self.interrupt_unit(id) {
                         u.attack = None;
@@ -2398,8 +2400,27 @@ impl Sim {
             }) {
                 if walker.path.len() == 1
                     && (self.garrisons.shares_entrance(walker, holder)
-                        || self.transports.same_carrier(walker.id, holder.id))
+                        || self.transports.same_carrier(walker.id, holder.id)
+                        || (self.uses_field_timing()
+                            && start != goal
+                            && walker.approaching_together(holder, goal)))
                 {
+                    return true;
+                }
+                // A unit travelling through the destination can clear it
+                // before the group arrives. Bound the wait for crossing routes.
+                if walker.path.len() == 1
+                    && start != goal
+                    && self.uses_field_timing()
+                    && walker.blocked < BLOCKED_REPLAN_TICKS
+                    && walker.owner == holder.owner
+                    && walker.loco == terrain::Loco::Foot
+                    && walker
+                        .target
+                        .is_some_and(|p| movement::infantry_positions(goal).contains(&p))
+                    && holder.path.back().is_some_and(|&p| p != goal)
+                {
+                    self.units[i].blocked += 1;
                     return true;
                 }
                 let u = &mut self.units[i];
