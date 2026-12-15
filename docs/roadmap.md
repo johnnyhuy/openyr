@@ -1080,9 +1080,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       recheck real orders on the full map (#1107).
 - [x] Accept moves to [clear ground inside an enclosure](formats/radar.md#orders-into-an-enclosure).
       Prefer a complete detour and stop outside a closed ring (#1108).
-- [x] Load the installed mobile selection outlines and health pips for
-      selection, damage and hover (#907). See `docs/formats/shp.md` for
-      the palette checks and remaining placement assumptions.
+- [x] Load the installed mobile selection outlines and health pips (#907).
+      Show remaining health on hover and outline it on selection.
+      Hide unselected damage when the pointer leaves (#1127, #1128).
+      See [mobile health](formats/shp.md#mobile-health-on-the-field-1127-1128).
+- [x] [Inspect visible neutral map units](order-feedback.md#unit-selection-and-health)
+      without taking control. Clear the selection on lost sight (#1129).
 - [x] Align the shroud with all 900 terrain samples (#903), retain the
       47 installed edge and corner patterns (#904), blend fog and shroud
       independently (#905) and respect the general fog defaults (#906).
@@ -1149,9 +1152,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Walk recruits to a reserved front cell at the normal terrain rate.
       Check orders, cancellation and mid-step saves at two barracks sites
       [in OpenYR](formats/radar.md#infantry-leaving-the-barracks) (#1057).
+- [x] Separate the infantry health strip offset from the body position
+      on the first steps outside the barracks (#1127).
 - [ ] Measure the first step against a simulation clock in a second
-      offline layout and separate the bar offset from the foot position
-      within the cell (#1057).
+      offline layout and check the precise position in the cell (#1057).
 - [x] Check [flat crossings and shoreline access](formats/map.md#land-movement-on-a-flat-course).
       Apply dry terrain rates to route choice and movement, including
       fractional diagonal steps (#1058, #1061).

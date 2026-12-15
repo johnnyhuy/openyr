@@ -18,6 +18,10 @@ fn fixture(capacity: &str) -> Session {
 
 // A little two-window shuttle. The test sheet and palette are entirely local.
 fn shuttle_bank() -> yr_render::sprites::SpriteBank {
+    shuttle_map("")
+}
+
+pub(super) fn shuttle_map(objects: &str) -> yr_render::sprites::SpriteBank {
     let mut palette = vec![0u8; 768];
     for (i, rgb) in [
         [4, 8, 12],
@@ -69,7 +73,7 @@ fn shuttle_bank() -> yr_render::sprites::SpriteBank {
         ("RULESMD.INI".into(),b"[InfantryTypes]\n0=E1\n1=MTNK\n[E1]\nStrength=100\n[MTNK]\nStrength=100\n".to_vec()),
         ("ARTMD.INI".into(),b"[E1]\nSequence=Courier\n[Courier]\nReady=0,1,0\nWalk=1,1,0\n[MTNK]\nSequence=Shuttle\n[Shuttle]\nReady=0,1,0\nWalk=0,1,0\n".to_vec())
     ]);
-    let map=MapFile::parse("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n").unwrap();
+    let map=MapFile::parse(&format!("[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n{objects}")).unwrap();
     yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(fs, &map, &|| false).unwrap()
 }
 

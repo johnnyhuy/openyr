@@ -241,22 +241,26 @@ impl App {
         (c(cell.0), c(cell.1))
     }
 
-    fn selected_building(&self) -> Option<u32> {
-        yr_app::interaction::selected_building(&self.session.as_ref()?.sim, &self.selected)
+    // Buildings and inspected civilians never join a group of mobile units.
+    fn individual_selection(&self) -> bool {
+        self.session.as_ref().is_some_and(|session| {
+            yr_app::interaction::selected_building(&session.sim, &self.selected).is_some()
+                || yr_app::interaction::inspecting_unit(session, &self.selected)
+        })
     }
 
     fn select_target(&mut self, target: Option<u32>, additive: bool) {
         self.groups.interrupt();
         self.interrupt_type_press();
         self.order_feedback.clear();
-        if !additive || (target.is_some() && self.selected_building().is_some()) {
+        if !additive || (target.is_some() && self.individual_selection()) {
             self.selected.clear();
         }
         if let Some(id) = target {
             if !additive || !self.selected.remove(&id) {
                 self.selected.insert(id);
             }
-            if self.selected_building().is_none() {
+            if !self.individual_selection() {
                 self.selection_audio();
             }
         }
@@ -267,7 +271,7 @@ impl App {
         self.groups.interrupt();
         self.interrupt_type_press();
         self.order_feedback.clear();
-        if !additive || self.selected_building().is_some() {
+        if !additive || self.individual_selection() {
             self.selected.clear();
         }
         let Some(bounds) = selection_box::Bounds::new(a, b, self.camera_size()) else {
@@ -470,7 +474,7 @@ impl App {
     fn radar_order_cursor(&self, size: (u32, u32)) -> yr_app::cursor::Kind {
         use yr_app::cursor::Kind;
         if self.selected.is_empty()
-            || self.selected_building().is_some()
+            || self.individual_selection()
             || self.menu.visible()
             || !self.pointer.active(size, self.cursor)
             || self.left_down.is_some()
@@ -572,7 +576,7 @@ impl App {
         let Some(session) = &self.session else {
             return;
         };
-        let navigate = self.selected.is_empty() || self.selected_building().is_some();
+        let navigate = self.selected.is_empty() || self.individual_selection();
         if navigate && self.keyboard_pan() != (0.0, 0.0) {
             return;
         }
@@ -870,7 +874,11 @@ impl App {
             }
         }
         self.selected.retain(|id| {
-            session.sim.units().iter().any(|u| u.id == *id)
+            session
+                .sim
+                .units()
+                .iter()
+                .any(|u| u.id == *id && session.sight().unit(u))
                 || session.sim.buildings().iter().any(|b| {
                     b.id == *id
                         && b.hp > 0
@@ -1640,15 +1648,12 @@ impl App {
         drop(hits);
         drop(bank);
         for m in &markers {
-            // Preserve the existing selected-or-damaged visibility policy.
-            if m.building.is_none() && (m.selected || m.hp < 1.0) {
-                if m.selected {
-                    if let Some(session) = &self.session {
-                        session.draw_passengers(frame, (fw, fh), m.object_id, (m.wx, m.wy));
-                    }
+            if m.building.is_none() && m.selected {
+                if let Some(session) = &self.session {
+                    session.draw_passengers(frame, (fw, fh), m.object_id, (m.wx, m.wy));
                 }
                 if let Some(indicator) = m.indicator {
-                    indicator.draw(frame, (fw, fh), (m.wx, m.wy), k, m.hp, m.selected);
+                    indicator.draw(frame, (fw, fh), (m.wx, m.wy), k, m.hp, true);
                     continue;
                 }
                 unit_status::draw_health(

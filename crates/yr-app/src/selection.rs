@@ -18,8 +18,7 @@ pub(crate) struct SelectionArt {
 pub struct Indicator {
     width: i32,
     rise: f32,
-    outline: Vec<(i32, i32, Colour)>,
-    corners: Vec<(i32, i32, Colour)>,
+    outline: Colour,
     pips: [Pip; 4],
 }
 
@@ -61,50 +60,49 @@ impl Indicator {
         i: usize,
         width: u16,
         palette: &Palette,
-        pips: [Pip; 4],
+        mut pips: [Pip; 4],
     ) -> Option<Self> {
         let f = sheet.frames.get(i)?;
         let mid = sheet.height / 2;
         if f.width != width || f.y.checked_add(4)? > mid {
             return None;
         }
-        let mut outline = Vec::new();
-        let mut corners = Vec::new();
+        let mut outline = None;
         let pixels = sheet.decode_frame(i).ok()?;
         for (n, &index) in pixels.iter().enumerate() {
             let col = n % usize::from(width);
-            let x = col as i32 - i32::from(width / 2);
             let y = (n / usize::from(width)) as i32;
             if y < 4 {
                 let border = y == 0 || y == 3 || col == 0 || col + 1 == usize::from(width);
                 if border != (index != 0) {
                     return None;
                 }
-                if border {
-                    outline.push((x, y, palette.rgba(index)));
-                }
             } else if index == 0 {
                 continue;
             } else if y + i32::from(f.y) >= i32::from(mid) {
-                corners.push((x, y + i32::from(f.y) - i32::from(mid), palette.rgba(index)));
+                // Selection uses the bright corner colour on the upper
+                // outline. The lower marks do not appear at the feet.
+                outline.get_or_insert_with(|| palette.rgba(index));
             } else {
                 return None;
             }
         }
-        if corners.is_empty() {
-            return None;
-        }
+        // Empty places alternate dark and grey columns. The two widths
+        // start on opposite columns in the offline field samples.
+        let grey = palette.rgba(141);
+        let column = usize::from(width == 18);
+        pips[3][column] = grey;
+        pips[3][column + 2] = grey;
         Some(Self {
             width: i32::from(width),
-            rise: f32::from(mid - f.y),
-            outline,
-            corners,
+            rise: f32::from(mid - f.y) - if width == 18 { 4.0 } else { 0.0 },
+            outline: outline?,
             pips,
         })
     }
 
-    /// Keep pips legible at every zoom. Move the bottom of the bar with
-    /// the unit's height and leave the lower corners at its feet.
+    /// Keep the strip four pixels high at every zoom. Only a selection
+    /// has an outline and a background under the missing health.
     pub fn draw(
         &self,
         frame: &mut [u8],
@@ -128,7 +126,7 @@ impl Indicator {
         {
             return;
         }
-        let cx = i64::from(centre.0.round() as i32);
+        let cx = i64::from(centre.0.round() as i32) + i64::from(self.width == 18);
         let cy = i64::from(centre.1.round() as i32);
         let top = cy - i64::from((self.rise * scale).ceil() as i32) - 4;
         let mut pixel = |dx: i32, y: i64, colour: Colour| {
@@ -138,16 +136,19 @@ impl Indicator {
                 frame[at..at + 4].copy_from_slice(&colour);
             }
         };
-        for &(x, y, colour) in &self.outline {
-            pixel(x, top + i64::from(y), colour);
-        }
+        let left = -self.width / 2;
         if selected {
-            for &(x, y, colour) in &self.corners {
-                pixel(x, cy + i64::from(y), colour);
+            for x in left..left + self.width {
+                pixel(x, top, self.outline);
+                pixel(x, top + 3, self.outline);
+            }
+            for y in [top + 1, top + 2] {
+                pixel(left, y, self.outline);
+                pixel(left + self.width - 1, y, self.outline);
             }
         }
         let count = (self.width - 2) / 2;
-        let filled = (health.clamp(0.0, 1.0) * count as f32).ceil() as i32;
+        let filled = ((health.clamp(0.0, 1.0) * count as f32) as i32).max(i32::from(health > 0.0));
         let tint = if health > 0.5 {
             0
         } else if health > 0.25 {
@@ -155,9 +156,10 @@ impl Indicator {
         } else {
             2
         };
-        for slot in 0..count {
+        let visible = if selected { count } else { filled };
+        for slot in 0..visible {
             let pip = self.pips[if slot < filled { tint } else { 3 }];
-            let x = 1 - self.width / 2 + slot * 2;
+            let x = left + 1 + slot * 2;
             pixel(x, top + 1, pip[0]);
             pixel(x + 1, top + 1, pip[1]);
             pixel(x, top + 2, pip[2]);

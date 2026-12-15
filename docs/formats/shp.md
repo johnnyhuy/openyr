@@ -660,17 +660,51 @@ with the existing 50 and 25 percent thresholds. The retail selection test
 checks the outline and corners against the full source canvases and all
 four pixels of each pip against the palette.
 
-OpenYR uses the small frame for infantry and the wide one for vehicles
-and aircraft. Only selection shows the lower corners. A missing sheet,
-incompatible outline or incomplete pip falls back to native drawing.
-Buildings still use the separate footprint-based bar.
+### Mobile health on the field (#1127, #1128)
 
-The alignment is an estimate. The first standing GI frame starts 26 pixels
-above the foot anchor. To clear the head, OpenYR places the bottom edge
-of the bar 27 pixels above that anchor at native scale, or 28 for the
-wide frame. Zoom moves the bar with the body while the pips and corners
-keep their pixel dimensions. The original executable's exact offsets,
-class mapping and rounding have not been measured.
+I followed one infantry unit and one transport through hover, click,
+pointer leave and deselection in a private offline skirmish. With the
+pointer over a healthy unit, 32 pixels changed inside the small strip
+and 68 inside the wide one. Clicking added 40 or 76 white border pixels.
+The border stayed after the pointer left and disappeared on a right click.
+A box selection gave the same outline. The lower corners were absent.
+
+Two more matches used neutral infantry and buses on level ground. Damage
+alone left both strips hidden. The table counts two-pixel-wide coloured
+places in the first row. The health column is the input to the map.
+
+| Map health out of 256 | Infantry out of 8 | Bus out of 17 | Colour |
+| ---: | ---: | ---: | --- |
+| 3 | 1 | 1 | Red |
+| 48 | 1 | 3 | Red |
+| 108 | 3 | 7 | Yellow |
+| 156 | 4 | 10 | Green |
+| 239 | 7 | 15 | Green |
+| 256 | 8 | 17 | Green |
+
+OpenYR rounds the filled count down, with at least one for positive
+health. On hover the rest stays transparent. Selection fills the remaining
+places with alternating black and grey columns. The small strip begins
+with black, the wide strip with grey. The offline grey was (56,56,56),
+which matches palette entry 141. The outline uses the light colour of
+the lower marks. The offline white was (248,252,248) after display
+quantisation. OpenYR keeps the full palette precision.
+
+I checked the strip against the infantry body independently of the tile
+centre. For each candidate standing, walking and idle frame, I compared
+the colours of visible body pixels sharing the same source index. In six
+unobscured frames from the [barracks trials](radar.md#infantry-leaving-the-barracks)
+all repeated samples agreed at the same offset. The small outline starts
+eight pixels left and 27 above the body anchor at 1x. Its first coloured
+row is 26 pixels above the anchor. One standing frame, for example,
+matched 177 of 177 repeated samples. This fixes the four-pixel gap above
+the head without changing the walking route.
+
+The wide outline retains the estimated offset of 18 pixels left and 32
+above the ground anchor. Aircraft use the wide strip and were not in the
+trial. The bottom edge moves with zoom while the strip stays four pixels
+high. Missing or incompatible sheets keep the native fallback.
+Buildings have a [separate strip](#building-health-strips-1028).
 
 ### Vehicle passenger indicators (#1102)
 

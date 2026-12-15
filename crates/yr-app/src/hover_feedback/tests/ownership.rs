@@ -12,6 +12,7 @@ mod garrison;
 mod idle_reload;
 mod mobile_opening;
 mod mobile_proc;
+mod mobile_status;
 mod primary;
 mod terrain_shroud;
 mod unit_pixels;
@@ -34,6 +35,14 @@ fn session_with_map_objects(objects: &str) -> Session {
 }
 
 fn session_with_rules(objects: &str, overrides: &str) -> Session {
+    session_with_files(objects, overrides, Vec::new())
+}
+
+fn session_with_files(
+    objects: &str,
+    overrides: &str,
+    mut files: Vec<(String, Vec<u8>)>,
+) -> Session {
     let buildings = ["GACNST", "GAPOWR", "GAREFN", "GAWEAP", "GAPILE"];
     let vehicles = ["AMCV", "CMIN", "MTNK"];
     let mut text = "[MultiplayerDialogSettings]\nUnitCount=0\n[General]\nRepairRate=0.01\nRepairPercent=0.2\nRepairStep=5\nRefundPercent=0.5\nBuildSpeed=0.001\n[BuildingTypes]\n".to_string();
@@ -47,10 +56,10 @@ fn session_with_rules(objects: &str, overrides: &str) -> Session {
     text.push_str("[InfantryTypes]\n0=E1\n");
     text.push_str("[AircraftTypes]\n0=ORCA\n");
     let mut art = String::new();
-    let mut files = vec![(
+    files.push((
         "TEMPERATMD.INI".into(),
         b"[TileSet0000]\nFileName=Clear\nTilesInSet=1\n".to_vec(),
-    )];
+    ));
     for id in buildings
         .iter()
         .chain(vehicles.iter())
