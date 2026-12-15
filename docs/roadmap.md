@@ -971,8 +971,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       or people leave a building or transport. Let them cross the
       [reserved tile](formats/rules.md#separate-move-orders-1131) on
       the way out (#1131).
-- [ ] Check release timing at other speeds and which two places a
-      pair uses after unloading (#955).
+- [x] Measure [passenger exit timing](formats/rules.md#passenger-exit-timing)
+      at speeds 1, 3 and 5. Apply the map rate and preserve the remaining
+      wait across a reload (#1148, #1149).
+- [ ] Check who leaves first and which two places a pair uses after
+      unloading (#955).
 - [x] Change the carrier's appearance on entry and exit. Keep the
       passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)
       while moving, turning and reloading (#1104).

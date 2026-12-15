@@ -16,8 +16,23 @@ type Cell = (u16, u16);
 // A carrier pointing along -y turns one eighth clockwise as the passenger
 // leaves. The observed release is mid-turn. See docs/formats/rules.md.
 const EXIT_TURN: u8 = 32;
-// Four intervals took 7.78 to 8.01 seconds including capture time.
-const RELEASE_TICKS: u8 = 19;
+// Use the centre of the observed 14 to 16 tick range. See passenger
+// exit timing in docs/formats/rules.md.
+const DEFAULT_RELEASE_TICKS: u32 = 15;
+// Earlier saves can still have a longer countdown in progress.
+const LEGACY_RELEASE_TICKS: u32 = 19;
+
+fn release_ticks(rules: &Rules) -> u32 {
+    // Convert millionths of a game minute, rounding up to a whole tick.
+    rules
+        .globals
+        .unload_rate
+        .and_then(|rate| u64::try_from(rate.units()).ok())
+        .and_then(|units| units.checked_mul(60 * 15))
+        .and_then(|scaled| u32::try_from(scaled.div_ceil(1_000_000)).ok())
+        .filter(|&ticks| ticks > 0)
+        .unwrap_or(DEFAULT_RELEASE_TICKS)
+}
 
 struct Exit {
     first: Cell,
@@ -36,6 +51,8 @@ struct Seats {
 pub struct TransportRules {
     sizes: BTreeMap<u16, u8>,
     carriers: BTreeMap<u16, Seats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    release_ticks: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -59,7 +76,7 @@ pub(crate) struct Transports {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub exit_turns: BTreeSet<u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    release_wait: BTreeMap<u32, u8>,
+    release_wait: BTreeMap<u32, u32>,
 }
 
 impl Transports {
@@ -101,6 +118,10 @@ impl Transports {
             h.write_u64(kind.into());
             h.write_u64(seats.capacity.into());
             h.write_u64(seats.limit.into());
+        }
+        if let Some(ticks) = rules.release_ticks {
+            h.write_u64(u64::from_be_bytes(*b"EXITRATE"));
+            h.write_u64(ticks.into());
         }
         h.write_u64(self.orders.len() as u64);
         for (&id, o) in &self.orders {
@@ -187,6 +208,7 @@ impl Sim {
             }
         }
         if !table.sizes.is_empty() && !table.carriers.is_empty() {
+            table.release_ticks = Some(release_ticks(rules));
             self.transports.rules = Some(table);
         }
     }
@@ -198,6 +220,16 @@ impl Sim {
     pub fn restore_transports(&mut self, expected: Option<&TransportRules>) -> bool {
         if self.transports.empty() {
             self.transports.rules = expected.cloned();
+        }
+        // The app checks the old state hash before filling in the missing
+        // rate. Keep a wait already in progress, including its final tick.
+        if let (Some(saved), Some(current)) = (&mut self.transports.rules, expected) {
+            if saved.release_ticks.is_none()
+                && saved.sizes == current.sizes
+                && saved.carriers == current.carriers
+            {
+                saved.release_ticks = current.release_ticks;
+            }
         }
         self.transport_rules() == expected
     }
@@ -602,7 +634,11 @@ impl Sim {
             } else {
                 self.transports.unloading.insert(id);
                 if self.uses_field_timing() {
-                    self.transports.release_wait.insert(id, RELEASE_TICKS);
+                    let ticks = self
+                        .transport_rules()
+                        .and_then(|rules| rules.release_ticks)
+                        .unwrap_or(DEFAULT_RELEASE_TICKS);
+                    self.transports.release_wait.insert(id, ticks);
                 }
             }
             (guest.x, guest.y) = origin;
@@ -650,7 +686,8 @@ impl Sim {
             return require(state.empty(), "passengers without transport rules");
         };
         require(
-            !table.sizes.is_empty()
+            table.release_ticks != Some(0)
+                && !table.sizes.is_empty()
                 && !table.carriers.is_empty()
                 && table
                     .sizes
@@ -706,11 +743,15 @@ impl Sim {
                 "invalid unloading carrier",
             )?;
         }
+        let max_wait = table
+            .release_ticks
+            .unwrap_or_default()
+            .max(LEGACY_RELEASE_TICKS);
         for (&id, &wait) in &state.release_wait {
             require(
                 self.uses_field_timing()
                     && state.unloading.contains(&id)
-                    && (1..=RELEASE_TICKS).contains(&wait),
+                    && (1..=max_wait).contains(&wait),
                 "invalid passenger release interval",
             )?;
         }

@@ -360,6 +360,12 @@ fn five_couriers_can_be_selected_together_and_individually_after_unloading() {
         for n in 0..=96 {
             capture(&app, &format!("party-{label}-{n:02}"));
             let s = app.session.as_ref().unwrap();
+            let released = [1, 16, 31, 46, 61].partition_point(|&tick| tick <= n);
+            assert_eq!(
+                s.sim.passengers(host).len(),
+                people.len() - released,
+                "{label}, step {n}"
+            );
             if n == 31 || n == 63 {
                 let before = paint(&app);
                 let mut restored = fixture("5");

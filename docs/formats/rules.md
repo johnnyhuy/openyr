@@ -568,13 +568,6 @@ positions](skirmish-setup.md#infantry-groups-at-the-start). A separate
 move order to clear ground produced the same trio and a pair one tile
 away (#1116).
 
-In the three runs the first visible drop in the passenger count to the
-last spanned 7.78, 7.90 and 8.01 seconds across four intervals. These
-are file timestamps sampled during play. Screenshot writes and uneven
-sampling limit precision. OpenYR estimates a minimum of 19 simulation
-ticks between releases at 10 ticks per second. A slow first step can
-take longer. The interval at other speeds still needs measurement.
-
 In a current match each landing tile takes up to three infantry. The
 simulation tries the upper two places first, then the lower one. A
 different pair appeared in the blocked runs. The choice of places within
@@ -589,6 +582,52 @@ walking directly to an offset can cross a parked vehicle in a side tile.
 Walkers now cross the common corner before heading to their place (#1117).
 The tests cover both sides of all four diagonals on clear and rough
 ground and a save just after crossing.
+
+### Passenger exit timing
+
+The earlier estimate of 19 ticks came from screenshot file times at
+speed 1 (#1114). Four gaps took 7.78 to 8.01 seconds with captures in
+the middle. I repeated the offline test with no screenshots between
+exits. I used the boarding and exit sounds and checked the carrier
+and walkers in the final frame. I timed playback starts in the Wine
+DirectSound trace, separating the exit effect from other sounds by
+duration and volume (#1148).
+
+The table shows milliseconds between starts, then the total from
+first to last. All runs used a stationary five-seat carrier and the
+same infantry type. The speed column is the number in the lobby.
+
+| Speed | Exit sound | Rate | Four gaps (ms) | Total (ms) |
+| --- | --- | --- | --- | --- |
+| 1 | Standard | .016 | 1125, 1278, 1133, 1268 | 4804 |
+| 1 | Standard | .016 | 1282, 1278, 1280, 1201 | 5041 |
+| 3 | Standard | .016 | 670, 669, 769, 672 | 2780 |
+| 3 | Standard | .016 | 767, 671, 769, 767 | 2974 |
+| 5 | Short marker | .016 | 243, 269, 238, 225 | 975 |
+| 5 | Short marker, extra walkers nearby | .016 | 478, 374, 317, 217 | 1386 |
+| 5 | Short marker | .050 | 834, 749, 752, 929 | 3264 |
+| 5 | Short marker | .050 | 719, 882, 703, 752 | 3056 |
+
+At speed 5 the standard effect started four times in each of two
+runs. The sample lasts 465 ms and the event allows two simultaneous
+copies. Overlap could hide a start. I changed only the carrier's
+`LeaveTransportSound` to `GenericBeep` for the marker runs, then added
+a map override for `[Unload] Rate` in the last two runs (#1149).
+Those longer gaps show the rate affects unloading.
+
+The regular gaps at speeds 1 and 3 fit about 14 to 16 steps of 80 and
+48 ms respectively. These step lengths also fit the opening credit
+sound timestamps. At speed 5 the first marker run fits about 15 steps
+of 16 ms per passenger. These are estimates. Playback scheduling,
+other walkers and machine load can change the observed intervals.
+The measurements do not establish exact rounding or random variation.
+
+OpenYR converts the merged rate from game minutes at 900 ticks per
+minute and rounds up. The installed `.016` gives 15 ticks and `.050`
+gives 45. Missing, non-positive, malformed or unrepresentable values
+fall back to 15. The chosen game speed controls the clock. The
+simulation waits longer if the previous passenger is still stepping
+out. See [transport saves](save.md#ground-transports) for older waits.
 
 ## Competing orders
 

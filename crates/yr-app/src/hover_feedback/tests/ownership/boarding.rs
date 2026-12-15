@@ -470,7 +470,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         assert_eq!(stops.get(&(0, -2)), Some(&places.min(3)));
         if places == 5 {
             assert_eq!(stops.get(&(2, -2)), Some(&2));
-            assert!(releases.windows(2).all(|t| t[1] - t[0] == 19));
+            assert!(releases.windows(2).all(|t| t[1] - t[0] == 15));
         }
         assert_eq!(
             snapshot::encode(&copy).unwrap(),

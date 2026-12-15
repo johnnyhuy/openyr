@@ -14,6 +14,7 @@ fn scene() -> Sim {
             },
         )]
         .into(),
+        release_ticks: Some(DEFAULT_RELEASE_TICKS),
         sizes: [(1, 1), (2, 2), (3, 3)].into(),
     });
     spawn(&mut s, 0, (10, 10));
@@ -172,7 +173,7 @@ fn passengers_wait_for_distinct_legal_exits() {
     s.step(&[Command::Remove { id: block }, UNLOAD]);
     assert_eq!(cell(s.ground_unit(a).unwrap()), (10, 9));
     assert_eq!(s.passengers(1)[0].id, b);
-    for _ in 0..RELEASE_TICKS {
+    for _ in 0..DEFAULT_RELEASE_TICKS {
         s.step(&[]);
     }
     assert!(!s.transports.unloading.contains(&1));
@@ -350,7 +351,7 @@ fn valid_unload_releases_reservations_and_rejects_conflicting_orders() {
     assert_eq!(s.passengers(1).len(), 1);
     s.step(&[Command::Destroy { id: a }]);
     assert!(s.ground_unit(b).is_none());
-    for _ in 1..RELEASE_TICKS {
+    for _ in 1..DEFAULT_RELEASE_TICKS {
         s.step(&[]);
     }
     assert!(s.ground_unit(b).unwrap().disembarking());
@@ -583,11 +584,124 @@ fn five_walkers_make_a_trio_and_a_pair_even_beside_a_parked_vehicle() {
             assert!(places.insert((u.x.raw(), u.y.raw())));
         }
         assert_eq!(arrivals.len(), 5);
-        assert!(arrivals.windows(2).all(|p| p[1] - p[0] == 19));
+        assert_eq!(
+            arrivals.iter().map(|t| t - arrivals[0]).collect::<Vec<_>>(),
+            [0, 15, 30, 45, 60]
+        );
         assert!(s.passengers(1).is_empty());
         assert!(!s.free_exit(trio));
         assert!(!s.free_exit(pair));
     }
+}
+
+fn unload_rules(patch: &str) -> TransportRules {
+    use yr_formats::IniFile;
+    let mut ini = IniFile::parse(
+        "[VehicleTypes]\n0=Van\n[InfantryTypes]\n0=Courier\n\
+         [Van]\nPassengers=5\nSizeLimit=1\n[Courier]\nSize=1\n[Unload]\nRate=.016",
+    );
+    ini.merge_from(&IniFile::parse(patch));
+    let mut s = Sim::new(42);
+    s.configure_transports(
+        &["Van".into(), "Courier".into()],
+        &Rules::load(&ini, &IniFile::default()),
+    );
+    s.transports.rules.unwrap()
+}
+
+#[test]
+fn map_rate_schedules_each_exit_and_must_match_on_reload() {
+    let normal = unload_rules("");
+    let slower = unload_rules("[Unload]\nRate=.050");
+    assert_eq!(normal.release_ticks, Some(15));
+    assert_eq!(slower.release_ticks, Some(45));
+    let mut s = five_passengers(32);
+    s.transports.rules = Some(normal.clone());
+    let before = s.state_hash();
+    s.transports.rules = Some(slower.clone());
+    assert_ne!(s.state_hash(), before);
+
+    s.step(&[UNLOAD]);
+    let mut loaded = resume(&s);
+    assert!(!loaded.restore_transports(Some(&normal)));
+    assert!(loaded.restore_transports(Some(&slower)));
+    for n in 1..=180 {
+        s.step(&[]);
+        loaded.step(&[]);
+        assert_eq!(s.state_hash(), loaded.state_hash());
+        assert_eq!(loaded.passengers(1).len(), 4 - n / 45, "tick {n}");
+    }
+}
+
+#[test]
+fn unload_rate_rounds_up_and_rejects_invalid_intervals() {
+    for (text, expected) in [
+        (".000001", 1),
+        (".020001", 19),
+        ("1", 900),
+        ("0", 15),
+        ("-1", 15),
+        ("invalid", 15),
+        ("5000000", 15),
+        ("9000000000000", 15),
+    ] {
+        let rules = unload_rules(&format!("[Unload]\nRate={text}"));
+        assert_eq!(rules.release_ticks, Some(expected), "{text}");
+    }
+    let mut s = five_passengers(32);
+    s.transports.rules = Some(unload_rules("[Unload]\nRate=1"));
+    s.step(&[UNLOAD]);
+    let mut loaded = resume(&s);
+    assert_eq!(loaded.transports.release_wait[&1], 900);
+    loaded.transports.release_wait.insert(1, 901);
+    assert!(loaded.save_bytes().is_err());
+    s.transports.rules.as_mut().unwrap().release_ticks = Some(0);
+    s.transports.release_wait.insert(1, 1);
+    assert!(s.save_bytes().is_err());
+}
+
+#[test]
+fn earlier_wait_finishes_before_new_spacing_takes_effect() {
+    let mut s = five_passengers(32);
+    s.step(&[UNLOAD]);
+    let current = s.transport_rules().cloned();
+    s.transports.rules.as_mut().unwrap().release_ticks = None;
+    s.transports.release_wait.insert(1, 19);
+    let mut loaded = resume(&s);
+    let old_hash = loaded.state_hash();
+    assert!(loaded.restore_transports(current.as_ref()));
+    assert_ne!(loaded.state_hash(), old_hash);
+    let mut loaded = resume(&loaded);
+    for elapsed in 1..=34 {
+        loaded.step(&[]);
+        let remaining = match elapsed {
+            1..=18 => 4,
+            19..=33 => 3,
+            _ => 2,
+        };
+        assert_eq!(loaded.passengers(1).len(), remaining, "tick {elapsed}");
+    }
+}
+
+#[test]
+fn an_occupied_doorway_outlasts_the_release_timer() {
+    let (mut s, first, last) = unloading_pair();
+    s.units.iter_mut().find(|u| u.id == first).unwrap().speed = Fix::from_raw(32);
+    for _ in 0..15 {
+        s.step(&[]);
+    }
+    assert!(s.transports.release_wait.is_empty());
+    assert!(s.ground_unit(first).unwrap().disembarking());
+    assert!(s.ground_unit(last).is_none());
+    let mut loaded = resume(&s);
+    for _ in 0..40 {
+        loaded.step(&[]);
+        if loaded.ground_unit(last).is_some() {
+            assert!(!loaded.ground_unit(first).unwrap().disembarking());
+            return;
+        }
+    }
+    panic!("the waiting passenger never left");
 }
 
 #[test]
@@ -600,7 +714,7 @@ fn wait_belongs_to_an_active_carrier_and_survives_the_end_of_a_turn() {
     }
     assert_eq!(s.units[0].facing, EXIT_TURN);
     assert!(s.transports.exit_turns.contains(&1));
-    assert_eq!(s.transports.release_wait[&1], 14);
+    assert_eq!(s.transports.release_wait[&1], 10);
     let mut copy = resume(&s);
     for (id, n) in [(1, 0), (1, 20), (2, 1)] {
         let mut bad = s.clone();
