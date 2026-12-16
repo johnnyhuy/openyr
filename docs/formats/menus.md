@@ -357,9 +357,11 @@ Before requesting an overwrite, the app rechecks that selected identity still
 matches the current listed slot, the active save folder, the `.oyrsave` extension
 and no-follow regular-file metadata. A different regular file at the same
 path is still that selected path; this is not inode/content identity tracking.
-Missing, unlisted, outside or directory/symlink-replaced selected targets report recovery and clear the editor instead of falling back
-to a label-derived path. Typed names for existing regular files require
-confirmation. Yes rechecks the confirmed path's regular-file metadata without
+Missing, unlisted, outside or directory/symlink-replaced selected targets
+report recovery. Refresh the visible catalog before returning to the editor
+with an empty name and selection (#1159). A failed read clears stale rows
+and adds the catalog error to the diagnostic. Typed names for existing
+regular files require confirmation. Yes rechecks the confirmed path's regular-file metadata without
 following links before writing (#596). A missing or nonregular target opens an
 error and refreshes the Save editor with no selected slot or pending name.
 A regular target can be selected and confirmed again. This menu check covers

@@ -561,11 +561,8 @@ impl App {
                     });
                     let Some(path) = selected.map(std::path::Path::to_path_buf) else {
                         // Never fall back from a stale selected identity to its display label.
-                        self.menu.name.clear();
-                        self.menu.selected = None;
-                        self.menu.message(
-                            "The selected save is no longer a regular file in this save folder. Select a save again or enter a new name.".into(),
-                            Page::Save,
+                        self.recover_stale_save(
+                            "The selected save is no longer a regular file in this save folder. Select a save again or enter a new name.",
                         );
                         self.reset_menu_clock();
                         return;
@@ -597,12 +594,8 @@ impl App {
                 if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
                     self.save_menu_path(path);
                 } else {
-                    // The catalog may have changed while the confirmation was open.
-                    let _ = self.prepare_save_menu(true);
-                    self.menu.name.clear();
-                    self.menu.message(
-                        "The overwrite target is no longer a regular file. Choose a save again or enter a new name.".into(),
-                        Page::Save,
+                    self.recover_stale_save(
+                        "The overwrite target is no longer a regular file. Choose a save again or enter a new name.",
                     );
                 }
             }
@@ -657,6 +650,14 @@ impl App {
             }
         }
         self.reset_menu_clock();
+    }
+    fn recover_stale_save(&mut self, message: &str) {
+        let message = match self.prepare_save_menu(true) {
+            Ok(()) => message.to_owned(),
+            Err(error) => format!("{message}\n\nCould not refresh saves: {error}"),
+        };
+        self.menu.name.clear();
+        self.menu.message(message, Page::Save);
     }
     fn delete_menu_path(&mut self, path: PathBuf) {
         let result = (|| {
