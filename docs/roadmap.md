@@ -1549,6 +1549,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep front-menu focus underlines visible at compact sizes (#1163, #96).
       The compositor preserves unscaled cues and checks Tab focus on Single
       Player, Sound Volume and Credits (`docs/formats/front-menu.md`).
+- [x] Keep Enter from starting a match on Skirmish sliders (#1165, #96).
+      Both Enter keys stay with Credits or Unit Count. A focused Start
+      still launches loading (`docs/formats/front-menu.md`).
 - [x] Reach Yuri in both closed Skirmish country fields (#735, #96, #97).
       The country list sets the keyboard endpoints. Authored input checks
       cover Home, End, arrow steps and desktop modifier guards at three sizes

@@ -201,6 +201,9 @@ Escape dismisses it. Arrow keys keep their existing wrapping in the popup.
 Clicking outside dismisses the popup and consumes the click, including over Start.
 Name editing supports selection replacement, Ctrl+A and Unicode backspace;
 Enter moves focus without starting a match. Invalid names disable Start.
+Enter and keypad Enter stay on a focused Credits or Unit Count slider
+(#1165). The arrows still adjust the slider. Tab can move focus to Start
+for a deliberate keyboard launch.
 When a name is too wide, its focused editor shows a two-dot marker and the
 end of the name so typing and backspace remain visible (#636). Unfocused
 fields and whole-name selection still display the beginning.
