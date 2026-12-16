@@ -593,6 +593,54 @@ fn battle_loading_cancel_shows_hover_and_press_until_pointer_leaves() {
 }
 
 #[test]
+fn skirmish_slider_enter_does_not_start_loading() {
+    use yr_app::menu::setup::Field;
+
+    let dir = Scratch::new();
+    let mut app = new_app(dir.0.to_string_lossy().into_owned(), "TEST.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    app.open_menu(Page::Skirmish);
+    let press = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    for (field, proof_name) in [
+        (Field::Credits, "enter-keeps-credits"),
+        (Field::Units, "enter-keeps-unit-count"),
+    ] {
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.menu.setup.focus, Some(field));
+        press(&mut app, KeyCode::Home);
+        press(&mut app, KeyCode::ArrowRight);
+        let (min, _, step) = app.menu.setup.range(field);
+        assert_eq!(app.menu.setup.value(field), min + step);
+        for key in [KeyCode::Enter, KeyCode::NumpadEnter] {
+            press(&mut app, key);
+            assert_eq!(app.menu.page, Page::Skirmish, "{key:?} on {field:?}");
+            assert_eq!(app.menu.setup.focus, Some(field));
+            assert_eq!(app.menu.setup.value(field), min + step);
+            assert!(app.load_job.is_none());
+        }
+        capture_recovery(&app, proof_name);
+    }
+    for _ in 1..app.menu.setup.active_fields().len() {
+        press(&mut app, KeyCode::Tab);
+    }
+    assert!(app.menu.setup.focus.is_none());
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Start);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::Loading);
+    assert!(app.load_job.as_ref().is_some_and(|job| !job.cancelled));
+    capture_recovery(&app, "enter-starts-focused-match");
+    press(&mut app, KeyCode::Escape);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert!(app.load_job.as_ref().is_some_and(|job| job.cancelled));
+    println!("Enter and keypad Enter leave both Skirmish sliders in place. Focused Start still opens a cancellable load.");
+}
+
+#[test]
 fn front_keyboard_focus_underlines_survive_compact_scaling() {
     use yr_app::menu::{options::Slider, setup::Field};
 

@@ -420,12 +420,14 @@ impl App {
                         return;
                     }
                 }
-                if !field.slider()
-                    && !matches!(field, Field::Name(_))
+                if !matches!(field, Field::Name(_))
                     && matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space)
                     && !repeat
                 {
-                    self.menu.setup.press(field, field.rect().0);
+                    // Numeric sliders consume activation keys without changing their value.
+                    if !field.slider() {
+                        self.menu.setup.press(field, field.rect().0);
+                    }
                     self.reset_menu_clock();
                     return;
                 }
