@@ -171,6 +171,82 @@ fn menu_keyboard_tracking_preserves_popup_navigation_and_synthetic_key_guards() 
     assert!(!app.quit_requested);
 }
 
+#[test]
+fn modified_options_slider_keys_do_not_leak_after_modifier_release() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::options::Slider;
+
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let dir = Scratch::new();
+        let preferences = dir.0.join("interface.json");
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.preferences_path = Some(preferences.clone());
+        app.menu.front = true;
+        app.open_menu(Page::Options);
+        for _ in 0..6 {
+            key(&mut app, KeyCode::Tab);
+        }
+        assert_eq!(
+            app.menu.buttons()[app.menu.focus].0,
+            Button::Slider(Slider::Sound)
+        );
+        assert!(app.menu.keyboard_focus);
+
+        let render = |app: &App| {
+            let (w, h) = size;
+            let mut frame = vec![0; (w * h * 4) as usize];
+            app.compose(&mut frame, w, h);
+            frame
+        };
+        for modifier in [
+            ModifiersState::ALT,
+            ModifiersState::SUPER,
+            ModifiersState::CONTROL,
+        ] {
+            for (code, expected) in [
+                (KeyCode::ArrowLeft, 4),
+                (KeyCode::ArrowRight, 6),
+                (KeyCode::Home, 0),
+                (KeyCode::End, 10),
+            ] {
+                app.menu.settings.volume = [10, 5, 10];
+                app.write_preferences();
+                let before = std::fs::read(&preferences).unwrap();
+                let frame = render(&app);
+                let physical = PhysicalKey::Code(code);
+                app.modifiers_changed(modifier);
+                app.keyboard_input(physical, ElementState::Pressed, None, false, false);
+                assert_eq!(app.menu.settings.volume, [10, 5, 10]);
+                app.modifiers_changed(ModifiersState::empty());
+                app.keyboard_input(physical, ElementState::Pressed, None, true, false);
+                assert_eq!(
+                    app.menu.settings.volume,
+                    [10, 5, 10],
+                    "{size:?} {modifier:?} {code:?} repeat"
+                );
+                assert_eq!(std::fs::read(&preferences).unwrap(), before);
+                assert!(
+                    render(&app) == frame,
+                    "the held repeat changed the slider frame"
+                );
+                if size == (800, 600) && modifier == ModifiersState::ALT && code == KeyCode::End {
+                    capture_recovery(&app, "options-blocked-repeat");
+                }
+
+                app.keyboard_input(physical, ElementState::Released, None, false, false);
+                key(&mut app, code);
+                assert_eq!(app.menu.settings.volume, [10, expected, 10]);
+                assert_ne!(std::fs::read(&preferences).unwrap(), before);
+                if size == (800, 600) && modifier == ModifiersState::ALT && code == KeyCode::End {
+                    capture_recovery(&app, "options-fresh-end");
+                }
+            }
+        }
+    }
+    println!("Rejected Options keys preserve volume, preference bytes and frames after modifier release. Fresh plain keys still adjust and persist volume.");
+}
+
 fn capture(app: &App, name: &str) {
     if !app.menu.front || app.frame_size != (640, 480) {
         return;

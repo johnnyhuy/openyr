@@ -346,7 +346,9 @@ impl App {
                     _ => None,
                 };
                 if let Some(value) = value {
-                    if !shortcut && !self.alt_key {
+                    if shortcut || self.alt_key {
+                        self.suppressed_keys.insert(code);
+                    } else {
                         self.menu.keyboard_focus = true;
                         self.set_option_slider(field, value);
                     }
