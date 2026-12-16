@@ -231,10 +231,12 @@ pub fn draw_for_session(
     let hovered = layout.hit(state, cursor);
     for (i, (button, enabled)) in state.buttons().into_iter().enumerate() {
         let (x, y, w, h) = layout.button(i, button);
-        let phase = if state.pressed == Some(button) {
-            1
-        } else if hovered == Some(button) {
-            2
+        let phase = if hovered == Some(button) {
+            if state.pressed == Some(button) {
+                1
+            } else {
+                2
+            }
         } else {
             0
         };

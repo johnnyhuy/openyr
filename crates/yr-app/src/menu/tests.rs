@@ -72,6 +72,70 @@ fn long_save_names_keep_the_edited_suffix_visible() {
     }
 }
 #[test]
+fn held_pause_button_shows_pressed_art_only_over_its_hit_box() {
+    use crate::sidebar::art::Image;
+
+    const IDLE: [u8; 4] = [28, 50, 84, 255];
+    const PRESSED: [u8; 4] = [78, 42, 29, 255];
+    const HOVER: [u8; 4] = [48, 82, 112, 255];
+    let art = Art {
+        controls: [IDLE, PRESSED, HOVER]
+            .into_iter()
+            .map(|color| Image {
+                width: 125,
+                height: 25,
+                pixels: color.repeat(125 * 25),
+            })
+            .collect(),
+        ..Art::default()
+    };
+    for (width, height) in [(320, 240), (800, 600), (1280, 800)] {
+        let mut state = State::default();
+        state.set(Page::Pause);
+        let layout = Layout::new(width, height);
+        let (x, y, _, _) = layout.button(0, Button::Controls);
+        let physical = |x, y| {
+            (
+                layout.origin.0 + f64::from(x) * layout.scale,
+                layout.origin.1 + f64::from(y) * layout.scale,
+            )
+        };
+        let inside = physical(x + 6, y + 2);
+        let outside = physical(x - 6, y + 2);
+        let pixel = (inside.1 as usize * width as usize + inside.0 as usize) * 4;
+        for (name, cursor, start_press, expected) in [
+            ("idle", outside, false, IDLE),
+            ("hover", inside, false, HOVER),
+            ("pressed", inside, true, PRESSED),
+            ("drag-out", outside, false, IDLE),
+            ("drag-back", inside, false, PRESSED),
+        ] {
+            if start_press {
+                state.press_button(Some(Button::Controls));
+            }
+            let press_owner = state.pressed;
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(&mut frame, width, height, &art, &state, cursor);
+            assert_eq!(
+                &frame[pixel..pixel + 4],
+                &expected,
+                "{width}x{height} {name}"
+            );
+            assert_eq!(state.pressed, press_owner);
+            if let Some(dir) = std::env::var_os("OPENYR_PAUSE_BUTTON_PROOF") {
+                let dir = PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(
+                    dir.join(format!("{width}x{height}-{name}.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn modal_navigation_skips_disabled_controls_and_confirms_discard() {
     let mut state = State::default();
     state.set(Page::Pause);
