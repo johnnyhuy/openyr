@@ -2538,6 +2538,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Restore idle art when dragging off a front-menu button (#1169, #96).
       Re-entering its hit box restores pressed art and permits the usual
       release action and sound (`docs/formats/front-menu.md`).
+- [x] Restore idle art when dragging off a pause-menu button (#1171, #96).
+      Authored frames distinguish idle, hover and held art at three sizes.
+      Native release outside cancels and release after re-entry activates the
+      control (`docs/formats/menus.md`).
 
 ## M6: Fidelity pass
 

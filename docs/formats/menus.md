@@ -75,9 +75,11 @@ not scale menu art. Rendering and hit testing share the same transform.
 The right controls begin at local (world width + 23,228), with 25-pixel rows.
 Resume and Back occupy the row 65 pixels above the canvas bottom. The native
 keyboard focus underline, save-slot list, deletion page, confirmations,
-controls, loading and result screens are provisional. Control frames currently
-use 0 for normal, 1 for pressed and 2 for hover. Exact frame semantics, tracking,
-widescreen layout, non-Allied skins and timing still need an original oracle.
+controls, loading and result screens are provisional. Control frames use 0
+for idle, 1 while held under the pointer and 2 for hover. Dragging off a held
+control restores idle art. Re-entering before release restores pressed art
+(#1171). Original frame semantics, widescreen layout, non-Allied skins and
+timing still need calibration.
 
 The noncombat shell and `ra2ts_l.bik` main-menu movie now have their own
 [front-menu flow](front-menu.md). The pause eagle is not used as a substitute.

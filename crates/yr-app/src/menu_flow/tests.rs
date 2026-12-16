@@ -520,6 +520,40 @@ fn capture_recovery(app: &App, name: &str) {
 }
 
 #[test]
+fn pause_button_release_requires_reentry_after_dragging_out() {
+    for size in [(320, 240), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.open_menu(Page::Pause);
+
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let (x, y, _, _) = layout.button(0, Button::Controls);
+        let inside = (
+            layout.origin.0 + f64::from(x + 8) * layout.scale,
+            layout.origin.1 + f64::from(y + 8) * layout.scale,
+        );
+        let outside = (inside.0 - 20.0, inside.1);
+
+        app.pointer_moved(inside);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved(outside);
+        assert_eq!(app.menu.pressed, Some(Button::Controls));
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::Pause);
+        assert!(app.menu.pressed.is_none());
+
+        app.pointer_moved(inside);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_moved(outside);
+        app.pointer_moved(inside);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, Page::Controls);
+        assert!(app.menu.pressed.is_none());
+        assert!(app.pending.is_empty());
+    }
+}
+
+#[test]
 fn battle_loading_cancel_shows_hover_and_press_until_pointer_leaves() {
     for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
         for front in [true, false] {
