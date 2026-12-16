@@ -522,7 +522,7 @@ impl State {
     }
     /// Native bounded press sequence; exact original cadence remains uncalibrated.
     pub fn button_phase(&self, button: Button, phase: u64, hovered: bool) -> usize {
-        if self.pressed == Some(button) {
+        if hovered && self.pressed == Some(button) {
             return 4;
         }
         if let Some((id, at)) = self.activation {

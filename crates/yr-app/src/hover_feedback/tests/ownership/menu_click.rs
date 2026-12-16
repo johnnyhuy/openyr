@@ -88,7 +88,10 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
     app.pointer_button(ElementState::Released, MouseButton::Left);
     assert_eq!(app.menu.page, Page::Main);
     position(&mut app, Button::SinglePlayer);
-    click(&mut app);
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    app.pointer_moved((0., 0.));
+    position(&mut app, Button::SinglePlayer);
+    app.pointer_button(ElementState::Released, MouseButton::Left);
     assert_eq!(app.menu.page, Page::SinglePlayer);
     app.menu.focus = app
         .menu
