@@ -1165,8 +1165,9 @@ fn skirmish_keeps_custom_slider_values_when_a_map_default_matches() {
     let scratch = Scratch::new();
     let directory = scratch.0.to_str().unwrap();
     std::fs::write(scratch.0.join("HIGH.MAP"), BATTLE_PREVIEW_MAP).unwrap();
-    let low =
-        format!("{BATTLE_PREVIEW_MAP}\n[MultiplayerDialogSettings]\nMoney=7000\nUnitCount=4\n");
+    let low = format!(
+        "{BATTLE_PREVIEW_MAP}\n[MultiplayerDialogSettings]\nMoney=7000\nMaxMoney=7000\nUnitCount=4\nMaxUnitCount=4\n"
+    );
     std::fs::write(scratch.0.join("LOW.MAP"), low).unwrap();
     std::fs::write(
         scratch.0.join("MISSIONSMD.PKT"),
@@ -1228,10 +1229,39 @@ fn skirmish_keeps_custom_slider_values_when_a_map_default_matches() {
     assert_eq!(values(&app), (7000, 4));
     proof(&app, "slider-02-matching-defaults");
 
+    let press_key = |app: &mut App, key| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(key), state, None, false, false);
+        }
+    };
+    press_key(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu.setup.focus, Some(Field::Credits));
+    press_key(&mut app, KeyCode::ArrowRight);
+
+    let layout = Layout::for_state(&app.menu, WIN_W, WIN_H);
+    let thumb_x = app.menu.setup.thumb_x(Field::Units);
+    let (_, thumb_y, _, _) = Field::Units.rect();
+    let point = (
+        layout.origin.0 + f64::from(thumb_x + 5) * layout.scale,
+        layout.origin.1 + f64::from(thumb_y + 8) * layout.scale,
+    );
+    app.pointer_moved(point);
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert!(app.menu.setup.drag.is_some());
+    app.pointer_moved((point.0, point.1 + layout.scale));
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert_eq!(values(&app), (7000, 4));
+    assert_eq!(
+        (app.menu.setup.options.credits, app.menu.setup.options.units),
+        (Some(7000), Some(4)),
+        "an endpoint key and a thumb motion within the same value preserve overrides",
+    );
+    proof(&app, "slider-03-no-value-change");
+
     choose(&mut app, KeyCode::Home, "HIGH.MAP");
-    proof(&app, "slider-03-back-to-high");
+    proof(&app, "slider-04-back-to-high");
     println!(
-        "After switching through matching defaults: {:?}",
+        "After unchanged endpoint and thumb input on the matching map, the original map still shows {:?}.",
         values(&app)
     );
     assert_eq!(values(&app), (7000, 4));

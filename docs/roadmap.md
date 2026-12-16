@@ -1573,6 +1573,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Retain Skirmish slider choices through matching map defaults (#652, #96).
       Authored Battle chooser checks keep explicit credits and unit counts
       and let untouched sliders follow the map (`docs/formats/skirmish-setup.md`).
+- [x] Preserve Skirmish slider overrides on unchanged input (#1175, #96).
+      A key at the Credits limit and a Unit Count thumb drag with no value
+      change retain both choices through the Battle chooser round trip
+      (`docs/formats/skirmish-setup.md`).
 - [x] Keep long Skirmish name edits visible (#636, #96, #97). Measured suffix
       fitting keeps the last character in view. Native typing and backspace
       checks cover both player rows (`docs/formats/front-menu.md`).
