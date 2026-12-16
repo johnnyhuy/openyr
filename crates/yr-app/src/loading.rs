@@ -236,7 +236,8 @@ pub fn draw(
         cancel_color,
     );
     if state.keyboard_focus {
-        canvas.rect((x + 8, y + 22), (100, 1), caption);
+        // A single row can be skipped when the loading canvas is scaled down.
+        canvas.rect((x + 8, y + 21), (100, 2), caption);
     }
     for y in 0..height {
         for x in 0..width {

@@ -2016,6 +2016,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #97). Shared compositor checks cover both loading surfaces at
       three sizes, release outside and a fresh cancel click
       (`docs/formats/loading-screen.md`).
+- [x] Keep battle loading Cancel focus visible at compact sizes (#1161, #96).
+      Both loading surfaces retain the keyboard cue at fractional scale
+      and return to their previous page on Enter (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.
