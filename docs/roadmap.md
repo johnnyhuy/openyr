@@ -1630,6 +1630,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Missing and nonregular targets refresh the Save editor and show an
       error. Authored checks cover exact save bytes, protected quicksaves
       and a successful fresh confirmation (`docs/formats/menus.md`).
+- [x] Refresh the Save list after a stale selection (#1159, #96).
+      Before confirmation, a stale target refreshes the editor. Authored
+      input checks verify renamed paths, unreadable folders and preserved file
+      bytes (`docs/formats/menus.md`).
 - [x] Refresh the Save catalog after a failed F5 (#584, #96). The write
       diagnostic opens a fresh editor on dismissal. Authored checks cover an
       unreadable folder, exact overwrite targets, protected files and unchanged
