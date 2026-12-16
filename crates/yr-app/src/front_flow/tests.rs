@@ -657,6 +657,83 @@ fn skirmish_credit_slider_reaches_unaligned_map_endpoints() {
 }
 
 #[test]
+fn skirmish_disabled_dropdown_rows_keep_the_popup_open() {
+    use yr_app::menu::setup::Field;
+
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        let mut starts = [None; 8];
+        starts[1] = Some((2, 3));
+        starts[4] = Some((6, 7));
+        app.menu.setup.set_starts(&starts, [false; 8]);
+        app.menu.setup.set(Field::Start(1), 5);
+        app.menu.setup.set(Field::Color(1), 1);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let click_local = |app: &mut App, x: i32, y: i32| {
+            app.pointer_moved((
+                layout.origin.0 + (f64::from(x) + 0.5) * layout.scale,
+                layout.origin.1 + (f64::from(y) + 0.5) * layout.scale,
+            ));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+        };
+        let render = |app: &App| {
+            let (w, h) = size;
+            let mut frame = vec![0; (w * h * 4) as usize];
+            app.compose(&mut frame, w, h);
+            frame
+        };
+
+        for (field, disabled, enabled) in [
+            (Field::Color(0), &[1][..], 2),
+            (Field::Start(0), &[1, 5][..], 2),
+        ] {
+            let before = app.menu.setup.config.clone();
+            let (x, y, _, _) = field.rect();
+            click_local(&mut app, x + 4, y + 4);
+            let original = app.menu.setup.popup.unwrap();
+            let open = render(&app);
+            let (x, y, _, _) = app.menu.setup.popup_rect().unwrap();
+            for &index in disabled {
+                assert!(!app.menu.setup.available(field, index));
+                click_local(&mut app, x + 8, y + index as i32 * 22 + 8);
+                let popup = app
+                    .menu
+                    .setup
+                    .popup
+                    .expect("a disabled row must leave the popup open");
+                assert_eq!((popup.field, popup.selected), (field, original.selected));
+                assert_eq!(app.menu.setup.config, before);
+                assert!(render(&app) == open, "{size:?} {field:?} row {index}");
+            }
+            if size == (WIN_W, WIN_H) && field == Field::Start(0) {
+                proof(&app, "disabled-dropdown-open");
+            }
+            click_local(&mut app, x + 8, y + enabled * 22 + 8);
+            assert!(app.menu.setup.popup.is_none());
+            assert_eq!(app.menu.setup.value(field), i64::from(enabled));
+            assert_eq!(app.menu.setup.config.players[1], before.players[1]);
+            assert!(render(&app) != open);
+            if size == (WIN_W, WIN_H) && field == Field::Start(0) {
+                proof(&app, "enabled-dropdown-chosen");
+            }
+
+            let (x, y, _, _) = field.rect();
+            click_local(&mut app, x + 4, y + 4);
+            assert!(app.menu.setup.popup.is_some());
+            click_local(&mut app, 660, 253);
+            assert!(app.menu.setup.popup.is_none());
+            assert_eq!(app.menu.page, Page::Skirmish);
+            assert!(app.load_job.is_none());
+        }
+    }
+    println!("Disabled color and start rows preserve the popup, highlight and match setup at three sizes. Available rows select normally, and dismissal over Start is consumed.");
+}
+
+#[test]
 fn skirmish_popup_home_and_end_move_highlight_before_commit() {
     use winit::keyboard::ModifiersState;
     use yr_app::menu::setup::Field;

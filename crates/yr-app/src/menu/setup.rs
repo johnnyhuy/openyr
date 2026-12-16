@@ -545,7 +545,11 @@ impl Setup {
         let Some(popup) = self.popup else { return };
         if let (Some((x, y)), Some((left, top, w, h))) = (point, self.popup_rect()) {
             if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
-                self.set(popup.field, i64::from((y - top) / 22));
+                let index = ((y - top) / 22) as usize;
+                if !self.available(popup.field, index) {
+                    return;
+                }
+                self.set(popup.field, index as i64);
             }
         }
         self.popup = None;

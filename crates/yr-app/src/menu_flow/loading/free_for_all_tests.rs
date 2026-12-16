@@ -107,6 +107,9 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     let (x, y, _, _) = app.menu.setup.popup_rect().unwrap();
     click_at(&mut app, x + 4, y + 3 * 22 + 8);
     assert!(app.menu.setup.participant(1).unwrap().start.is_none());
+    assert!(app.menu.setup.popup.is_some());
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert!(app.menu.setup.popup.is_none());
 
     choose(&mut app, KeyCode::End);
     assert_eq!(app.map_name, "THREE.MAP");
