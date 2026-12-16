@@ -243,6 +243,9 @@ mouse target use the same 800x600 transform as the background. The shared
 hit test supplies hover and pressed highlights on front and pause loading
 screens (#666). Moving away clears the highlight, and releasing outside
 leaves the load active. Escape and right-click also cancel.
+Tab draws a two-pixel keyboard underline that stays visible at compact
+framebuffer sizes, including fractional scaling (#1161). Enter cancels
+and returns to the previous page.
 
 Battle loading uses its own cursor cache for both drawing the pointer and
 deciding whether to hide the system pointer (#504). When that cache is empty,

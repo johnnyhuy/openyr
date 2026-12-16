@@ -593,6 +593,58 @@ fn battle_loading_cancel_shows_hover_and_press_until_pointer_leaves() {
 }
 
 #[test]
+fn battle_cancel_keyboard_focus_stays_visible_on_scaled_loading_screens() {
+    for size in [(643, 484), (640, 480), (800, 600)] {
+        for (front, back) in [(true, Page::Skirmish), (false, Page::Pause)] {
+            let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = front;
+            app.menu.loading.battle = true;
+            app.menu.loading.name = "Test map".into();
+            app.menu.loading.map_name = "TEST.MAP".into();
+            let (job, sender, _) = LoadJob::channel(back.clone());
+            app.load_job = Some(job);
+            app.open_menu(Page::Loading);
+            let press = |app: &mut App, code| {
+                for state in [ElementState::Pressed, ElementState::Released] {
+                    app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+                }
+            };
+            let render = |app: &App| {
+                let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+                app.compose(&mut frame, size.0, size.1);
+                frame
+            };
+            let idle = render(&app);
+            press(&mut app, KeyCode::Tab);
+            assert!(app.menu.keyboard_focus);
+            assert_eq!(app.menu.page, Page::Loading);
+            assert!(!app.load_job.as_ref().unwrap().cancelled);
+            assert!(
+                render(&app) != idle,
+                "Cancel has no visible focus cue at {size:?}, front={front}"
+            );
+            if size == (643, 484) {
+                let image = if front {
+                    "cancel-focus-front"
+                } else {
+                    "cancel-focus-pause"
+                };
+                capture_recovery(&app, image);
+            }
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.menu.page, back);
+            assert!(app.load_job.as_ref().unwrap().cancelled);
+            sender.send(Err("cancelled fixture".into())).unwrap();
+            app.poll_menu_load();
+            assert_eq!(app.menu.page, back);
+            assert!(app.load_job.is_none());
+        }
+    }
+    println!("Tab shows Cancel focus at three framebuffer sizes. Enter cancels front and pause battle loads.");
+}
+
+#[test]
 fn preferences_are_bounded_and_errors_remain_recoverable() {
     let temp = Scratch::new();
     let path = temp.0.join("interface.json");
