@@ -321,6 +321,10 @@ After clicking an Options slider, Tab and Shift+Tab continue from that slider
 (#1155). The keyboard cue appears on the next focused control. The first Tab
 on a fresh Options page still selects Keyboard, or Back with Shift. Authored
 input checks cover three framebuffer sizes and the compositor cue at 800x600.
+Left, Right, Home and End adjust a focused slider. With Alt/Option,
+Command/Super or Control held, those keys are suppressed until key-up or a
+fresh deliberate press, so releasing the modifier cannot change or save the
+setting through key repeat (#1173).
 The scroll rate applies to edge and keyboard panning. Tooltips controls
 the battlefield sidebar. Keyboard can assign Attack Move to an available
 letter and restore A. The native preferences file stores these choices.
