@@ -18,7 +18,7 @@ fn art() -> Art {
         ..Art::default()
     }
 }
-fn frame(state: &State, phase: u64, art: &Art) -> Vec<u8> {
+fn frame(state: &State, phase: u64, art: &Art, cursor: (f64, f64)) -> Vec<u8> {
     let mut frame = vec![0; 800 * 600 * 4];
     draw(
         &mut frame,
@@ -30,7 +30,7 @@ fn frame(state: &State, phase: u64, art: &Art) -> Vec<u8> {
             movie: None,
             preview: None,
             phase,
-            cursor: (-1., -1.),
+            cursor,
         },
     );
     frame
@@ -56,7 +56,11 @@ fn pressed_buttons_stay_lit_and_release_without_retracting() {
     state.press_button(Some(Button::SinglePlayer));
     for (phase, expected) in [(10, 4), (11, 4), (22, 4), (u64::MAX, 4)] {
         assert_eq!(
-            sample(&state, Button::SinglePlayer, &frame(&state, phase, &art)),
+            sample(
+                &state,
+                Button::SinglePlayer,
+                &frame(&state, phase, &art, (660., 210.))
+            ),
             [expected * 8, 32, 80, 255]
         );
     }
@@ -77,7 +81,7 @@ fn pressed_buttons_stay_lit_and_release_without_retracting() {
                 Some(Effect::EdgeScroll)
             );
         }
-        let image = frame(&state, phase, &art);
+        let image = frame(&state, phase, &art, (-1., -1.));
         assert_eq!(
             sample(&state, Button::EdgeScroll, &image),
             [expected * 8, 32, 80, 255]
@@ -97,6 +101,42 @@ fn pressed_buttons_stay_lit_and_release_without_retracting() {
     assert!(state.activation.is_none());
 }
 #[test]
+fn held_front_button_restores_idle_art_outside_its_hit_box() {
+    let mut state = State {
+        front: true,
+        ..State::default()
+    };
+    state.set(Page::Main);
+    let art = art();
+    let button = Button::SinglePlayer;
+    let inside = (660., 210.);
+    let outside = (630., 210.);
+    state.press_button(Some(button));
+    for (name, cursor, expected) in [
+        ("press-inside", inside, 4),
+        ("drag-out", outside, 2),
+        ("drag-back", inside, 4),
+    ] {
+        let image = frame(&state, 10, &art, cursor);
+        assert_eq!(
+            sample(&state, button, &image),
+            [expected * 8, 32, 80, 255],
+            "{name}"
+        );
+        assert_eq!(state.pressed, Some(button));
+        if let Some(path) = std::env::var_os("OPENYR_MENU_CLICK_PROOF") {
+            let path = std::path::PathBuf::from(path);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(
+                path.join(format!("{name}.png")),
+                yr_render::png::encode_rgba(800, 600, &image),
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
 fn menu_click_animation_tolerates_missing_or_short_optional_sheet() {
     let mut state = State {
         front: true,
@@ -107,7 +147,7 @@ fn menu_click_animation_tolerates_missing_or_short_optional_sheet() {
     for count in [0, 3, 5, 17] {
         let mut art = art();
         art.buttons.truncate(count);
-        let image = frame(&state, u64::MAX, &art);
+        let image = frame(&state, u64::MAX, &art, (660., 210.));
         assert_eq!(image.len(), 800 * 600 * 4);
         if count > 0 {
             let n = if count == 3 { 2 } else { 4 };

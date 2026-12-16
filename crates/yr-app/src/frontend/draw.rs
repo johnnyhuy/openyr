@@ -230,15 +230,16 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             }
             continue;
         }
+        let is_hovered = hovered == Some(button);
         if x == 644
             && (199..=535).contains(&y)
             && moving[((y - 199) / 42) as usize]
-            && s.pressed != Some(button)
+            && !(is_hovered && s.pressed == Some(button))
             && !(button_focus && s.focus == index)
         {
             continue;
         }
-        let phase = s.button_phase(button, scene.phase, hovered == Some(button));
+        let phase = s.button_phase(button, scene.phase, is_hovered);
         if let Some(im) = art
             .buttons
             .get(phase)

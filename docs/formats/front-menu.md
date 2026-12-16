@@ -407,7 +407,9 @@ under #96. In-match message layout is unchanged by this slice.
 ## Native click feedback (#344)
 
 An enabled button uses SDBTNANM frame 2 at rest, 3 on hover and 4 while
-held. A persistent action flashes frames 4 and 3 on release. The other
+held under the pointer. Dragging out of a held button restores the idle art
+(#1169). Re-entering its hit box restores the pressed frame. A persistent
+action flashes frames 4 and 3 on release. The other
 frames show mechanical parts. Frames 5 through 10 withdraw the switch
 tray and frames 16 through 11 close the metal cover. Changing pages now
 retracts, reveals or replaces the affected sidebar rows. Unchanged rows

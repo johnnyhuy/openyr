@@ -2535,6 +2535,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Authored frames and mixed PCM verify routing without a physical device;
       original transition order/cadence and retail playback remain uncalibrated
       (`docs/formats/front-menu.md`).
+- [x] Restore idle art when dragging off a front-menu button (#1169, #96).
+      Re-entering its hit box restores pressed art and permits the usual
+      release action and sound (`docs/formats/front-menu.md`).
 
 ## M6: Fidelity pass
 
