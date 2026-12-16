@@ -1543,6 +1543,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Continue Options Tab navigation from the clicked slider (#1155, #96).
       Native handlers cover both directions at three framebuffer sizes, and
       the shared compositor shows the focus cue (`docs/formats/front-menu.md`).
+- [x] Show keyboard focus on Skirmish Game Speed (#1157, #96).
+      Native Tab and picker checks verify the visible cue across compact and
+      unscaled frames (`docs/formats/front-menu.md`).
 - [x] Reach Yuri in both closed Skirmish country fields (#735, #96, #97).
       The country list sets the keyboard endpoints. Authored input checks
       cover Home, End, arrow steps and desktop modifier guards at three sizes

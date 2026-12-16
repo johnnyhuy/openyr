@@ -209,6 +209,10 @@ structures and mobile construction vehicles (#1000). Other units and
 garrisoned infantry also count in ordinary matches. Slow, Normal, Fast and Very Fast
 run at 10, 15, 30 and 60 steps per second. New matches default to Very Fast
 based on the [recorded skirmish countdown](rules.md#vehicle-movement-885-to-888).
+Game Speed shows a yellow underline when keyboard focus reaches it (#1157).
+The cue spans two menu pixels so it stays visible in compact layouts. Closing
+the speed picker returns to the focused field. Original focus styling remains
+open in #96.
 The redraw clock carries fractional ticks and processes at most 250 ms of
 elapsed time per redraw (#877). Excess time from a stall is discarded. Menus
 and match results clear the clock, so the next live tick starts from a fresh

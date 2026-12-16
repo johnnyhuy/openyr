@@ -526,6 +526,72 @@ fn skirmish_name_edits_show_the_visible_suffix() {
 }
 
 #[test]
+fn skirmish_game_speed_shows_keyboard_focus() {
+    use yr_app::menu::setup::Field;
+
+    for size in [(640, 480), (643, 481), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let press = |app: &mut App, code| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+            }
+        };
+        let has_cue = |app: &App| {
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            let x = (layout.origin.0 + 470.0 * layout.scale).ceil() as usize;
+            // Check the interior bottom of the speed control at the native menu scale.
+            (0..size.1).any(|y| {
+                let at = (y as usize * size.0 as usize + x) * 4;
+                layout
+                    .local((x as f64, f64::from(y)))
+                    .is_some_and(|(_, y)| (304..306).contains(&y))
+                    && frame[at..at + 4] == [248, 252, 0, 255]
+            })
+        };
+        let fields = app.menu.setup.active_fields();
+        let speed_index = fields
+            .iter()
+            .position(|&field| field == Field::Speed)
+            .unwrap();
+        for _ in 0..speed_index {
+            press(&mut app, KeyCode::Tab);
+        }
+        assert_eq!(app.menu.setup.focus, Some(Field::McvRepacks));
+        assert!(!has_cue(&app));
+        if size == (WIN_W, WIN_H) {
+            proof(&app, "speed-focus-01-mcv-repacks");
+        }
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.menu.setup.focus, Some(Field::Speed));
+        assert!(
+            has_cue(&app),
+            "Game Speed has no visible focus cue at {size:?}"
+        );
+        if size == (WIN_W, WIN_H) {
+            proof(&app, "speed-focus-02-game-speed");
+        }
+        let speed = app.menu.setup.config.speed;
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.menu.setup.popup.unwrap().field, Field::Speed);
+        press(&mut app, KeyCode::Escape);
+        assert!(app.menu.setup.popup.is_none());
+        assert!(has_cue(&app));
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.menu.setup.focus, None);
+        assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Start);
+        assert!(!has_cue(&app));
+        assert_eq!(app.menu.setup.config.speed, speed);
+        assert!(app.session.is_none() && app.load_job.is_none());
+    }
+    println!("Game Speed focus draws at four framebuffer sizes and clears when Tab reaches Start.");
+}
+
+#[test]
 fn skirmish_credit_slider_reaches_unaligned_map_endpoints() {
     use yr_app::menu::setup::{Field, Profile};
     for size in [(640, 480), (800, 600), (1280, 800)] {

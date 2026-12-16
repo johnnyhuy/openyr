@@ -168,6 +168,10 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
     c.rect((404, 284), (129, 22), [16, 16, 16, 255]);
     c.text((408, 286), state.setup.config.speed.label(), YELLOW, 16);
     c.text((520, 286), "v", GRAY, 1);
+    if state.keyboard_focus && state.setup.focus == Some(Field::Speed) {
+        // Two rows keep the cue visible when the menu is scaled down.
+        c.rect((404, 304), (129, 2), YELLOW);
+    }
     for field in [Field::Credits, Field::Units] {
         let y = Setup::y(field);
         let (key, label) = match field {
