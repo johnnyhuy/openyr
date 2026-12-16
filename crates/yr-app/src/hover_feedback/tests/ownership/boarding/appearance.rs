@@ -121,9 +121,13 @@ fn delivery() -> Session {
 }
 
 pub(super) fn paint(app: &App) -> Vec<u8> {
+    paint_at(app, Instant::now())
+}
+
+fn paint_at(app: &App, now: Instant) -> Vec<u8> {
     let (w, h) = SIZE;
     let mut frame = vec![0; (w * h * 4) as usize];
-    app.compose(&mut frame, w, h);
+    app.compose_at(&mut frame, w, h, now);
     frame
 }
 
@@ -173,7 +177,8 @@ fn passenger_appearance_follows_arrival_selection_reload_and_exit() {
             }
         }
         assert_eq!(app.session.as_ref().unwrap().sim.passengers(host).len(), 1);
-        let full = paint(&app);
+        let frame_time = Instant::now();
+        let full = paint_at(&app, frame_time);
         let panel = roof_points(&app);
         let tip = panel
             .iter()
@@ -189,7 +194,7 @@ fn passenger_appearance_follows_arrival_selection_reload_and_exit() {
         app.session = Some(fresh);
         app.sprites = Some(std::cell::RefCell::new(van_bank()));
         assert!(
-            paint(&app) == full,
+            paint_at(&app, frame_time) == full,
             "loaded appearance changed after restore"
         );
         capture(&app, &format!("van-{label}-restore"));
@@ -309,13 +314,17 @@ fn van_turn_and_courier_exit_match_across_a_reload() {
             assert_eq!(vehicle.facing, expected);
             capture(&app, &format!("drop-{heading}-{step:02}"));
             if step == 2 || step == 5 {
-                let frame = paint(&app);
+                let frame_time = Instant::now();
+                let frame = paint_at(&app, frame_time);
                 let bytes = snapshot::encode(s).unwrap();
                 let mut restored = delivery();
                 restored.sim.set_field_timing(vec![5; restored.kinds.len()]);
                 snapshot::restore(&mut restored, &bytes).unwrap();
                 app.session = Some(restored);
-                assert!(paint(&app) == frame);
+                assert!(
+                    paint_at(&app, frame_time) == frame,
+                    "heading {heading}, step {step}"
+                );
             }
             app.tick_session();
         }
@@ -367,12 +376,17 @@ fn five_couriers_can_be_selected_together_and_individually_after_unloading() {
                 "{label}, step {n}"
             );
             if n == 31 || n == 63 {
-                let before = paint(&app);
+                // Sample the transient order notice at the same time on both frames.
+                let frame_time = Instant::now();
+                let before = paint_at(&app, frame_time);
                 let mut restored = fixture("5");
                 restored.sim.set_field_timing(vec![5; restored.kinds.len()]);
                 snapshot::restore(&mut restored, &snapshot::encode(s).unwrap()).unwrap();
                 app.session = Some(restored);
-                assert!(paint(&app) == before);
+                assert!(
+                    paint_at(&app, frame_time) == before,
+                    "{label}, unload step {n}"
+                );
             }
             if n < 96 {
                 app.tick_session();

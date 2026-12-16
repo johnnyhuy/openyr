@@ -957,6 +957,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       vehicle (#1102). See [passenger indicators](formats/shp.md#vehicle-passenger-indicators-1102).
 - [x] Walk passengers out one at a time and resume unloading
       after a reload (#1103). See [transport saves](formats/save.md#ground-transports).
+- [x] Stabilize transport reload frame comparisons in CI (#1167).
+      Compare each pair at the same presentation time so the transient order
+      notice cannot expire between frames (`docs/formats/save.md`).
 - [x] Use the carrier's [heading](formats/rules.md#exit-direction) to
       choose a rear exit. Walk a second cell when clear and resume the
       turn and walk after a save (#1113).

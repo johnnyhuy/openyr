@@ -526,6 +526,10 @@ takes the last unit in the stored arrival list first (#1151).
 When an earlier save is opened, passengers already on the field
 finish their saved walks. Those still aboard exit in reverse arrival order.
 
+Transport appearance tests compare complete frames at a shared presentation
+timestamp before and after each reload (#1167). The live order notice expires
+on its own clock and is independent of saved passenger state.
+
 During an unload, `unloading` holds the IDs of carriers waiting to release
 another passenger. A walker records the carrier ID in `exit_from` and
 reserves a cell in `landing`. Only one passenger can be stepping out of
