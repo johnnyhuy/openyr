@@ -593,6 +593,62 @@ fn battle_loading_cancel_shows_hover_and_press_until_pointer_leaves() {
 }
 
 #[test]
+fn front_keyboard_focus_underlines_survive_compact_scaling() {
+    use yr_app::menu::{options::Slider, setup::Field};
+
+    for (size, page, tabs, proof_name) in [
+        ((644, 483), Page::Main, 1, "main-focus"),
+        ((641, 482), Page::Options, 6, "sound-focus"),
+        ((641, 482), Page::Skirmish, 1, "credits-focus"),
+        ((800, 600), Page::Main, 1, "main-focus"),
+        ((800, 600), Page::Options, 6, "sound-focus"),
+        ((800, 600), Page::Skirmish, 1, "credits-focus"),
+    ] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(page.clone());
+        let render = |app: &App| {
+            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+            app.compose(&mut frame, size.0, size.1);
+            frame
+        };
+        let idle = render(&app);
+        let tab = PhysicalKey::Code(KeyCode::Tab);
+        for _ in 0..tabs {
+            app.keyboard_input(tab, ElementState::Pressed, None, false, false);
+            app.keyboard_input(tab, ElementState::Released, None, false, false);
+        }
+        assert!(app.menu.keyboard_focus);
+        match page {
+            Page::Main => assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::SinglePlayer),
+            Page::Options => assert_eq!(
+                app.menu.buttons()[app.menu.focus].0,
+                Button::Slider(Slider::Sound)
+            ),
+            Page::Skirmish => assert_eq!(app.menu.setup.focus, Some(Field::Credits)),
+            _ => unreachable!(),
+        }
+        let focused = render(&app);
+        let row_bytes = size.0 as usize * 4;
+        let changed_rows = focused
+            .chunks_exact(row_bytes)
+            .zip(idle.chunks_exact(row_bytes))
+            .filter(|(after, before)| after != before)
+            .count();
+        let max_rows = if size == (800, 600) { 1 } else { 2 };
+        assert!(
+            (1..=max_rows).contains(&changed_rows),
+            "{page:?} focus changed {changed_rows} rows at {size:?}"
+        );
+        if size != (800, 600) {
+            capture_recovery(&app, proof_name);
+        }
+        println!("{page:?} shows its focus underline at {size:?}");
+    }
+}
+
+#[test]
 fn battle_cancel_keyboard_focus_stays_visible_on_scaled_loading_screens() {
     for size in [(643, 484), (640, 480), (800, 600)] {
         for (front, back) in [(true, Page::Skirmish), (false, Page::Pause)] {
