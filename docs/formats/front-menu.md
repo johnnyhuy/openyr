@@ -88,6 +88,9 @@ The initial front page no longer paints a keyboard underline or idle help
 text. Explicit native keyboard navigation retains its provisional focus cue;
 pointer press and page changes hide it. A captured original Tab input did not
 establish a focus change, so it does not calibrate that cue.
+Scaled-down front menus use a second row for focus underlines that are one
+row tall at the original size (#1163). This keeps them visible when the
+compositor skips a row at compact sizes.
 
 The heading correction in #142/#143 matches Main Menu, Single Player and
 Skirmish Game, including the observed final glyph color. The native regression

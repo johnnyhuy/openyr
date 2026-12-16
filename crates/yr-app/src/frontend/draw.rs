@@ -26,6 +26,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     if l.scale <= 0.0 {
         return;
     }
+    // A one-row underline can fall between sampled rows when scaled down.
+    let focus_extra_row = i32::from(l.scale < 1.0);
+    let focus_height = 1 + focus_extra_row;
     let mut pixels = vec![0; 800 * 600 * 4];
     let mut c = Canvas {
         frame: &mut pixels,
@@ -106,7 +109,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         s.heading_refreshed || matches!(s.page, Page::Options | Page::Keyboard),
     );
     if s.page == Page::Skirmish {
-        super::setup::draw(&mut c, art, s, scene.preview);
+        super::setup::draw(&mut c, art, s, scene.preview, focus_extra_row);
     }
     if s.page == Page::ChooseMap {
         chooser(&mut c, art, s);
@@ -223,7 +226,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 | Button::ResetKeys
         ) {
             if button_focus && s.focus == index && enabled {
-                c.rect((x, y + h - 1), (w, 1), YELLOW);
+                c.rect((x, y + h - focus_height), (w, focus_height), YELLOW);
             }
             continue;
         }
@@ -305,7 +308,11 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             },
         );
         if button_focus && s.focus == index && enabled {
-            c.rect((x + 12, y + h - 6), (w - 24, 1), YELLOW);
+            c.rect(
+                (x + 12, y + h - 6 - focus_extra_row),
+                (w - 24, focus_height),
+                YELLOW,
+            );
         }
     }
     if !matches!(s.page, Page::Options | Page::Keyboard) {

@@ -9,7 +9,14 @@ use crate::{
 const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const GRAY: [u8; 4] = [128, 128, 128, 255];
 
-pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&Preview>) {
+pub(super) fn draw(
+    c: &mut Canvas<'_>,
+    art: &Art,
+    state: &State,
+    preview: Option<&Preview>,
+    focus_extra_row: i32,
+) {
+    let focus_height = 1 + focus_extra_row;
     let free_for_all = state.setup.config.second_computer.is_some();
     let free_for_all_label = art.label("GUI:FreeForAll", "Free For All");
     for (x, key, label) in [
@@ -96,7 +103,11 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
                 }
             }
             if state.keyboard_focus && focused {
-                c.rect((x + 3, y + 23), (w - 6, 1), YELLOW);
+                c.rect(
+                    (x + 3, y + 23 - focus_extra_row),
+                    (w - 6, focus_height),
+                    YELLOW,
+                );
             }
         }
         bevel(c, 423, y, 45, 25);
@@ -107,7 +118,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             c.text((453, y + 4), "v", GRAY, 1);
         }
         if state.setup.focus == Some(Field::Color(row)) {
-            c.rect((425, y + 22), (41, 1), YELLOW);
+            c.rect((425, y + 22 - focus_extra_row), (41, focus_height), YELLOW);
         }
     }
     for (x, y, key, label, field) in [
@@ -146,7 +157,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             bevel(c, x, y, 18, 18);
         }
         if enabled && state.keyboard_focus && state.setup.focus == field {
-            c.rect((x, y + 19), (18, 1), YELLOW);
+            c.rect((x, y + 19 - focus_extra_row), (18, focus_height), YELLOW);
         }
         if field.is_some_and(|f| state.setup.value(f) != 0) {
             c.text((x + 4, y + 1), "X", YELLOW, 1);
@@ -193,7 +204,7 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
             Some(state.setup.value(field)),
         );
         if state.keyboard_focus && state.setup.focus == Some(field) {
-            c.rect((404, y + 21), (79, 1), YELLOW);
+            c.rect((404, y + 21 - focus_extra_row), (79, focus_height), YELLOW);
         }
     }
     if state.setup.can_free_for_all() {
@@ -209,7 +220,11 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option
         }
         c.text((x + 25, y), free_for_all_label, YELLOW, 40);
         if state.keyboard_focus && state.setup.focus == Some(Field::FreeForAll) {
-            c.rect((x + 25, y + 17), (80, 1), YELLOW);
+            c.rect(
+                (x + 25, y + 17 - focus_extra_row),
+                (80, focus_height),
+                YELLOW,
+            );
         }
     }
     let mode = if free_for_all {
