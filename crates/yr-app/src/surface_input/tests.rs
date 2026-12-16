@@ -408,6 +408,83 @@ fn skirmish_slider_drag_tracks_through_menu_margins() {
 }
 
 #[test]
+fn options_tab_continues_from_a_mouse_selected_slider() {
+    use yr_app::menu::{options::Slider, Button};
+
+    let slider = Button::Slider(Slider::Sound);
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.menu.set(Page::Options);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let focused = |app: &App| app.menu.buttons()[app.menu.focus].0;
+        let tab = |app: &mut App, shift| {
+            app.modifiers_changed(if shift {
+                winit::keyboard::ModifiersState::SHIFT
+            } else {
+                winit::keyboard::ModifiersState::empty()
+            });
+            let key = PhysicalKey::Code(KeyCode::Tab);
+            app.keyboard_input(key, ElementState::Pressed, None, false, false);
+            app.keyboard_input(key, ElementState::Released, None, false, false);
+        };
+
+        tab(&mut app, false);
+        assert_eq!(focused(&app), Button::Keyboard);
+        app.menu.set(Page::Options);
+        tab(&mut app, true);
+        assert_eq!(focused(&app), Button::Back);
+
+        let (_, y, _, _) = Slider::Sound.rect();
+        let grab_x = Slider::Sound.thumb(app.menu.settings.volume[1]) + 5;
+        let position = (
+            layout.origin.0 + (f64::from(grab_x) + 0.5) * layout.scale,
+            layout.origin.1 + (f64::from(y) + 10.5) * layout.scale,
+        );
+        for (shift, expected) in [(false, Slider::Voice), (true, Slider::Music)] {
+            app.modifiers_changed(winit::keyboard::ModifiersState::empty());
+            app.pointer_moved(position);
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(focused(&app), slider);
+            assert!(!app.menu.keyboard_focus);
+            tab(&mut app, shift);
+            assert_eq!(
+                focused(&app),
+                Button::Slider(expected),
+                "{size:?}, Shift={shift}"
+            );
+            assert!(app.menu.keyboard_focus);
+            assert_eq!(app.menu.settings.volume, [10; 3]);
+            println!("{size:?}: click Sound, Shift={shift} Tab -> {expected:?}, volume unchanged");
+            if size == (800, 600) {
+                let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+                app.compose(&mut frame, size.0, size.1);
+                let (x, y, _, height) = expected.rect();
+                let offset = ((y + height - 1) * size.0 as i32 + x + 4) as usize * 4;
+                // The front compositor presents yellow in RGB565.
+                assert_eq!(&frame[offset..offset + 4], &[248, 252, 0, 255]);
+                if let Some(dir) = std::env::var_os("OPENYR_OPTIONS_FOCUS_PROOF") {
+                    let dir = PathBuf::from(dir);
+                    std::fs::create_dir_all(&dir).unwrap();
+                    let name = if shift {
+                        "shift-tab-music"
+                    } else {
+                        "tab-voice"
+                    };
+                    std::fs::write(
+                        dir.join(format!("{name}.png")),
+                        yr_render::png::encode_rgba(size.0, size.1, &frame),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn battle_map_thumb_reaches_the_drawn_track_ends() {
     for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
         for (length, start) in [(40, 4), (91, 37), (320, 1)] {
