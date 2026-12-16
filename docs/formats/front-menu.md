@@ -307,6 +307,10 @@ and the three complete volume controls at original values 0, 7 and 7.
 
 Music, sound effects and voices have independent levels from 0 to 10.
 Existing installations start at 10 on each control to preserve their mix.
+After clicking an Options slider, Tab and Shift+Tab continue from that slider
+(#1155). The keyboard cue appears on the next focused control. The first Tab
+on a fresh Options page still selects Keyboard, or Back with Shift. Authored
+input checks cover three framebuffer sizes and the compositor cue at 800x600.
 The scroll rate applies to edge and keyboard panning. Tooltips controls
 the battlefield sidebar. Keyboard can assign Attack Move to an available
 letter and restore A. The native preferences file stores these choices.

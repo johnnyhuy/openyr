@@ -1540,6 +1540,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Highlights skip unavailable entries. Acceptance, Escape, wrapped arrows
       and desktop modifier guards retain their existing behavior
       (`docs/formats/front-menu.md`).
+- [x] Continue Options Tab navigation from the clicked slider (#1155, #96).
+      Native handlers cover both directions at three framebuffer sizes, and
+      the shared compositor shows the focus cue (`docs/formats/front-menu.md`).
 - [x] Reach Yuri in both closed Skirmish country fields (#735, #96, #97).
       The country list sets the keyboard endpoints. Authored input checks
       cover Home, End, arrow steps and desktop modifier guards at three sizes

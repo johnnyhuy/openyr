@@ -427,10 +427,18 @@ impl State {
     pub fn navigate(&mut self, delta: i32) {
         self.name_selected = false;
         self.setup.name_selected = false;
-        let had_focus = self.keyboard_focus
-            || (self.front && self.page == Page::Skirmish && self.setup.focus.is_some());
-        self.keyboard_focus = true;
         let buttons = self.buttons();
+        let had_focus = self.keyboard_focus
+            || (self.front
+                && match self.page {
+                    Page::Skirmish => self.setup.focus.is_some(),
+                    // A mouse grab gives the slider arrow-key focus without drawing the cue.
+                    Page::Options => {
+                        matches!(buttons.get(self.focus), Some((Button::Slider(_), true)))
+                    }
+                    _ => false,
+                });
+        self.keyboard_focus = true;
         if self.front && self.page == Page::Skirmish {
             let mut stops: Vec<_> = self
                 .setup
