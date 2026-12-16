@@ -249,6 +249,10 @@ impl Setup {
         let value = value.clamp(min, max);
         self.options.shared_forces = true;
         self.touched[usize::from(field == Field::Units)] = true;
+        // Unchanged input must preserve a choice that matches this map's default.
+        if value == self.value(field) {
+            return;
+        }
         match field {
             Field::Credits => {
                 self.options.credits = (value != self.profile.credits).then_some(value)

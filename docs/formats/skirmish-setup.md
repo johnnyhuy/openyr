@@ -17,7 +17,10 @@ The app bounds malformed limits and values before starting any allocation.
 Starting a match captures the displayed values, including clamped defaults.
 Switching maps keeps explicit slider choices even when they match the new
 map's defaults (#652). The new ranges still clamp those values. Sliders
-without an active override use each map's own defaults.
+without an active override use each map's own defaults. An endpoint key
+or thumb movement that leaves the displayed value unchanged also keeps
+an existing choice (#1175). Changing a value back to the current map's
+default clears its override.
 
 Tab and Shift+Tab navigate the two sliders and enabled buttons. Arrows adjust
 one step; Home/End select endpoints. Mouse presses select a track value or
