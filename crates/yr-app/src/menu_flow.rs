@@ -798,10 +798,10 @@ impl App {
                 self.front_art = Default::default();
                 if let Some(path) = save_path {
                     self.save_path = path;
+                    self.menu.setup.options = session.start_options;
                 } else if fresh_front_match {
                     self.save_path = self.save_directory().join("quicksave.oyrsave");
                 }
-                self.menu.setup.options = session.start_options;
                 self.menu.setup.config = session.match_config.clone();
                 self.sidebar_view = Default::default();
                 self.terrain_frame = Default::default();
