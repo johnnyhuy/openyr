@@ -1,6 +1,6 @@
 use super::*;
 use crate::menu_flow::{LoadJob, LoadProgress, Prepared};
-use yr_app::menu::{Effect, LoadStage, LoadStatus};
+use yr_app::menu::{Effect, Intent, LoadStage, LoadStatus};
 
 fn broken_movie() -> yr_app::movie::Movie {
     // Bounded synthetic BIKi container with a deliberately invalid video packet.
@@ -25,6 +25,16 @@ fn poll_failure(app: &mut App) {
     }
 }
 
+fn poll_movie_failure_after_message(app: &mut App, previous: &str) {
+    app.movie = Some(broken_movie());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while matches!(&app.menu.page, Page::Message { text, .. } if text == previous) {
+        app.poll_front_presentation();
+        assert!(Instant::now() < deadline, "movie error did not arrive");
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 fn startup_diagnostics_keep_a_late_movie_decode_error() {
     let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
@@ -32,27 +42,76 @@ fn startup_diagnostics_keep_a_late_movie_decode_error() {
     app.menu.front = true;
     let preferences_error = "Invalid saved world zoom";
     app.menu.message(preferences_error.into(), Page::Main);
-    app.movie = Some(broken_movie());
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        app.poll_front_presentation();
-        let Page::Message { text, back } = &app.menu.page else {
-            panic!("startup should keep its diagnostic visible");
-        };
-        if text != preferences_error {
-            assert_eq!(**back, Page::Main);
-            let decode_error = text
-                .strip_prefix("Invalid saved world zoom\n\n")
-                .expect("the decode error replaced the existing diagnostic");
-            assert!(!decode_error.is_empty());
-            break;
-        }
-        assert!(Instant::now() < deadline, "movie error did not arrive");
-        std::thread::yield_now();
-    }
+    poll_movie_failure_after_message(&mut app, preferences_error);
+    let Page::Message { text, back } = &app.menu.page else {
+        panic!("startup should keep its diagnostic visible");
+    };
+    assert_eq!(**back, Page::Main);
+    let decode_error = text
+        .strip_prefix("Invalid saved world zoom\n\n")
+        .expect("the decode error replaced the existing diagnostic");
+    assert!(!decode_error.is_empty());
     app.menu_key_code(KeyCode::Escape, None, false);
     assert_eq!(app.menu.page, Page::Main);
     assert!(app.session.is_none());
+}
+
+#[test]
+fn late_movie_failure_preserves_saved_match_diagnostic_and_return() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let invalid_save = b"invalid save";
+    for index in 0..12 {
+        std::fs::write(
+            scratch.0.join(format!("Slot {index:02}.oyrsave")),
+            invalid_save,
+        )
+        .unwrap();
+    }
+    let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+    app.resize_window((640, 480), 1.0).unwrap();
+    app.menu.front = true;
+    app.save_path = scratch.0.join("quicksave.oyrsave");
+    let key = |app: &mut App, code| {
+        let physical = PhysicalKey::Code(code);
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(physical, state, None, false, false);
+        }
+    };
+    let last = scratch.0.join("Slot 11.oyrsave");
+    app.open_menu(Page::Load);
+    key(&mut app, KeyCode::End);
+    assert_eq!((app.menu.selected, app.menu.scroll), (Some(11), 2));
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::Confirm(Intent::Load(last.clone())));
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::Loading);
+    wait(&mut app);
+    let Page::Message { text, back } = &app.menu.page else {
+        panic!("the invalid save should show a diagnostic");
+    };
+    assert_eq!(**back, Page::Load);
+    let load_error = text.clone();
+
+    poll_movie_failure_after_message(&mut app, &load_error);
+    let Page::Message { text, back } = &app.menu.page else {
+        panic!("movie failure should keep the diagnostic visible");
+    };
+    assert_eq!(**back, Page::Load);
+    let (original, movie_error) = text.split_once("\n\n").expect("both diagnostics");
+    assert_eq!(original, load_error);
+    assert!(!movie_error.is_empty());
+    capture(
+        &app,
+        "saved-match-and-movie-errors",
+        "56-byte authored BIKi",
+    );
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::Load);
+    assert_eq!((app.menu.selected, app.menu.scroll), (Some(11), 2));
+    assert_eq!(app.menu.slots[11].path, last);
+    assert_eq!(std::fs::read(last).unwrap(), invalid_save);
+    assert!(app.session.is_none() && app.load_job.is_none());
+    capture(&app, "saved-match-return", "56-byte authored BIKi");
 }
 
 fn preview() -> yr_app::frontend::Preview {
