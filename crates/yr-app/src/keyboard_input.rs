@@ -2,6 +2,13 @@
 use super::*;
 use yr_app::menu::{setup::Field, Page};
 
+const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::Home,
+    KeyCode::End,
+];
+
 impl App {
     pub(super) fn modifiers_changed(&mut self, modifiers: winit::keyboard::ModifiersState) {
         let desktop_was_active = self.super_key || self.alt_key;
@@ -18,12 +25,9 @@ impl App {
         }
         // A tap of a modifier between system repeats still interrupts the adjustment.
         let adjustment_keys: &[KeyCode] = match self.menu.page {
-            Page::Options if desktop_started || (!control_was_active && self.control) => &[
-                KeyCode::ArrowLeft,
-                KeyCode::ArrowRight,
-                KeyCode::Home,
-                KeyCode::End,
-            ],
+            Page::Options if desktop_started || (!control_was_active && self.control) => {
+                OPTIONS_ADJUSTMENT_KEYS
+            }
             Page::Skirmish if desktop_started && self.skirmish_value_focused() => &[
                 KeyCode::ArrowLeft,
                 KeyCode::ArrowRight,
@@ -34,9 +38,12 @@ impl App {
             ],
             _ => &[],
         };
+        self.suppress_held_adjustments(adjustment_keys);
+    }
+
+    fn suppress_held_adjustments(&mut self, keys: &[KeyCode]) {
         self.suppressed_keys.extend(
-            adjustment_keys
-                .iter()
+            keys.iter()
                 .copied()
                 .filter(|code| self.held_keys.contains(code)),
         );
@@ -59,11 +66,16 @@ impl App {
         self.suppressed_keys.extend(self.keys.drain());
     }
 
-    pub(super) fn menu_input_context(&self) -> (Page, Option<Field>) {
-        (
-            self.menu.page.clone(),
-            self.menu.setup.popup.map(|popup| popup.field),
-        )
+    pub(super) fn route_menu_input(&mut self, input: impl FnOnce(&mut Self)) {
+        let page = self.menu.page.clone();
+        let popup = self.menu.setup.popup.map(|popup| popup.field);
+        let focus = self.menu.focus;
+        input(self);
+        if self.menu.page != page || self.menu.setup.popup.map(|popup| popup.field) != popup {
+            self.suppress_held_keys();
+        } else if page == Page::Options && self.menu.focus != focus {
+            self.suppress_held_adjustments(OPTIONS_ADJUSTMENT_KEYS);
+        }
     }
 
     pub(super) fn keyboard_input(
@@ -126,11 +138,7 @@ impl App {
                 self.suppressed_keys.insert(code);
                 return;
             }
-            let context = self.menu_input_context();
-            self.menu_key_code(code, text, repeat);
-            if context != self.menu_input_context() {
-                self.suppress_held_keys();
-            }
+            self.route_menu_input(|app| app.menu_key_code(code, text, repeat));
             return;
         }
         // Menu editors own text and Command shortcuts; desktop chords stay out of world input.

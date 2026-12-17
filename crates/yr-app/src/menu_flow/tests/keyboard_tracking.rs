@@ -346,6 +346,82 @@ fn late_skirmish_modifier_stops_held_adjustment() {
     }
 }
 
+#[test]
+fn options_focus_change_stops_held_adjustment() {
+    use yr_app::menu::options::Slider;
+
+    for pointer in [false, true] {
+        let dir = Scratch::new();
+        let preferences = dir.0.join("interface.json");
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window((800, 600), 1.0).unwrap();
+        app.preferences_path = Some(preferences.clone());
+        app.menu.front = true;
+        app.open_menu(Page::Options);
+        for _ in 0..6 {
+            key(&mut app, KeyCode::Tab);
+        }
+        assert_eq!(
+            app.menu.buttons()[app.menu.focus].0,
+            Button::Slider(Slider::Sound)
+        );
+        app.menu.settings.volume = [10, 4, 4];
+        let right = PhysicalKey::Code(KeyCode::ArrowRight);
+        app.keyboard_input(right, ElementState::Pressed, None, false, false);
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.settings.volume, [10, 6, 4]);
+
+        if pointer {
+            // Take the Voice thumb at its current value.
+            let layout = Layout::for_state(&app.menu, 800, 600);
+            let x = Slider::Voice.thumb(4) + 5;
+            let y = Slider::Voice.rect().1 + 10;
+            app.pointer_moved((
+                layout.origin.0 + f64::from(x) * layout.scale,
+                layout.origin.1 + f64::from(y) * layout.scale,
+            ));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+        } else {
+            let tab = PhysicalKey::Code(KeyCode::Tab);
+            app.keyboard_input(tab, ElementState::Pressed, None, false, false);
+            assert_eq!(
+                app.menu.buttons()[app.menu.focus].0,
+                Button::Slider(Slider::Voice)
+            );
+            app.keyboard_input(tab, ElementState::Pressed, None, true, false);
+            assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+            app.keyboard_input(tab, ElementState::Released, None, false, false);
+            key(&mut app, KeyCode::ArrowUp);
+        }
+        assert_eq!(
+            app.menu.buttons()[app.menu.focus].0,
+            Button::Slider(Slider::Voice)
+        );
+        assert_eq!(app.menu.settings.volume, [10, 6, 4]);
+        let before = std::fs::read(&preferences).unwrap();
+
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        assert_eq!(
+            app.menu.settings.volume,
+            [10, 6, 4],
+            "focus moved by pointer: {pointer}"
+        );
+        assert_eq!(std::fs::read(&preferences).unwrap(), before);
+        if !pointer {
+            capture_recovery(&app, "options-after-focus-change");
+        }
+
+        app.keyboard_input(right, ElementState::Released, None, false, false);
+        key(&mut app, KeyCode::ArrowRight);
+        assert_eq!(app.menu.settings.volume, [10, 6, 5]);
+        assert_ne!(std::fs::read(&preferences).unwrap(), before);
+        if !pointer {
+            capture_recovery(&app, "options-after-fresh-press");
+        }
+    }
+}
+
 fn capture(app: &App, name: &str) {
     if !app.menu.front || app.frame_size != (640, 480) {
         return;

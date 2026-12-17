@@ -335,6 +335,8 @@ fresh deliberate press, so releasing the modifier cannot change or save the
 setting through key repeat (#1173).
 A later modifier also stops an already-held key (#1187), even when pressed
 and released between two repeats.
+Moving focus stops a held adjustment (#1189). Tab and mouse focus changes
+require a fresh adjustment press on the next Options control.
 Enter and keypad Enter keep focus on the slider and leave its value and click
 cue unchanged (#1179). Arrow adjustments still change the setting.
 The scroll rate applies to edge and keyboard panning. Tooltips controls

@@ -2569,6 +2569,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Options Sound and Skirmish Credits stay at their current values through
       a modifier tap and stale repeat. A fresh press adjusts them
       (`docs/formats/front-menu.md`, `docs/window-input.md`).
+- [x] Stop held Options adjustments when focus changes (#1189, #96, #97).
+      A held adjustment cannot change the next slider after Tab or a mouse
+      press. Fresh presses still adjust and save (`docs/formats/front-menu.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons
