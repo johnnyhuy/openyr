@@ -1,5 +1,6 @@
 //! Keyboard event routing shared by the native window and input regressions.
 use super::*;
+use crate::menu_flow::CHOOSER_NAVIGATION_KEYS;
 use yr_app::menu::{setup::Field, Page};
 
 const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
@@ -41,10 +42,10 @@ impl App {
             }
             _ => &[],
         };
-        self.suppress_held_adjustments(adjustment_keys);
+        self.suppress_held_menu_keys(adjustment_keys);
     }
 
-    fn suppress_held_adjustments(&mut self, keys: &[KeyCode]) {
+    fn suppress_held_menu_keys(&mut self, keys: &[KeyCode]) {
         self.suppressed_keys.extend(
             keys.iter()
                 .copied()
@@ -74,14 +75,17 @@ impl App {
         let popup = self.menu.setup.popup.map(|popup| popup.field);
         let focus = self.menu.focus;
         let setup_focus = self.menu.setup.focus;
+        let list_focus = self.menu.maps.list_focus;
         input(self);
         if self.menu.page != page || self.menu.setup.popup.map(|popup| popup.field) != popup {
             self.suppress_held_keys();
         } else if page == Page::Options && self.menu.focus != focus {
-            self.suppress_held_adjustments(OPTIONS_ADJUSTMENT_KEYS);
+            self.suppress_held_menu_keys(OPTIONS_ADJUSTMENT_KEYS);
         } else if page == Page::Skirmish && self.menu.front && self.menu.setup.focus != setup_focus
         {
-            self.suppress_held_adjustments(SKIRMISH_ADJUSTMENT_KEYS);
+            self.suppress_held_menu_keys(SKIRMISH_ADJUSTMENT_KEYS);
+        } else if page == Page::ChooseMap && self.menu.maps.list_focus != list_focus {
+            self.suppress_held_menu_keys(CHOOSER_NAVIGATION_KEYS);
         }
     }
 
