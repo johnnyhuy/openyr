@@ -138,19 +138,39 @@ fn chooser_enter_retries_failed_preview_before_committing_the_map() {
         asset: "RETRY.MAP".into(),
         title: "Retry map".into(),
     });
-    let enter = |app: &mut App, code, state, repeat| {
+    let key = |app: &mut App, code, state, repeat| {
         app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
     };
 
     app.open_map_chooser();
     finish_preview(&mut app);
-    assert!(app.menu.maps.error.as_ref().unwrap().contains("RETRY.MAP"));
+    let error = app.menu.maps.error.clone().expect("missing-map diagnostic");
+    assert!(error.contains("RETRY.MAP"));
     assert!(app.chooser_preview.is_none() && app.menu.maps.ready.is_none());
-    capture(&app, "OPENYR_CHOOSER_RETRY_PROOF", "preview-error");
     std::fs::write(path, MAP).unwrap();
+    for code in [
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+        KeyCode::Home,
+        KeyCode::End,
+    ] {
+        for repeat in [false, true] {
+            key(&mut app, code, ElementState::Pressed, repeat);
+            assert_eq!(
+                app.menu.maps.error.as_deref(),
+                Some(error.as_str()),
+                "{code:?} should keep the diagnostic when the selection stays put"
+            );
+            assert!(app.chooser_job.is_none());
+        }
+        key(&mut app, code, ElementState::Released, false);
+    }
+    capture(&app, "OPENYR_CHOOSER_RETRY_PROOF", "preview-error");
 
     let keypad = KeyCode::NumpadEnter;
-    enter(&mut app, keypad, ElementState::Pressed, false);
+    key(&mut app, keypad, ElementState::Pressed, false);
     assert!(
         app.chooser_job.is_some(),
         "the selected preview should retry"
@@ -165,13 +185,13 @@ fn chooser_enter_retries_failed_preview_before_committing_the_map() {
         app.chooser_preview.as_ref().unwrap().rgba,
         [10, 20, 30, 255].repeat(4)
     );
-    enter(&mut app, keypad, ElementState::Pressed, true);
+    key(&mut app, keypad, ElementState::Pressed, true);
     assert_eq!(app.menu.page, Page::ChooseMap);
     assert_eq!(app.map_name, "CURRENT.MAP");
     capture(&app, "OPENYR_CHOOSER_RETRY_PROOF", "preview-ready");
 
-    enter(&mut app, keypad, ElementState::Released, false);
-    enter(&mut app, KeyCode::Enter, ElementState::Pressed, false);
+    key(&mut app, keypad, ElementState::Released, false);
+    key(&mut app, KeyCode::Enter, ElementState::Pressed, false);
     assert_eq!(app.menu.page, Page::Skirmish);
     assert_eq!(app.map_name, "RETRY.MAP");
     assert!(app.front_preview.is_some() && app.session.is_none());

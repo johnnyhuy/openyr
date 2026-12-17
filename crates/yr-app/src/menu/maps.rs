@@ -98,11 +98,14 @@ impl MapList {
         self.drag = None;
     }
     pub fn select(&mut self, index: usize) -> bool {
+        self.select_row(index, true)
+    }
+    fn select_row(&mut self, index: usize, retry: bool) -> bool {
         if index >= self.entries.len() {
             return false;
         }
         let changed = index != self.selected;
-        if index != self.selected || self.error.is_some() {
+        if changed || (retry && self.error.is_some()) {
             self.ready = None;
             self.error = None;
         }
@@ -117,7 +120,7 @@ impl MapList {
     pub fn move_selection(&mut self, delta: i32) -> bool {
         let index = (self.selected as i64 + i64::from(delta))
             .clamp(0, self.entries.len().saturating_sub(1) as i64);
-        self.select(index as usize)
+        self.select_row(index as usize, false)
     }
     pub fn last_top(&self) -> usize {
         self.entries.len().saturating_sub(VISIBLE)
@@ -206,6 +209,10 @@ mod tests {
         list.drag_to(i32::MIN);
         assert_eq!(list.top, 0);
         list.error = Some("failed".into());
+        list.scroll(40);
+        assert!(!list.move_selection(-1));
+        assert_eq!(list.top, 0);
+        assert_eq!(list.error.as_deref(), Some("failed"));
         list.select(0);
         assert!(list.error.is_none() && list.ready.is_none());
     }
