@@ -3,12 +3,13 @@ use crate::menu_flow::Scratch;
 use yr_app::frontend::Preview;
 use yr_app::menu::{maps::MapChoice, Button};
 
+const MAP: &str = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n        [IsoMapPack5]\n1=EwAPACABAAEAAAAAAAAAAAAAAAARAAA=\n        [Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
+
 #[test]
 fn obsolete_chooser_worker_releases_slot_without_publishing_after_return() {
     let root = Scratch::new();
     let directory = root.0.to_str().unwrap();
-    let map = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n        [IsoMapPack5]\n1=EwAPACABAAEAAAAAAAAAAAAAAAARAAA=\n        [Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
-    std::fs::write(root.0.join("FIRST.MAP"), map).unwrap();
+    std::fs::write(root.0.join("FIRST.MAP"), MAP).unwrap();
     let expected = [10, 20, 30, 255].repeat(4);
 
     for reopen in [false, true] {
@@ -99,4 +100,78 @@ fn obsolete_chooser_worker_releases_slot_without_publishing_after_return() {
         };
         println!("{case}. Cancelled worker retained its slot until completion. The fresh preview alone enabled Use Map.");
     }
+}
+
+#[test]
+fn chooser_enter_retries_failed_preview_before_committing_the_map() {
+    let root = Scratch::new();
+    let path = root.0.join("RETRY.MAP");
+    let mut app = new_app(root.0.to_str().unwrap().into(), "CURRENT.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    app.menu.maps.entries.push(MapChoice {
+        asset: "RETRY.MAP".into(),
+        title: "Retry map".into(),
+    });
+    let finish = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.chooser_job.is_some() {
+            app.poll_map_chooser();
+            assert!(Instant::now() < deadline, "chooser worker did not settle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let capture = |app: &App, name: &str| {
+        let Some(dir) = std::env::var_os("OPENYR_CHOOSER_RETRY_PROOF") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = app.frame_size;
+        let mut frame = vec![0; (w * h * 4) as usize];
+        app.compose(&mut frame, w, h);
+        std::fs::write(
+            dir.join(format!("{name}.png")),
+            yr_render::png::encode_rgba(w, h, &frame),
+        )
+        .unwrap();
+    };
+    let enter = |app: &mut App, code, state, repeat| {
+        app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
+    };
+
+    app.open_map_chooser();
+    finish(&mut app);
+    assert!(app.menu.maps.error.as_ref().unwrap().contains("RETRY.MAP"));
+    assert!(app.chooser_preview.is_none() && app.menu.maps.ready.is_none());
+    capture(&app, "preview-error");
+    std::fs::write(path, MAP).unwrap();
+
+    let keypad = KeyCode::NumpadEnter;
+    enter(&mut app, keypad, ElementState::Pressed, false);
+    assert!(
+        app.chooser_job.is_some(),
+        "the selected preview should retry"
+    );
+    assert!(app.menu.maps.error.is_none());
+    assert!(!app.menu.buttons().contains(&(Button::UseMap, true)));
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert_eq!(app.map_name, "CURRENT.MAP");
+    finish(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(0));
+    assert_eq!(
+        app.chooser_preview.as_ref().unwrap().rgba,
+        [10, 20, 30, 255].repeat(4)
+    );
+    enter(&mut app, keypad, ElementState::Pressed, true);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert_eq!(app.map_name, "CURRENT.MAP");
+    capture(&app, "preview-ready");
+
+    enter(&mut app, keypad, ElementState::Released, false);
+    enter(&mut app, KeyCode::Enter, ElementState::Pressed, false);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "RETRY.MAP");
+    assert!(app.front_preview.is_some() && app.session.is_none());
+    println!("Keypad Enter retried the repaired preview. A held repeat kept the current map. Fresh Enter accepted the ready preview.");
 }

@@ -267,6 +267,10 @@ has been accepted. An empty catalog or a deliberate preview cancellation
 retains the Single Player route. An authored test exercises the actual workers
 with a missing map and a small alternate map, then captures the diagnostic,
 chooser and accepted setup with `OPENYR_FRONT_PROOF`.
+If a chooser preview fails, Enter or keypad Enter with the list focused
+retries the same row (#1185). The footer shows the shortcut. A held repeat
+leaves the active map alone when the preview becomes ready. A fresh press
+accepts it.
 Front reload clears the previous installation's catalog, art, and previews
 before opening the selected directory (#640). If opening fails, the menu uses
 fallback visuals and a failed Skirmish preview returns to Single Player. Once

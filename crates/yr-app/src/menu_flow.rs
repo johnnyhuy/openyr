@@ -476,7 +476,12 @@ impl App {
             KeyCode::Enter | KeyCode::NumpadEnter
                 if !repeat && self.menu.page == Page::ChooseMap && self.menu.maps.list_focus =>
             {
-                self.activate_menu_button(yr_app::menu::Button::UseMap);
+                if self.menu.maps.error.is_some() {
+                    self.menu.maps.select(self.menu.maps.selected);
+                    self.poll_map_chooser();
+                } else {
+                    self.activate_menu_button(yr_app::menu::Button::UseMap);
+                }
             }
             KeyCode::ArrowDown
             | KeyCode::ArrowUp
