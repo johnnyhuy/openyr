@@ -2033,14 +2033,7 @@ impl ApplicationHandler for App {
         if self.startup_menu {
             self.window = Some(window);
             self.pixels = Some(pixels);
-            let preferences_error = match &self.menu.page {
-                yr_app::menu::Page::Message { text, .. } => Some(text.clone()),
-                _ => None,
-            };
-            self.enter_front();
-            if let Some(error) = preferences_error {
-                self.menu.message(error, yr_app::menu::Page::Main);
-            }
+            self.enter_front_at_startup();
             return;
         }
         match yr_render::render_map_background(&self.gamedir, &self.map_name, self.scale) {

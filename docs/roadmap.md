@@ -1908,6 +1908,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       confirmation before discarding a match. Pausing stops sim ticks without
       catch-up on resume; modal input never reaches map commands. Preserve
       explicit CLI/headless launches and prove each menu state on its PR.
+- [x] Keep both front startup diagnostics (#1197, #96, #97).
+      Missing and malformed movies keep an existing preference warning visible.
+      The authored startup returns to Main Menu and preserves preference bytes
+      (`docs/formats/front-menu.md`).
 - [x] Return nested Delete to Load in the in-match menu (#569, #96, #97).
       Back, Escape and right-click follow the caller. The refreshed Load list
       requires a fresh selection. Retail EB1 checks preserve the paused match,

@@ -25,6 +25,36 @@ fn poll_failure(app: &mut App) {
     }
 }
 
+#[test]
+fn startup_diagnostics_keep_a_late_movie_decode_error() {
+    let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+    app.resize_window((640, 480), 1.0).unwrap();
+    app.menu.front = true;
+    let preferences_error = "Invalid saved world zoom";
+    app.menu.message(preferences_error.into(), Page::Main);
+    app.movie = Some(broken_movie());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        app.poll_front_presentation();
+        let Page::Message { text, back } = &app.menu.page else {
+            panic!("startup should keep its diagnostic visible");
+        };
+        if text != preferences_error {
+            assert_eq!(**back, Page::Main);
+            let decode_error = text
+                .strip_prefix("Invalid saved world zoom\n\n")
+                .expect("the decode error replaced the existing diagnostic");
+            assert!(!decode_error.is_empty());
+            break;
+        }
+        assert!(Instant::now() < deadline, "movie error did not arrive");
+        std::thread::yield_now();
+    }
+    app.menu_key_code(KeyCode::Escape, None, false);
+    assert_eq!(app.menu.page, Page::Main);
+    assert!(app.session.is_none());
+}
+
 fn preview() -> yr_app::frontend::Preview {
     yr_app::frontend::Preview {
         width: 1,

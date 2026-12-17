@@ -1,5 +1,52 @@
 use super::*;
 
+#[test]
+fn startup_diagnostics_keep_the_preferences_and_missing_movie_errors() {
+    let dir = Scratch::new();
+    let path = dir.0.join("interface.json");
+    let invalid_preferences = br#"{"muted":true,"zoom":0,"edge_scroll":true}"#;
+    std::fs::write(&path, invalid_preferences).unwrap();
+    let mut app = new_app(dir.0.to_str().unwrap().into(), "TEST.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.save_path = dir.0.join("quicksave.oyrsave");
+    app.read_preferences_file(path.clone());
+    assert!(
+        matches!(&app.menu.page, Page::Message { text, .. } if text == "Invalid saved world zoom")
+    );
+    let original_settings = serde_json::to_vec(&app.menu.settings).unwrap();
+    let original_zoom = app.view.zoom;
+
+    app.enter_front_at_startup();
+    let Page::Message { text, back } = &app.menu.page else {
+        panic!("startup should show both errors");
+    };
+    assert_eq!(**back, Page::Main);
+    assert_eq!(
+        text,
+        "Invalid saved world zoom\n\nMenu movie RA2TS_L.BIK is missing"
+    );
+    assert_eq!(
+        serde_json::to_vec(&app.menu.settings).unwrap(),
+        original_settings
+    );
+    assert!(!app.menu.muted && !app.menu.edge_scroll);
+    assert_eq!(app.view.zoom, original_zoom);
+    assert_eq!(std::fs::read(&path).unwrap(), invalid_preferences);
+    capture_recovery(&app, "startup-combined-errors");
+
+    app.keyboard_input(
+        PhysicalKey::Code(KeyCode::Enter),
+        ElementState::Pressed,
+        None,
+        false,
+        false,
+    );
+    assert_eq!(app.menu.page, Page::Main);
+    assert!(app.menu.front && app.session.is_none() && app.load_job.is_none());
+    assert!(app.menu.buttons().contains(&(Button::SinglePlayer, true)));
+    capture_recovery(&app, "startup-return-to-main");
+}
+
 #[cfg(unix)]
 #[test]
 fn preferences_storage_preserves_a_preexisting_temporary_symlink_and_its_target() {
