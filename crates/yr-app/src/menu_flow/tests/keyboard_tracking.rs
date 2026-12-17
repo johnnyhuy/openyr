@@ -422,6 +422,67 @@ fn options_focus_change_stops_held_adjustment() {
     }
 }
 
+#[test]
+fn skirmish_focus_change_stops_held_adjustment() {
+    use yr_app::menu::setup::{Field, Setup};
+
+    for pointer in [false, true] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window((800, 600), 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        key(&mut app, KeyCode::Tab);
+        assert_eq!(app.menu.setup.focus, Some(Field::Credits));
+        let credits = app.menu.setup.value(Field::Credits);
+        let (_, _, step) = app.menu.setup.range(Field::Credits);
+        let units = app.menu.setup.value(Field::Units);
+        let down = PhysicalKey::Code(KeyCode::ArrowDown);
+        app.keyboard_input(down, ElementState::Pressed, None, false, false);
+        app.keyboard_input(down, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.setup.value(Field::Credits), credits - 2 * step);
+
+        if pointer {
+            let x = app.menu.setup.thumb_x(Field::Units) + 3;
+            let y = Setup::y(Field::Units) + 10;
+            app.pointer_moved(local(&app, x, y));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+        } else {
+            key(&mut app, KeyCode::Tab);
+        }
+        assert_eq!(app.menu.setup.focus, Some(Field::Units));
+        assert_eq!(app.menu.setup.value(Field::Units), units);
+        assert_eq!(app.menu.setup.options.units, None);
+
+        app.keyboard_input(down, ElementState::Pressed, None, true, false);
+        assert_eq!(
+            app.menu.setup.value(Field::Units),
+            units,
+            "focus moved by pointer: {pointer}"
+        );
+        assert_eq!(app.menu.setup.options.units, None);
+        if !pointer {
+            capture_recovery(&app, "skirmish-after-focus-change");
+        }
+
+        app.keyboard_input(down, ElementState::Released, None, false, false);
+        key(&mut app, KeyCode::ArrowDown);
+        assert_eq!(app.menu.setup.value(Field::Units), units - 1);
+        assert_eq!(app.menu.setup.options.units, Some((units - 1) as u16));
+        assert_eq!(app.menu.setup.value(Field::Credits), credits - 2 * step);
+        assert!(app.load_job.is_none() && app.pending.is_empty());
+        if !pointer {
+            capture_recovery(&app, "skirmish-after-fresh-press");
+        }
+
+        let tab = PhysicalKey::Code(KeyCode::Tab);
+        app.keyboard_input(tab, ElementState::Pressed, None, false, false);
+        assert_eq!(app.menu.setup.focus, Some(Field::Name(0)));
+        app.keyboard_input(tab, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.setup.focus, Some(Field::Country(0)));
+    }
+}
+
 fn capture(app: &App, name: &str) {
     if !app.menu.front || app.frame_size != (640, 480) {
         return;

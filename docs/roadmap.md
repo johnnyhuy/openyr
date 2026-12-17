@@ -2572,6 +2572,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Stop held Options adjustments when focus changes (#1189, #96, #97).
       A held adjustment cannot change the next slider after Tab or a mouse
       press. Fresh presses still adjust and save (`docs/formats/front-menu.md`).
+- [x] Stop held Skirmish adjustments when focus changes (#1191, #96, #97).
+      Tab and mouse focus changes preserve the Unit Count default during a
+      stale Credits repeat. A fresh press records a deliberate override
+      (`docs/formats/skirmish-setup.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons

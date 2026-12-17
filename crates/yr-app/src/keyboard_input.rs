@@ -8,6 +8,14 @@ const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
     KeyCode::Home,
     KeyCode::End,
 ];
+const SKIRMISH_ADJUSTMENT_KEYS: &[KeyCode] = &[
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::Home,
+    KeyCode::End,
+];
 
 impl App {
     pub(super) fn modifiers_changed(&mut self, modifiers: winit::keyboard::ModifiersState) {
@@ -28,14 +36,9 @@ impl App {
             Page::Options if desktop_started || (!control_was_active && self.control) => {
                 OPTIONS_ADJUSTMENT_KEYS
             }
-            Page::Skirmish if desktop_started && self.skirmish_value_focused() => &[
-                KeyCode::ArrowLeft,
-                KeyCode::ArrowRight,
-                KeyCode::ArrowUp,
-                KeyCode::ArrowDown,
-                KeyCode::Home,
-                KeyCode::End,
-            ],
+            Page::Skirmish if desktop_started && self.skirmish_value_focused() => {
+                SKIRMISH_ADJUSTMENT_KEYS
+            }
             _ => &[],
         };
         self.suppress_held_adjustments(adjustment_keys);
@@ -70,11 +73,15 @@ impl App {
         let page = self.menu.page.clone();
         let popup = self.menu.setup.popup.map(|popup| popup.field);
         let focus = self.menu.focus;
+        let setup_focus = self.menu.setup.focus;
         input(self);
         if self.menu.page != page || self.menu.setup.popup.map(|popup| popup.field) != popup {
             self.suppress_held_keys();
         } else if page == Page::Options && self.menu.focus != focus {
             self.suppress_held_adjustments(OPTIONS_ADJUSTMENT_KEYS);
+        } else if page == Page::Skirmish && self.menu.front && self.menu.setup.focus != setup_focus
+        {
+            self.suppress_held_adjustments(SKIRMISH_ADJUSTMENT_KEYS);
         }
     }
 
@@ -118,19 +125,10 @@ impl App {
         self.held_keys.insert(code);
         if self.menu.visible() {
             let setup_key = self.skirmish_value_focused()
-                && match code {
-                    KeyCode::Space => {
-                        self.menu.setup.popup.is_some()
-                            || self.menu.setup.focus.is_some_and(|field| !field.slider())
-                    }
-                    KeyCode::ArrowLeft
-                    | KeyCode::ArrowRight
-                    | KeyCode::ArrowUp
-                    | KeyCode::ArrowDown
-                    | KeyCode::Home
-                    | KeyCode::End => true,
-                    _ => false,
-                };
+                && (SKIRMISH_ADJUSTMENT_KEYS.contains(&code)
+                    || (code == KeyCode::Space
+                        && (self.menu.setup.popup.is_some()
+                            || self.menu.setup.focus.is_some_and(|field| !field.slider()))));
             // Desktop chords cannot activate or adjust values; name text still routes below.
             if (self.alt_key || self.super_key)
                 && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_key)
