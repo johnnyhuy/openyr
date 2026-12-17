@@ -2378,6 +2378,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Retry a failed Battle map preview with Enter (#1185, #96, #97).
       The list keeps the active map while retrying. A fresh press accepts the
       ready preview after a held repeat is ignored (`docs/formats/front-menu.md`).
+- [x] Keep failed Battle previews idle at list ends (#1201, #96, #97).
+      Navigation that stays on the selected row preserves its diagnostic.
+      A deliberate retry still opens the repaired map (`docs/formats/front-menu.md`).
 - [x] Preserve the selected Save file's actual identity (#265, #96): unchanged
       listed paths survive truncated/lossy labels and overwrite decline. Effective
       edits create a new-name request; stale, unlisted or out-of-folder selected
