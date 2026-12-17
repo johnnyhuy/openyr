@@ -326,6 +326,8 @@ Left, Right, Home and End adjust a focused slider. With Alt/Option,
 Command/Super or Control held, those keys are suppressed until key-up or a
 fresh deliberate press, so releasing the modifier cannot change or save the
 setting through key repeat (#1173).
+Enter and keypad Enter keep focus on the slider and leave its value and click
+cue unchanged (#1179). Arrow adjustments still change the setting.
 The scroll rate applies to edge and keyboard panning. Tooltips controls
 the battlefield sidebar. Keyboard can assign Attack Move to an available
 letter and restore A. The native preferences file stores these choices.
