@@ -247,6 +247,105 @@ fn modified_options_slider_keys_do_not_leak_after_modifier_release() {
     println!("Rejected Options keys preserve volume, preference bytes and frames after modifier release. Fresh plain keys still adjust and persist volume.");
 }
 
+#[test]
+fn late_options_modifier_stops_held_adjustment() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::options::Slider;
+
+    let dir = Scratch::new();
+    let preferences = dir.0.join("interface.json");
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.preferences_path = Some(preferences.clone());
+    app.menu.front = true;
+    app.open_menu(Page::Options);
+    for _ in 0..6 {
+        key(&mut app, KeyCode::Tab);
+    }
+    assert_eq!(
+        app.menu.buttons()[app.menu.focus].0,
+        Button::Slider(Slider::Sound)
+    );
+
+    for modifier in [
+        ModifiersState::ALT,
+        ModifiersState::SUPER,
+        ModifiersState::CONTROL,
+    ] {
+        app.menu.settings.volume = [10, 4, 10];
+        let right = PhysicalKey::Code(KeyCode::ArrowRight);
+        app.keyboard_input(right, ElementState::Pressed, None, false, false);
+        assert_eq!(app.menu.settings.volume[1], 5);
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.settings.volume[1], 6);
+        let before = std::fs::read(&preferences).unwrap();
+
+        app.modifiers_changed(modifier);
+        app.modifiers_changed(ModifiersState::empty());
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        assert_eq!(
+            app.menu.settings.volume[1], 6,
+            "{modifier:?} leaked a repeat"
+        );
+        assert_eq!(std::fs::read(&preferences).unwrap(), before);
+        if modifier == ModifiersState::ALT {
+            capture_recovery(&app, "options-held-sound");
+        }
+
+        app.keyboard_input(right, ElementState::Released, None, false, false);
+        key(&mut app, KeyCode::ArrowRight);
+        assert_eq!(app.menu.settings.volume[1], 7);
+        assert_ne!(std::fs::read(&preferences).unwrap(), before);
+        if modifier == ModifiersState::ALT {
+            capture_recovery(&app, "options-fresh-sound");
+        }
+    }
+}
+
+#[test]
+fn late_skirmish_modifier_stops_held_adjustment() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::setup::Field;
+
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    app.open_menu(Page::Skirmish);
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu.setup.focus, Some(Field::Credits));
+    let (min, max, step) = app.menu.setup.range(Field::Credits);
+    assert!(max - min >= 3 * step);
+    for modifier in [ModifiersState::ALT, ModifiersState::SUPER] {
+        key(&mut app, KeyCode::Home);
+        let right = PhysicalKey::Code(KeyCode::ArrowRight);
+        app.keyboard_input(right, ElementState::Pressed, None, false, false);
+        assert_eq!(app.menu.setup.value(Field::Credits), min + step);
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        let adjusted = min + 2 * step;
+        assert_eq!(app.menu.setup.value(Field::Credits), adjusted);
+
+        app.modifiers_changed(modifier);
+        app.modifiers_changed(ModifiersState::empty());
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        assert_eq!(
+            app.menu.setup.value(Field::Credits),
+            adjusted,
+            "{modifier:?} leaked a repeat"
+        );
+        assert!(app.load_job.is_none());
+        if modifier == ModifiersState::ALT {
+            capture_recovery(&app, "skirmish-held-credits");
+        }
+
+        app.keyboard_input(right, ElementState::Released, None, false, false);
+        key(&mut app, KeyCode::ArrowRight);
+        assert_eq!(app.menu.setup.value(Field::Credits), adjusted + step);
+        if modifier == ModifiersState::ALT {
+            capture_recovery(&app, "skirmish-fresh-credits");
+        }
+    }
+}
+
 fn capture(app: &App, name: &str) {
     if !app.menu.front || app.frame_size != (640, 480) {
         return;
