@@ -26,7 +26,9 @@ from the session's resolved values (#1183). On return to Skirmish, an
 untouched slider still follows the selected map's default.
 
 Tab and Shift+Tab navigate the two sliders and enabled buttons. Arrows adjust
-one step; Home/End select endpoints. Mouse presses select a track value or
+one step. Home and End select the endpoints.
+Moving focus stops held Skirmish adjustments (#1191). The next field
+requires a fresh adjustment press. Mouse presses select a track value or
 begin a thumb drag. Grabbing a thumb retains its value. Focus loss, leaving a
 menu and mouse release clear drag state. Menu input does not reach the world.
 Full track clicks and thumb drags reach the map's exact credit limits when
