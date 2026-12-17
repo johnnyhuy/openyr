@@ -2554,6 +2554,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #97). Rejected keys preserve volume, preference bytes and the rendered
       Options page. Fresh plain keys still adjust and save
       (`docs/formats/front-menu.md`).
+- [x] Keep Enter on Options sliders silent (#1179, #96).
+      Enter and keypad Enter preserve the focused value. An authored cue log
+      verifies silence on sliders and click playback for ordinary buttons
+      (`docs/formats/front-menu.md`).
 
 ## M6: Fidelity pass
 

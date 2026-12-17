@@ -548,10 +548,11 @@ impl State {
 
     /// Enabled activation is shared by mouse/keyboard native dispatch.
     pub fn activate_feedback(&mut self, button: Button, phase: u64) -> Option<Effect> {
-        if !self
-            .buttons()
-            .iter()
-            .any(|&(id, enabled)| id == button && enabled)
+        if matches!(button, Button::Slider(_))
+            || !self
+                .buttons()
+                .iter()
+                .any(|&(id, enabled)| id == button && enabled)
         {
             return None;
         }

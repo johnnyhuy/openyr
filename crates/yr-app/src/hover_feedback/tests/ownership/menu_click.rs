@@ -121,6 +121,33 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
         false,
         false,
     );
+
+    app.menu.set(Page::Options);
+    for _ in 0..6 {
+        key(&mut app, KeyCode::Tab, ElementState::Pressed);
+        key(&mut app, KeyCode::Tab, ElementState::Released);
+    }
+    let sound = Button::Slider(yr_app::menu::options::Slider::Sound);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, sound);
+    let volumes = app.menu.settings.volume;
+    for (code, phase) in [(KeyCode::Enter, 20), (KeyCode::NumpadEnter, 21)] {
+        app.front_phase = phase;
+        key(&mut app, code, ElementState::Pressed);
+        key(&mut app, code, ElementState::Released);
+        assert_eq!(app.menu.page, Page::Options);
+        assert_eq!(app.menu.buttons()[app.menu.focus].0, sound);
+        assert_eq!(app.menu.settings.volume, volumes);
+    }
+    let slider_activation = app.menu.activation;
+    for (code, expected) in [
+        (KeyCode::ArrowLeft, volumes[1].saturating_sub(1)),
+        (KeyCode::ArrowRight, volumes[1]),
+    ] {
+        key(&mut app, code, ElementState::Pressed);
+        key(&mut app, code, ElementState::Released);
+        assert_eq!(app.menu.settings.volume[1], expected);
+    }
+    app.menu.set(Page::Main);
     app.menu.muted = true;
     position(&mut app, Button::SinglePlayer);
     click(&mut app);
@@ -137,6 +164,7 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
         ["Effect\tButtonPress\tpress"; 2],
         "{log}"
     );
+    assert!(slider_activation.is_none());
     let pcm =
         yr_formats::audio::decode_wav(&std::fs::read(out.join("audio.wav")).unwrap()).unwrap();
     assert!(pcm.samples.iter().any(|s| *s != 0));
@@ -214,7 +242,7 @@ fn menu_click_audio_follows_accepted_native_mouse_keyboard_and_mute_routing() {
         }
     }
     std::fs::remove_dir_all(&dir).unwrap();
-    println!("Mouse and keyboard each played ButtonPress (press.wav). A missing setting played MenuClick. Empty and unavailable events stayed silent.");
+    println!("Mouse and keyboard buttons each queued ButtonPress. Enter and keypad Enter on the focused Sound slider left volume unchanged and queued no cue. A missing setting selected MenuClick. Empty and unavailable events stayed silent.");
 }
 
 fn write_soundtrack(install: &std::path::Path, warm_frames: usize, cool_frames: usize) {
