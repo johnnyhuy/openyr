@@ -5,6 +5,31 @@ use yr_app::menu::{maps::MapChoice, Button};
 
 const MAP: &str = "[Map]\nTheater=TEMPERATE\nSize=0,0,2,2\nLocalSize=0,0,2,2\n        [IsoMapPack5]\n1=EwAPACABAAEAAAAAAAAAAAAAAAARAAA=\n        [Preview]\nSize=0,0,2,2\n[PreviewPack]\n1=EAAMAB0KFB4KFB4KFB4KFB4RAAA=\n";
 
+fn finish_preview(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.chooser_job.is_some() {
+        app.poll_map_chooser();
+        assert!(Instant::now() < deadline, "chooser worker did not settle");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn capture(app: &App, variable: &str, name: &str) {
+    let Some(dir) = std::env::var_os(variable) else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (w, h) = app.frame_size;
+    let mut frame = vec![0; (w * h * 4) as usize];
+    app.compose(&mut frame, w, h);
+    std::fs::write(
+        dir.join(format!("{name}.png")),
+        yr_render::png::encode_rgba(w, h, &frame),
+    )
+    .unwrap();
+}
+
 #[test]
 fn obsolete_chooser_worker_releases_slot_without_publishing_after_return() {
     let root = Scratch::new();
@@ -113,38 +138,15 @@ fn chooser_enter_retries_failed_preview_before_committing_the_map() {
         asset: "RETRY.MAP".into(),
         title: "Retry map".into(),
     });
-    let finish = |app: &mut App| {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while app.chooser_job.is_some() {
-            app.poll_map_chooser();
-            assert!(Instant::now() < deadline, "chooser worker did not settle");
-            std::thread::sleep(Duration::from_millis(2));
-        }
-    };
-    let capture = |app: &App, name: &str| {
-        let Some(dir) = std::env::var_os("OPENYR_CHOOSER_RETRY_PROOF") else {
-            return;
-        };
-        let dir = PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let (w, h) = app.frame_size;
-        let mut frame = vec![0; (w * h * 4) as usize];
-        app.compose(&mut frame, w, h);
-        std::fs::write(
-            dir.join(format!("{name}.png")),
-            yr_render::png::encode_rgba(w, h, &frame),
-        )
-        .unwrap();
-    };
     let enter = |app: &mut App, code, state, repeat| {
         app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
     };
 
     app.open_map_chooser();
-    finish(&mut app);
+    finish_preview(&mut app);
     assert!(app.menu.maps.error.as_ref().unwrap().contains("RETRY.MAP"));
     assert!(app.chooser_preview.is_none() && app.menu.maps.ready.is_none());
-    capture(&app, "preview-error");
+    capture(&app, "OPENYR_CHOOSER_RETRY_PROOF", "preview-error");
     std::fs::write(path, MAP).unwrap();
 
     let keypad = KeyCode::NumpadEnter;
@@ -157,7 +159,7 @@ fn chooser_enter_retries_failed_preview_before_committing_the_map() {
     assert!(!app.menu.buttons().contains(&(Button::UseMap, true)));
     assert_eq!(app.menu.page, Page::ChooseMap);
     assert_eq!(app.map_name, "CURRENT.MAP");
-    finish(&mut app);
+    finish_preview(&mut app);
     assert_eq!(app.menu.maps.ready, Some(0));
     assert_eq!(
         app.chooser_preview.as_ref().unwrap().rgba,
@@ -166,7 +168,7 @@ fn chooser_enter_retries_failed_preview_before_committing_the_map() {
     enter(&mut app, keypad, ElementState::Pressed, true);
     assert_eq!(app.menu.page, Page::ChooseMap);
     assert_eq!(app.map_name, "CURRENT.MAP");
-    capture(&app, "preview-ready");
+    capture(&app, "OPENYR_CHOOSER_RETRY_PROOF", "preview-ready");
 
     enter(&mut app, keypad, ElementState::Released, false);
     enter(&mut app, KeyCode::Enter, ElementState::Pressed, false);
@@ -174,4 +176,70 @@ fn chooser_enter_retries_failed_preview_before_committing_the_map() {
     assert_eq!(app.map_name, "RETRY.MAP");
     assert!(app.front_preview.is_some() && app.session.is_none());
     println!("Keypad Enter retried the repaired preview. A held repeat kept the current map. Fresh Enter accepted the ready preview.");
+}
+
+#[test]
+fn chooser_focus_change_stops_held_navigation() {
+    let root = Scratch::new();
+    let mut app = new_app(root.0.to_str().unwrap().into(), "CURRENT.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    for title in ["Birch", "Cedar", "Oak", "Pine"] {
+        let asset = format!("{title}.MAP").to_ascii_uppercase();
+        std::fs::write(root.0.join(&asset), MAP).unwrap();
+        app.menu.maps.entries.push(MapChoice {
+            asset,
+            title: title.into(),
+        });
+    }
+    let key = |app: &mut App, code, state, repeat| {
+        app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
+    };
+    let tab = KeyCode::Tab;
+    let down = KeyCode::ArrowDown;
+    let press = ElementState::Pressed;
+    let release = ElementState::Released;
+    app.open_map_chooser();
+    finish_preview(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(0));
+    key(&mut app, down, press, false);
+    key(&mut app, down, press, true);
+    finish_preview(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(2));
+
+    key(&mut app, tab, press, false);
+    key(&mut app, tab, release, false);
+    assert!(!app.menu.maps.list_focus);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::UseMap);
+    key(&mut app, down, press, true);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::UseMap);
+    assert_eq!(app.menu.maps.ready, Some(2));
+    capture(&app, "OPENYR_CHOOSER_FOCUS_PROOF", "chooser-use-map-focus");
+
+    key(&mut app, down, release, false);
+    key(&mut app, down, press, false);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+    key(&mut app, down, release, false);
+    key(&mut app, down, press, false);
+    assert!(app.menu.maps.list_focus);
+    key(&mut app, down, press, true);
+    assert_eq!(app.menu.maps.selected, 2);
+    assert_eq!(app.menu.maps.ready, Some(2));
+    assert!(app.chooser_job.is_none());
+    assert_eq!(app.map_name, "CURRENT.MAP");
+
+    key(&mut app, down, release, false);
+    key(&mut app, down, press, false);
+    key(&mut app, down, release, false);
+    finish_preview(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(3));
+    capture(
+        &app,
+        "OPENYR_CHOOSER_FOCUS_PROOF",
+        "chooser-fresh-selection",
+    );
+    key(&mut app, KeyCode::Enter, press, false);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "PINE.MAP");
+    assert!(app.session.is_none());
 }

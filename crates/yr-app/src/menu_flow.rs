@@ -4,6 +4,15 @@ mod loading;
 use crate::preferences_storage;
 pub(super) use loading::LoadKind;
 
+pub(super) const CHOOSER_NAVIGATION_KEYS: &[KeyCode] = &[
+    KeyCode::ArrowDown,
+    KeyCode::ArrowUp,
+    KeyCode::PageDown,
+    KeyCode::PageUp,
+    KeyCode::Home,
+    KeyCode::End,
+];
+
 pub(super) enum LoadProgress {
     Status(yr_app::menu::LoadStatus),
     Preview(Box<yr_app::frontend::Preview>),
@@ -452,15 +461,11 @@ impl App {
             KeyCode::Escape if !repeat => {
                 self.escape_menu();
             }
-            KeyCode::ArrowDown
-            | KeyCode::ArrowUp
-            | KeyCode::PageDown
-            | KeyCode::PageUp
-            | KeyCode::Home
-            | KeyCode::End
-                if self.menu.page == Page::ChooseMap && self.menu.maps.list_focus =>
+            key if self.menu.page == Page::ChooseMap
+                && self.menu.maps.list_focus
+                && CHOOSER_NAVIGATION_KEYS.contains(&key) =>
             {
-                let delta = match code {
+                let delta = match key {
                     KeyCode::ArrowDown => 1,
                     KeyCode::ArrowUp => -1,
                     KeyCode::PageDown => 18,

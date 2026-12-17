@@ -2360,6 +2360,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Battle list keyboard focus after an abandoned button press (#634,
       #96, #97). Enter still uses the selected ready map after an off-button
       release or a keyboard interruption (`docs/formats/front-menu.md`).
+- [x] Stop held Battle navigation when focus changes (#1193, #96, #97).
+      Arrows held on the list cannot move button focus after Tab. Returning
+      to the list preserves the preview until a fresh navigation press
+      (`docs/formats/front-menu.md`).
 - [x] Retry a failed Battle map preview with Enter (#1185, #96, #97).
       The list keeps the active map while retrying. A fresh press accepts the
       ready preview after a held repeat is ignored (`docs/formats/front-menu.md`).
