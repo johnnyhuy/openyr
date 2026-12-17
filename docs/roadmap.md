@@ -2565,6 +2565,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #97). Rejected keys preserve volume, preference bytes and the rendered
       Options page. Fresh plain keys still adjust and save
       (`docs/formats/front-menu.md`).
+- [x] Stop held menu adjustments when a modifier arrives (#1187, #96, #97).
+      Options Sound and Skirmish Credits stay at their current values through
+      a modifier tap and stale repeat. A fresh press adjusts them
+      (`docs/formats/front-menu.md`, `docs/window-input.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons

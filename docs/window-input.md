@@ -432,6 +432,9 @@ starting units and all choice fields. Rejected presses use the same repeat
 suppression as Enter and Space. Releasing only the modifier does not turn a
 held repeat into an adjustment; key-up or a fresh plain press restores the
 ordinary action. Name editors retain Option-produced text and Command+A.
+An Alt/Option or Command/Super press also interrupts an already-held
+adjustment (#1187). Releasing the modifier before the next repeat leaves
+that repeat suppressed.
 
 On the original handler, Alt+Left reduced credits from 10,000 to 9,900 and
 desktop arrows moved the country highlight in all 144 popup cases. Native

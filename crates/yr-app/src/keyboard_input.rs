@@ -1,18 +1,56 @@
 //! Keyboard event routing shared by the native window and input regressions.
 use super::*;
+use yr_app::menu::{setup::Field, Page};
 
 impl App {
     pub(super) fn modifiers_changed(&mut self, modifiers: winit::keyboard::ModifiersState) {
         let desktop_was_active = self.super_key || self.alt_key;
+        let control_was_active = self.control;
         self.shift = modifiers.shift_key();
         self.control = modifiers.control_key();
         self.super_key = modifiers.super_key();
         self.alt_key = modifiers.alt_key();
-        if !self.menu.visible() && !desktop_was_active && (self.super_key || self.alt_key) {
+        let desktop_started = !desktop_was_active && (self.super_key || self.alt_key);
+        if !self.menu.visible() && desktop_started {
             // An arrow can precede the desktop modifier without another key event.
             self.suppress_held_keys();
             self.view.dirty = true;
         }
+        // A tap of a modifier between system repeats still interrupts the adjustment.
+        let adjustment_keys: &[KeyCode] = match self.menu.page {
+            Page::Options if desktop_started || (!control_was_active && self.control) => &[
+                KeyCode::ArrowLeft,
+                KeyCode::ArrowRight,
+                KeyCode::Home,
+                KeyCode::End,
+            ],
+            Page::Skirmish if desktop_started && self.skirmish_value_focused() => &[
+                KeyCode::ArrowLeft,
+                KeyCode::ArrowRight,
+                KeyCode::ArrowUp,
+                KeyCode::ArrowDown,
+                KeyCode::Home,
+                KeyCode::End,
+            ],
+            _ => &[],
+        };
+        self.suppressed_keys.extend(
+            adjustment_keys
+                .iter()
+                .copied()
+                .filter(|code| self.held_keys.contains(code)),
+        );
+    }
+
+    fn skirmish_value_focused(&self) -> bool {
+        self.menu.front
+            && self.menu.page == Page::Skirmish
+            && (self.menu.setup.popup.is_some()
+                || self
+                    .menu
+                    .setup
+                    .focus
+                    .is_some_and(|field| !matches!(field, Field::Name(_))))
     }
 
     /// Repeat events from an earlier input surface need a release or fresh press.
@@ -21,9 +59,7 @@ impl App {
         self.suppressed_keys.extend(self.keys.drain());
     }
 
-    pub(super) fn menu_input_context(
-        &self,
-    ) -> (yr_app::menu::Page, Option<yr_app::menu::setup::Field>) {
+    pub(super) fn menu_input_context(&self) -> (Page, Option<Field>) {
         (
             self.menu.page.clone(),
             self.menu.setup.popup.map(|popup| popup.field),
@@ -69,13 +105,7 @@ impl App {
         }
         self.held_keys.insert(code);
         if self.menu.visible() {
-            let setup_value = self.menu.front
-                && self.menu.page == yr_app::menu::Page::Skirmish
-                && (self.menu.setup.popup.is_some()
-                    || self.menu.setup.focus.is_some_and(|field| {
-                        !matches!(field, yr_app::menu::setup::Field::Name(_))
-                    }));
-            let setup_key = setup_value
+            let setup_key = self.skirmish_value_focused()
                 && match code {
                     KeyCode::Space => {
                         self.menu.setup.popup.is_some()
