@@ -1790,6 +1790,110 @@ fn fresh_skirmish_start_reuses_the_accepted_preview() {
 }
 
 #[test]
+fn skirmish_defaults_still_follow_the_map_after_start_and_restart() {
+    use yr_app::{
+        menu::{setup::Field, Button, Effect},
+        session::StartOptions,
+    };
+
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = std::fs::read_to_string(fixture.0.join("FIXTURE.MAP")).unwrap();
+    std::fs::write(
+        fixture.0.join("NEXT.MAP"),
+        format!("{map}\n[MultiplayerDialogSettings]\nMoney=8000\nUnitCount=3\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.0.join("MISSIONSMD.PKT"),
+        "[MultiMaps]\n0=FIXTURE\n1=NEXT\n[FIXTURE]\nGameMode=standard\nDescription=First map\n[NEXT]\nGameMode=standard\nDescription=Next map\n",
+    )
+    .unwrap();
+    let finish = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while app.load_job.is_some() {
+            app.poll_menu_load();
+            assert!(Instant::now() < deadline, "loader did not settle");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let capture = |app: &App, name: &str| {
+        let Some(dir) = std::env::var_os("OPENYR_SKIRMISH_DEFAULTS_PROOF") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = app.frame_size;
+        let mut frame = vec![0; (w * h * 4) as usize];
+        app.compose(&mut frame, w, h);
+        std::fs::write(
+            dir.join(format!("{name}.png")),
+            yr_render::png::encode_rgba(w, h, &frame),
+        )
+        .unwrap();
+    };
+
+    let mut app = new_app(directory.into(), "FIXTURE.MAP".into(), 1);
+    app.enter_front();
+    // The authored install has no movie. Return from its diagnostic first.
+    app.menu_key_code(KeyCode::Enter, None, false);
+    app.menu_key_code(KeyCode::Enter, None, false);
+    app.start_front_preview();
+    finish(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    app.menu.setup.set(Field::Credits, 9000);
+    assert_eq!(app.menu.setup.value(Field::Units), 0);
+    capture(&app, "before-start");
+
+    app.apply_menu_effect(Effect::StartMatch);
+    finish(&mut app);
+    assert_eq!(app.menu.page, Page::Closed);
+    let session = app.session.as_ref().unwrap();
+    assert_eq!(
+        session.start_options,
+        StartOptions {
+            credits: Some(9000),
+            units: Some(0),
+            ..StartOptions::default()
+        }
+    );
+    let bytes = yr_app::snapshot::encode(session).unwrap();
+    app.open_menu(Page::Abort);
+    app.apply_menu_effect(Effect::Restart);
+    finish(&mut app);
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        bytes
+    );
+
+    app.open_menu(Page::Abort);
+    app.apply_menu_effect(Effect::MainMenu);
+    app.menu_key_code(KeyCode::Enter, None, false);
+    app.menu_key_code(KeyCode::Enter, None, false);
+    app.start_front_preview();
+    finish(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    app.apply_menu_effect(Effect::OpenMapChooser);
+    app.menu_key_code(KeyCode::End, None, false);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while app.menu.maps.ready != Some(app.menu.maps.selected) {
+        app.poll_map_chooser();
+        assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+        assert!(Instant::now() < deadline, "chooser did not settle");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app.apply_menu_effect(Effect::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "NEXT.MAP");
+    assert!(app.menu.buttons().contains(&(Button::Start, true)));
+    assert_eq!(app.menu.setup.value(Field::Credits), 9000);
+    assert_eq!(app.menu.setup.value(Field::Units), 3);
+    assert_eq!(app.menu.setup.options.units, None);
+    capture(&app, "next-map");
+    println!("Restart preserved the complete starting snapshot. The next map kept custom Credits at 9000 and supplied its default Unit Count of 3.");
+}
+
+#[test]
 fn menu_worker_cancels_map_text_decoding_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

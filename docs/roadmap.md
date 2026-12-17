@@ -1585,6 +1585,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       A key at the Credits limit and a Unit Count thumb drag with no value
       change retain both choices through the Battle chooser round trip
       (`docs/formats/skirmish-setup.md`).
+- [x] Keep untouched Skirmish sliders on map defaults after a match (#1183,
+      #96). The next map supplies its own Unit Count while retaining custom
+      Credits. Restart reproduces the first session's exact save bytes
+      (`docs/formats/skirmish-setup.md`).
 - [x] Keep long Skirmish name edits visible (#636, #96, #97). Measured suffix
       fitting keeps the last character in view. Native typing and backspace
       checks cover both player rows (`docs/formats/front-menu.md`).
