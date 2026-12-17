@@ -215,7 +215,8 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             }
         }
     }
-    for (index, (button, enabled)) in s.buttons().into_iter().enumerate() {
+    let buttons = s.buttons();
+    for (index, (button, enabled)) in buttons.iter().copied().enumerate() {
         let (x, y, w, h) = l.button(index, button);
         if matches!(
             button,
@@ -322,17 +323,23 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     let message_status;
     let setup_status;
     let status = match &s.page {
-        Page::Options => match hovered {
-            Some(Button::Keyboard) => "Customize your keyboard game commands.",
-            Some(Button::Controls) => {
-                "Mute audio, change world zoom, toggle edge scrolling or choose game data."
+        Page::Options => {
+            let control = hovered.or_else(|| {
+                let &(button, enabled) = buttons.get(s.focus)?;
+                (button_focus && enabled).then_some(button)
+            });
+            match control {
+                Some(Button::Keyboard) => "Customize your keyboard game commands.",
+                Some(Button::Controls) => {
+                    "Mute audio, change world zoom, toggle edge scrolling or choose game data."
+                }
+                Some(Button::Slider(_)) => {
+                    "Drag to adjust. Use the Left and Right keys for single steps."
+                }
+                Some(Button::Back) => "Return to the Main Menu.",
+                _ => "",
             }
-            Some(Button::Slider(_)) => {
-                "Drag to adjust. Use the Left and Right keys for single steps."
-            }
-            Some(Button::Back) => "Return to the Main Menu.",
-            _ => "",
-        },
+        }
         Page::Keyboard if s.awaiting_key => "Press a letter for Attack Move. Escape cancels.",
         Page::Keyboard if s.reserved_key => {
             "Choose A, G, I, O, U or Y. Other shortcuts are reserved."

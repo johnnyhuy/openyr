@@ -485,6 +485,71 @@ fn options_tab_continues_from_a_mouse_selected_slider() {
 }
 
 #[test]
+fn options_keyboard_focus_shows_the_control_hint_without_hover() {
+    use yr_app::menu::{options::Slider, Button};
+
+    for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Options);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let render = |app: &App| {
+            let (w, h) = size;
+            let mut frame = vec![0; (w * h * 4) as usize];
+            app.compose(&mut frame, w, h);
+            frame
+        };
+        let status_start =
+            (layout.origin.1 + 578.0 * layout.scale).ceil() as usize * size.0 as usize * 4;
+        let cursor = |x, y| {
+            (
+                layout.origin.0 + x * layout.scale,
+                layout.origin.1 + y * layout.scale,
+            )
+        };
+        app.pointer_moved(cursor(50.5, 50.5));
+        let idle = render(&app);
+        for _ in 0..6 {
+            let tab = PhysicalKey::Code(KeyCode::Tab);
+            app.keyboard_input(tab, ElementState::Pressed, None, false, false);
+            app.keyboard_input(tab, ElementState::Released, None, false, false);
+        }
+        assert!(app.menu.keyboard_focus);
+        assert_eq!(
+            app.menu.buttons()[app.menu.focus].0,
+            Button::Slider(Slider::Sound)
+        );
+        let focused = render(&app);
+        assert!(
+            focused[status_start..] != idle[status_start..],
+            "{size:?}: focused Sound needs its hint"
+        );
+
+        let (x, y, _, _) = Slider::Sound.rect();
+        app.pointer_moved(cursor(f64::from(x + 8), f64::from(y + 8)));
+        assert!(render(&app)[status_start..] == focused[status_start..]);
+        app.pointer_moved(cursor(660.5, 210.5));
+        assert!(render(&app)[status_start..] != focused[status_start..]);
+        assert_eq!(app.menu.settings.volume, [10; 3]);
+
+        if size == (800, 600) {
+            if let Some(dir) = std::env::var_os("OPENYR_OPTIONS_FOCUS_PROOF") {
+                let dir = PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                for (name, frame) in [("options-idle", idle), ("options-keyboard-hint", focused)] {
+                    std::fs::write(
+                        dir.join(format!("{name}.png")),
+                        yr_render::png::encode_rgba(size.0, size.1, &frame),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn battle_map_thumb_reaches_the_drawn_track_ends() {
     for size in [(640, 480), (800, 600), (WIN_W, WIN_H)] {
         for (length, start) in [(40, 4), (91, 37), (320, 1)] {
