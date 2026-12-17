@@ -243,3 +243,71 @@ fn chooser_focus_change_stops_held_navigation() {
     assert_eq!(app.map_name, "PINE.MAP");
     assert!(app.session.is_none());
 }
+
+#[test]
+fn chooser_footer_follows_cancel_focus_and_enter_dispatch() {
+    let root = Scratch::new();
+    std::fs::write(root.0.join("READY.MAP"), MAP).unwrap();
+    let mut app = new_app(root.0.to_str().unwrap().into(), "CURRENT.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    app.menu.maps.entries = vec![MapChoice {
+        asset: "READY.MAP".into(),
+        title: "Ready map".into(),
+    }];
+    let key = |app: &mut App, code| {
+        let physical = PhysicalKey::Code(code);
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(physical, state, None, false, false);
+        }
+    };
+    let footer = |app: &App| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        app.compose(&mut frame, 800, 600);
+        frame
+            .as_chunks::<{ 800 * 4 }>()
+            .0
+            .iter()
+            .skip(578)
+            .take(8)
+            .flat_map(|row| row[..618 * 4].iter().copied())
+            .collect::<Vec<_>>()
+    };
+
+    app.open_map_chooser();
+    finish_preview(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(0));
+    let ready = footer(&app);
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::UseMap);
+    assert!(footer(&app) == ready, "Use Map keeps the ready hint");
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+    let cancel = footer(&app);
+    assert!(cancel != ready, "Cancel needs its own footer");
+    capture(&app, "OPENYR_CHOOSER_FOOTER_PROOF", "chooser-cancel-hint");
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::SinglePlayer);
+    assert_eq!(app.map_name, "CURRENT.MAP");
+
+    app.menu.maps.entries[0] = MapChoice {
+        asset: "MISSING.MAP".into(),
+        title: "Missing map".into(),
+    };
+    app.open_map_chooser();
+    finish_preview(&mut app);
+    assert!(app.menu.maps.error.is_some() && app.menu.maps.list_focus);
+    let retry = footer(&app);
+    assert!(retry != ready && retry != cancel);
+    capture(&app, "OPENYR_CHOOSER_FOOTER_PROOF", "chooser-retry-hint");
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+    assert!(
+        footer(&app) == cancel,
+        "Cancel also owns Enter after a preview error"
+    );
+    key(&mut app, KeyCode::Escape);
+    assert_eq!(app.menu.page, Page::SinglePlayer);
+    assert_eq!(app.map_name, "CURRENT.MAP");
+    assert!(app.session.is_none());
+}

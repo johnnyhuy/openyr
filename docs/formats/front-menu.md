@@ -162,6 +162,8 @@ the click activates a button (#634). This lets Enter use the selected map
 after an abandoned click when the list has focus.
 Held navigation stops when focus moves between the list and buttons (#1193).
 Fresh arrows work on either side. Held arrows still repeat within the list.
+The footer describes Cancel when that button has keyboard focus (#1195).
+Enter or Escape returns and keeps the current map.
 
 The Skirmish screen uses mobile starts when the rules list a base unit
 and enable bases (#935). Each side starts with one construction vehicle.
