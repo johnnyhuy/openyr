@@ -16,12 +16,33 @@ impl App {
             self.view.dirty = true;
         }
         if let Some(error) = self.movie.as_mut().and_then(|v| v.error.take()) {
+            let text = match &self.menu.page {
+                Page::Message { text, back } if **back == Page::Main => {
+                    format!("{text}\n\n{error}")
+                }
+                _ => error,
+            };
             self.open_menu(Page::Message {
-                text: error,
+                text,
                 back: Box::new(Page::Main),
             });
         }
     }
+    pub(super) fn enter_front_at_startup(&mut self) {
+        let preferences_error = match &self.menu.page {
+            Page::Message { text, .. } => Some(text.clone()),
+            _ => None,
+        };
+        self.enter_front();
+        if let Some(mut error) = preferences_error {
+            if let Page::Message { text, .. } = &self.menu.page {
+                error.push_str("\n\n");
+                error.push_str(text);
+            }
+            self.menu.message(error, Page::Main);
+        }
+    }
+
     pub(super) fn enter_front(&mut self) {
         if let Some(job) = &mut self.load_job {
             job.cancel();
