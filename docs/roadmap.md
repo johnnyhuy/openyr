@@ -1912,6 +1912,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Missing and malformed movies keep an existing preference warning visible.
       The authored startup returns to Main Menu and preserves preference bytes
       (`docs/formats/front-menu.md`).
+- [x] Keep saved-match recovery after a movie error (#1199, #96, #97).
+      The combined diagnostic returns to the selected row and scroll position.
+      An authored restore checks the exact save bytes and stays in the front
+      menu (`docs/formats/loading-screen.md`).
 - [x] Return nested Delete to Load in the in-match menu (#569, #96, #97).
       Back, Escape and right-click follow the caller. The refreshed Load list
       requires a fresh selection. Retail EB1 checks preserve the paused match,

@@ -286,6 +286,9 @@ A movie failure can be dismissed while the other controls remain usable.
 Front startup keeps the preferences and presentation diagnostics together (#1197).
 A later movie decode error also appears in the existing Main Menu recovery
 dialog. Enter or Escape returns to Main Menu.
+A late movie failure preserves the saved-match diagnostic and return route (#1199).
+The combined dialog returns to the selected saved match at its previous scroll
+position.
 
 The first Tab on Main Menu selects Single Player, and the first Shift+Tab
 selects Exit. Further navigation skips disabled actions. Single Player uses

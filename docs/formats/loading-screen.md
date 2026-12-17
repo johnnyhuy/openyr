@@ -178,6 +178,9 @@ A named Load confirmed from the saved-match list returns to that list on
 cancellation or after dismissing a failure (#574). The selected path and
 scroll position remain available for retry in either skin. The in-match
 clock stays paused while the list is visible.
+If the front-menu movie fails while the named-load diagnostic is visible,
+its error joins the existing message. Dismissing the dialog still returns
+to the selected row (#1199).
 
 One local progress row represents this process preparing the match for both
 participants. A computer opponent does not have an independent loading client.
