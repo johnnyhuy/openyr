@@ -105,11 +105,7 @@ impl App {
             return;
         }
         if self.menu.visible() {
-            let context = self.menu_input_context();
-            self.menu_mouse(state, button);
-            if context != self.menu_input_context() {
-                self.suppress_held_keys();
-            }
+            self.route_menu_input(|app| app.menu_mouse(state, button));
             return;
         }
         if button == MouseButton::Left {
