@@ -713,9 +713,12 @@ fn front_keyboard_focus_underlines_survive_compact_scaling() {
         }
         let focused = render(&app);
         let row_bytes = size.0 as usize * 4;
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let footer_top = (layout.origin.1 + 578.0 * layout.scale).ceil() as usize;
         let changed_rows = focused
             .chunks_exact(row_bytes)
             .zip(idle.chunks_exact(row_bytes))
+            .take(footer_top)
             .filter(|(after, before)| after != before)
             .count();
         let max_rows = if size == (800, 600) { 1 } else { 2 };

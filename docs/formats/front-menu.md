@@ -322,6 +322,9 @@ After clicking an Options slider, Tab and Shift+Tab continue from that slider
 (#1155). The keyboard cue appears on the next focused control. The first Tab
 on a fresh Options page still selects Keyboard, or Back with Shift. Authored
 input checks cover three framebuffer sizes and the compositor cue at 800x600.
+The Options footer shows the keyboard-focused control's hint when the
+pointer is off the controls (#1181). Hovering over another enabled control
+shows that control's hint.
 Left, Right, Home and End adjust a focused slider. With Alt/Option,
 Command/Super or Control held, those keys are suppressed until key-up or a
 fresh deliberate press, so releasing the modifier cannot change or save the

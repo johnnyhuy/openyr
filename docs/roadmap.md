@@ -1550,6 +1550,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Continue Options Tab navigation from the clicked slider (#1155, #96).
       Native handlers cover both directions at three framebuffer sizes, and
       the shared compositor shows the focus cue (`docs/formats/front-menu.md`).
+- [x] Show Options hints when keyboard focus reaches a control (#1181, #96,
+      #97). Tab reveals the Sound Volume hint at three framebuffer sizes.
+      Hover help follows the pointer over an enabled control
+      (`docs/formats/front-menu.md`).
 - [x] Show keyboard focus on Skirmish Game Speed (#1157, #96).
       Native Tab and picker checks verify the visible cue across compact and
       unscaled frames (`docs/formats/front-menu.md`).
