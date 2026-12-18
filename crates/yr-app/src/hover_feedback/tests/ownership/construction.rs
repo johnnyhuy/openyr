@@ -190,6 +190,7 @@ fn tower_install() -> super::map_unit_lifetime::Fixture {
     dir
 }
 
+mod crane;
 mod powered;
 
 #[test]

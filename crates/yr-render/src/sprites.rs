@@ -4,7 +4,7 @@
 //! blitter halves whatever terrain lies underneath, matching the static
 //! map renderer's shadow pass.
 
-pub use crate::buildings::{has_powered_loop, BuildingAnimation, ConstructionClip};
+pub use crate::buildings::{has_powered_loop, BuildingAnimation, ConstructionClip, PlacementClip};
 use crate::buildings::{BuildingArt, Layer, Overlay};
 use crate::check_render_cancel;
 use std::collections::{HashMap, HashSet, VecDeque};

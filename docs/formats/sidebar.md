@@ -128,15 +128,14 @@ as it did after cancelling the reactor. The former shared queue shaded
 | Cancel Defences | Empty | Empty | 10,000 |
 
 Each page keeps its own progress mask, ready indication and placement
-target. When both orders are ready, either can be placed first. The yard's
-production animation follows the first unfinished order that is running.
-A held order keeps its frame when no other order is running.
+target. When both orders are ready, either can be placed first. The
+[yard crane](shp.md#yard-placement-animation-1210) moves once when
+the player places a structure from either page.
 
 OpenYR charges vehicles, infantry, structures and defences in that order
 per owner each tick. The two yard queues share power and stall together
 without a yard. The observations establish independent progress and
-refunds. They leave the payment priority during a credit shortage and
-the shared animation choice unconfirmed.
+refunds. Payment priority during a credit shortage remains unconfirmed.
 
 ## Presentation and verification
 

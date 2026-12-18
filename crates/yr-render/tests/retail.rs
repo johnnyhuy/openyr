@@ -637,6 +637,44 @@ fn building_layers_match_retail_canvases() {
             }
         }
     }
+    // Check every yard through the return to idle. The damaged clips
+    // on the latter two yards have different lengths and start frames.
+    let ini = IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap()));
+    let rules = yr_rules::Rules::load(&ini, &art);
+    for (id, file, intact, damaged_start, damaged_len) in [
+        ("GACNST", "GGCNST_B.SHP", 20, 20, 20),
+        ("NACNST", "NGCNST_B.SHP", 21, 22, 20),
+        ("YACNST", "YGCNST_B.SHP", 18, 19, 17),
+    ] {
+        let clip = yr_render::sprites::PlacementClip::load(&fs, &rules, &art, id).unwrap();
+        for (damaged, start, count) in [(false, 0, intact), (true, damaged_start, damaged_len)] {
+            for age in 0..=count * 4 {
+                let playing = clip.playing(age, damaged);
+                assert_eq!(playing, age < count * 4, "{id} age {age} damaged {damaged}");
+                let state = BuildingAnimation {
+                    elapsed: age + 7,
+                    production: playing.then_some(age),
+                    damaged,
+                    powered: true,
+                    ..Default::default()
+                };
+                let sprites = bank.get_building(id, remap, state).unwrap();
+                if playing {
+                    assert_eq!(sprites.layers.len(), 3);
+                    check(
+                        sprites.layers[2],
+                        file,
+                        start + (age / 4) as usize,
+                        !damaged || id != "GACNST",
+                        (4, 4),
+                    );
+                } else {
+                    assert_eq!(sprites.layers.len(), if id == "GACNST" { 2 } else { 3 });
+                }
+            }
+            assert!(!clip.playing(u64::MAX, damaged));
+        }
+    }
     // The active outpost flag precedes its idle arm. Both flag sheets
     // use the entire file for colour, including frames 8 through 15.
     for (id, file, key, index, foundation) in [

@@ -227,11 +227,21 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
             assert!(sidebar::slots(s, tab).next().is_none());
         }
         let index = s.buildables.iter().position(|b| b.id == power).unwrap();
+        let crane = |s: &Session| {
+            let b = s
+                .sim
+                .production_host(OWNER_PLAYER, Role::ConstructionYard)
+                .unwrap();
+            yr_app::animation::BuildingAnimations::for_session(s)
+                .get(b)
+                .production
+        };
         let order = s.produce(index).expect("first power plant");
         if let Some(path) = &output {
             snapshot::save(s, &path.join("deployed.oyrsave")).unwrap();
         }
         s.step(&[order]);
+        assert_eq!(crane(s), None);
         if let Some(path) = &output {
             snapshot::save(s, &path.join("queued.oyrsave")).unwrap();
         }
@@ -266,6 +276,7 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
             .iter()
             .any(|b| b.owner == OWNER_ENEMY && s.kinds[usize::from(b.kind)] == power));
         assert_eq!(s.ready_structure(), Some(index));
+        assert_eq!(crane(s), None);
         let (x, y) = s
             .sim
             .buildings()
@@ -284,8 +295,26 @@ fn retail_mobile_opening_matches_armies_and_deploys_both_yards() {
             .find(|b| b.owner == OWNER_PLAYER && s.kinds[usize::from(b.kind)] == power)
             .unwrap();
         assert_eq!(s.construction_frame(plant), Some(0));
+        assert_eq!(crane(s), Some(0));
         if let Some(path) = &output {
             snapshot::save(s, &path.join("power.oyrsave")).unwrap();
+        }
+        let duration = match country {
+            Country::America => 80,
+            Country::Russia => 84,
+            Country::Yuri => 72,
+            _ => unreachable!(),
+        };
+        for elapsed in 1..=duration {
+            s.step(&[]);
+            assert_eq!(crane(s), (elapsed < duration).then_some(elapsed));
+            if elapsed == duration / 2 {
+                let bytes = snapshot::encode(s).unwrap();
+                let mut loaded = match_on(root, country, 10);
+                snapshot::restore(&mut loaded, &bytes).unwrap();
+                assert_eq!(crane(&loaded), Some(elapsed));
+                assert!(snapshot::encode(&loaded).unwrap() == bytes);
+            }
         }
         let refinery = country.side().buildings()[2];
         assert!(icons(s).contains(&refinery));

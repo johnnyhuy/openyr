@@ -72,9 +72,10 @@ fn encode_with_history(session: &Session, audio: &SoundHistory) -> Result<Vec<u8
         .animations
         .write_history(&session.sim, session.initial_id_limit, &mut history);
     let mut construction = Vec::new();
+    let mut yards = Vec::new();
     session
         .construction
-        .write_history(&session.sim, &mut construction);
+        .write_history(&session.sim, &mut construction, &mut yards);
     // Preserve older envelopes whenever tick and balance suffice to
     // reconstruct the readout, including the ordinary opening count.
     let inferred = Counter::initial(&session.sim, session.match_config.mobile_start);
@@ -83,7 +84,9 @@ fn encode_with_history(session: &Session, audio: &SoundHistory) -> Result<Vec<u8
     session
         .powered_loops
         .write_history(&session.sim, &mut power);
-    let version = if !sounds.is_empty() {
+    let version = if !yards.is_empty() {
+        12
+    } else if !sounds.is_empty() {
         11
     } else if !power.is_empty() {
         10
@@ -135,6 +138,11 @@ fn encode_with_history(session: &Session, audio: &SoundHistory) -> Result<Vec<u8
             out.extend(len.to_le_bytes());
             out.extend(sounds);
         }
+        if version >= 12 {
+            let len = u32::try_from(yards.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(yards);
+        }
     }
     if configured || map.is_some() {
         let name = map.unwrap_or("");
@@ -173,6 +181,7 @@ struct Header<'a> {
     construction: &'a [u8],
     effects: &'a [u8],
     power: &'a [u8],
+    yards: &'a [u8],
     sounds: SoundHistory,
     displayed_credits: Option<i64>,
     payload_at: usize,
@@ -188,9 +197,10 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     let mut effects = &[][..];
     let mut power = &[][..];
     let mut sounds = SoundHistory::default();
+    let mut yards = &[][..];
     let (version, history, fields) = match version {
         1..=5 => (version, &[][..], HEADER),
-        6..=11 => {
+        6..=12 => {
             let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
             let profile = u32::from(prefix[0]);
             let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
@@ -252,14 +262,26 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
                 let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
                 let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
                 fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
-                sounds = SoundHistory::decode(bytes.get(start..fields).ok_or(INVALID_SAVE)?)
-                    .ok_or(INVALID_SAVE)?;
+                if length != 0 || version == 11 {
+                    sounds = SoundHistory::decode(bytes.get(start..fields).ok_or(INVALID_SAVE)?)
+                        .ok_or(INVALID_SAVE)?;
+                }
+            }
+            if version >= 12 {
+                let start = fields.checked_add(4).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+                if length == 0 || !length.is_multiple_of(crate::animation::construction::RECORD) {
+                    return Err(INVALID_SAVE.into());
+                }
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                yards = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
             }
             (profile, history, fields)
         }
         _ => {
             return Err(format!(
-                "unsupported match save version {version}; expected 1 through 11"
+                "unsupported match save version {version}; expected 1 through 12"
             ))
         }
     };
@@ -352,6 +374,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         construction,
         effects,
         power,
+        yards,
         sounds,
         displayed_credits,
         payload_at,
@@ -453,9 +476,13 @@ fn restore_with_cancel(
     )?;
     let effects = crate::effects::history::History::decode(h.effects, &sim, session.kinds.len())?;
     let powered_loops = session.powered_loops.restored(&sim, h.power, cancelled)?;
-    session
-        .construction
-        .restore(&sim, session.initial_id_limit, h.construction, cancelled)?;
+    session.construction.restore(
+        &sim,
+        session.initial_id_limit,
+        h.construction,
+        h.yards,
+        cancelled,
+    )?;
     session.sim = sim;
     session.credit_counter = credit_counter;
     session.animations = animations;

@@ -266,7 +266,7 @@ fn primary_yard_uses_fixed_text_and_clips_at_the_sidebar() {
 }
 
 #[test]
-fn primary_yard_routes_both_animation_paths_without_resetting_progress() {
+fn primary_yard_change_preserves_payment_and_keeps_both_cranes_idle() {
     for factory in [Factory::Building, Factory::Defence] {
         let mut app = pair();
         let sim = &mut app.session.as_mut().unwrap().sim;
@@ -293,7 +293,7 @@ fn primary_yard_routes_both_animation_paths_without_resetting_progress() {
         assert_eq!(sim.production()[0].paid, 50);
         let animations = BuildingAnimations::new(sim);
         for b in sim.buildings() {
-            let expected = (b.id == 2).then_some(2);
+            let expected = None;
             assert_eq!(building_animation(sim, b).production, expected);
             assert_eq!(animations.get(b).production, expected);
         }

@@ -1,6 +1,6 @@
 use super::*;
 
-fn clock_install() -> super::super::map_unit_lifetime::Fixture {
+pub(super) fn clock_install() -> super::super::map_unit_lifetime::Fixture {
     let dir = tower_install();
     let rules = dir.0.join("RULESMD.INI");
     let text = fs::read_to_string(&rules)
