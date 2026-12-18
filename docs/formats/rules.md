@@ -870,24 +870,49 @@ blend equation.
 `RULESMD.INI` selects `OccupyWeapon` per infantry type with `Primary`
 as the fallback. The `CombatDamage` section supplies `OccupyWeaponRange`
 (5 cells), `OccupyDamageMultiplier` and `OccupyROFMultiplier` (both 1.2).
-Applying these with integer truncation gives the following OpenYR results
-against the first armour class. The installed-data test
-`retail_garrison_damage_and_reload_follow_each_occupant` checks all three.
 
-| Infantry | Damage | Ticks between shots with one occupant |
+### Occupied building reload (#1205)
+
+In private offline matches on The Alamo at speed 3, I sent GIs into
+the same office one at a time. I checked the occupancy marks and left
+the building to respond to passing enemies without an attack order.
+I used a short sound as the `UCPara` report and timed the starts of
+that sound. Map overrides reduced damage, increased health and kept
+targets in sight and range. Only the first row uses the installed
+reload and rate together.
+
+| ROF | OccupyROFMultiplier | One GI | Two GIs | Three GIs | Four GIs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 15 | 1.2 | 13 or 15 | 5 or 7 | 5 | |
+| 31 | 1.2 | 25 or 27 | 13 | 9 | 5 or 7 |
+| 31 | 2.0 | 15 or 17 | | | |
+| 24 | 1.2 | about 20 | about 10 | | |
+
+These are common gaps in estimated ticks at about 48 ms per tick.
+For example, with ROF 31 and two GIs, 20 consecutive intervals averaged
+624 ms. With the installed settings and three GIs, 77 intervals averaged
+240 ms. A higher rate shortened the delay. The trials do not establish
+the exact rounding, the source of the variation or mixed-group timing.
+
+OpenYR divides the weapon delay by the rate, rounding up to whole
+ticks. Each armed occupant advances the shared clock once per tick.
+Each shot starts a fresh interval. Three GIs therefore keep a five-tick
+gap instead of periodically firing after four ticks. The building can
+fire at most once per tick. The installed-data test
+`retail_garrison_damage_and_reload_follow_each_occupant` checks damage
+against the first armour class and the single-occupant delay. Only
+the GI timing has an offline comparison.
+
+| Infantry | Damage | OpenYR ticks between shots with one occupant |
 | --- | ---: | ---: |
-| GI | 36 | 18 |
-| Conscript | 24 | 24 |
-| Initiate | 75 | 18 |
+| GI | 36 | 13 |
+| Conscript | 24 | 17 |
+| Initiate | 75 | 13 |
 
 OpenYR responds to the nearest visible hostile ground unit. Structures
 require an explicit order. Distance from the footprint, ties by ID and
-rotation in entry order are implementation choices. Each eligible
-occupant advances a shared reload clock by one per tick. The building
-can fire once per tick and retains fractional progress between turns.
-The staged matches did not establish the original priority, range
-boundary or timing for mixed groups. Allied access and timing with
-multiple occupants remain open under #963.
+rotation in entry order are implementation choices. Allied access
+remains open under #963.
 
 ## Voluntary evacuation
 

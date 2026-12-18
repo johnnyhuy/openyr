@@ -165,7 +165,7 @@ fn retail_garrison_damage_and_reload_follow_each_occupant() {
     let fs = yr_assets::AssetFs::open(&dir).unwrap();
     let ini = |n| yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read(n).unwrap()));
     let rules = Rules::load(&ini("RULESMD.INI"), &ini("ARTMD.INI"));
-    for (kind, damage, interval) in [("E1", 36, 18), ("E2", 24, 24), ("INIT", 75, 18)] {
+    for (kind, damage, interval) in [("E1", 36, 13), ("E2", 24, 17), ("INIT", 75, 13)] {
         let mut sim = Sim::new(42);
         sim.set_terrain(TerrainGrid::new(0, 0, 20, 20));
         sim.configure_garrisons(vec![

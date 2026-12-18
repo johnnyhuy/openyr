@@ -940,7 +940,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       office with a vehicle (#1088). See [building cursors](formats/cursors.md#observed-building-actions-957).
 - [x] Share places in neutral bunkers without granting either side control
       or evacuation (#1089). See [competing orders](formats/rules.md#competing-orders).
-- [ ] Check allied access and timing with multiple occupants (#963).
+- [x] Compare automatic fire with one to four occupants and correct the
+      [shared reload interval](formats/rules.md#occupied-building-reload-1205) (#1205).
+- [ ] Check allied access at occupied sites (#963).
 - [x] Recover infantry and vehicle health while their owner holds a
       hospital or machine shop (#1142). Show the active benefit on hover
       and selection (#1143). See [site recovery](formats/rules.md#hospital-and-machine-shop-recovery-1142).

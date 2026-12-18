@@ -436,12 +436,19 @@ has no bunker tags and every kind and capacity otherwise agrees. An
 upgraded table changes the state hash.
 
 Where firing is available, the garrison table records eligible host
-kinds and each infantry kind's resolved attack. Each active host keeps
-its next slot, remaining reload time and optional target. The state hash
-covers these in host and kind order. Emptying a building removes its
-clock. Match restore rejects a different firing table. For saves with
-entry but no firing table, restore checks the earlier hash before
-installing the current rules. This upgrade changes the next state hash.
+kinds, each infantry kind's resolved attack and the firing rate in
+millionths (`rof_multiplier`). Each active host keeps its next slot,
+remaining reload time and optional target. The state hash covers
+these in host and kind order. Emptying a building removes its clock.
+
+Match restore checks the saved hash before installing current rules
+for a save with entry but no firing table. Older tables without a rate
+stored a delay multiplied by the rate and truncated to whole ticks.
+Restore reconstructs that table from the current setup and requires an
+exact match before upgrading it (#1205). Any running countdown finishes
+as saved. The next shot starts a [new interval](rules.md#occupied-building-reload-1205).
+Both upgrades change the next state hash.
+
 One-shot sounds resume on the next shot. A window flash already in
 progress can survive a version 9 reload.
 

@@ -1051,7 +1051,7 @@ fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
             &format!(
                 "[E1]\nOccupier=yes\nSight=1\nOccupyWeapon=Inside\n\
         [GAPOWR]\nTechLevel=-1\nSight=6\nCanBeOccupied=yes\nMaxNumberOccupants=2\nCanOccupyFire={flag}\n\
-        [Inside]\nDamage=10\nROF=5\nRange=5\nWarhead=Test\n\
+        [CombatDamage]\nOccupyROFMultiplier=1.2\n[Inside]\nDamage=10\nROF=15\nRange=5\nWarhead=Test\n\
         [Test]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n"
             ),
         )
@@ -1170,7 +1170,7 @@ fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
         assert!(!menu.menu.visible());
         assert_eq!(menu.effects.active[0].born, born);
         assert!(menu.pending.is_empty());
-        for age in 1..=8 {
+        for age in 1..=18 {
             if age > 1 {
                 app.tick_session();
                 menu.tick_session();
@@ -1187,6 +1187,27 @@ fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
         assert_eq!(app.session.as_ref().unwrap().sim.occupants(host)[0].id, id);
         assert!(app.current_attack_targets().is_empty());
         capture(&app, "response-stop");
+
+        // Replay the same first shot with the order intact. The target
+        // should lose health on the same tick as each new window flash.
+        let mut firing = make("yes");
+        snapshot::restore(&mut firing, &bytes).unwrap();
+        app.install_session(firing);
+        app.order_feedback.clear();
+        for age in 0..=54 {
+            if age > 0 {
+                app.tick_session();
+            }
+            assert_eq!(health(&app), 90 - 10 * (age / 13));
+            assert_eq!(
+                app.effects
+                    .active
+                    .iter()
+                    .any(|fx| fx.born == born + age as u64),
+                age % 13 == 0
+            );
+            capture(&app, &format!("volley-{age:02}"));
+        }
     }
 }
 
@@ -1297,7 +1318,7 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
             }
 
             if let Some(start) = arrival {
-                if tick >= start + 20 {
+                if tick >= start + 15 {
                     break;
                 }
             } else {
@@ -1315,7 +1336,7 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
         app.tick_session();
     }
     let arrival = arrival.unwrap();
-    assert_eq!(shot_ticks, [arrival, arrival + 18]);
+    assert_eq!(shot_ticks, [arrival, arrival + 13]);
     // The 3x3 canvas origin sits 45 pixels above the footprint centre.
     // Check the composited window at age two with the tooltip clear.
     assert_eq!(b.size, (3, 3));
