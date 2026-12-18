@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+fn a_held_reserved_hotkey_does_not_navigate_keyboard_controls() {
+    use yr_app::menu::options::AttackKey;
+
+    let scratch = Scratch::new();
+    let path = scratch.0.join("interface.json");
+    let preferences = br#"{"muted":false,"zoom":100}"#;
+    std::fs::write(&path, preferences).unwrap();
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.read_preferences_file(path.clone());
+    app.menu.front = true;
+    app.open_menu(Page::Keyboard);
+    let send = |app: &mut App, code, state, repeat| {
+        app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
+    };
+    let key = |app: &mut App, code| {
+        send(app, code, ElementState::Pressed, false);
+        send(app, code, ElementState::Released, false);
+    };
+
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::NewKey);
+    key(&mut app, KeyCode::Enter);
+    assert!(app.menu.awaiting_key);
+    let arrow = KeyCode::ArrowDown;
+    send(&mut app, arrow, ElementState::Pressed, false);
+    assert!(app.menu.reserved_key && !app.menu.awaiting_key);
+    assert!(!app.menu.buttons().contains(&(Button::AssignKey, true)));
+    send(&mut app, arrow, ElementState::Pressed, true);
+    capture_recovery(&app, "keyboard-reserved-held");
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::NewKey);
+    assert_eq!(std::fs::read(&path).unwrap(), preferences);
+
+    send(&mut app, arrow, ElementState::Released, false);
+    key(&mut app, arrow);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::ResetKeys);
+    capture_recovery(&app, "keyboard-reserved-fresh");
+    key(&mut app, KeyCode::ArrowUp);
+    key(&mut app, KeyCode::Enter);
+    assert!(app.menu.awaiting_key);
+    key(&mut app, KeyCode::KeyU);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::AssignKey);
+    assert_eq!(std::fs::read(&path).unwrap(), preferences);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+    let mut reopened = new_app(String::new(), String::new(), 1);
+    reopened.read_preferences_file(path);
+    assert_eq!(reopened.menu.settings.attack_key, AttackKey::U);
+}
+
+#[test]
 fn startup_diagnostics_keep_the_preferences_and_missing_movie_errors() {
     let dir = Scratch::new();
     let path = dir.0.join("interface.json");
