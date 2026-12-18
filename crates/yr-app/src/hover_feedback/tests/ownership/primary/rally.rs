@@ -175,6 +175,24 @@ fn retail_rally_to_the_road_survives_a_save_at_the_door() {
     };
     s.sim.drain_events();
     save(&s, "training");
+    // Keep installed artwork separate from the authored cursor captures.
+    let mut camera = std::env::var_os("OPENYR_RALLY_PRIVATE").map(|out| {
+        let map = "XMP29U2.MAP";
+        let mut app = new_app(root.into(), map.into(), 1);
+        app.frame_size = SIZE;
+        app.map = Some(yr_render::render_map_background(root, map, 1).unwrap());
+        app.sprites = load_sprites(root, map);
+        app.boundary_masks = yr_render::load_boundary_masks(root);
+        let mut copy = start();
+        snapshot::restore(&mut copy, &snapshot::encode(&s).unwrap()).unwrap();
+        app.session = Some(copy);
+        point_at(&mut app, id, SIZE);
+        click(&mut app);
+        assert_eq!(app.selected, [id].into());
+        app.center_world_at((66.5, 25.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+        app.pointer_moved((100., 415.));
+        (app, PathBuf::from(out))
+    });
     for _ in 0..512 {
         if s.sim.units().iter().any(|u| u.id == unit) {
             break;
@@ -211,6 +229,26 @@ fn retail_rally_to_the_road_survives_a_save_at_the_door() {
                 snapshot::encode(&resumed).unwrap()
             );
             save(&s, "arrived");
+            if let Some((app, out)) = camera.as_mut() {
+                let mut pixels = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+                let first = app.session.as_ref().unwrap().sim.tick() + 1;
+                for tick in first..=s.sim.tick() {
+                    app.tick_session();
+                    let frame = app.session.as_ref().unwrap();
+                    assert_eq!(frame.sim.tick(), tick);
+                    assert!(frame.outcome == Outcome::Ongoing && app.selected.contains(&id));
+                    app.compose(&mut pixels, SIZE.0, SIZE.1);
+                    std::fs::write(
+                        out.join(format!("rally-{tick:03}.png")),
+                        yr_render::png::encode_rgba(SIZE.0, SIZE.1, &pixels),
+                    )
+                    .unwrap();
+                }
+                assert_eq!(
+                    app.session.as_ref().unwrap().sim.state_hash(),
+                    s.sim.state_hash()
+                );
+            }
             return;
         }
     }
