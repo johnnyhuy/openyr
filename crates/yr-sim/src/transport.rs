@@ -574,20 +574,23 @@ impl Sim {
     /// A passenger reserves an adjacent stand and walks there at its own
     /// speed. Never release the next passenger through a walker in the doorway.
     pub(crate) fn release_passengers(&mut self) {
-        // The final passenger can already be outside when the turn ends.
-        // Keep the original heading for the release, even on an instant turn.
-        let turning = std::mem::take(&mut self.transports.exit_turns);
-        for &id in &turning {
-            if let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) {
-                let (rate, _) = self.drive_step(i);
-                // Remember the original rear for the whole group.
-                if !self.units[i].turn_towards(EXIT_TURN, rate)
-                    || self.transports.unloading.contains(&id)
-                {
-                    self.transports.exit_turns.insert(id);
-                }
+        // A release on the turning tick still uses the original rear, even
+        // for an instant turn. Later ticks use the carrier's new heading.
+        let mut turning = std::mem::take(&mut self.transports.exit_turns);
+        turning.retain(|&id| {
+            let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) else {
+                return false;
+            };
+            // Earlier saves kept completed turns until the last release.
+            if self.units[i].facing == EXIT_TURN {
+                return false;
             }
-        }
+            let (rate, _) = self.drive_step(i);
+            if !self.units[i].turn_towards(EXIT_TURN, rate) {
+                self.transports.exit_turns.insert(id);
+            }
+            true
+        });
         for id in std::mem::take(&mut self.transports.unloading) {
             if let Some(wait) = self.transports.release_wait.get_mut(&id) {
                 *wait -= 1;
@@ -621,16 +624,12 @@ impl Sim {
                 self.transports.exit_turns.remove(&id);
                 continue;
             };
-            let finished_turn = host.facing == EXIT_TURN;
             let kind = host.kind;
             let origin = (host.x, host.y);
             let group = self.transports.inside.get_mut(&id).unwrap();
             let mut guest = group.pop().unwrap();
             if group.is_empty() {
                 self.transports.inside.remove(&id);
-                if finished_turn {
-                    self.transports.exit_turns.remove(&id);
-                }
             } else {
                 self.transports.unloading.insert(id);
                 if self.uses_field_timing() {

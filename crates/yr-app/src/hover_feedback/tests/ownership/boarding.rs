@@ -436,7 +436,16 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
                 break;
             }
         }
-        assert_eq!(s.sim.passengers(carrier).len(), places, "{vehicle}");
+        let aboard = |s: &Session| {
+            s.sim
+                .passengers(carrier)
+                .iter()
+                .map(|u| u.id)
+                .collect::<Vec<_>>()
+        };
+        let arrivals = aboard(&s);
+        assert_eq!(arrivals.len(), places, "{vehicle}");
+        eprintln!("{vehicle} boarding order {arrivals:?}");
         assert!(!waiting(&s));
         assert!(s.sight().contact(extra).is_some());
         eprintln!("{vehicle} walker {extra} outside at tick {}", s.sim.tick());
@@ -486,6 +495,16 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         assert_eq!(heading(&turning), 32);
         assert!((16..=32).contains(&first.unwrap()));
         assert!(turning.sim.passengers(carrier).is_empty());
+        let mut offsets = Vec::new();
+        for &id in arrivals.iter().rev() {
+            let u = turning.sim.units().iter().find(|u| u.id == id).unwrap();
+            offsets.push((u.x.to_int_floor() - x, u.y.to_int_floor() - y));
+        }
+        eprintln!("{vehicle} after turn, in exit order {offsets:?}");
+        assert_eq!(offsets[0], (0, 2));
+        if places == 5 {
+            assert_eq!(offsets[1..], [(-2, 2), (-2, 2), (-2, 2), (-2, 0)]);
+        }
         assert_eq!(
             snapshot::encode(&turning).unwrap(),
             snapshot::encode(&copy).unwrap()
@@ -497,7 +516,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         s.step(&[Command::Unload { id: carrier }]);
         let events = s.sim.drain_events();
         audio.update(&s, &events);
-        assert_eq!(s.sim.passengers(carrier).len(), places - 1);
+        assert_eq!(aboard(&s), arrivals[..places - 1]);
         assert_eq!(s.sim.units().iter().filter(|u| u.disembarking()).count(), 1);
         let bytes = snapshot::encode(&s).unwrap();
         snapshot::restore(&mut copy, &bytes).unwrap();
@@ -528,7 +547,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             audio.update(&s, &events);
             assert_eq!(s.sim.state_hash(), copy.sim.state_hash());
             if s.sim.passengers(carrier).len() != count {
-                assert_eq!(s.sim.passengers(carrier).len(), count - 1);
+                assert_eq!(aboard(&s), arrivals[..count - 1]);
                 check_seats(&s, carrier, vehicle, places);
                 releases.push(s.sim.tick());
             }

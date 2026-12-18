@@ -461,10 +461,8 @@ Each eligible walker can head for a physically empty place, even when
 another walker has a reservation. Walkers follow a moving vehicle.
 Only a reserved walker who reaches an adjacent cell with a legal step
 can leave the map and fill the indicator. Select the vehicle and click it
-again or press D to unload. In the recorded #1151 trial, passengers
-assigned to teams 1, 2 and 3 boarded in that order and exited 3, 2, 1.
-OpenYR releases the most recent passenger aboard first. A second
-original-game trial with a different boarding order is pending.
+again or press D to unload. Passengers leave in
+[reverse boarding order](#passenger-order-and-direction).
 If every neighbouring cell is blocked they wait inside for another order.
 
 In a private offline skirmish a second click emptied the selected FV.
@@ -477,8 +475,9 @@ OpenYR waits for each passenger to reach its first reserved cell before
 releasing the next (#1103). Each walk starts at the vehicle's position
 and uses the passenger's speed on the exit terrain. Each release clears
 a place and triggers the configured sound. Repeating D cannot speed this
-up. Moving or stopping the carrier cancels further releases. A passenger
-who has started walking finishes that step.
+up. Moving the carrier cancels the remaining releases. Stop between
+exits keeps the unload running. A walker already outside finishes the
+first step.
 
 The FV changes [appearance](vxl.md#passenger-appearance-1104) while
 occupied. Losing the carrier currently removes its remaining passengers.
@@ -542,10 +541,39 @@ D stopped a moving vehicle short of the requested destination.
 
 OpenYR starts a clockwise eighth turn at heading zero. It uses the driving
 turn rate and releases at the midpoint, an estimate since screenshot
-writes stall play. The exit uses the heading before the turn. On clear
-ground the first step reserves a cell behind the vehicle. A second step
-in the same direction is an ordinary movement order that can be replaced
-or stopped. Both steps check terrain and diagonal corners.
+writes stall play. A passenger leaving during the turn uses the
+original rear. Once the turn finishes, the next passenger uses the
+new heading (#1203). On clear ground the first step reserves a cell
+behind the vehicle. A second step in the same direction is an ordinary
+movement order that can be replaced or stopped. Both steps check
+terrain and diagonal corners.
+
+### Passenger order and direction
+
+In a private offline match at speed 3 I gave each of three infantry a
+number key. I recalled them one at a time and checked the occupied
+places after each arrival. The map set `[Unload] Rate=.090` to leave
+time to select each walker after pressing D. The numbers beside their
+health bars identified the passengers (#1151).
+
+| Boarded | First out | Second | Last |
+| --- | --- | --- | --- |
+| 1, 2, 3 | 3 | 2 | 1 |
+| 3, 1, 2 | 2 | 1 | 3 |
+
+The carrier started facing up and right with its selection bar at
+(822, 462). It turned right during the first exit. Reading the centres
+of the first green row, number 3 stopped at (763, 500), down and left.
+Numbers 2 and 1 stopped at (703, 470) and (688, 463), directly to the
+left. I boarded the same three again without moving the carrier. This
+time it kept facing right. All three stopped to the left at (718, 463),
+(703, 470) and (688, 463) in exit order.
+
+A separate five-person unload gave the same split. Relative to the
+carrier bar at (921, 422), one walker stopped down and left at (862, 460).
+Three stopped to the left at (787, 423), (817, 423) and (802, 430).
+The fifth place was up and left at (862, 400). These groups identify
+the landing tiles. The order of places within a tile remains open.
 
 ### Landing groups
 
@@ -634,9 +662,15 @@ out. See [transport saves](save.md#ground-transports) for older waits.
 
 In two offline trials with three passengers aboard, Stop between the
 first and second exits left the unload running (#1152). The second
-trial reselected the carrier before Stop. OpenYR keeps the exit turn
-and release countdown active through Stop. A movement order still
-cancels future exits and a passenger already outside finishes walking.
+trial reselected the carrier before Stop. The three exit sounds began
+at offsets of 0, 4336 and 8531 ms. OpenYR keeps the turn and countdown
+active through Stop. I only tested Stop after the first exit in the
+original game.
+
+In a separate trial I boarded 1, 2 and 3 and gave a movement order
+after 3 left. The vehicle drove four tiles to the right with two
+places occupied. Number 3 stayed behind. A second click at the new
+stop released 2, then 1.
 
 ## Competing orders
 
