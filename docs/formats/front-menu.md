@@ -357,6 +357,8 @@ A later modifier also stops an already-held key (#1187), even when pressed
 and released between two repeats.
 Moving focus stops a held adjustment (#1189). Tab and mouse focus changes
 require a fresh adjustment press on the next Options control.
+Grabbing the same slider also stops repeats from the prior adjustment (#1273).
+The thumb follows the pointer, and a fresh arrow press can adjust it again.
 Enter and keypad Enter keep focus on the slider and leave its value and click
 cue unchanged (#1179). Arrow adjustments still change the setting.
 The scroll rate applies to edge and keyboard panning. Tooltips controls

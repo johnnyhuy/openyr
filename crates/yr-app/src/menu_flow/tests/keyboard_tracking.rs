@@ -347,6 +347,54 @@ fn late_skirmish_modifier_stops_held_adjustment() {
 }
 
 #[test]
+fn options_same_slider_drag_stops_held_adjustment() {
+    use yr_app::menu::options::Slider;
+
+    let dir = Scratch::new();
+    let preferences = dir.0.join("interface.json");
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.preferences_path = Some(preferences.clone());
+    app.menu.front = true;
+    app.open_menu(Page::Options);
+    for _ in 0..6 {
+        key(&mut app, KeyCode::Tab);
+    }
+    let slider = Slider::Sound;
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Slider(slider));
+    app.menu.settings.volume[1] = 4;
+    let right = PhysicalKey::Code(KeyCode::ArrowRight);
+    app.keyboard_input(right, ElementState::Pressed, None, false, false);
+    assert_eq!(app.menu.settings.volume[1], 5);
+    let before = std::fs::read(&preferences).unwrap();
+
+    let point = |value| (f64::from(slider.thumb(value) + 5), 480.0);
+    app.pointer_moved(point(5));
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Slider(slider));
+    assert!(app.menu.slider_drag.is_some());
+    app.keyboard_input(right, ElementState::Pressed, None, true, false);
+    capture_recovery(&app, "options-same-slider-held");
+    assert_eq!(app.menu.settings.volume[1], 5);
+    assert!(app.menu.slider_drag.is_some());
+    assert_eq!(std::fs::read(&preferences).unwrap(), before);
+
+    app.pointer_moved(point(8));
+    assert_eq!(app.menu.settings.volume[1], 8);
+    capture_recovery(&app, "options-same-slider-dragged");
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert!(app.menu.slider_drag.is_none());
+    app.keyboard_input(right, ElementState::Pressed, None, true, false);
+    assert_eq!(app.menu.settings.volume[1], 8);
+    app.keyboard_input(right, ElementState::Released, None, false, false);
+    key(&mut app, KeyCode::ArrowRight);
+    assert_eq!(app.menu.settings.volume[1], 9);
+    let mut reopened = new_app(String::new(), String::new(), 1);
+    reopened.read_preferences_file(preferences);
+    assert_eq!(reopened.menu.settings.volume[1], 9);
+}
+
+#[test]
 fn options_focus_change_stops_held_adjustment() {
     use yr_app::menu::options::Slider;
 
