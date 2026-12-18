@@ -192,14 +192,31 @@ fn passengers_wait_for_distinct_legal_exits() {
 }
 
 #[test]
-fn carrier_loss_removes_only_passengers_and_cancels_incoming_walks() {
+fn carrier_loss_returns_riders_and_cancels_incoming_walks() {
     let mut s = scene();
     let a = spawn(&mut s, 1, (10, 9));
     let b = spawn(&mut s, 1, (1, 1));
     s.step(&[board(a), board(b)]);
+    for cmd in [
+        Command::Remove { id: 1 },
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_ENEMY,
+        },
+        Command::AssignRole {
+            id: 1,
+            role: Role::Harvester,
+        },
+    ] {
+        let mut removed = resume(&s);
+        removed.step(&[cmd]);
+        assert!(removed.events().contains(&Event::Died { id: a }));
+        assert!(removed.ground_unit(a).is_none());
+        assert!(removed.ground_unit(b).unwrap().target.is_none());
+    }
     s.step(&[Command::Destroy { id: 1 }]);
-    assert!(s.events().contains(&Event::Died { id: a }));
-    assert_eq!(s.units.len(), 1);
+    assert!(!s.events().contains(&Event::Died { id: a }));
+    assert_eq!(s.units.len(), 2);
     assert!(s.ground_unit(b).unwrap().target.is_none());
     assert!(s.transports.inside.is_empty() && s.transports.orders.is_empty());
     resume(&s);
@@ -327,12 +344,13 @@ fn interruption_stops_the_queue_but_keeps_the_open_step() {
         assert_eq!(s.state_hash(), copy.state_hash());
         assert_eq!(s.ground_unit(first).unwrap().y, end);
         assert!(!s.ground_unit(first).unwrap().disembarking());
-        assert!(s.ground_unit(last).is_none());
         if matches!(cmd, Command::Destroy { .. }) {
             assert!(s.passengers(1).is_empty());
-            assert!(s.events().contains(&Event::Died { id: last }));
+            assert_ne!(cell(s.ground_unit(last).unwrap()), (10, 9));
+            assert!(!s.events().contains(&Event::Died { id: last }));
             assert!(!s.events().contains(&Event::Died { id: first }));
         } else {
+            assert!(s.ground_unit(last).is_none());
             assert_eq!(s.passengers(1)[0].id, last);
         }
     }
@@ -520,7 +538,7 @@ fn the_exit_turn_continues_after_release_and_round_trips_on_both_sides() {
             let mut lost = s.clone();
             lost.step(&[Command::Destroy { id: 1 }]);
             assert!(lost.transports.exit_turns.is_empty());
-            assert_eq!(lost.ground_unit(guest).is_some(), n >= 4);
+            assert_eq!(lost.ground_unit(guest).unwrap().disembarking(), n >= 4);
             resume(&lost);
         }
     }
@@ -1019,3 +1037,99 @@ fn earlier_movement_profiles_accept_only_promised_places() {
 }
 
 mod gunner;
+
+#[test]
+fn carrier_loss_preserves_health_and_identity_across_a_reload() {
+    for heading in (0..=224).step_by(32) {
+        let mut sim = five_passengers(heading);
+        let passengers = sim.passengers(1).to_vec();
+        sim.drain_events();
+        let mut copy = resume(&sim);
+        for game in [&mut sim, &mut copy] {
+            game.step(&[Command::Destroy { id: 1 }]);
+            assert_eq!(game.drain_events(), [Event::Died { id: 1 }]);
+            assert_eq!(game.units.len(), 5);
+            let mut cells = BTreeSet::new();
+            for p in &passengers {
+                let u = game.ground_unit(p.id).unwrap();
+                assert_eq!(
+                    (u.hp, u.max_hp, u.kind, u.owner),
+                    (p.hp, p.max_hp, p.kind, p.owner)
+                );
+                assert!(u.hp < u.max_hp && u.target.is_none() && !u.walking_out());
+                let c = cell(u);
+                assert_eq!(c.0.abs_diff(10).max(c.1.abs_diff(10)), 1);
+                assert!(cells.insert(c));
+            }
+        }
+        assert_eq!(sim.state_hash(), copy.state_hash());
+        resume(&sim);
+    }
+}
+
+#[test]
+fn carrier_loss_respects_walls_and_shared_places() {
+    for spaces in 0..=3 {
+        let mut s = five_passengers(0);
+        for (dx, dy) in path::DIRS {
+            if (dx, dy) != (1, 0) {
+                s.terrain.as_mut().unwrap().set_building(
+                    (10 + dx) as u16,
+                    (10 + dy) as u16,
+                    1,
+                    1,
+                    true,
+                );
+            }
+        }
+        for &(x, y) in crate::movement::infantry_positions((11, 10))
+            .iter()
+            .take(3 - spaces)
+        {
+            let id = spawn(&mut s, 1, (11, 10));
+            let u = s.units.iter_mut().find(|u| u.id == id).unwrap();
+            (u.x, u.y) = (x, y);
+        }
+        s.drain_events();
+        s.step(&[Command::Destroy { id: 1 }]);
+        let mut spots = BTreeSet::new();
+        for u in &s.units {
+            assert_eq!(cell(u), (11, 10));
+            assert!(spots.insert((u.x.raw(), u.y.raw())));
+        }
+        assert_eq!(spots.len(), 3);
+        assert_eq!(
+            s.events()
+                .iter()
+                .filter(|e| matches!(e, Event::Died { id } if *id != 1))
+                .count(),
+            5 - spaces
+        );
+        resume(&s);
+    }
+}
+
+#[test]
+fn two_carriers_lost_together_do_not_put_survivors_on_top_of_each_other() {
+    let mut s = five_passengers(0);
+    let other = spawn(&mut s, 0, (12, 10));
+    let orders = [(12, 9), (13, 10), (12, 11), (13, 11), (13, 9)].map(|p| Command::Board {
+        id: spawn(&mut s, 1, p),
+        carrier: other,
+    });
+    s.step(&orders);
+    assert_eq!(s.passengers(other).len(), 5);
+    for u in &mut s.units {
+        u.hp = 0;
+    }
+    s.drain_events();
+    s.reap_dead();
+    assert_eq!(
+        s.drain_events(),
+        [Event::Died { id: 1 }, Event::Died { id: other }]
+    );
+    let positions: BTreeSet<_> = s.units.iter().map(|u| (u.x.raw(), u.y.raw())).collect();
+    assert_eq!(positions.len(), 10);
+    assert!(s.units.windows(2).all(|pair| pair[0].id < pair[1].id));
+    resume(&s);
+}

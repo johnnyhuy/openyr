@@ -1853,21 +1853,21 @@ impl Sim {
         for master in lost_slaves {
             self.note_slave_death(master);
         }
-        let dead: Vec<u32> = self
+        let dead: Vec<_> = self
             .units
             .iter()
             .filter(|u| u.hp <= 0)
-            .map(|u| u.id)
+            .map(|u| (u.id, garrison::cell(u), u.facing))
             .collect();
         if dead.is_empty() {
             return;
         }
         self.units.retain(|u| u.hp > 0);
-        for id in dead {
+        for (id, origin, facing) in dead {
             self.garrisons.orders.remove(&id);
             self.engineers.orders.remove(&id);
             self.transports.orders.remove(&id);
-            self.lose_transport(id);
+            self.escape_transport(id, origin, facing);
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {

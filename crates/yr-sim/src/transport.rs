@@ -674,13 +674,73 @@ impl Sim {
         }
     }
 
-    pub(crate) fn lose_transport(&mut self, id: u32) {
+    fn take_passengers(&mut self, id: u32) -> Vec<Unit> {
         self.transports.cancel_unload(id);
-        if let Some(group) = self.transports.inside.remove(&id) {
-            self.events
-                .extend(group.into_iter().map(|u| Event::Died { id: u.id }));
-        }
         self.cancel_boarders(id);
+        self.transports.inside.remove(&id).unwrap_or_default()
+    }
+
+    // Removing or reassigning a host does not leave a wreck.
+    pub(crate) fn lose_transport(&mut self, id: u32) {
+        let group = self.take_passengers(id);
+        self.events
+            .extend(group.into_iter().map(|u| Event::Died { id: u.id }));
+    }
+
+    /// A destroyed carrier releases everyone at once. Try separate neighbours
+    /// before sharing legal infantry places in a crowded area.
+    pub(super) fn escape_transport(&mut self, id: u32, origin: Cell, facing: u8) {
+        let group = self.take_passengers(id);
+        let Some(owner) = group.first().map(|u| u.owner) else {
+            return;
+        };
+        let rear = usize::from(facing.wrapping_add(128 + 16) / 32);
+        // Index by how many infantry will already be in the cell.
+        let mut places = [Vec::new(), Vec::new(), Vec::new()];
+        for n in 0..8 {
+            // Three eighth-turns spread successive riders around the wreck
+            // while visiting every direction without drawing random numbers.
+            let direction = (rear + n * 3) % 8;
+            let Some(dest) = self.exit_step(origin, direction) else {
+                continue;
+            };
+            if !self.uses_field_timing() {
+                if self.free_exit(dest) {
+                    places[0].push(centre(dest));
+                }
+                continue;
+            }
+            let Some(taken) = self.infantry_places_taken(owner, dest) else {
+                continue;
+            };
+            let positions = crate::movement::infantry_positions(dest);
+            let mut used = taken.iter().filter(|&&v| v).count();
+            let first = match direction {
+                1 | 3 => 2,
+                5 | 7 => 1,
+                _ => 0,
+            };
+            for i in 0..3 {
+                let slot = (first + i) % 3;
+                if !taken[slot] {
+                    places[used].push(positions[slot]);
+                    used += 1;
+                }
+            }
+        }
+        let mut stops = places.into_iter().flatten();
+        let (x, y) = centre(origin);
+        for mut guest in group {
+            let Some((tx, ty)) = stops.next() else {
+                self.events.push(Event::Died { id: guest.id });
+                continue;
+            };
+            (guest.x, guest.y) = (x, y);
+            guest.align_for_move(tx, ty, 0);
+            (guest.x, guest.y) = (tx, ty);
+            let i = self.units.partition_point(|u| u.id < guest.id);
+            self.units.insert(i, guest);
+        }
     }
 
     fn cancel_boarders(&mut self, id: u32) {

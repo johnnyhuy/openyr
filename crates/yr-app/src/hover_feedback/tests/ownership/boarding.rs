@@ -5,6 +5,7 @@ use yr_sim::{terrain::Loco, OWNER_PLAYER};
 mod appearance;
 mod group_walk;
 mod gunner;
+mod loss;
 mod particles;
 
 const SIZE: (u32, u32) = (800, 600);
