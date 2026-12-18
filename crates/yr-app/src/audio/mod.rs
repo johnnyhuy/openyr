@@ -235,7 +235,7 @@ impl AudioScene {
         scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
-        scene.remember(session, true);
+        scene.remember(session, true, &|_| 0.0);
         scene
     }
 
@@ -311,7 +311,12 @@ impl AudioScene {
     }
 
     fn effect(&mut self, tick: u64, name: &str) {
-        if let Some(cue) = self.bank.cue(name, Bus::Effect) {
+        self.spatial_effect(tick, name, 0.0);
+    }
+
+    fn spatial_effect(&mut self, tick: u64, name: &str, pan: f32) {
+        if let Some(mut cue) = self.bank.cue(name, Bus::Effect) {
+            cue.playback.pan = pan;
             self.emit(tick, cue);
         }
     }
@@ -375,7 +380,7 @@ impl AudioScene {
         }
     }
 
-    fn remember(&mut self, session: &Session, initial: bool) {
+    fn remember(&mut self, session: &Session, initial: bool, pan: &impl Fn(u32) -> f32) {
         let sim = &session.sim;
         for u in sim.units() {
             let Some(kind) = session.kinds.get(usize::from(u.kind)) else {
@@ -455,7 +460,14 @@ impl AudioScene {
             match (previous.and_then(|e| e.first_occupant_owner), first_owner) {
                 (None, Some(owner)) => {
                     if in_sight {
-                        self.audio_visual_effect(sim.tick(), "BuildingGarrisonedSound");
+                        if let Some(name) = self
+                            .bank
+                            .rules
+                            .value("AudioVisual", "BuildingGarrisonedSound")
+                            .map(str::to_owned)
+                        {
+                            self.spatial_effect(sim.tick(), &name, pan(b.id));
+                        }
                     }
                     if owner == OWNER_PLAYER {
                         self.event(sim.tick(), "EVA_StructureGarrisoned", Bus::Eva, 0);
@@ -493,7 +505,7 @@ impl AudioScene {
         }
     }
 
-    fn voice(&mut self, tick: u64, id: u32, keys: &[&str]) {
+    fn voice(&mut self, tick: u64, id: u32, bus: Bus, keys: &[&str]) {
         let Some(entity) = self.entities.get(&id) else {
             return;
         };
@@ -505,7 +517,7 @@ impl AudioScene {
             .find_map(|key| self.bank.rules.value(&entity.kind, key))
             .map(str::to_owned);
         if let Some(name) = name {
-            self.event(tick, &name, Bus::Response, 3);
+            self.event(tick, &name, bus, 3);
         }
     }
 
@@ -515,11 +527,41 @@ impl AudioScene {
                 .get(id)
                 .is_some_and(|e| e.owner == OWNER_PLAYER)
         }) {
-            self.voice(session.sim.tick(), id, &["VoiceSelect"]);
+            self.voice(session.sim.tick(), id, Bus::Selection, &["VoiceSelect"]);
         }
     }
 
-    /// One acknowledgment per group order, with independent EVA queueing.
+    /// Limit each group of new selections before drawing random samples.
+    /// The mixer also accounts for voices already playing.
+    pub fn select_added(&mut self, session: &Session, added: impl IntoIterator<Item = u32>) {
+        let mut counts = BTreeMap::new();
+        let mut submitted = 0;
+        for id in added {
+            let Some(entity) = self.entities.get(&id).filter(|e| e.owner == OWNER_PLAYER) else {
+                continue;
+            };
+            let Some(name) = self.bank.rules.value(&entity.kind, "VoiceSelect") else {
+                continue;
+            };
+            if let Some(limit) = self.bank.effect_limit(name) {
+                let count = counts.entry(limit.event_index).or_insert(0);
+                if *count >= limit.max_voices {
+                    continue;
+                }
+                *count += 1;
+            }
+            let name = name.to_owned();
+            if let Some(cue) = self.bank.cue(&name, Bus::Selection) {
+                self.emit(session.sim.tick(), cue);
+                submitted += 1;
+                if submitted == mixer::MAX_VOICES {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// One acknowledgement per group order, with independent EVA queueing.
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
         if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
@@ -540,7 +582,7 @@ impl AudioScene {
             }
             _ => None,
         }) {
-            self.voice(tick, id, keys);
+            self.voice(tick, id, Bus::Response, keys);
         }
         for cmd in commands {
             if let Command::Produce { factory, .. } = cmd {
@@ -564,7 +606,17 @@ impl AudioScene {
 
     /// Call after stepping and draining events, before the next sim tick.
     pub fn update(&mut self, session: &Session, events: &[Event]) {
-        self.remember(session, false);
+        self.update_with_pan(session, events, |_| 0.0);
+    }
+
+    /// Sample the host position when an entry or exit sound starts.
+    pub fn update_with_pan(
+        &mut self,
+        session: &Session,
+        events: &[Event],
+        pan: impl Fn(u32) -> f32,
+    ) {
+        self.remember(session, false, &pan);
         let tick = session.sim.tick();
         for event in events {
             match *event {
@@ -585,7 +637,11 @@ impl AudioScene {
                         self.event(tick, "EVA_OreMinerUnderAttack", Bus::Eva, 0);
                     }
                 }
-                Event::Passenger { kind, entered, .. } => {
+                Event::Passenger {
+                    kind,
+                    entered,
+                    carrier,
+                } => {
                     let key = if entered {
                         "EnterTransportSound"
                     } else {
@@ -597,7 +653,7 @@ impl AudioScene {
                         .and_then(|id| self.bank.rules.value(id, key))
                         .map(str::to_owned)
                     {
-                        self.effect(tick, &name);
+                        self.spatial_effect(tick, &name, pan(carrier));
                     }
                 }
                 Event::BuildingDamaged { kind } => {
@@ -735,7 +791,7 @@ impl AudioScene {
                             .iter()
                             .any(|u| u.id == id && u.target.is_some())
                     {
-                        self.voice(tick, id, &["VoiceMove"]);
+                        self.voice(tick, id, Bus::Response, &["VoiceMove"]);
                     }
                     let sound = session
                         .kinds

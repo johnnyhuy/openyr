@@ -229,7 +229,8 @@ Observed in the retail INIs and archives:
 The mixer converts mono/stereo PCM to the output rate using linear
 interpolation. Music runs at 18 percent, voices/EVA at 80 percent and
 weapon/death effects at 50 percent, multiplied by the definition's volume.
-Responses replace earlier responses; EVA lines play serially with at most
+A new order replaces the previous order response. Selection can
+overlap an order. EVA lines play serially with at most
 eight waiting. When a line finishes, the mixer reserves its voice for the
 oldest waiting announcement before accepting new submissions. That line
 starts on the next output frame, even if a new cue arrives between device
@@ -394,6 +395,68 @@ surviving building emptied by damage uses the same announcement as
 an ordered exit. Rival audibility, forced exits and mixed-side arrivals
 remain assumptions. Destruction has its own effects.
 
+## Unit replies and physical entry sounds (#1238, #1239, #1240)
+
+With sound at 0.03 and voice at zero, an offline office entry started
+two centred buffers at -5644 hundredths of a decibel. Selecting the unit
+started the first. Giving the order started the second 0.60 seconds
+later, while the first still had about 0.45 seconds to play. The first
+arrival started the building effect at -6644 and the announcement at
+-10000. A two-person boarding order started 0.67 seconds into a
+0.79-second selection reply. OpenYR sends both unit replies to Sound
+and announcements to Voice. The mixer's overall gain curve is still
+an approximation.
+
+Dragging a box around two people gave one reply. Starting with one
+selected conscript and pressing T to select five gave four more.
+Expanding one to eight started five, matching the default event limit.
+Repeating T without adding anyone was quiet. One group order produced
+one reply. OpenYR reads VoiceSelect on selection and tries VoiceEnter
+before VoiceMove on entry.
+
+| Action | Sound setting or event | Sample |
+| --- | --- | --- |
+| First visible occupant | BuildingGarrisonedSound | ugarris |
+| Local garrison and evacuation | EVA_StructureGarrisoned and EVA_StructureAbandoned | ceva, csof or cyur with 107 and 108 |
+| IFV entry and exit | IFVTransform | vifvtran |
+| Other configured carriers | EnterTransport and ExitTransport | genter1a and gexit1a |
+| Tank bunker walls up and down | TankBunkerUp and TankBunkerDown | btanupa and btandowa |
+| Bio reactor in either direction | BioReactorEnter | bbioenta |
+| Grinder entry | GrinderGrinding | bgrinda |
+
+FV sets both transport keys to IFVTransform. BFRT, HTK, LCRF, SAPC,
+YHVR, SHAD, SCHP and SCHD use the other pair. The flak track trial
+gave five entry sounds and four audible exit sounds for five people.
+ExitTransport limits simultaneous copies to two. There is no grinder
+exit setting with a sound. The final three rows and the other carrier
+types are data observations, not independent gameplay trials.
+
+The retail entry inventory test follows 65 infantry definitions and
+nine carrier mappings. It also checks the building settings above.
+It decodes 362 distinct samples from 96 named sound events and six
+faction lines. The silent Dummy definition has no sample. A sound
+mapping does not establish which units can enter a particular site.
+
+The field extended from x = 0 to 1344 in a 1512 pixel window. The
+following positions are approximate host centres. Pan is the signed
+DirectSound attenuation in hundredths of a decibel.
+
+| Host | x | Pan |
+| --- | ---: | ---: |
+| Office | 440 | -269 |
+| Office | 860 | 201 |
+| Bunker | 920 | 304 |
+| Flak track | 582 | -105 |
+| Flak track | 798 | 136 |
+| IFV | 808 | 152 |
+
+The far speaker's amplitude relative to the near one is
+`10^(-abs(pan)/2000)`. A linear fit to the reduction gives 0.78 times
+the distance from centre in half-field widths. OpenYR samples the host
+position at the start of the effect. It caps the offset at the field
+edge and centres playback without a camera. Edge positions and other
+window sizes remain unmeasured.
+
 ## Building repair completion (#567)
 
 Retail `RULESMD.INI` sets `[AudioVisual] BuildingRepairedSound=BuildingRepaired`.
@@ -508,14 +571,16 @@ specify -10 to +10. Their 22,050 Hz samples can therefore play from 19,845
 to 24,255 Hz. `DestroyerMoveStart` specifies -2 at both ends.
 `GIAttack` and the retail defaults omit the key.
 
-OpenYR converts the endpoints to the nearest whole hertz. A single value
-gives a fixed rate. Reversed bounds or rates outside the positive 32-bit
+The offline flak track trials recorded 21,609, 21,829, 22,050, 22,270
+and 22,491 Hz for EnterTransport (-2 to +2) and the middle three rates
+for ExitTransport (-1 to +1). OpenYR chooses a whole percentage point
+within the inclusive range and truncates the resulting frequency to
+whole hertz (#1241). A single value gives a fixed rate. Reversed bounds or rates outside the positive 32-bit
 range fall back to the configured default, then to the recorded rate.
-Each sound bank has its own seeded generator. For a varying range, each
-playable cue draws one whole-hertz rate between the endpoints, inclusive.
-The live and offline mixers use this rate for the lifetime of the voice.
-EVA and theme music use their recorded rates. The original game's choice
-of rate within the range has not been measured.
+Each sound bank has its own seeded generator. The live and offline
+mixers keep the same rate for the lifetime of the voice. EVA and theme
+music use their recorded rates. The original probability distribution
+has not been measured.
 
 ## Effect priority at the voice cap (#516)
 
@@ -635,7 +700,7 @@ the list before splitting it. An empty or unplayable middle group silences
 the event. Missing edge clips leave a playable middle intact. Each group
 selects independently. The cue log names the middle sample.
 
-The mixer keeps all phases in one voice. A replacement response interrupts
+The mixer keeps all phases in one voice. A replacement order response interrupts
 the whole sequence. Only the middle clip repeats during travel. A visible
 stop plays the ending once if playback began. A trip already in progress
 skips the opening on load or entry into sight. Removal and loss of sight

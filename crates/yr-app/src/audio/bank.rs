@@ -245,7 +245,7 @@ impl SoundBank {
             .unwrap_or_default()
     }
 
-    fn effect_limit(&self, event: &str) -> Option<EffectLimit> {
+    pub(super) fn effect_limit(&self, event: &str) -> Option<EffectLimit> {
         let definition = self.sound_data.events.get(event)?;
         let max_voices = [definition.limit, self.sound_data.defaults.limit]
             .into_iter()
@@ -259,7 +259,7 @@ impl SoundBank {
 
     fn playback_rate(&mut self, event: &str, sample_rate: u32) -> u32 {
         let shifted = |delta: i64| {
-            let hz = (i128::from(sample_rate) * (100 + i128::from(delta)) + 50) / 100;
+            let hz = (i128::from(sample_rate) * (100 + i128::from(delta))) / 100;
             u32::try_from(hz).ok().filter(|&hz| hz > 0)
         };
         let declared = self.sound_data.events.get(event).and_then(|e| e.fshift);
@@ -274,7 +274,11 @@ impl SoundBank {
                 if min == max {
                     return min;
                 }
-                return min + self.history.pitch_rng.below(u64::from(max - min) + 1) as u32;
+                // Both endpoint rates fit in u32, so the percentage span
+                // is at most 100 * u32::MAX even for a 1 Hz sample.
+                let steps = (high - low) as u64 + 1;
+                let delta = low + self.history.pitch_rng.below(steps) as i64;
+                return shifted(delta).unwrap_or(sample_rate);
             }
         }
         sample_rate
@@ -430,8 +434,11 @@ impl SoundBank {
             let pcm = self.sample(&name)?;
             (name, pcm, 1.0)
         } else {
-            let (sample, pcm) =
-                self.sound_sample(event, sustain || bus == Bus::Response, &mut sequence)?;
+            let (sample, pcm) = self.sound_sample(
+                event,
+                sustain || matches!(bus, Bus::Selection | Bus::Response),
+                &mut sequence,
+            )?;
             // Retail `Volume=` is a percentage in the range 0..100.
             // `[Defaults]` supplies the value for every event that does
             // not declare its own.
@@ -445,7 +452,7 @@ impl SoundBank {
             event: event.into(),
             sample,
             playback: Playback {
-                playback_rate: if matches!(bus, Bus::Effect | Bus::Response) {
+                playback_rate: if matches!(bus, Bus::Effect | Bus::Selection | Bus::Response) {
                     self.playback_rate(event, pcm.sample_rate)
                 } else {
                     pcm.sample_rate
@@ -456,8 +463,9 @@ impl SoundBank {
                 music_end: None,
                 effect_priority: self.effect_priority(event),
                 delay_ms: 0,
+                pan: 0.0,
                 sequence,
-                effect_limit: if bus == Bus::Effect {
+                effect_limit: if matches!(bus, Bus::Effect | Bus::Selection) {
                     self.effect_limit(event)
                 } else {
                     None
@@ -533,6 +541,7 @@ impl SoundBank {
                     effect_priority: EffectPriority::Normal,
                     effect_limit: None,
                     delay_ms: 0,
+                    pan: 0.0,
                     sequence: Default::default(),
                 },
             };
@@ -556,6 +565,7 @@ impl SoundBank {
                 effect_priority: EffectPriority::Normal,
                 effect_limit: None,
                 delay_ms: 0,
+                pan: 0.0,
                 sequence: Default::default(),
             },
         })

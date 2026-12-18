@@ -3,6 +3,7 @@ use yr_app::{match_config::Country, snapshot};
 use yr_sim::{terrain::Loco, OWNER_PLAYER};
 
 mod appearance;
+mod entry_sounds;
 mod group_walk;
 mod gunner;
 mod loss;

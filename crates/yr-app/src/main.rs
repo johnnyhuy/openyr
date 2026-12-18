@@ -834,6 +834,7 @@ impl App {
         if self.menu.visible() {
             return;
         }
+        let field_width = self.camera_size().0.saturating_sub(SIDEBAR_W);
         let Some(session) = &mut self.session else {
             return;
         };
@@ -849,7 +850,14 @@ impl App {
                 .update(session, &events, &mut bank.borrow_mut());
         }
         if let Some(audio) = &mut self.audio {
-            audio.update(session, &events);
+            audio.update_with_pan(session, &events, |host| {
+                let (Some(map), Some((x, y))) = (&self.map, session.sim.target_pos(host)) else {
+                    return 0.0;
+                };
+                let (world_x, _) = map.cell_to_px(x.raw() as f32 / 256.0, y.raw() as f32 / 256.0);
+                let screen_x = (world_x - self.view.cam_x) * self.view.zoom;
+                camera::entry_pan(screen_x, field_width)
+            });
         }
         // Follow a conversion only while the original entity is selected.
         if self.selected.len() == 1 {

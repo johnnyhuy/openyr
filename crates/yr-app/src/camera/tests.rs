@@ -421,3 +421,21 @@ fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
     );
     println!("EB1: all 16 scroll cursor states, matching movement, guarded clicks, focus/menu/input guards and unchanged complete match bytes passed");
 }
+
+#[test]
+fn entry_balance_tracks_the_field_centre_without_the_sidebar() {
+    for (x, attenuation) in [
+        (440., -0.266),
+        (920., 0.295),
+        (860., 0.207),
+        (798., 0.145),
+        (582., -0.114),
+        (808., 0.161),
+    ] {
+        assert!((entry_pan(x, 1344) - attenuation).abs() < 0.015);
+    }
+    assert_eq!(entry_pan(672., 1344), 0.);
+    assert_eq!(entry_pan(230., 0), 0.);
+    assert_eq!(entry_pan(f32::NAN, 1344), 0.);
+    assert_eq!(entry_pan(-300., 1344), -entry_pan(1500., 1344));
+}

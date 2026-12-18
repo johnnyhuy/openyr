@@ -5,12 +5,13 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use yr_formats::audio::Pcm;
 
-const MAX_VOICES: usize = 32;
+pub(super) const MAX_VOICES: usize = 32;
 const MAX_EVA: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bus {
     Music,
+    Selection,
     Response,
     Eva,
     Effect,
@@ -25,7 +26,7 @@ pub enum EffectPriority {
     Critical,
 }
 
-/// Simultaneous copies allowed for an effect in the scene's sound bank.
+/// Simultaneous copies allowed for one event in the scene's sound bank.
 #[derive(Clone, Copy)]
 pub struct EffectLimit {
     pub event_index: usize,
@@ -81,11 +82,14 @@ pub struct Playback {
     pub effect_priority: EffectPriority,
     pub effect_limit: Option<EffectLimit>,
     pub delay_ms: u16,
+    /// Signed attenuation of the opposite speaker. Positive favours the right.
+    pub pan: f32,
     pub sequence: Sequence,
 }
 
 struct Voice {
     sound: Playback,
+    balance: [f32; 2],
     /// Source frame position multiplied by the output sample rate.
     phase: u64,
     delay_frames: u64,
@@ -102,8 +106,10 @@ impl Voice {
                 std::mem::replace(&mut sound.playback_rate, rate),
             )
         });
+        let pan = sound.pan.clamp(-1.0, 1.0);
         Self {
             sound,
+            balance: [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)],
             phase: 0,
             delay_frames,
             started: false,
@@ -188,10 +194,12 @@ impl Mixer {
                 .chain(&sound.sequence.decay)
                 .any(|pcm| !valid_pcm(pcm))
             || !sound.gain.is_finite()
+            || !sound.pan.is_finite()
         {
             return;
         }
         match sound.bus {
+            // An order may start while the unit is still acknowledging selection.
             Bus::Music | Bus::Response => self.voices.retain(|v| v.sound.bus != sound.bus),
             Bus::Eva if self.voices.iter().any(|v| v.sound.bus == Bus::Eva) => {
                 if self.eva.len() < MAX_EVA {
@@ -217,13 +225,23 @@ impl Mixer {
             }
         }
         if self.voices.len() == MAX_VOICES {
-            // Voices stay in arrival order, so ties displace the oldest effect.
+            // Evict an effect first. A large selection must leave room for
+            // music, order replies and announcements even without effects.
             let Some((i, victim)) = self
                 .voices
                 .iter()
                 .enumerate()
                 .filter(|(_, v)| v.sound.bus == Bus::Effect)
                 .min_by_key(|(_, v)| v.sound.effect_priority)
+                .or_else(|| {
+                    if matches!(sound.bus, Bus::Effect | Bus::Selection) {
+                        return None;
+                    }
+                    self.voices
+                        .iter()
+                        .enumerate()
+                        .find(|(_, v)| v.sound.bus == Bus::Selection)
+                })
             else {
                 return;
             };
@@ -270,14 +288,15 @@ impl Mixer {
             let fraction = (v.phase % u64::from(self.rate)) as f32 / self.rate as f32;
             let level = match v.sound.bus {
                 Bus::Music => 0.18 * self.volumes[0],
-                Bus::Response | Bus::Eva => 0.8 * self.volumes[2],
+                Bus::Selection | Bus::Response => 0.8 * self.volumes[1],
+                Bus::Eva => 0.8 * self.volumes[2],
                 Bus::Effect => 0.5 * self.volumes[1],
             } * v.sound.gain.clamp(0.0, 1.0);
             for (channel, output) in out.iter_mut().enumerate() {
                 let c = channel.min(channels - 1);
                 let a = f32::from(pcm.samples[at * channels + c]);
                 let b = f32::from(pcm.samples[next * channels + c]);
-                *output += (a + (b - a) * fraction) / 32768.0 * level;
+                *output += (a + (b - a) * fraction) / 32768.0 * level * v.balance[channel];
             }
             v.phase += u64::from(v.sound.playback_rate);
             if looping {
@@ -309,6 +328,24 @@ impl Mixer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn balance_preserves_the_near_speaker_and_rejects_invalid_pan() {
+        for (pan, expected) in [
+            (0.0, [0.25, 0.25]),
+            (-0.25, [0.25, 0.1875]),
+            (0.5, [0.125, 0.25]),
+            (2.0, [0.0, 0.25]),
+            (f32::NAN, [0.0, 0.0]),
+        ] {
+            let mut mixer = Mixer::new(22050);
+            mixer.set_volumes([0, 10, 0]);
+            let mut effect = sound(Bus::Effect, 22050, 1, vec![16384]);
+            effect.pan = pan;
+            mixer.play(effect);
+            assert_eq!(mixer.next_frame(), expected);
+        }
+    }
+
     fn sound(bus: Bus, rate: u32, channels: u16, samples: Vec<i16>) -> Playback {
         Playback {
             playback_rate: rate,
@@ -323,6 +360,7 @@ mod tests {
             effect_priority: EffectPriority::Normal,
             effect_limit: None,
             delay_ms: 0,
+            pan: 0.0,
             sequence: Default::default(),
         }
     }
@@ -343,7 +381,8 @@ mod tests {
         for (bus, channel) in [
             (Bus::Music, 0),
             (Bus::Effect, 1),
-            (Bus::Response, 2),
+            (Bus::Selection, 1),
+            (Bus::Response, 1),
             (Bus::Eva, 2),
         ] {
             let mut mixer = Mixer::new(4);
@@ -430,7 +469,7 @@ mod tests {
         let mut peer = sound(Bus::Effect, 1, 1, vec![32]);
         peer.effect_priority = EffectPriority::Critical;
         mixer.play(peer);
-        for bus in [Bus::Music, Bus::Response, Bus::Eva] {
+        for bus in [Bus::Music, Bus::Selection, Bus::Response, Bus::Eva] {
             mixer.play(sound(bus, 1, 1, vec![0]));
         }
         mixer.play(sound(Bus::Effect, 1, 1, vec![-1]));
@@ -440,8 +479,29 @@ mod tests {
             .filter(|v| v.sound.bus == Bus::Effect)
             .map(|v| v.sound.pcm.samples[0])
             .collect();
-        assert_eq!(effects, (4..=32).collect::<Vec<_>>());
+        assert_eq!(effects, (5..=32).collect::<Vec<_>>());
         assert_eq!(mixer.voices.len(), MAX_VOICES);
+    }
+
+    #[test]
+    fn an_order_and_an_announcement_can_interrupt_a_full_selection_chorus() {
+        let mut mixer = Mixer::new(1);
+        for _ in 0..MAX_VOICES {
+            mixer.play(sound(Bus::Selection, 1, 1, vec![100]));
+        }
+        for bus in [Bus::Response, Bus::Eva, Bus::Music] {
+            mixer.play(sound(bus, 1, 1, vec![100]));
+            assert!(mixer.voices.iter().any(|v| v.sound.bus == bus));
+        }
+        assert_eq!(mixer.voices.len(), MAX_VOICES);
+        assert_eq!(
+            mixer
+                .voices
+                .iter()
+                .filter(|v| v.sound.bus == Bus::Selection)
+                .count(),
+            MAX_VOICES - 3
+        );
     }
 
     #[test]

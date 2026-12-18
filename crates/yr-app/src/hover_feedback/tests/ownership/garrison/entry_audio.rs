@@ -6,14 +6,19 @@ use yr_sim::OWNER_ENEMY;
 
 // The map replaces the default effect. Short tones keep both outputs shareable.
 pub(super) fn record(s: &Session, dir: &PreferenceDirectory) -> AudioScene {
+    record_with_rules(s, dir, "")
+}
+
+fn record_with_rules(s: &Session, dir: &PreferenceDirectory, rules: &str) -> AudioScene {
     let root = &dir.0;
+    let rules = format!("[AudioVisual]\nBuildingGarrisonedSound=Default\n{rules}");
     for (file, text) in [
-        (
-            "RULESMD.INI",
-            "[AudioVisual]\nBuildingGarrisonedSound=Default\n",
-        ),
+        ("RULESMD.INI", rules.as_str()),
         ("entry.map", "[AudioVisual]\nBuildingGarrisonedSound=Door\n"),
-        ("SOUNDMD.INI", "[Door]\nSounds=click\n"),
+        (
+            "SOUNDMD.INI",
+            "[Door]\nSounds=click\n[Ready]\nSounds=inside\n[Walk]\nSounds=outside\n",
+        ),
         (
             "EVAMD.INI",
             "[EVA_StructureGarrisoned]\nAllied=inside\n[EVA_StructureAbandoned]\nAllied=outside\n",
@@ -197,4 +202,92 @@ fn local_entry_into_an_empty_neutral_bunker_announces_the_first_arrival() {
             format!("{tick}\tEva\tEVA_StructureGarrisoned\tinside"),
         ]
     );
+}
+
+#[test]
+fn boarding_and_unloading_follow_the_camera_while_both_replies_stay_centred() {
+    let size = (800, 600);
+    let (mut app, _, _) = scene(size);
+    boarding::prepare_scene(&mut app);
+    app.sprites = Some(std::cell::RefCell::new(boarding::shuttle_map("")));
+    let mut s = session_with_rules("", "[MTNK]\nPassengers=2\nSizeLimit=1\n[E1]\nSize=1\n");
+    s.sim.set_ai(None);
+    s.match_config.speed = yr_app::match_config::GameSpeed::Slow;
+    let host = spawn(&mut s, "MTNK", 18, 16, Loco::Track);
+    let group = [14, 12].map(|x| spawn(&mut s, "E1", x, 16, Loco::Foot));
+    let dir = PreferenceDirectory::new();
+    let mut audio = record_with_rules(
+        &s,
+        &dir,
+        concat!(
+            "[MTNK]\nEnterTransportSound=Door\nLeaveTransportSound=Door\n",
+            "[E1]\nVoiceSelect=Ready\nVoiceEnter=Walk\n"
+        ),
+    );
+    audio.set_volumes([0, 10, 0]);
+    app.audio = Some(audio);
+    let start = s.sim.tick();
+    app.session = Some(s);
+    app.selected = group.into();
+    point_at(&mut app, host, size);
+    app.selection_audio();
+    for step in 0..68 {
+        if step == 1 {
+            click(&mut app);
+            assert_eq!(app.pending.len(), 2);
+            app.view.cam_x -= 96.;
+            app.pointer.inside = false;
+            app.order_feedback.clear();
+        }
+        if step == 32 {
+            assert_eq!(app.session.as_ref().unwrap().sim.passengers(host).len(), 2);
+            app.selected = [host].into();
+        }
+        if step == 36 {
+            app.view.cam_x += 192.;
+            app.pending.push(Command::Unload { id: host });
+        }
+        capture(&app, &format!("ride-{step:02}"));
+        app.tick_session();
+    }
+    assert!(app
+        .session
+        .as_ref()
+        .unwrap()
+        .sim
+        .passengers(host)
+        .is_empty());
+    app.audio.take().unwrap().finish().unwrap();
+    let wav = fs::read(dir.0.join("audio.wav")).unwrap();
+    let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let pcm = decode_wav(&wav).unwrap();
+    let frames = pcm.samples.as_chunks::<2>().0;
+    let levels = |tick: u64| {
+        let i = (tick - start) as usize * 4410;
+        let mut totals = [0u64; 2];
+        for frame in &frames[i..i + 4410] {
+            for (sum, value) in totals.iter_mut().zip(frame) {
+                *sum += u64::from(value.unsigned_abs());
+            }
+        }
+        totals
+    };
+    let [l, r] = levels(start + 1);
+    assert!(l > 0 && l == r, "{log}");
+    assert!(log.contains(&format!("{start}\tSelection\tReady\tinside")));
+    assert!(log.contains(&format!("{}\tResponse\tWalk\toutside", start + 1)));
+    let effects: Vec<_> = log
+        .lines()
+        .filter(|s| s.contains("\tEffect\tDoor\t"))
+        .map(|s| s.split('\t').next().unwrap().parse::<u64>().unwrap())
+        .collect();
+    assert_eq!(effects.len(), 4, "{log}");
+    for (i, tick) in effects.into_iter().enumerate() {
+        let [l, r] = levels(tick - 1);
+        assert!(l != r && (l < r) == (i < 2), "{log} at {tick} {l} {r}");
+    }
+    if let Some(out) = std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").map(PathBuf::from) {
+        fs::write(out.join("ride.wav"), wav).unwrap();
+        fs::write(out.join("ride.tsv"), log).unwrap();
+    }
 }
