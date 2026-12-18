@@ -424,6 +424,11 @@ Native footer hints name the page/endpoint keys. Tab still navigates action
 buttons; Enter uses the selected file's exact path
 through the existing confirmation flow. Save name editing is unchanged.
 
+Clicking a Load or Delete row interrupts held navigation (#1279).
+The clicked file stays selected through queued repeats, including when
+the click selects the same row. Enter confirms that path, and a fresh
+navigation press can select another file.
+
 The endpoint/page arithmetic saturates before clamping to the slot count.
 Native keyboard dispatch tests cover empty/short/long lists, focus/synthetic-key
 guards, front/pause flows at three sizes and exact temporary-file confirmation

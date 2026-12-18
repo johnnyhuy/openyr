@@ -1,6 +1,6 @@
 //! Keyboard event routing shared by the native window and input regressions.
 use super::*;
-use crate::menu_flow::CHOOSER_NAVIGATION_KEYS;
+use crate::menu_flow::LIST_NAVIGATION_KEYS;
 use yr_app::menu::{setup::Field, Page};
 
 const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
@@ -45,7 +45,7 @@ impl App {
         self.suppress_held_menu_keys(adjustment_keys);
     }
 
-    fn suppress_held_menu_keys(&mut self, keys: &[KeyCode]) {
+    pub(super) fn suppress_held_menu_keys(&mut self, keys: &[KeyCode]) {
         self.suppressed_keys.extend(
             keys.iter()
                 .copied()
@@ -94,7 +94,7 @@ impl App {
         } else if page == Page::ChooseMap
             && (self.menu.maps.list_focus != list_focus || grabbed_thumb)
         {
-            self.suppress_held_menu_keys(CHOOSER_NAVIGATION_KEYS);
+            self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
         }
     }
 

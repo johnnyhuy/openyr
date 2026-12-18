@@ -4,7 +4,7 @@ mod loading;
 use crate::preferences_storage;
 pub(super) use loading::LoadKind;
 
-pub(super) const CHOOSER_NAVIGATION_KEYS: &[KeyCode] = &[
+pub(super) const LIST_NAVIGATION_KEYS: &[KeyCode] = &[
     KeyCode::ArrowDown,
     KeyCode::ArrowUp,
     KeyCode::PageDown,
@@ -301,6 +301,9 @@ impl App {
                     }
                     if let Some(index) = layout.slot(&self.menu, self.cursor) {
                         self.menu.select_slot(index);
+                        if matches!(self.menu.page, Page::Load | Page::Delete) {
+                            self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
+                        }
                     }
                 }
                 ElementState::Released => {
@@ -464,7 +467,7 @@ impl App {
             }
             key if self.menu.page == Page::ChooseMap
                 && self.menu.maps.list_focus
-                && CHOOSER_NAVIGATION_KEYS.contains(&key) =>
+                && LIST_NAVIGATION_KEYS.contains(&key) =>
             {
                 let delta = match key {
                     KeyCode::ArrowDown => 1,
@@ -489,15 +492,10 @@ impl App {
                     self.activate_menu_button(yr_app::menu::Button::UseMap);
                 }
             }
-            KeyCode::ArrowDown
-            | KeyCode::ArrowUp
-            | KeyCode::PageDown
-            | KeyCode::PageUp
-            | KeyCode::Home
-            | KeyCode::End
-                if matches!(self.menu.page, Page::Load | Page::Delete) =>
+            key if matches!(self.menu.page, Page::Load | Page::Delete)
+                && LIST_NAVIGATION_KEYS.contains(&key) =>
             {
-                let delta = match code {
+                let delta = match key {
                     KeyCode::ArrowDown => 1,
                     KeyCode::ArrowUp => -1,
                     KeyCode::PageDown => 10,
@@ -505,7 +503,7 @@ impl App {
                     KeyCode::Home => i32::MIN,
                     _ => i32::MAX,
                 };
-                if matches!(code, KeyCode::Home | KeyCode::End) {
+                if matches!(key, KeyCode::Home | KeyCode::End) {
                     self.menu.select_slot(0);
                 }
                 self.menu.navigate_slot(delta);

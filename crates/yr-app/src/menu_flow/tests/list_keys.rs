@@ -130,6 +130,76 @@ fn saved_list_keyboard_selection_starts_on_the_visible_page() {
 }
 
 #[test]
+fn saved_list_click_stops_held_navigation() {
+    let temp = Scratch::new();
+    let path = |index| temp.0.join(format!("Match {index:02}.oyrsave"));
+    for index in 0..4 {
+        std::fs::write(path(index), [index]).unwrap();
+    }
+    let size = (640, 480);
+    let down = |app: &mut App, state, repeat| {
+        app.keyboard_input(
+            PhysicalKey::Code(KeyCode::ArrowDown),
+            state,
+            None,
+            repeat,
+            false,
+        );
+    };
+    for front in [true, false] {
+        for page in [Page::Load, Page::Delete] {
+            for clicked in [1, 2] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.resize_window(size, 1.0).unwrap();
+                app.save_path = temp.0.join("active.oyrsave");
+                app.menu.front = front;
+                app.open_menu(page.clone());
+                down(&mut app, ElementState::Pressed, false);
+                assert_eq!(app.menu.selected, Some(0));
+                down(&mut app, ElementState::Pressed, true);
+                assert_eq!(app.menu.selected, Some(1));
+
+                let layout = Layout::for_state(&app.menu, size.0, size.1);
+                app.pointer_moved((
+                    layout.origin.0 + 80.0 * layout.scale,
+                    layout.origin.1 + (162.0 + 24.0 * f64::from(clicked)) * layout.scale,
+                ));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                assert_eq!(app.menu.selected, Some(usize::from(clicked)));
+                down(&mut app, ElementState::Pressed, true);
+                if clicked == 1 {
+                    capture(&app, "mouse-selected-checkpoint");
+                }
+                assert_eq!(app.menu.selected, Some(usize::from(clicked)));
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+                down(&mut app, ElementState::Pressed, true);
+                assert_eq!(app.menu.selected, Some(usize::from(clicked)));
+
+                key(&mut app, KeyCode::Enter);
+                let expected = if page == Page::Load {
+                    Intent::Load(path(clicked))
+                } else {
+                    Intent::Delete(path(clicked))
+                };
+                assert_eq!(app.menu.page, Page::Confirm(expected));
+                key(&mut app, KeyCode::Escape);
+                assert_eq!(app.menu.page, page);
+                down(&mut app, ElementState::Released, false);
+                key(&mut app, KeyCode::ArrowDown);
+                assert_eq!(app.menu.selected, Some(usize::from(clicked) + 1));
+                if clicked == 1 {
+                    capture(&app, "fresh-checkpoint-navigation");
+                }
+                assert!(app.load_job.is_none() && app.pending.is_empty());
+            }
+        }
+    }
+    for index in 0..4 {
+        assert_eq!(std::fs::read(path(index)).unwrap(), [index]);
+    }
+}
+
+#[test]
 fn saved_list_keys_handle_short_empty_and_unselected_lists() {
     for count in [0usize, 1, 7, 10, 11] {
         for page in [Page::Load, Page::Delete] {
