@@ -365,6 +365,8 @@ letter and restore A. The native preferences file stores these choices.
 A captured key's repeats stay out of menu navigation until release (#1269).
 The current control retains focus when the Reserved diagnostic appears. A fresh
 arrow still navigates.
+After saving an assignment, focus returns to the new-hotkey field (#1271).
+A fresh Enter starts another capture.
 The display, campaign difficulty, target lines, hidden objects and network
 controls remain unavailable. OpenYR controls opens mute, zoom, edge
 scrolling and game data selection.

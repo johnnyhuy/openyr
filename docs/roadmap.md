@@ -2682,6 +2682,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       A held arrow leaves the Reserved diagnostic and preferences intact.
       A fresh arrow navigates, and normal assignment still saves the binding
       (`docs/formats/front-menu.md`).
+- [x] Keep Keyboard focus after a hotkey assignment (#1271, #96, #97).
+      Saving returns focus to the new-hotkey field. A fresh Enter can reopen
+      capture while the saved binding stays active (`docs/formats/front-menu.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons
