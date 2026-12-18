@@ -392,8 +392,9 @@ It plays the effect for a visible transition from empty to occupied
 and queues speech for the local side. It seeds occupancy when loading
 a match and follows changes outside sight silently for rivals. A
 surviving building emptied by damage uses the same announcement as
-an ordered exit. Rival audibility, forced exits and mixed-side arrivals
-remain assumptions. Destruction has its own effects.
+an ordered exit. The Soviet office trial below confirmed that pair.
+Rival audibility and mixed-side arrivals remain assumptions. Destruction
+has its own effects.
 
 ## Unit replies and physical entry sounds (#1238, #1239, #1240)
 
@@ -432,8 +433,8 @@ exit setting with a sound. The final three rows and the other carrier
 types are data observations, not independent gameplay trials.
 
 The retail entry inventory test follows 65 infantry definitions and
-nine carrier mappings. It also checks the building settings above.
-It decodes 362 distinct samples from 96 named sound events and six
+nine carrier mappings. Including the building damage settings below,
+it decodes 370 distinct samples from 98 named sound events and six
 faction lines. The silent Dummy definition has no sample. A sound
 mapping does not establish which units can enter a particular site.
 
@@ -511,15 +512,44 @@ cargo run --release -- <gamedir> EB1.MMX --frames <dir> 300 600 --ticks 700
 
 Retail `RULESMD.INI` describes `[AudioVisual] BuildingDamageSound` as the
 sound for a building damaged to half strength. It names `BuildingDamaged`,
-which has five samples in `SOUNDMD.INI`. Some buildings set their own
-`DamageSound`. For example, `CAMISC01` uses `BuildingMetalDamaged` and
-the `CAARMY01` army tent uses the silent `Dummy` event.
+which has five samples in `SOUNDMD.INI` (gdamag1a to gdamag1e).
+Thirty registered buildings including `CAMISC01` set `DamageSound` to
+`BuildingMetalDamaged` (bmetdama to bmetdamc). Four including the
+`CAARMY01` army tent use the silent `Dummy` event.
 
-OpenYR submits the effect on the hit that takes a surviving structure
-from above half its maximum hit points to half or below. Repairing above
-half makes another crossing audible. A hit that destroys a building
-directly plays its destruction sound. The local base warning can play
-on the same tick.
+### Health changes and occupied offices (#1243)
+
+In a private offline skirmish, two conscripts entered an office. Pressing
+D produced a centred 1.55 second announcement. In a separate run a hit
+took the occupied office into red health. The group came out and the
+same length announcement started alongside a 1.90 second effect panned
+towards the building. With Voice at zero only the effect was audible.
+
+For a controlled comparison, the rifle had no report and fired once
+every 180 ticks. Two offices with 256 maximum health started at 129 and
+65. Giving BuildingDamageSound the distinctive IFVTransform sample made
+one start easy to identify on each colour change. Further hits within
+yellow or red were silent. With ConditionRed set to 37.5 percent, a hit
+on the occupied office starting at 97 triggered the effect and exit
+together at the new threshold.
+
+Setting the office's DamageSound to BuildingGarrisoned gave a different
+result. Each of five hits within green and four within red started two
+copies together. Neither test sound started on a colour change. A
+barricade (CABARR01) with its usual BuildingMetalDamaged setting also
+gave two starts on each of three hits. The first pair shared a balance
+of -358 hundredths of a decibel and ran at 22491 and 19845 Hz. Dummy
+suppressed the general sound.
+
+OpenYR checks each surviving hit separately. A visible building without
+an override plays one general effect when it crosses ConditionYellow or
+ConditionRed, even if it crosses both at once. A building with an
+override requests its pair only within a colour band. Both requests go
+through the usual event limits. Repair above a threshold allows another
+downward crossing. A lethal hit follows the destruction path. The base
+warning and local evacuation announcement remain separate. The tests
+cover these policies, including a save in flight. The trials did not
+establish the result of every weapon, repair or simultaneous impact.
 
 ## Radar power transitions (#581)
 

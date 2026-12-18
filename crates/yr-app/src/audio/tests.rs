@@ -847,10 +847,36 @@ fn retail_building_damage_uses_the_type_sound_or_the_general_effect() {
     let mut session = crate::session::load(gamedir, "EB1.MMX", 42).unwrap();
     let mut audio =
         AudioScene::capture(gamedir, "EB1.MMX", &session, dir.0.to_str().unwrap()).unwrap();
+    let start = session.sim.tick();
     for name in ["GAPOWR", "CAMISC01", "CAARMY01"] {
         let kind = session.kinds.len().try_into().unwrap();
         session.kinds.push(name.to_owned());
-        audio.update(&session, &[Event::BuildingDamaged { kind }]);
+        let target = session.sim.next_id_peek();
+        session.sim.step(&[Command::PlaceBuilding {
+            kind,
+            x: 1,
+            y: 1,
+            w: 1,
+            h: 1,
+            hp: 100,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: yr_sim::Role::Refinery,
+        }]);
+        // Two crossings and two ordinary hits, including one in the red.
+        for (before, after) in [(51, 50), (50, 49), (49, 25), (25, 24)] {
+            session.sim.step(&[]);
+            audio.update(
+                &session,
+                &[Event::BuildingDamaged {
+                    target,
+                    before,
+                    after,
+                    max_hp: 100,
+                }],
+            );
+        }
     }
     audio.finish().unwrap();
     let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
@@ -859,11 +885,19 @@ fn retail_building_damage_uses_the_type_sound_or_the_general_effect() {
         .map(|line| line.split('\t').collect::<Vec<_>>())
         .filter(|fields| fields.get(1) == Some(&"Effect"))
         .collect();
-    assert_eq!(effects.len(), 2, "{log}");
-    assert_eq!(effects[0][2], "BuildingDamaged");
-    assert!(effects[0][3].starts_with("gdamag1"));
-    assert_eq!(effects[1][2], "BuildingMetalDamaged");
-    assert!(effects[1][3].starts_with("bmetdam"));
+    let ticks: Vec<_> = effects
+        .iter()
+        .map(|fields| fields[0].parse::<u64>().unwrap() - start)
+        .collect();
+    assert_eq!(ticks, [2, 4, 8, 8, 10, 10], "{log}");
+    for effect in &effects[..2] {
+        assert_eq!(effect[2], "BuildingDamaged");
+        assert!(effect[3].starts_with("gdamag1"));
+    }
+    for effect in &effects[2..] {
+        assert_eq!(effect[2], "BuildingMetalDamaged");
+        assert!(effect[3].starts_with("bmetdam"));
+    }
 }
 
 #[test]

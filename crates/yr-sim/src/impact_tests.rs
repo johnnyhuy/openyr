@@ -309,7 +309,7 @@ fn lethal_structure_hits_retain_the_owner_after_removal() {
 }
 
 #[test]
-fn building_damage_event_needs_a_surviving_half_health_crossing() {
+fn building_damage_records_each_surviving_hit_before_the_next_impact() {
     for max_hp in [10, 11] {
         let mut sim = Sim::new(42);
         let id = sim.next_id_peek();
@@ -325,24 +325,26 @@ fn building_damage_event_needs_a_surviving_half_health_crossing() {
             owner: OWNER_ENEMY,
             role: Role::Refinery,
         }]);
-        let check_hit = |sim: &mut Sim, damage, expected: bool| {
+        for damage in [max_hp - 6, 0, -1, 1, 1, 2, 1, 1, 1] {
             sim.apply_impact(id, damage, None);
-            let events = sim.drain_events();
-            let mut crossings = events.iter().filter_map(|event| match event {
-                Event::BuildingDamaged { kind } => Some(*kind),
+        }
+        let hits: Vec<_> = sim
+            .drain_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::BuildingDamaged {
+                    target,
+                    before,
+                    after,
+                    max_hp: total,
+                } => {
+                    assert_eq!((target, total), (id, max_hp));
+                    Some((before, after))
+                }
                 _ => None,
-            });
-            assert_eq!(crossings.next(), expected.then_some(7));
-            assert_eq!(crossings.next(), None);
-        };
-        check_hit(&mut sim, max_hp - 6, false);
-        check_hit(&mut sim, 0, false);
-        check_hit(&mut sim, 1, true);
-        check_hit(&mut sim, 1, false);
-        sim.buildings[0].hp = max_hp;
-        check_hit(&mut sim, max_hp - 1, true);
-        sim.buildings[0].hp = max_hp;
-        check_hit(&mut sim, max_hp, false);
+            })
+            .collect();
+        assert_eq!(hits, [(max_hp, 6), (6, 5), (5, 4), (4, 2), (2, 1)]);
     }
 }
 

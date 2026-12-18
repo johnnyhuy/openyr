@@ -856,7 +856,7 @@ impl App {
                 };
                 let (world_x, _) = map.cell_to_px(x.raw() as f32 / 256.0, y.raw() as f32 / 256.0);
                 let screen_x = (world_x - self.view.cam_x) * self.view.zoom;
-                camera::entry_pan(screen_x, field_width)
+                camera::field_pan(screen_x, field_width)
             });
         }
         // Follow a conversion only while the original entity is selected.

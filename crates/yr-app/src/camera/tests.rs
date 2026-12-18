@@ -432,10 +432,10 @@ fn entry_balance_tracks_the_field_centre_without_the_sidebar() {
         (582., -0.114),
         (808., 0.161),
     ] {
-        assert!((entry_pan(x, 1344) - attenuation).abs() < 0.015);
+        assert!((field_pan(x, 1344) - attenuation).abs() < 0.015);
     }
-    assert_eq!(entry_pan(672., 1344), 0.);
-    assert_eq!(entry_pan(230., 0), 0.);
-    assert_eq!(entry_pan(f32::NAN, 1344), 0.);
-    assert_eq!(entry_pan(-300., 1344), -entry_pan(1500., 1344));
+    assert_eq!(field_pan(672., 1344), 0.);
+    assert_eq!(field_pan(230., 0), 0.);
+    assert_eq!(field_pan(f32::NAN, 1344), 0.);
+    assert_eq!(field_pan(-300., 1344), -field_pan(1500., 1344));
 }

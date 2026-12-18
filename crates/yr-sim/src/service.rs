@@ -227,6 +227,32 @@ mod tests {
     }
 
     #[test]
+    fn repairing_above_red_allows_a_new_downward_crossing() {
+        let mut sim = damaged();
+        sim.step(&[Command::Repair {
+            id: 1,
+            spec: Some(spec()),
+        }]);
+        sim.step(&[]);
+        sim.step(&[]);
+        assert_eq!(sim.buildings[0].hp, 28);
+        assert!(!sim
+            .events()
+            .iter()
+            .any(|e| matches!(e, Event::BuildingDamaged { .. })));
+        sim.apply_impact(1, 3, None);
+        assert!(matches!(
+            sim.events().last(),
+            Some(Event::BuildingDamaged {
+                target: 1,
+                before: 28,
+                after: 25,
+                max_hp: 100
+            })
+        ));
+    }
+
+    #[test]
     fn repair_prices_accumulate_and_repeated_enable_preserves_timer() {
         let mut sim = damaged();
         let enable = Command::Repair {

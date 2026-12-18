@@ -840,6 +840,27 @@ fn int(sec: Option<&IniSection>, key: &str) -> Option<i64> {
     sec?.get_i64(key)
 }
 
+/// Shared health threshold for damage smoke and building hit sounds.
+pub fn condition_yellow(rules: &IniFile) -> Option<Decimal> {
+    let value = rules.value("AudioVisual", "ConditionYellow")?;
+    // Bound the whole part before the shared exact-decimal conversion.
+    let number = value
+        .trim()
+        .strip_suffix('%')
+        .unwrap_or(value.trim())
+        .trim();
+    let whole = number
+        .strip_prefix('+')
+        .unwrap_or(number)
+        .split('.')
+        .next()?;
+    if !whole.is_empty() && whole.parse::<u64>().ok()? > 100 {
+        return None;
+    }
+    let threshold = Decimal::parse(value)?;
+    (threshold > Decimal::ZERO && threshold <= Decimal::ONE).then_some(threshold)
+}
+
 fn dec(sec: Option<&IniSection>, key: &str) -> Option<Decimal> {
     Decimal::parse(sec?.get(key)?)
 }

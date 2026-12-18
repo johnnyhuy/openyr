@@ -82,6 +82,20 @@ impl Motion {
 }
 
 impl Entity {
+    fn damage_sound<'a>(
+        &self,
+        rules: &'a yr_formats::IniFile,
+        crossed: bool,
+    ) -> Option<(&'a str, usize)> {
+        match (rules.value(&self.kind, "DamageSound"), crossed) {
+            // A rifle hit on the metal barricade started two independently
+            // pitched samples. A colour change suppressed both starts.
+            (Some(name), false) => Some((name, 2)),
+            (None, true) => Some((rules.value("AudioVisual", "BuildingDamageSound")?, 1)),
+            _ => None,
+        }
+    }
+
     fn death_sound<'a>(&self, rules: &'a yr_formats::IniFile) -> Option<&'a str> {
         match rules.value(&self.kind, "DieSound") {
             None if self.is_building => rules.value("AudioVisual", "BuildingDieSound"),
@@ -609,7 +623,7 @@ impl AudioScene {
         self.update_with_pan(session, events, |_| 0.0);
     }
 
-    /// Sample the host position when an entry or exit sound starts.
+    /// Sample the field position when a physical sound starts.
     pub fn update_with_pan(
         &mut self,
         session: &Session,
@@ -656,15 +670,27 @@ impl AudioScene {
                         self.spatial_effect(tick, &name, pan(carrier));
                     }
                 }
-                Event::BuildingDamaged { kind } => {
-                    let rules = &self.bank.rules;
-                    let sound = session
-                        .kinds
-                        .get(usize::from(kind))
-                        .and_then(|kind| rules.value(kind, "DamageSound"))
-                        .or_else(|| rules.value("AudioVisual", "BuildingDamageSound"));
-                    if let Some(name) = sound.map(str::to_owned) {
-                        self.effect(tick, &name);
+                Event::BuildingDamaged {
+                    target,
+                    before,
+                    after,
+                    max_hp,
+                } => {
+                    let Some(entity) = self.entities.get(&target).filter(|e| e.in_sight) else {
+                        continue;
+                    };
+                    let red = session.sim.condition_red().mul_int(max_hp);
+                    let yellow = self.bank.condition_yellow.mul_int(max_hp);
+                    let crossed = [red, yellow.max(red)]
+                        .into_iter()
+                        .any(|limit| before > limit && after <= limit);
+                    let Some((name, count)) = entity.damage_sound(&self.bank.rules, crossed) else {
+                        continue;
+                    };
+                    let name = name.to_owned();
+                    let balance = pan(target);
+                    for _ in 0..count {
+                        self.spatial_effect(tick, &name, balance);
                     }
                 }
                 Event::ProductionHeld => self.event(tick, "EVA_OnHold", Bus::Eva, 0),

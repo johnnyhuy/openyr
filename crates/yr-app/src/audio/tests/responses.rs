@@ -102,7 +102,19 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
         }
     }
     assert_eq!(carriers, 9);
+    let mut overrides = std::collections::BTreeMap::new();
+    for (_, kind) in &rules.section("BuildingTypes").unwrap().entries {
+        if let Some(event) = rules.value(kind, "DamageSound") {
+            *overrides.entry(event).or_insert(0) += 1;
+            events.insert(event);
+        }
+    }
+    assert_eq!(
+        overrides,
+        std::collections::BTreeMap::from([("BuildingMetalDamaged", 30), ("Dummy", 4)])
+    );
     for key in [
+        "BuildingDamageSound",
         "BuildingGarrisonedSound",
         "BunkerWallsUpSound",
         "BunkerWallsDownSound",
