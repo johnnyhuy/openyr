@@ -8,6 +8,7 @@ fn unit(tick: u64) -> Cue {
         x: Fix::ONE,
         y: Fix::ONE,
         source: Source::Unit {
+            secondary: false,
             kind: 0,
             facing: 16,
             mode: None,
@@ -103,6 +104,7 @@ fn unobserved_activity_never_enters_history() {
         weapon: None,
     }]);
     let event = Event::Fired {
+        secondary: false,
         mode: None,
         shooter: s.sim.units()[0].id,
         target: 2,

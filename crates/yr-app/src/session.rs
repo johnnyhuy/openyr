@@ -111,6 +111,7 @@ pub struct Session {
     pub(crate) garrison_red: yr_rules::Decimal,
     pub(crate) garrison_fire: Option<yr_sim::GarrisonFireRules>,
     deployments: Vec<Deployment>,
+    pub(crate) stances: HashMap<u16, yr_sim::FiringStance>,
     /// Generic prerequisite tokens (`POWER`, ...) and their buildings.
     prerequisite_groups: Vec<(String, Vec<String>)>,
     prerequisite_proc_alternates: Vec<String>,
@@ -1586,6 +1587,14 @@ fn setup_profile(
         }
     }
     // Resolve the complete kind table once, including deploys and AI production.
+    let stances = kinds
+        .iter()
+        .enumerate()
+        .filter_map(|(index, name)| {
+            let kind = u16::try_from(index).ok()?;
+            Some((kind, yr_sim::FiringStance::from_rules(rules, name, kind)?))
+        })
+        .collect();
     if use_turn_rates {
         let rates = kinds
             .iter()
@@ -1734,6 +1743,7 @@ fn setup_profile(
         had_enemy,
         buildables,
         deployments,
+        stances,
         sidebar_art: crate::sidebar::SidebarArt::load_for_side_with_cancel(
             fs,
             player_side,
@@ -2395,11 +2405,14 @@ impl Session {
     }
 
     pub fn supports_deployment(&self, kind: u16) -> bool {
-        self.deployment_for_kind(kind).is_some()
+        self.deployment_for_kind(kind).is_some() || self.stances.contains_key(&kind)
     }
 
     pub fn deploy(&self, id: u32) -> Option<Command> {
         let unit = self.sim.units().iter().find(|u| u.id == id)?;
+        if let Some(spec) = self.stances.get(&unit.kind) {
+            return unit.stance_order(*spec);
+        }
         let deployment = self.deployment_for_kind(unit.kind)?;
         self.sim
             .can_deploy(id, deployment.vehicle_kind, &deployment.building)
@@ -3192,6 +3205,7 @@ pub(crate) mod save_tests {
             had_enemy: false,
             buildables,
             deployments: Vec::new(),
+            stances: HashMap::new(),
             sidebar_art: Default::default(),
             radar: Default::default(),
             explored_terrain_fog: true,

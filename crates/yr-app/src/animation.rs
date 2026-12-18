@@ -140,6 +140,7 @@ impl<'a> BuildingAnimations<'a> {
 }
 
 struct Observation {
+    stance: Option<yr_sim::InfantryPhase>,
     vehicle: Option<u16>,
     on_foot: bool,
     from: ((Fix, Fix), u8),
@@ -189,6 +190,7 @@ impl UnitAnimations {
                 visible,
                 position,
                 shots: u.shots,
+                stance: u.infantry_phase(),
                 moving: false,
                 changed_at: tick,
                 fired_at: None,
@@ -212,6 +214,11 @@ impl UnitAnimations {
             let moving = position != previous.position;
             if moving != previous.moving {
                 previous.moving = moving;
+                previous.changed_at = tick;
+            }
+            if previous.stance != u.infantry_phase() {
+                previous.stance = u.infantry_phase();
+                previous.fired_at = None;
                 previous.changed_at = tick;
             }
             if u.shots != previous.shots {
@@ -268,6 +275,7 @@ impl UnitAnimations {
         };
         let tick = self.tick.unwrap_or(0);
         InfantryAnimation {
+            stance: state.stance,
             moving: state.moving,
             elapsed: tick.saturating_sub(state.changed_at),
             since_shot: state.fired_at.map(|t| tick.saturating_sub(t)),

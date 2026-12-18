@@ -78,6 +78,9 @@ impl Routes<'_> {
         let Some(unit) = self.sim.units.iter().find(|u| u.id == id && u.hp > 0) else {
             return false;
         };
+        if unit.stance.is_some() {
+            return false;
+        }
         let Some(grid) = self.sim.terrain() else {
             return tx.raw() >= 0 && ty.raw() >= 0;
         };

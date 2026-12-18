@@ -263,6 +263,16 @@ impl Sim {
                 u.id > 0 && u.id < self.next_id && ids.insert(u.id),
                 "unit ids not ordered or next id stale",
             )?;
+            if let Some(position) = &u.stance {
+                require(
+                    position.valid(u)
+                        && self
+                            .units
+                            .binary_search_by_key(&u.id, |unit| unit.id)
+                            .is_ok(),
+                    "invalid infantry stance",
+                )?;
+            }
             if let Some(order) = &u.pending_yard {
                 require(
                     self.yard_turn_rate(u) > 0

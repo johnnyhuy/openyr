@@ -775,16 +775,19 @@ fn unit_cache_pressure_preserves_frames_shadows_remaps_and_missing_art_bounds() 
     let actions = [
         InfantryAnimation::default(),
         InfantryAnimation {
+            stance: None,
             moving: true,
             elapsed: 7,
             since_shot: None,
         },
         InfantryAnimation {
+            stance: None,
             moving: false,
             elapsed: 9,
             since_shot: Some(5),
         },
         InfantryAnimation {
+            stance: None,
             moving: false,
             elapsed: IDLE_WAIT_TICKS + 5,
             since_shot: None,
@@ -835,11 +838,13 @@ fn retail_unit_byte_pressure_rebuilds_infantry_and_voxel_poses_exactly() {
     let actions = [
         InfantryAnimation::default(),
         InfantryAnimation {
+            stance: None,
             moving: true,
             elapsed: 7,
             since_shot: None,
         },
         InfantryAnimation {
+            stance: None,
             moving: false,
             elapsed: 9,
             since_shot: Some(5),

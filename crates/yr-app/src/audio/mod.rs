@@ -630,6 +630,20 @@ impl AudioScene {
                     self.audio_visual_effect(tick, "SellSound");
                     self.event(tick, "EVA_StructureSold", Bus::Eva, 15);
                 }
+                Event::StanceChanged { id, deploying } => {
+                    let Some(entity) = self.entities.get(&id).filter(|e| e.in_sight) else {
+                        continue;
+                    };
+                    let key = if deploying {
+                        "DeploySound"
+                    } else {
+                        "UndeploySound"
+                    };
+                    if let Some(name) = self.bank.rules.value(&entity.kind, key).map(str::to_owned)
+                    {
+                        self.effect(tick, &name);
+                    }
+                }
                 Event::Fired { shooter, .. }
                 | Event::GarrisonFired {
                     building: shooter, ..
@@ -645,6 +659,11 @@ impl AudioScene {
                         rules
                             .value(infantry, "OccupyWeapon")
                             .or_else(|| rules.value(infantry, "Primary"))
+                    } else if let Event::Fired {
+                        secondary: true, ..
+                    } = *event
+                    {
+                        rules.value(&entity.kind, "Secondary")
                     } else if let Event::Fired {
                         mode: Some(mode), ..
                     } = *event

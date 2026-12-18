@@ -510,6 +510,20 @@ fn frame_orders(
                 return action;
             }
         }
+        // A stationary guard cannot enter an empty office. Do not turn the
+        // click into an attack on the neutral site when it is within range.
+        if !selected.is_empty()
+            && occupants.is_empty()
+            && b.owner == yr_sim::OWNER_NEUTRAL
+            && sim.garrison_capacity(b).is_some()
+            && sim
+                .units()
+                .iter()
+                .filter(|u| u.owner == OWNER_PLAYER && selected.contains(&u.id))
+                .all(|u| u.infantry_phase().is_some())
+        {
+            return Action::new(Kind::Blocked);
+        }
         if !occupants.is_empty()
             && sim.building_controller(b) == OWNER_PLAYER
             && (b.owner == OWNER_PLAYER || !sim.red_health(b))
@@ -548,7 +562,7 @@ fn frame_orders(
         action.commands.extend(
             units
                 .iter()
-                .filter(|u| sim.unit_weapon(u).is_some_and(|w| w.damage > 0))
+                .filter(|u| sim.can_attack_target(u, target))
                 .map(|u| Command::Attack { id: u.id, target }),
         );
         if !action.commands.is_empty() {

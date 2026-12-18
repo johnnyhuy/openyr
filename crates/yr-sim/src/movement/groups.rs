@@ -192,6 +192,7 @@ impl Sim {
             };
             let u = &self.units[i];
             if u.owner == OWNER_PLAYER
+                && u.stance.is_none()
                 && u.hp > 0
                 && u.speed > Fix::ZERO
                 && (u.loco == Loco::Track

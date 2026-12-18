@@ -464,6 +464,13 @@ fn restore_with_cancel(
     {
         return Err("save garrison fire rules do not match this setup".into());
     }
+    for u in sim.units() {
+        if let Some(saved) = u.firing_stance() {
+            if session.stances.get(&u.kind) != Some(saved) {
+                return Err("save infantry stance does not match this setup".into());
+            }
+        }
+    }
     if !sim.restore_transports(session.transport_rules.as_ref()) {
         return Err("save transport rules do not match this setup".into());
     }

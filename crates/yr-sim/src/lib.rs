@@ -23,6 +23,8 @@ mod hash;
 #[cfg(test)]
 mod impact_tests;
 mod movement;
+mod stance;
+pub use stance::{FiringStance, InfantryPhase};
 mod transport;
 use deployment::YardOrder;
 mod native;
@@ -210,6 +212,11 @@ pub enum Command {
         id: u32,
         cell: (u16, u16),
     },
+    /// Take up a firing position, or pack up the existing position.
+    SetStance {
+        id: u32,
+        stance: Option<FiringStance>,
+    },
     /// Convert a player-owned deployable vehicle into its rules-defined structure.
     Deploy {
         id: u32,
@@ -316,7 +323,13 @@ pub enum Event {
         value: i64,
         total: i64,
     },
+    StanceChanged {
+        id: u32,
+        deploying: bool,
+    },
     Fired {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        secondary: bool,
         shooter: u32,
         target: u32,
         /// Numbered weapon at launch, even if the passenger has since left.
@@ -508,6 +521,8 @@ pub struct Unit {
     gather_ticks: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending_yard: Option<Box<YardOrder>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stance: Option<Box<stance::Position>>,
     /// Reserved outdoor cell. Orders can change while this first step finishes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     landing: Option<(u16, u16)>,
@@ -750,6 +765,9 @@ impl Sim {
     /// Apply the scenario's sight policy even on ticks without new orders.
     pub fn step_with_player_sight(&mut self, commands: &[Command], sight: PlayerSight) {
         let legacy = self.rng.is_legacy();
+        for u in &mut self.units {
+            u.advance_stance();
+        }
         let group_moves = self.group_moves(commands, sight);
         for cmd in commands {
             match *cmd {
@@ -811,6 +829,7 @@ impl Sim {
                         enslaver: None,
                         capacity: 0,
                         gather_ticks: 0,
+                        stance: None,
                         pending_yard: None,
                         landing: None,
                         exit_from: None,
@@ -871,6 +890,7 @@ impl Sim {
                 Command::PlaceProduced { kind, x, y } => {
                     self.place_produced(OWNER_PLAYER, kind, x, y);
                 }
+                Command::SetStance { id, stance } => self.set_stance(id, stance),
                 Command::Deploy {
                     id,
                     vehicle_kind,
@@ -891,6 +911,7 @@ impl Sim {
                     if let Some(u) = self.interrupt_unit(id) {
                         u.owner = owner;
                         if owner != OWNER_PLAYER {
+                            u.stance = None;
                             self.lose_transport(id);
                         }
                     }
@@ -908,6 +929,7 @@ impl Sim {
                     if let Some(u) = self.interrupt_unit(id) {
                         u.role = role;
                         if role != Role::Combat {
+                            u.stance = None;
                             self.lose_transport(id);
                         }
                     }
@@ -928,7 +950,11 @@ impl Sim {
                     }
                 }
                 Command::Attack { id, target } => {
-                    if self.is_repair_carrier(id) {
+                    if self.is_repair_carrier(id)
+                        || self.ground_unit(id).is_some_and(|u| {
+                            u.stance.is_some() && !self.can_attack_target(u, target)
+                        })
+                    {
                         continue;
                     }
                     if let Some(u) = self.interrupt_unit(id) {
@@ -939,7 +965,7 @@ impl Sim {
                     }
                 }
                 Command::AttackMove { id, x, y } => {
-                    if let Some(u) = self.interrupt_unit(id) {
+                    if let Some(u) = self.interrupt_unit(id).filter(|u| u.stance.is_none()) {
                         u.attack = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
@@ -965,7 +991,7 @@ impl Sim {
                 Command::Move { id, x, y } => {
                     let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
                     let clear_route = self.vehicle_turn_rates.is_some();
-                    if let Some(u) = self.interrupt_unit(id) {
+                    if let Some(u) = self.interrupt_unit(id).filter(|u| u.stance.is_none()) {
                         u.attack = None;
                         u.guard = None;
                         if clear_route && u.target != Some((x, y)) {
@@ -1085,6 +1111,8 @@ impl Sim {
                 } else {
                     native::facing(dx.raw(), dy.raw())
                 };
+            } else if self.units[i].stance.is_some() {
+                self.units[i].attack = None;
             } else {
                 self.units[i].target = Some((ex, ey));
             }
@@ -1592,6 +1620,7 @@ impl Sim {
                 continue;
             }
             self.events.push(Event::Fired {
+                secondary: u.stance.is_some(),
                 shooter: u.id,
                 target: enemy_id,
                 mode,
@@ -2029,6 +2058,7 @@ impl Sim {
             enslaver: None,
             capacity: 0,
             gather_ticks: 0,
+            stance: None,
             pending_yard: None,
             landing: None,
             exit_from: None,

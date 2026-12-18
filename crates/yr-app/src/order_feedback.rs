@@ -125,10 +125,10 @@ impl Feedback {
     }
 
     fn record(&mut self, kind: Kind, commands: &[Command], cell: (f32, f32), now: Instant) {
-        // The primary badge and rally line already show the result.
+        // The badge, rally line or change in posture shows the result.
         if matches!(
             commands,
-            [Command::SetPrimary { .. } | Command::SetRally { .. }]
+            [Command::SetPrimary { .. } | Command::SetRally { .. } | Command::SetStance { .. }]
         ) {
             self.clear();
             return;
@@ -418,6 +418,7 @@ impl App {
         }
         let harvest = code == KeyCode::KeyH;
         let mut blocked_deployment = false;
+        let mut changing_stance = false;
         let mut blocked_evacuation = false;
         let mut blocked_unload = false;
         let mut commands: Vec<_> = session
@@ -439,6 +440,7 @@ impl App {
                         return can_unload.then_some(Command::Unload { id: u.id });
                     }
                     let command = session.deploy(u.id);
+                    changing_stance |= command.is_none() && u.infantry_phase().is_some();
                     blocked_deployment |= command.is_none()
                         && u.loco == yr_sim::terrain::Loco::Track
                         && session.supports_deployment(u.kind);
@@ -489,6 +491,7 @@ impl App {
                 KeyCode::KeyH => "Select a harvester to harvest",
                 KeyCode::KeyD if blocked_unload => "No space to unload",
                 KeyCode::KeyD if blocked_evacuation => "Cannot evacuate this building",
+                KeyCode::KeyD if changing_stance => "Infantry already changing position",
                 KeyCode::KeyD => "No selected vehicle can deploy here",
                 _ => "Select a unit to stop",
             }
@@ -516,11 +519,19 @@ impl App {
         self.placing = None;
         self.service_mode = ServiceMode::None;
         self.attack_move = false;
-        self.order_feedback.0 = Some(Notice {
-            text,
-            marker: None,
-            at: now,
-        });
+        if !commands.is_empty()
+            && commands
+                .iter()
+                .all(|c| matches!(c, Command::SetStance { .. }))
+        {
+            self.order_feedback.clear();
+        } else {
+            self.order_feedback.0 = Some(Notice {
+                text,
+                marker: None,
+                at: now,
+            });
+        }
         self.pending.extend(commands);
         self.view.dirty = true;
         true
