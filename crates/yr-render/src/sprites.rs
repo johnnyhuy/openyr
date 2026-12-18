@@ -291,6 +291,8 @@ pub struct Sprite {
 pub struct BuildingSprites<'a> {
     pub bib: Option<&'a Sprite>,
     pub layers: Vec<&'a Sprite>,
+    /// The first layer above a vehicle on the factory ramp.
+    pub roof_start: Option<usize>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -856,6 +858,9 @@ impl SpriteBank {
             .iter()
             .filter_map(|overlay| overlay_keys(overlay, &|layer| Some(state_frame(layer))))
             .collect();
+        let roof = overlay_keys(&art.roof, &|layer| Some(state_frame(layer)));
+        let roof_key = roof.as_ref().map(|_| keys.len());
+        keys.extend(roof);
         let phase = |layer: &Layer, ticks| {
             layer.clip.frame(if layer.powered && !animation.powered {
                 0
@@ -894,6 +899,7 @@ impl SpriteBank {
         if let Some(k) = construction.filter(|k| self.cache_layer(k, &[])) {
             return Some(BuildingSprites {
                 bib: None,
+                roof_start: None,
                 layers: vec![self.layers.get(&k)?.as_ref()?],
             });
         }
@@ -903,9 +909,13 @@ impl SpriteBank {
             .flatten()
             .find(|key| self.cache_layer(key, &[]))?;
         let mut selected = vec![base];
-        for (preferred, fallback) in &keys {
+        let mut roof_start = None;
+        for (index, (preferred, fallback)) in keys.iter().enumerate() {
             let mut candidates = std::iter::once(preferred).chain(fallback.as_ref());
             if let Some(key) = candidates.find(|key| self.cache_layer(key, &selected)) {
+                if roof_key == Some(index) {
+                    roof_start = Some(selected.len());
+                }
                 selected.push(key);
             }
         }
@@ -918,6 +928,7 @@ impl SpriteBank {
         self.layers.get(base)?.as_ref()?;
         Some(BuildingSprites {
             bib: bib.and_then(|key| self.layers.get(key)?.as_ref()),
+            roof_start,
             layers: selected
                 .into_iter()
                 .filter_map(|key| self.layers.get(key)?.as_ref())

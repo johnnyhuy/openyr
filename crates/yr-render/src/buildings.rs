@@ -98,7 +98,8 @@ pub(crate) struct BuildingArt {
     pub idle: [Overlay; 2],
     pub production: Overlay,
     pub special: Overlay,
-    pub shell: Vec<Overlay>,
+    pub shell: [Overlay; 3],
+    pub roof: Overlay,
 }
 
 #[derive(Clone, Copy)]
@@ -130,7 +131,12 @@ impl BuildingArt {
     /// Maximum reach either side of the ground anchor, in native pixels.
     /// Include normal attachments without decoding their frames.
     pub fn idle_extent(&self) -> (u32, u32) {
-        let layers = self.shell.iter().chain(&self.active).chain(&self.idle);
+        let layers = self
+            .shell
+            .iter()
+            .chain([&self.roof])
+            .chain(&self.active)
+            .chain(&self.idle);
         let reach =
             |offset: i32, length: u16| offset.unsigned_abs() + u32::from(length).div_ceil(2);
         std::iter::once(&self.base)
@@ -169,17 +175,10 @@ impl BuildingArt {
             idle: IDLE.map(|key| overlay(key, Playback::Animated)),
             production: overlay("ProductionAnim", Playback::Animated),
             special: overlay("SpecialAnim", Playback::Animated),
-            // Back-to-front closed factory: interior, raised side, roof.
-            // Movement of these panels during rollout remains separate.
-            shell: [
-                "UnderDoorAnim",
-                "UnderRoofDoorAnim",
-                "RoofDeployingAnim",
-                "DeployingAnim",
-            ]
-            .iter()
-            .map(|key| overlay(key, Playback::State))
-            .collect(),
+            // The hull covers the interior but passes under the arch.
+            shell: ["UnderDoorAnim", "UnderRoofDoorAnim", "RoofDeployingAnim"]
+                .map(|key| overlay(key, Playback::State)),
+            roof: overlay("DeployingAnim", Playback::State),
         })
     }
 }

@@ -117,6 +117,12 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         h.write_u64(u64::from(x));
         h.write_u64(u64::from(y));
     }
+    if let Some(ramp) = u.rollout {
+        h.write_u64(u64::from_be_bytes(*b"ROLLFROM"));
+        h.write_u64(ramp.factory.into());
+        h.write_u64(ramp.door.0.into());
+        h.write_u64(ramp.door.1.into());
+    }
     if let Some(carrier) = u.exit_from {
         h.write_u64(u64::from_be_bytes(*b"EXITFROM"));
         h.write_u64(carrier.into());

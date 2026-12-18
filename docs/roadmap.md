@@ -534,7 +534,9 @@ Johnny on 2026-10-31.
 - [x] Complete static war-factory shells (#71): lower shell, roof interior,
       raised side and closed roof panels from retail art. All three factions'
       normal/damaged body pixels and anchors match independent SHP canvases.
-      Panels remain closed during rollout pending the Wine comparison (#6).
+- [x] Drive tracked vehicles through the [war factory arch](formats/shp.md#driving-through-the-arch).
+      Reserve an open lane, keep the roof selectable over the hull and
+      resume a departure from a saved match (#1212).
 - [x] Sample shared building animation inputs once per redraw (#428): owner
       power totals and first production hosts avoid repeated full-base scans.
       Independent field comparisons cover stalls, READY work, host destruction,

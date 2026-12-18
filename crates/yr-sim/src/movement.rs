@@ -323,15 +323,26 @@ impl Sim {
         let factor = self
             .terrain
             .as_ref()
-            .and_then(|grid| grid.speed_factor(Loco::Foot, landing.0, landing.1))
+            .and_then(|grid| grid.speed_factor(self.units[i].loco, landing.0, landing.1))
             .unwrap_or(Fix::ONE);
-        let (_, speed) = self.drive_step(i);
+        let (rate, speed) = self.drive_step(i);
         let u = &mut self.units[i];
         let target = crate::garrison::centre(landing);
+        if let Some(ramp) = u.rollout {
+            let door = crate::garrison::centre(ramp.door);
+            if u.x < door.0 {
+                u.advance_stride(door, speed, Fix::ONE, self.tick);
+                return;
+            }
+            if !u.align_for_move(target.0, target.1, rate) {
+                return;
+            }
+        }
         u.advance_stride(target, speed, factor, self.tick);
         if (u.x, u.y) == target {
             u.landing = None;
             u.exit_from = None;
+            u.rollout = None;
         }
     }
 

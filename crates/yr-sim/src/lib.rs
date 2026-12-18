@@ -503,6 +503,9 @@ pub struct Unit {
     /// even if the vehicle moves away or is lost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exit_from: Option<u32>,
+    /// Keep the ramp position if the factory disappears mid-step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rollout: Option<production::Rollout>,
 }
 
 impl Unit {
@@ -516,7 +519,12 @@ impl Unit {
     }
 
     pub fn leaving_barracks(&self) -> bool {
-        self.walking_out() && self.exit_from.is_none()
+        self.walking_out() && self.exit_from.is_none() && self.rollout.is_none()
+    }
+
+    /// The host whose roof can still obscure this unit.
+    pub fn rolling_out_of(&self) -> Option<u32> {
+        self.rollout.map(|r| r.factory)
     }
 
     pub fn disembarking(&self) -> bool {
@@ -782,6 +790,7 @@ impl Sim {
                         pending_yard: None,
                         landing: None,
                         exit_from: None,
+                        rollout: None,
                     });
                 }
                 Command::PlaceBuilding {
@@ -1041,7 +1050,7 @@ impl Sim {
         let terrain = self.terrain.clone();
         for i in 0..self.units.len() {
             if let Some(landing) = self.units[i].landing {
-                // Walkers keep their reserved landing until their first
+                // Units keep their reserved landing until their first
                 // outdoor step is complete, even when Stop clears the route.
                 if self.units[i].id < first_new_id {
                     self.walk_out(i, landing);
@@ -1132,7 +1141,10 @@ impl Sim {
         };
         let mut grid_dirty = false;
         for i in 0..self.units.len() {
-            if self.units[i].hp <= 0 || self.units[i].role != Role::Harvester {
+            if self.units[i].hp <= 0
+                || self.units[i].role != Role::Harvester
+                || self.units[i].walking_out()
+            {
                 continue;
             }
             let cell = (
@@ -1871,7 +1883,7 @@ impl Sim {
                 };
                 let Some(host) = self
                     .production_host(owner, factory.role())
-                    .map(|b| (b.cell, b.size))
+                    .map(|b| (b.id, b.cell, b.size))
                 else {
                     continue;
                 };
@@ -1895,7 +1907,8 @@ impl Sim {
                         continue;
                     }
                 };
-                let Some(id) = self.produce_unit(owner, &order, &spec, host.0, host.1) else {
+                let Some(id) = self.produce_unit(owner, &order, &spec, host.0, host.1, host.2)
+                else {
                     continue;
                 };
                 self.economies.get_mut(&owner).unwrap().production.remove(i);
@@ -1949,6 +1962,7 @@ impl Sim {
             pending_yard: None,
             landing: None,
             exit_from: None,
+            rollout: None,
         });
         id
     }
@@ -2002,6 +2016,7 @@ impl Sim {
         building: &BuildingSpec,
     ) -> Option<(u16, u16)> {
         if unit.kind != kind
+            || unit.walking_out()
             || self.transport_capacity(unit).is_some()
             || unit.owner != owner
             || unit.loco != terrain::Loco::Track

@@ -1158,6 +1158,7 @@ impl App {
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
         let mut shadowed = vec![false; (fw * fh) as usize];
         let mut markers: Vec<Marker> = Vec::new();
+        let mut ramps = std::collections::BTreeMap::new();
         let mut building_status = Vec::new();
         // Placement ghost: window centres of the footprint cells.
         let mut ghost: Vec<(f32, f32)> = Vec::new();
@@ -1298,6 +1299,16 @@ impl App {
                 }
                 let ((fx, fy), facing) = session.animations.pose(u);
                 let (wx, wy) = to_win(fx, fy);
+                if let Some(host) = u.rolling_out_of() {
+                    // Only pair visible entities. A lost factory leaves
+                    // the vehicle in ordinary world order.
+                    if let Some(index) = markers
+                        .iter()
+                        .position(|m| m.object_id == host && m.building.is_some())
+                    {
+                        ramps.insert(markers.len(), index);
+                    }
+                }
                 markers.push(Marker {
                     object_id: u.id,
                     footprint: yr_render::depth::Footprint {
@@ -1457,12 +1468,20 @@ impl App {
                 .filter(|p| in_sight(p.x, p.y))
                 .map(|p| (point(p.x, p.y), WorldArt::Smoke(p))),
         );
-        let order = yr_render::depth::painter_order(
+        let mut order = yr_render::depth::painter_order(
             &world
                 .iter()
                 .map(|(footprint, _)| *footprint)
                 .collect::<Vec<_>>(),
         );
+        // The entity prefix of world has the same indices as markers.
+        // Keep each departing vehicle next to its factory in painter order.
+        for (&vehicle, &factory) in &ramps {
+            let pos = order.iter().position(|&i| i == vehicle).unwrap();
+            order.remove(pos);
+            let pos = order.iter().position(|&i| i == factory).unwrap();
+            order.insert(pos + 1, vehicle);
+        }
         let mut bank = self.sprites.as_ref().map(|b| b.borrow_mut());
         let marker_remap = |bank: &yr_render::sprites::SpriteBank, m: &Marker, owner| {
             if let Some(color) = m.map_remap {
@@ -1643,6 +1662,32 @@ impl App {
                     light.apply(&mut col);
                 }
                 draw_diamond(frame, (fw, fh), (m.wx, m.wy), m.half_w, col, Some(ids));
+            }
+            // Paint the arch over the moving hull. Reclaim exactly the
+            // same pixels for picking, including transparent gaps.
+            if let Some(&factory) = ramps.get(&index) {
+                let host = &markers[factory];
+                if let (Some((id, _, owner)), Some(animation), Some(bank)) =
+                    (&host.art, host.building, bank.as_mut())
+                {
+                    let remap = marker_remap(bank, host, *owner);
+                    if let Some(building) = bank.get_building(id, remap, animation) {
+                        if let Some(start) = building.roof_start {
+                            for layer in &building.layers[start..] {
+                                blit_sprite(
+                                    frame,
+                                    fw,
+                                    fh,
+                                    layer,
+                                    host.ax,
+                                    host.ay,
+                                    k,
+                                    SpritePass::Object(ids, host.object_id),
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
         terrain.apply_shroud(frame, ids);

@@ -293,18 +293,37 @@ pub(crate) fn apply(queue: &mut Vec<BuildOrder>, command: crate::Command) -> Opt
     None
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Rollout {
+    pub factory: u32,
+    pub door: (u16, u16),
+}
+
 impl crate::Sim {
     pub(super) fn produce_unit(
         &mut self,
         owner: u8,
         order: &BuildOrder,
         spec: &UnitSpec,
+        factory: u32,
         origin: (u16, u16),
         size: (u16, u16),
     ) -> Option<u32> {
         let loco = spec.loco;
-        // Only the 3 by 2 barracks has a measured door. Other factories
-        // and older saves retain their existing exit search.
+        if order.factory == Factory::Vehicle
+            && size == (5, 3)
+            && loco == Loco::Track
+            && spec.speed > Fix::ZERO
+            && self
+                .terrain
+                .as_ref()
+                .is_some_and(|g| g.rolls_from_factory())
+        {
+            return self.roll_vehicle(owner, order.kind, spec, factory, origin);
+        }
+
+        // Other foundations and older saves retain their existing exit search.
         if order.factory != Factory::Infantry
             || loco != Loco::Foot
             || size != (3, 2)
@@ -349,7 +368,74 @@ impl crate::Sim {
         }
         Some(id)
     }
+
+    fn roll_vehicle(
+        &mut self,
+        owner: u8,
+        kind: u16,
+        spec: &UnitSpec,
+        factory: u32,
+        origin: (u16, u16),
+    ) -> Option<u32> {
+        // A paid order waits for the previous hull to clear this ramp.
+        if self
+            .units
+            .iter()
+            .any(|u| u.rolling_out_of() == Some(factory))
+        {
+            return None;
+        }
+        let door = (origin.0.checked_add(4)?, origin.1.checked_add(1)?);
+        let x = i32::from(door.0) + 1;
+        let y = i32::from(door.1);
+        let mut free = [(0, 0); 3];
+        let mut count = 0;
+        for dy in -1..=1 {
+            if let Some(cell) = self.standable_exit(Loco::Track, x, y + dy) {
+                free[count] = cell;
+                count += 1;
+            }
+        }
+        let landing = match count {
+            0 => {
+                // Make room one cell further along the ramp. Leave hostile
+                // units, active orders and impassable ground alone.
+                if let Some(clear) = self.standable_exit(Loco::Track, x + 1, y) {
+                    if let Some(u) = self.units.iter_mut().find(|u| {
+                        u.owner == owner
+                            && u.held_cell() == (x, y)
+                            && u.loco == Loco::Track
+                            && u.role == Role::Combat
+                            && u.speed > Fix::ZERO
+                            && !u.walking_out()
+                            && !u.deploying()
+                            && !self.transports.unloading.contains(&u.id)
+                            && !self.transports.exit_turns.contains(&u.id)
+                            && u.path.is_empty()
+                            && u.target.is_none()
+                            && u.attack.is_none()
+                            && u.guard.is_none()
+                    }) {
+                        u.target = Some(crate::garrison::centre(clear));
+                    }
+                }
+                return None;
+            }
+            1 => free[0],
+            _ => free[self.next_random() as usize % count],
+        };
+        let id = self.spawn_owned(kind, spec, (door.0 - 2, door.1), owner);
+        let u = self.units.last_mut().unwrap();
+        let (tx, ty) = crate::garrison::centre(door);
+        u.align_for_move(tx, ty, 0);
+        u.landing = Some(landing);
+        u.rollout = Some(Rollout { factory, door });
+        Some(id)
+    }
 }
+
+#[cfg(test)]
+mod rollout_tests;
 
 #[cfg(test)]
 mod tests {
