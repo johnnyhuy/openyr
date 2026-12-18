@@ -366,6 +366,13 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         Page::ChooseMap if s.maps.error.is_some() && s.maps.list_focus => {
             "Enter retries the preview. Escape keeps the current map."
         }
+        Page::ChooseMap
+            if s.maps.list_focus
+                && s.maps.selected < s.maps.entries.len()
+                && !buttons.contains(&(Button::UseMap, true)) =>
+        {
+            "Enter uses the map once ready. Escape keeps the current map."
+        }
         Page::ChooseMap => "Select a Battle map. Enter uses it; Escape keeps the current map.",
         Page::Loading => "Escape cancels and returns.",
         Page::Confirm(intent) => {

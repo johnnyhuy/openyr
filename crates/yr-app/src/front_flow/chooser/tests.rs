@@ -295,9 +295,18 @@ fn chooser_footer_follows_cancel_focus_and_enter_dispatch() {
     };
 
     app.open_map_chooser();
+    assert!(app.chooser_job.is_some() && app.menu.maps.list_focus);
+    assert!(!app.menu.buttons().contains(&(Button::UseMap, true)));
+    let pending = footer(&app);
+    capture(&app, "OPENYR_CHOOSER_FOOTER_PROOF", "chooser-pending-hint");
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert_eq!(app.map_name, "CURRENT.MAP");
     finish_preview(&mut app);
     assert_eq!(app.menu.maps.ready, Some(0));
     let ready = footer(&app);
+    assert!(pending != ready, "the pending preview needs its own footer");
+    capture(&app, "OPENYR_CHOOSER_FOOTER_PROOF", "chooser-ready-hint");
     key(&mut app, KeyCode::Tab);
     assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::UseMap);
     assert!(footer(&app) == ready, "Use Map keeps the ready hint");
