@@ -2,7 +2,7 @@ use super::*;
 use yr_app::match_config::Side;
 
 // Authored flat-color SHPs and classic MIX records, without game bytes.
-fn shp(w: u16, h: u16, frames: u16, index: u8) -> Vec<u8> {
+pub(super) fn shp(w: u16, h: u16, frames: u16, index: u8) -> Vec<u8> {
     let area = u32::from(w) * u32::from(h);
     let start = 8 + u32::from(frames) * 24;
     let mut bytes = Vec::new();

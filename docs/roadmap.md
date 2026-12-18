@@ -272,7 +272,12 @@ Johnny on 2026-10-31.
 - [x] Keep vehicle smoke (#1219), missile trails (#1220) and vehicle
       explosions (#1223) in place across a reload. Age them on the match
       clock and check sight before drawing (`docs/formats/effects.md`,
-      `docs/formats/save.md`). Building and infantry death clips still reset.
+      `docs/formats/save.md`).
+- [x] Resume staggered building blasts, window flashes and impact depth
+      after a building is lost (#1225). Resume visible infantry deaths
+      from the lethal weapon and victim pose (#1226). Verify that shroud,
+      rubble, delayed starts and expiry survive a reload
+      ([visible effects](formats/effects.md#resuming-visible-effects)).
 - [ ] Complete original effects and graphics calibration (#102): special
       warhead impacts, other projectile classes/trails, smoke/fire, debris, environmental and
       special-weapon effects, special infantry deaths, muzzle offsets, depth, timing

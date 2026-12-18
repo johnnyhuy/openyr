@@ -117,7 +117,7 @@ fn retail_building_impacts_and_destruction_retain_their_foundation() {
     let mut bank = SpriteBank::open(dir, "EB1.MMX").unwrap();
     let mut scene = EffectScene::default();
     scene.remember(&session);
-    session.sim.step(&[Command::Attack { id: 2, target: 1 }]);
+    session.step(&[Command::Attack { id: 2, target: 1 }]);
     let events = session.sim.drain_events();
     scene.update(&session, &events, &mut bank);
     let foundation = Some(Foundation {
@@ -129,7 +129,7 @@ fn retail_building_impacts_and_destruction_retain_their_foundation() {
     assert_eq!((impact.x, impact.y), (Fix::from_int(4), Fix::from_int(4)));
     let muzzle = scene.active.iter().find(|e| e.name == "GUNFIRE").unwrap();
     assert_eq!(muzzle.foundation, None);
-    session.sim.step(&[Command::Destroy { id: 1 }]);
+    session.step(&[Command::Destroy { id: 1 }]);
     let events = session.sim.drain_events();
     scene.update(&session, &events, &mut bank);
     assert!(session.sim.buildings().is_empty());
@@ -145,6 +145,20 @@ fn retail_building_impacts_and_destruction_retain_their_foundation() {
         let cell = (effect.x.to_int_floor(), effect.y.to_int_floor());
         assert!((2..6).contains(&cell.0) && (2..6).contains(&cell.1));
         assert!(cells.insert(cell));
+    }
+    let bytes = crate::snapshot::encode(&session).unwrap();
+    crate::snapshot::restore(&mut session, &bytes).unwrap();
+    let resumed = EffectScene::resume(&session, &mut bank);
+    assert_eq!(
+        resumed.active.len(),
+        scene.active.len(),
+        "restore the whole foundation"
+    );
+    for (a, b) in resumed.active.iter().zip(&scene.active) {
+        assert_eq!(
+            (&a.name, a.x, a.y, a.born, a.foundation),
+            (&b.name, b.x, b.y, b.born, b.foundation)
+        );
     }
     // Unknown targets keep the authoritative impact point without inventing
     // the foundation of another building at the same coordinates.

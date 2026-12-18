@@ -52,6 +52,11 @@ fn retail_infantry_death_composition_proof() {
             session.kinds.push(kind.into());
         }
     }
+    // These additional shooters are on foot. Keep the per-kind tables
+    // aligned so the fixture can pass the standard save reader.
+    let mut rates = session.sim.vehicle_turn_rates().unwrap().to_vec();
+    rates.resize(session.kinds.len(), 0);
+    session.sim.set_field_timing(rates);
     let mut sight = session.sim.exploration_sight().unwrap().to_vec();
     sight.extend(session.kinds[sight.len()..].iter().map(|kind| {
         rules
@@ -168,6 +173,15 @@ fn retail_infantry_death_composition_proof() {
             let save = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
             let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
             app.compose(&mut frame, WIN_W, WIN_H);
+            if age == 8 {
+                let mut loaded = app.session.take().unwrap();
+                yr_app::snapshot::restore(&mut loaded, &save).unwrap();
+                app.install_session(loaded);
+                assert_eq!(app.effects.deaths.len(), 1, "reload death {sequence}");
+                let mut resumed = vec![0; frame.len()];
+                app.compose(&mut resumed, WIN_W, WIN_H);
+                assert!(frame == resumed, "reloaded death {sequence} differs");
+            }
             let comparison = if age == 8 || age == expires_at {
                 let deaths = std::mem::take(&mut app.effects.deaths);
                 let mut before = vec![0; frame.len()];

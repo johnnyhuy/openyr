@@ -141,6 +141,7 @@ impl<'a> BuildingAnimations<'a> {
 
 struct Observation {
     vehicle: Option<u16>,
+    on_foot: bool,
     from: ((Fix, Fix), u8),
     facing: u8,
     visible: bool,
@@ -181,6 +182,7 @@ impl UnitAnimations {
             let position = (u.x, u.y);
             let visible = sight.unit(u);
             let previous = self.units.entry(u.id).or_insert(Observation {
+                on_foot: u.loco == yr_sim::terrain::Loco::Foot,
                 vehicle: (u.loco == yr_sim::terrain::Loco::Track).then_some(u.kind),
                 from: (position, u.facing),
                 facing: u.facing,
@@ -248,6 +250,10 @@ impl UnitAnimations {
     pub fn cell(&self, u: &yr_sim::Unit) -> (i32, i32) {
         let ((x, y), _) = self.pose(u);
         (x.floor() as i32, y.floor() as i32)
+    }
+
+    pub(crate) fn was_on_foot(&self, id: u32) -> bool {
+        self.units.get(&id).is_some_and(|u| u.on_foot)
     }
 
     /// Read the visible vehicle pose before a destruction event releases it.

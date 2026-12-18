@@ -133,13 +133,25 @@ emission tick, so a four-tick flash loaded at age one lasts three more
 ticks. Missing or expired clips stay off screen. No event or sound is
 sent again.
 
-Window offsets and depth use the surviving building. A missing host
-drops the flash. A unit removed on its firing tick cannot provide a pose
-for the history. A destroyed vehicle leaves its last visible position
-and kind in the cue list (#1223). Its explosion resumes at the saved
-age even when the vehicle is gone. Building and infantry death clips
-still reset. The history can include expired clips because a session
-can advance without loading art.
+A unit removed on its firing tick cannot provide a pose for the history.
+A destroyed vehicle leaves its last visible position and kind in the
+cue list (#1223). Its explosion resumes at the saved age. History can
+include expired clips because a session can advance without loading art.
+
+A destroyed building leaves one record with its original footprint and
+the visible samples (#1225). The live scene and the loader both seed a
+private stream from the destruction tick and building ID. They draw each
+offset, clip and delay in the same order, even for samples the player
+cannot see. This preserves later choices across partial sight. A delayed
+blast waits for its original start tick. A recent window flash or impact
+can use the lost footprint for its offset and depth after the host is
+gone. Rubble and selection still follow the actual state of the map.
+
+A visible fatal hit on infantry keeps the lethal weapon, victim type,
+owner, facing and position (#1226). Loading resolves the death sequence
+at its original age. The EB1 test loads at age eight for nine weapons,
+compares the full frame and checks each sequence to expiry. Unsupported
+clips stay absent. Both cases use the [version 14 save](save.md#destroyed-buildings-and-infantry-1225-1226).
 
 The [version 13 save](save.md#particle-history-1219-1220) also retains
 visible vehicle smoke and missile segments. The session advances both
@@ -176,8 +188,8 @@ timing observation. No implementation source was used.
 
 The existing bounded effect decoder supplies ANIM.PAL pixels, transparency,
 one-shot playback and terrain-height anchoring. The impact starts at age zero
-on its arrival tick and pauses with the simulation. Loading clears past
-transients but preserves new in-flight shot origins. The exact anchor, depth,
+on its arrival tick and pauses with the simulation. Loading resumes recent
+visible impacts and preserves in-flight shot origins. The exact anchor, depth,
 normal lighting and cadence remain provisional, as above. Random EMEffect
 selection is omitted; water-cell detonation/splash, special warhead overrides,
 impact sounds, craters and scorch are not implemented in this slice.
@@ -187,8 +199,8 @@ warhead selector and retain victim art and owner outside the sim. Their
 unit-palette bodies and shadows follow world depth ordering; see
 `docs/formats/shp.md` for layout, limits and the provisional playback policy.
 `FatalHit` records only the first positive-health transition to death;
-later same-phase impacts cannot change its cause. Past death clips reset
-on load, while newly arriving saved shots can start them.
+later same-phase impacts cannot change its cause. Recent clips resume on
+load. Newly arriving saved shots can start new ones.
 
 Projectile trails and other projectile classes, smoke/fire, debris,
 environmental animations, other special infantry deaths and special weapon
@@ -225,8 +237,8 @@ existing unit death audio remains unchanged.
 
 The existing 256-actor death bound and 64-frame effect cache also bound
 electrocution. Repeated phases share the 15 decoded source frames. Updates
-expire clips without redraws; loading resets past deaths while retained
-in-flight weapons can cause new ones after restore. Tests check all source
+expire clips without redraws. Retained in-flight weapons can cause
+new deaths after restore. Tests check all source
 frames, loop boundaries, the tail, extreme ages/rates/counts, eligibility,
 missing art, saved flights after shooter loss and unchanged sim/save bytes.
 The controlled compositor proof adds a retail Tesla Trooper to the test's
@@ -261,8 +273,7 @@ victim remains absent from occupancy, selection and simulation state.
 Each source frame occupies one tick, from age 0 through 59. The clip expires
 at age 60. Repeated redraws do not advance it.
 Original timing, palette lighting, scorch, animation reports, per-type
-overrides and non-human exceptions remain unverified in #102. Loading
-resets past death clips; later saved-flight arrivals can create new ones.
+overrides and non-human exceptions remain unverified in #102.
 Source comparisons do not establish original-engine parity.
 
 Tests compare all 60 source canvases and anchors, then check eligibility,
@@ -303,8 +314,8 @@ animals and unknown sources receive no guessed generic death.
 The existing bounded effect cache and actor limit apply. Frames occupy
 ages 0 through 29 and expire at age 30.
 Original timing, anchor, palette lighting, scorch, animation reports and
-non-human/per-type exceptions remain unverified in #102. Loading clears
-past transient deaths; saved-flight arrivals can create new ones even after
+non-human/per-type exceptions remain unverified in #102. Saved flights
+can cause a new death even after
 the shooter disappears. Tests verify general-setting overrides, all source
 pixels, expiry, eligibility, optional-art failure, saved-flight provenance
 and unchanged hashes/save bytes. The shared compositor proof exports every
@@ -374,8 +385,7 @@ Rendering never restores occupancy or selection for a dead victim.
 The clip occupies ages 0 through 59 and expires at age 60. Redraws do not
 advance it. Original timing, anchor,
 palette lighting, scorch, animation reports and non-human/per-type exceptions
-remain unverified in #102. Past death clips reset on load; saved-flight arrivals
-can still create deaths after the shooter disappears.
+remain unverified in #102.
 
 Tests cover every source frame and anchor, eligibility, general-setting
 replacement/removal, optional-art failure, expiry at normal/extreme ages,
@@ -453,8 +463,8 @@ receive no guessed clip. Existing bounded actor and frame caches apply.
 Ages 0 through 12 cover all 13 frames. The clip expires at age 13. Original
 flying fragments, movement, cadence, anchors, palette lighting, normalization,
 crater/scorch and animation reports remain unverified in #102. Presentation
-never changes simulation state or restores a dead actor. Past death clips reset
-on load; later saved-flight arrivals retain the lethal weapon and can create
+never changes simulation state or restores a dead actor.
+Saved flights retain the lethal weapon and can create
 new clips after shooter loss.
 
 Tests check all source pixels and alpha, human eligibility, general-setting
@@ -498,8 +508,8 @@ in world painter order. It creates no simulation entity or occupancy.
 `Rate=500` holds each frame for one simulation tick. The clip uses source
 frame `48 + age` and expires at age 60. Tests compare all 60 independently
 decoded collapse canvases and anchors at that cadence. Redraws preserve
-the simulation hash and complete save bytes. Past death clips reset on load;
-saved flights can still create burns after shooter loss. The controlled EB1
+the simulation hash and complete save bytes. Saved flights can still
+create burns after shooter loss. The controlled EB1
 proof registers a retail Initiate and fires its actual PsychicJab at a GI,
 using `OPENYR_INFANTRY_DEATH_PROOF` as documented above.
 

@@ -1,6 +1,6 @@
 //! Keep recent visual cues even when advancing a match without a sprite bank.
 //! Rebuild clips from the current art without sending events back through the sim.
-use super::{Effect, EffectScene, Foundation, MAX_EFFECTS};
+use super::{Effect, EffectScene, Foundation, InfantryDeath, MAX_EFFECTS};
 use crate::{animation::UnitAnimations, session::Session, visibility::Sight};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -11,7 +11,52 @@ const HISTORY_TICKS: u64 = 120;
 const INVALID: &str = "invalid saved effect history";
 
 #[derive(Default)]
-pub(crate) struct History(VecDeque<Cue>);
+pub(crate) struct History {
+    cues: VecDeque<Cue>,
+    // Reuse the allocation between steps. Only destroyed sites enter a save.
+    previous: Vec<Site>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Site<K = u16> {
+    pub(super) id: u32,
+    pub(super) kind: K,
+    pub(super) foundation: Foundation,
+}
+
+impl From<&Building> for Site {
+    fn from(b: &Building) -> Self {
+        Self {
+            id: b.id,
+            kind: b.kind,
+            foundation: foundation(b),
+        }
+    }
+}
+
+impl Site {
+    fn valid(self, sim: &Sim, seen: u64) -> bool {
+        let f = self.foundation;
+        let Some(x) = f.cell.0.checked_add(f.size.0.saturating_sub(1)) else {
+            return false;
+        };
+        let Some(y) = f.cell.1.checked_add(f.size.1.saturating_sub(1)) else {
+            return false;
+        };
+        seen != 0
+            && f.area() > 0
+            && (f.area() >= 64 || seen >> f.area() == 0)
+            && building(sim, self.id).is_none()
+            && sim
+                .units()
+                .binary_search_by_key(&self.id, |u| u.id)
+                .is_err()
+            && sim.terrain().is_none_or(|grid| {
+                grid.local_index(f.cell.0, f.cell.1).is_some() && grid.local_index(x, y).is_some()
+            })
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +84,16 @@ enum Source {
     VehicleDestroyed {
         kind: u16,
     },
+    BuildingDestroyed {
+        site: Site,
+        seen: u64,
+    },
+    InfantryDeath {
+        kind: u16,
+        owner: u8,
+        facing: u8,
+        weapon: u64,
+    },
     Impact {
         target: u32,
         weapon: u64,
@@ -59,7 +114,19 @@ fn foundation(b: &Building) -> Foundation {
 }
 
 impl Cue {
-    fn observe(sim: &Sim, previous: &UnitAnimations, event: &Event) -> Option<Self> {
+    fn observe(
+        sight: Sight<'_>,
+        previous: &UnitAnimations,
+        sites: &[Site],
+        event: &Event,
+    ) -> Option<Self> {
+        let sim = sight.sim;
+        let site_before = |id| {
+            sites
+                .binary_search_by_key(&id, |s| s.id)
+                .ok()
+                .map(|i| sites[i])
+        };
         let (x, y, source) = match *event {
             Event::GarrisonFired {
                 building: id,
@@ -67,7 +134,9 @@ impl Cue {
                 slot,
                 ..
             } => {
-                let (x, y) = building(sim, id)?.centre();
+                let (x, y) = building(sim, id)
+                    .map(Building::centre)
+                    .or_else(|| site_before(id).map(|s| s.foundation.centre()))?;
                 (
                     x,
                     y,
@@ -92,9 +161,33 @@ impl Cue {
                 )
             }
             Event::Died { id } => {
-                let (kind, x, y) = previous.last_vehicle(id)?;
-                (x, y, Source::VehicleDestroyed { kind })
+                if let Some(site) = site_before(id) {
+                    let seen = site.foundation.visible_samples(sight);
+                    let (x, y) = site.foundation.centre();
+                    (x, y, Source::BuildingDestroyed { site, seen })
+                } else {
+                    let (kind, x, y) = previous.last_vehicle(id)?;
+                    (x, y, Source::VehicleDestroyed { kind })
+                }
             }
+            Event::FatalHit {
+                target,
+                kind,
+                owner,
+                facing,
+                x,
+                y,
+                origin: Some(origin),
+            } if previous.was_on_foot(target) => (
+                x,
+                y,
+                Source::InfantryDeath {
+                    kind,
+                    owner,
+                    facing,
+                    weapon: origin.weapon?,
+                },
+            ),
             Event::Impact {
                 target,
                 x,
@@ -146,24 +239,49 @@ impl Cue {
                 Source::Unit { kind, mode, .. } => {
                     usize::from(kind) < kinds && mode.is_none_or(|m| m < 64)
                 }
-                Source::VehicleDestroyed { kind } => usize::from(kind) < kinds,
+                Source::VehicleDestroyed { kind } | Source::InfantryDeath { kind, .. } => {
+                    usize::from(kind) < kinds
+                }
+                Source::BuildingDestroyed { site, seen } => {
+                    valid_id(site.id)
+                        && usize::from(site.kind) < kinds
+                        && site.valid(sim, seen)
+                        && site.foundation.centre() == (self.x, self.y)
+                }
                 Source::Impact { target, damage, .. } => valid_id(target) && damage > 0,
             }
+    }
+
+    fn visible(&self, sight: Sight<'_>) -> bool {
+        match self.source {
+            Source::BuildingDestroyed { seen, .. } => seen != 0,
+            Source::InfantryDeath {
+                owner: yr_sim::OWNER_PLAYER,
+                ..
+            } => true,
+            _ => sight.point(self.x, self.y),
+        }
     }
 
     fn resolve(&self, session: &Session, bank: &mut SpriteBank) -> Option<Effect> {
         let sim = &session.sim;
         let kind_name = |kind| session.kinds.get(usize::from(kind)).map(String::as_str);
+        let host = |id| {
+            building(sim, id)
+                .map(Site::from)
+                .or_else(|| session.effect_history.lost_site(id))
+        };
         let (name, window, foundation) = match self.source {
+            Source::BuildingDestroyed { .. } | Source::InfantryDeath { .. } => return None,
             Source::Window {
                 building: id,
                 kind,
                 slot,
             } => {
-                let b = building(sim, id)?;
+                let b = host(id)?;
                 let (name, offset) =
                     bank.occupant_effect(kind_name(b.kind)?, kind_name(kind)?, slot)?;
-                (name, Some(offset), Some(foundation(b)))
+                (name, Some(offset), Some(b.foundation))
             }
             Source::Unit { kind, facing, mode } => (
                 bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode)?,
@@ -180,7 +298,7 @@ impl Cue {
             } => (
                 bank.impact_effect(weapon, damage)?,
                 None,
-                building(sim, target).map(foundation),
+                host(target).map(|s| s.foundation),
             ),
         };
         bank.effect_alive(&name, sim.tick().checked_sub(self.born)?)
@@ -196,23 +314,41 @@ impl Cue {
 }
 
 impl History {
+    pub(crate) fn remember(&mut self, sim: &Sim, ui: &crate::selection::BuildingUi) {
+        self.previous.clear();
+        self.previous.extend(
+            sim.buildings()
+                .iter()
+                .filter(|b| !ui.hidden(b.kind))
+                .map(Site::from),
+        );
+    }
+
+    fn lost_site(&self, id: u32) -> Option<Site> {
+        self.cues.iter().rev().find_map(|cue| match cue.source {
+            Source::BuildingDestroyed { site, .. } if site.id == id => Some(site),
+            _ => None,
+        })
+    }
+
     pub(crate) fn update(
         &mut self,
         sight: Sight<'_>,
         previous: &UnitAnimations,
         kinds: usize,
+        blast_kinds: &[bool],
         first_event: usize,
     ) {
         let sim = sight.sim;
         while self
-            .0
+            .cues
             .front()
             .is_some_and(|cue| sim.tick().saturating_sub(cue.born) >= HISTORY_TICKS)
         {
-            self.0.pop_front();
+            self.cues.pop_front();
         }
         for event in &sim.events()[first_event..] {
-            self.observe(sight, previous, kinds, event);
+            self.observe(sight, previous, kinds, blast_kinds, event);
         }
     }
 
@@ -221,30 +357,54 @@ impl History {
         sight: Sight<'_>,
         previous: &UnitAnimations,
         kinds: usize,
+        blast_kinds: &[bool],
         event: &Event,
     ) {
-        let Some(cue) = Cue::observe(sight.sim, previous, event) else {
+        let Some(cue) = Cue::observe(sight, previous, &self.previous, event) else {
             return;
         };
-        if cue.valid(sight.sim, kinds) && sight.point(cue.x, cue.y) {
-            if self.0.len() == MAX_EFFECTS {
-                self.0.pop_front();
+        // A building without an explosion list only needs its old footprint
+        // while a window flash or impact still refers to it.
+        if let Source::BuildingDestroyed { site, .. } = cue.source {
+            let blast = blast_kinds
+                .get(usize::from(site.kind))
+                .copied()
+                .unwrap_or(false);
+            let referenced = |other: &Cue| match other.source {
+                Source::Window { building: id, .. } | Source::Impact { target: id, .. } => {
+                    id == site.id
+                }
+                _ => false,
+            };
+            if !blast && !self.cues.iter().any(referenced) {
+                return;
             }
-            self.0.push_back(cue);
+        }
+        if cue.visible(sight) && cue.valid(sight.sim, kinds) {
+            if self.cues.len() == MAX_EFFECTS {
+                self.cues.pop_front();
+            }
+            self.cues.push_back(cue);
         }
     }
 
     fn recent(&self, tick: u64) -> impl Iterator<Item = &Cue> {
-        self.0.iter().filter(move |cue| {
+        self.cues.iter().filter(move |cue| {
             tick.checked_sub(cue.born)
                 .is_some_and(|age| age < HISTORY_TICKS)
         })
     }
 
     // Older readers reject unknown cue variants even if the clip has ended.
-    pub(crate) fn has_vehicle_blast(&self, tick: u64) -> bool {
+    pub(crate) fn required_version(&self, tick: u64) -> u32 {
         self.recent(tick)
-            .any(|cue| matches!(cue.source, Source::VehicleDestroyed { .. }))
+            .map(|cue| match cue.source {
+                Source::BuildingDestroyed { .. } | Source::InfantryDeath { .. } => 14,
+                Source::VehicleDestroyed { .. } => 13,
+                _ => 9,
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     pub(crate) fn encode(&self, sim: &Sim) -> Result<Vec<u8>, String> {
@@ -264,29 +424,85 @@ impl History {
         if cues.is_empty() || cues.len() > MAX_EFFECTS {
             return Err(INVALID.into());
         }
+        let mut lost = std::collections::BTreeSet::new();
         for cue in &cues {
+            if let Source::BuildingDestroyed { site, .. } = cue.source {
+                if !lost.insert(site.id) {
+                    return Err(INVALID.into());
+                }
+            }
             if cue.born < last || !cue.valid(sim, kinds) {
                 return Err(INVALID.into());
             }
             last = cue.born;
         }
-        Ok(Self(cues))
+        Ok(Self {
+            cues,
+            ..Self::default()
+        })
     }
 }
 
 impl EffectScene {
     pub fn resume(session: &Session, bank: &mut SpriteBank) -> Self {
-        let active = session
+        let mut scene = Self::default();
+        let now = session.sim.tick();
+        let sight = session.sight();
+        for cue in session
             .effect_history
-            .0
-            .iter()
-            .filter(|cue| session.sight().point(cue.x, cue.y))
-            .filter_map(|cue| cue.resolve(session, bank))
-            .collect();
-        Self {
-            active,
-            ..Self::default()
+            .recent(now)
+            .filter(|c| c.visible(sight))
+        {
+            match cue.source {
+                Source::BuildingDestroyed { site, seen } => {
+                    let Some(kind) = session.kinds.get(usize::from(site.kind)) else {
+                        continue;
+                    };
+                    let visible = seen & site.foundation.visible_samples(sight);
+                    scene.building_blasts(
+                        Site {
+                            id: site.id,
+                            kind: kind.as_str(),
+                            foundation: site.foundation,
+                        },
+                        cue.born,
+                        now,
+                        visible,
+                        bank,
+                    );
+                }
+                Source::InfantryDeath {
+                    kind,
+                    owner,
+                    facing,
+                    weapon,
+                } => {
+                    let Some(kind) = session.kinds.get(usize::from(kind)) else {
+                        continue;
+                    };
+                    let Some(sequence) = bank.infantry_death_sequence(kind, weapon) else {
+                        continue;
+                    };
+                    if bank.infantry_death_alive(kind, sequence, now - cue.born) {
+                        scene.deaths.push(InfantryDeath {
+                            kind: kind.clone(),
+                            owner,
+                            facing,
+                            sequence,
+                            x: cue.x,
+                            y: cue.y,
+                            born: cue.born,
+                        });
+                    }
+                }
+                _ => {
+                    if let Some(effect) = cue.resolve(session, bank) {
+                        scene.push(bank, effect);
+                    }
+                }
+            }
         }
+        scene
     }
 }
 

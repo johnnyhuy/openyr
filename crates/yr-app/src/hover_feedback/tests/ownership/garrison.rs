@@ -6,6 +6,7 @@ use yr_app::{
 use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 
 mod arrival;
+mod blast;
 mod entry_audio;
 mod evacuation;
 mod group_entry;
@@ -108,14 +109,14 @@ pub(super) fn spawn(session: &mut Session, name: &str, x: i32, y: i32, loco: Loc
 }
 
 pub(super) fn house_bank() -> yr_render::sprites::SpriteBank {
-    house_scene(None)
+    house_scene(None, false)
 }
 
 pub(super) fn house_with_courier() -> yr_render::sprites::SpriteBank {
-    house_scene(Some(super::idle_reload::courier_sheet()))
+    house_scene(Some(super::idle_reload::courier_sheet()), false)
 }
 
-fn house_scene(courier: Option<Vec<u8>>) -> yr_render::sprites::SpriteBank {
+fn house_scene(courier: Option<Vec<u8>>, with_blast: bool) -> yr_render::sprites::SpriteBank {
     // Draw a coloured roof edge and replace open windows with shutters.
     let mut pal = vec![0u8; 768];
     for (i, rgb) in [
@@ -182,14 +183,21 @@ fn house_scene(courier: Option<Vec<u8>>) -> yr_render::sprites::SpriteBank {
                   [BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\nTechLevel=-1\nCanBeOccupied=yes\nLeaveRubble=yes\n";
     let mut art =
         b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\n[SPARK]\nRate=225\nEnd=1\n".to_vec();
-    let mut files = vec![
+    let mut rules = rules.to_vec();
+    let mut files = Vec::new();
+    if with_blast {
+        rules.extend_from_slice(b"Explosion=BURST\n");
+        art.extend_from_slice(b"[BURST]\nRate=450\nEnd=12\n");
+        files.push(("BURST.SHP".into(), blast::burst(&mut pal)));
+    }
+    files.extend([
         ("ISOTEM.PAL".into(), pal.clone()),
         ("UNITTEM.PAL".into(), pal.clone()),
         ("ANIM.PAL".into(), pal),
         ("SPARK.SHP".into(), spark),
-        ("RULESMD.INI".into(), rules.to_vec()),
+        ("RULESMD.INI".into(), rules),
         ("GAPOWR.SHP".into(), sheet),
-    ];
+    ]);
     if let Some(sheet) = courier {
         files.push(("E1.SHP".into(), sheet));
         art.extend_from_slice(b"[E1]\nSequence=Walker\n[Walker]\nReady=0,1,0\nWalk=1,1,0\n");
@@ -1343,9 +1351,15 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
     let (w, h) = size;
     let mut lit = vec![0; (w * h * 4) as usize];
     app.compose(&mut lit, w, h);
-    app.effects.active.retain(|e| e.window.is_none());
+    let effects = std::mem::take(&mut app.effects.active);
+    app.effects.active = effects
+        .iter()
+        .filter(|e| e.window.is_none())
+        .cloned()
+        .collect();
     let mut dim = vec![0; lit.len()];
     app.compose(&mut dim, w, h);
+    app.effects.active = effects;
     let bright = lit
         .as_chunks::<4>()
         .0
