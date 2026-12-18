@@ -654,6 +654,14 @@ fn response_needs_permission_a_resolved_weapon_and_an_enemy_in_view() {
         ("no", "", 0),
         ("broken", "", 0),
         ("yes", "[Foot]\nOccupyWeapon=Missing\n", 0),
+        ("yes", "[CombatDamage]\nOccupyROFMultiplier=0\n", 0),
+        ("yes", "[CombatDamage]\nOccupyROFMultiplier=-1\n", 0),
+        ("yes", "[Inside]\nROF=0\n", 0),
+        (
+            "yes",
+            "[Inside]\nROF=5000\n[CombatDamage]\nOccupyROFMultiplier=0.000001\n",
+            0,
+        ),
         ("yes", "[CombatDamage]\nOccupyWeaponRange=-1\n", 0),
         (
             "yes",
@@ -680,6 +688,89 @@ fn response_needs_permission_a_resolved_weapon_and_an_enemy_in_view() {
             "{enabled} {extra}"
         );
         assert_eq!(sim.occupants(1)[0].shots, u32::from(expected != 0));
+    }
+}
+
+#[test]
+fn sustained_fire_uses_the_occupant_rate_and_armed_count() {
+    for (rof, rate, count, gap) in [
+        (15, "1.2", 1, 13),
+        (15, "1.2", 2, 7),
+        (15, "1.2", 3, 5),
+        (31, "1.2", 1, 26),
+        (31, "1.2", 2, 13),
+        (31, "1.2", 3, 9),
+        (31, "1.2", 4, 7),
+        (31, "2", 1, 16),
+        (24, "1.2", 1, 20),
+        (24, "1.2", 2, 10),
+        (5, "0.5", 1, 10),
+        (1, "2", 2, 1),
+    ] {
+        let mut sim = house(4, OWNER_NEUTRAL);
+        window_rules(
+            &mut sim,
+            "yes",
+            &format!("[CombatDamage]\nOccupyROFMultiplier={rate}\n[Inside]\nDamage=1\nROF={rof}\n"),
+        );
+        let orders: Vec<_> = [(7, 8), (7, 9), (8, 7), (9, 7)]
+            .into_iter()
+            .take(count)
+            .map(|pos| enter(spawn(&mut sim, pos, 1, OWNER_PLAYER)))
+            .collect();
+        spawn(&mut sim, (11, 8), 2, OWNER_ENEMY);
+        sim.step(&orders);
+        assert_eq!(sim.occupants(1).len(), count);
+        let mut ticks = Vec::new();
+        for tick in 0..=gap * 3 {
+            for event in sim.drain_events() {
+                if let Event::GarrisonFired { .. } = event {
+                    ticks.push(tick);
+                }
+            }
+            sim.step(&[]);
+        }
+        assert_eq!(ticks, [0, gap, gap * 2, gap * 3], "{rof} {rate} {count}");
+    }
+}
+
+#[test]
+fn legacy_reload_finishes_once_and_only_upgrades_a_matching_table() {
+    let mut sim = house(1, OWNER_NEUTRAL);
+    window_rules(&mut sim, "yes", "[Inside]\nROF=15\nDamage=1\n");
+    let expected = sim.garrison_fire_rules().unwrap().clone();
+    let mut table = serde_json::to_value(&expected).unwrap();
+    let initial = sim.state_hash();
+    for rate in [0, -1] {
+        table["rof_multiplier"] = rate.into();
+        sim.garrisons.fire = Some(serde_json::from_value(table.clone()).unwrap());
+        assert!(sim.save_bytes().is_err());
+        assert_ne!(sim.state_hash(), initial);
+    }
+
+    table.as_object_mut().unwrap().remove("rof_multiplier");
+    for delay in [17, 19] {
+        table["weapons"]["1"]["rof_ticks"] = delay.into();
+        sim.garrisons.fire = Some(serde_json::from_value(table.clone()).unwrap());
+        assert!(!sim.restore_garrison_fire(Some(&expected)));
+    }
+    table["weapons"]["1"]["rof_ticks"] = 18.into();
+    sim.garrisons.fire = Some(serde_json::from_value(table).unwrap());
+    let id = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
+    spawn(&mut sim, (11, 8), 2, OWNER_ENEMY);
+    sim.step(&[enter(id)]);
+    for _ in 0..4 {
+        sim.step(&[]);
+    }
+    let mut loaded = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    assert_eq!(loaded.state_hash(), sim.state_hash());
+    assert!(loaded.restore_garrison_fire(Some(&expected)));
+    assert_ne!(loaded.state_hash(), sim.state_hash());
+    assert_eq!(loaded.garrison_fire_rules(), Some(&expected));
+    for tick in 5..=31 {
+        step_across_save(&mut loaded, &[]);
+        let shots = 1 + u32::from(tick >= 18) + u32::from(tick >= 31);
+        assert_eq!(loaded.occupants(1)[0].shots, shots, "tick {tick}");
     }
 }
 
@@ -741,7 +832,7 @@ fn rotating_windows_replay_the_same_events_and_lose_the_order_on_exit() {
 fn a_structure_requires_an_explicit_order_from_the_controlling_player() {
     let mut sim = house(2, OWNER_PLAYER);
     sim.garrisons.types[0] = GarrisonType::Bunker(2);
-    window_rules(&mut sim, "yes", "");
+    window_rules(&mut sim, "yes", "[Inside]\nROF=15\n");
     let id = spawn(&mut sim, (7, 8), 1, OWNER_PLAYER);
     let target = sim.next_id_peek();
     sim.step(&[
@@ -767,12 +858,14 @@ fn a_structure_requires_an_explicit_order_from_the_controlling_player() {
     assert!(sim.can_order_garrison_attack(1, target));
     step_across_save(&mut sim, &[Command::Attack { id: 1, target }]);
     assert_eq!(sim.buildings[1].hp, 88);
-    for _ in 0..6 {
+    for _ in 1..13 {
         step_across_save(&mut sim, &[]);
+        assert_eq!(sim.buildings[1].hp, 88);
     }
+    step_across_save(&mut sim, &[]);
     assert_eq!(sim.buildings[1].hp, 76);
     step_across_save(&mut sim, &[Command::Stop { id: 1 }]);
-    for _ in 0..6 {
+    for _ in 0..18 {
         sim.step(&[]);
     }
     assert_eq!(sim.buildings[1].hp, 76);

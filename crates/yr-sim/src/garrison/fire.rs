@@ -13,6 +13,9 @@ use yr_rules::{Decimal, Rules};
 pub struct GarrisonFireRules {
     hosts: BTreeSet<u16>,
     weapons: BTreeMap<u16, WeaponSpec>,
+    // Older saves stored a pre-multiplied delay in each weapon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rof_multiplier: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
@@ -21,6 +24,16 @@ pub(crate) struct Volley {
     pub next: u8,
     pub remaining: u32,
     pub target: Option<u32>,
+}
+
+// OccupyROFMultiplier scales the firing rate, so divide the delay by it.
+// The numerator fits in u64 even at u32::MAX ticks.
+fn reload_ticks(rof: u32, rate: Decimal) -> Option<u32> {
+    if rof == 0 || rate <= Decimal::ZERO {
+        return None;
+    }
+    let scaled = u64::from(rof) * Decimal::ONE.units() as u64;
+    scaled.div_ceil(rate.units() as u64).try_into().ok()
 }
 
 fn resolve_weapon(rules: &Rules, id: &str) -> Option<WeaponSpec> {
@@ -33,14 +46,9 @@ fn resolve_weapon(rules: &Rules, id: &str) -> Option<WeaponSpec> {
         .occupy_damage_multiplier
         .unwrap_or(Decimal::ONE)
         .mul_int(w.damage);
-    w.rof_ticks = g
-        .occupy_rof_multiplier
-        .unwrap_or(Decimal::ONE)
-        .mul_int(i64::from(w.rof_ticks))
-        .try_into()
-        .ok()?;
+    reload_ticks(w.rof_ticks, g.occupy_rof_multiplier.unwrap_or(Decimal::ONE))?;
     crate::save::weapon(w).ok()?;
-    (w.damage > 0 && w.range.raw() > 0 && w.rof_ticks > 0).then_some(w)
+    (w.damage > 0 && w.range.raw() > 0).then_some(w)
 }
 
 impl GarrisonFireRules {
@@ -71,7 +79,27 @@ impl GarrisonFireRules {
                 _ => {}
             }
         }
-        (!hosts.is_empty() && !weapons.is_empty()).then_some(Self { hosts, weapons })
+        (!hosts.is_empty() && !weapons.is_empty()).then_some(Self {
+            hosts,
+            weapons,
+            rof_multiplier: Some(rules.globals.occupy_rof_multiplier.unwrap_or(Decimal::ONE)),
+        })
+    }
+
+    // Reconstruct the exact previous table from the current setup. A legacy
+    // save must still match every host, weapon, damage, range and old delay.
+    fn legacy_table(&self) -> Self {
+        let mut old = self.clone();
+        if let Some(rate) = old.rof_multiplier.take() {
+            old.weapons.retain(|_, w| {
+                let Ok(delay) = u32::try_from(rate.mul_int(i64::from(w.rof_ticks))) else {
+                    return false;
+                };
+                w.rof_ticks = delay;
+                delay > 0
+            });
+        }
+        old
     }
 
     pub(crate) fn hash(&self, h: &mut crate::hash::Hasher) {
@@ -85,6 +113,10 @@ impl GarrisonFireRules {
             h.write_u64(u64::from(kind));
             w.hash(h);
         }
+        if let Some(rate) = self.rof_multiplier {
+            h.write_u64(0x47524f46);
+            h.write_i64(rate.units());
+        }
     }
 }
 
@@ -97,12 +129,23 @@ impl Sim {
         self.garrisons.fire.as_ref()
     }
 
-    /// Upgrade only saves that predate the firing table, after checking their old hash.
+    /// Upgrade after checking the saved hash. Leave any running countdown intact.
     pub fn restore_garrison_fire(&mut self, expected: Option<&GarrisonFireRules>) -> bool {
-        if self.garrisons.fire.is_none() && !self.garrisons.types.is_empty() {
+        let saved = self.garrison_fire_rules();
+        if saved == expected {
+            return true;
+        }
+        let upgrade = match (saved, expected) {
+            (None, Some(_)) => !self.garrisons.types.is_empty(),
+            (Some(old), Some(current)) if old.rof_multiplier.is_none() => {
+                *old == current.legacy_table()
+            }
+            _ => false,
+        };
+        if upgrade {
             self.garrisons.fire = expected.cloned();
         }
-        self.garrison_fire_rules() == expected
+        upgrade
     }
 
     pub(crate) fn validate_garrison_fire(&self) -> Result<(), SaveError> {
@@ -126,7 +169,8 @@ impl Sim {
             require(
                 state.types.get(usize::from(kind)) == Some(&GarrisonType::Infantry)
                     && w.damage > 0
-                    && w.rof_ticks > 0
+                    && reload_ticks(w.rof_ticks, rules.rof_multiplier.unwrap_or(Decimal::ONE))
+                        .is_some()
                     && w.range.raw() > 0,
                 "invalid occupant weapon",
             )?;
@@ -268,7 +312,7 @@ impl Sim {
             if count == 0 {
                 continue;
             }
-            // The building shares a reload clock. Carry the remainder across turns.
+            // Each armed occupant advances the shared clock once per tick.
             if v.remaining > count {
                 v.remaining -= count;
                 self.garrisons.volleys.insert(host, v);
@@ -290,11 +334,6 @@ impl Sim {
             if ordered.is_none() {
                 v.target = None;
             }
-            let credit = if v.remaining == 0 {
-                0
-            } else {
-                count - v.remaining
-            };
             v.remaining = 0;
             if let Some((slot, w, target, armor)) = ordered.or_else(|| select(None)) {
                 let u = &group[slot];
@@ -308,7 +347,11 @@ impl Sim {
                 shots.fire(u.id, b.centre(), *w, target, armor);
                 fired.push((host, slot));
                 v.next = ((slot + 1) % group.len()) as u8;
-                v.remaining = w.rof_ticks.saturating_sub(credit).max(1);
+                // Start a fresh interval. Three GIs keep a five-tick gap
+                // even when the last tick finished the previous reload early.
+                v.remaining =
+                    reload_ticks(w.rof_ticks, rules.rof_multiplier.unwrap_or(Decimal::ONE))
+                        .expect("validated occupant reload");
             }
             self.garrisons.volleys.insert(host, v);
         }
