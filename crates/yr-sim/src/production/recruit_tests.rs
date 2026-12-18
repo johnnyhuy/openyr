@@ -453,7 +453,8 @@ fn a_blocked_front_keeps_the_perimeter_fallback_outside_the_foundation() {
     assert!(!u.leaving_barracks());
     let (x, y) = garrison::cell(u);
     assert!(sim.terrain().unwrap().passable(u.loco, x, y));
-    assert!(beside_footprint((10, 8), (3, 2), (x, y)));
+    // As in the wider search, the top row of the nearest ring wins.
+    assert_eq!((x, y), (9, 8));
 }
 
 #[test]

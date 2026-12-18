@@ -364,7 +364,14 @@ impl crate::Sim {
             // A recruit cannot cross a sealed perimeter to reach an open
             // tile in the wider search used by older movement profiles.
             0 if walks => crate::footprint_perimeter(origin, size)
-                .find_map(|(x, y)| self.standable_exit(loco, x.into(), y.into()))?,
+                .filter_map(|(x, y)| self.standable_exit(loco, x.into(), y.into()))
+                // Retain the ring search order for reachable exits.
+                .min_by_key(|&(x, y)| {
+                    let radius = (i32::from(x) - door.0)
+                        .abs()
+                        .max((i32::from(y) - door.1 - 1).abs());
+                    (radius, y, x)
+                })?,
             0 => self.exit_cell(loco, origin, size)?,
             1 => free[0],
             _ => free[self.next_random() as usize % count],
