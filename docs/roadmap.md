@@ -1284,8 +1284,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Map overrides can set a default or silence an individual type (#681).
 - [x] Warn the player when an ore miner takes damage (#668). Allied and Soviet
       miners trigger their faction's EVA line, including on a lethal hit.
-- [x] Play the building's damage sound when a hit leaves it at half health
-      or below for the first time since it was last above half (#631).
+- [x] Play the general building effect on yellow and red health changes
+      at the visible building. Handle type-specific hits between changes
+      and the local announcement on evacuation (#631, #1243). See
+      [office sound trials](formats/audio.md#health-changes-and-occupied-offices-1243).
 - [x] Play the local faction's EVA warning when a building placement click
       is rejected (#623). The structure stays ready for another site.
 - [x] Use the configured menu button sound for accepted mouse and keyboard

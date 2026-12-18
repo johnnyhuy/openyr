@@ -377,9 +377,12 @@ pub enum Event {
     Died {
         id: u32,
     },
-    /// A surviving structure crossed from above half health to half or below.
+    /// Keep each surviving hit distinct even if another lands on this tick.
     BuildingDamaged {
-        kind: u16,
+        target: u32,
+        before: i64,
+        after: i64,
+        max_hp: i64,
     },
     /// A harvester took positive damage, including a lethal hit.
     HarvesterDamaged {
@@ -1730,7 +1733,6 @@ impl Sim {
         }
         if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
             if b.hp > 0 && damage > 0 {
-                let half = b.max_hp / 2;
                 let before = b.hp;
                 b.hp -= damage;
                 self.events.push(Event::Hit {
@@ -1738,10 +1740,14 @@ impl Sim {
                     damage,
                     building_owner: Some(b.owner),
                 });
-                if before > half && (1..=half).contains(&b.hp) {
-                    self.events.push(Event::BuildingDamaged { kind: b.kind });
-                }
-                if b.hp <= 0 {
+                if b.hp > 0 {
+                    self.events.push(Event::BuildingDamaged {
+                        target,
+                        before,
+                        after: b.hp,
+                        max_hp: b.max_hp,
+                    });
+                } else {
                     let (x, y) = b.centre();
                     self.events.push(Event::FatalHit {
                         target,

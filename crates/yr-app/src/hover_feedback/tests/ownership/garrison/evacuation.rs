@@ -1,5 +1,7 @@
 use super::*;
 
+mod impact;
+
 const SIZE: (u32, u32) = (800, 600);
 const HOST: u32 = 1;
 

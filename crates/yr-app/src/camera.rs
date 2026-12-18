@@ -101,7 +101,7 @@ fn edge_direction(cursor: (f64, f64), viewport: (u32, u32)) -> (f32, f32) {
 
 /// Approximate the balance of six measured entries around the field centre.
 /// Preserve the nearest on-screen balance for hosts beyond either edge.
-pub(super) fn entry_pan(x: f32, width: u32) -> f32 {
+pub(super) fn field_pan(x: f32, width: u32) -> f32 {
     if width == 0 || !x.is_finite() {
         return 0.0;
     }

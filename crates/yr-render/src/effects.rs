@@ -22,32 +22,11 @@ pub(crate) fn damage_smoke_spec(
     hp: i64,
     max_hp: i64,
 ) -> Option<DamageSmokeSpec> {
-    let threshold = smoke_threshold(rules)?;
+    let threshold = yr_rules::condition_yellow(rules)?;
     if !emits(threshold, hp, max_hp) {
         return None;
     }
     smoke_system(rules, kind)
-}
-
-fn smoke_threshold(rules: &IniFile) -> Option<yr_rules::Decimal> {
-    let value = rules.value("AudioVisual", "ConditionYellow")?;
-    // Bound the whole part before the shared exact-decimal conversion.
-    let number = value
-        .trim()
-        .strip_suffix('%')
-        .unwrap_or(value.trim())
-        .trim();
-    let whole = number
-        .strip_prefix('+')
-        .unwrap_or(number)
-        .split('.')
-        .next()?;
-    if !whole.is_empty() && whole.parse::<u64>().ok()? > 100 {
-        return None;
-    }
-    let threshold = yr_rules::Decimal::parse(value)?;
-    (threshold > yr_rules::Decimal::ZERO && threshold <= yr_rules::Decimal::ONE)
-        .then_some(threshold)
 }
 
 fn emits(threshold: yr_rules::Decimal, hp: i64, max_hp: i64) -> bool {
@@ -66,7 +45,7 @@ pub struct SmokeProfile {
 
 impl SmokeProfile {
     pub fn load(fs: &AssetFs, rules: &IniFile, kind: &str) -> Option<Self> {
-        let threshold = smoke_threshold(rules)?;
+        let threshold = yr_rules::condition_yellow(rules)?;
         let spec = smoke_system(rules, kind)?;
         let clip = Clip::load_smoke(fs, rules, &spec.particle)?;
         Some(Self {

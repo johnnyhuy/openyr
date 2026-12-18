@@ -33,6 +33,7 @@ pub(super) struct MatchTheme {
 pub struct SoundBank {
     fs: AssetFs,
     pub rules: IniFile,
+    pub(super) condition_yellow: yr_rules::Decimal,
     sounds: IniFile,
     /// Typed sound data supplies event settings and their defaults.
     sound_data: yr_rules::SoundData,
@@ -146,6 +147,7 @@ impl SoundBank {
             themes,
             csf,
             fs,
+            condition_yellow: yr_rules::condition_yellow(&rules).unwrap_or(yr_rules::Decimal::HALF),
             rules,
             banks,
             cache: BTreeMap::new(),
