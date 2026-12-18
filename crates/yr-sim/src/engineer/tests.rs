@@ -77,7 +77,7 @@ fn engineer_transfers_power_preserves_damage_and_only_pays_once() {
         let second = worker(&mut s, 7, 9);
         let other = worker(&mut s, 2, 8);
         assert_eq!(s.power_of(owner), (96, 0));
-        step(&mut s, &[capture(other), capture(second), capture(first)]);
+        step(&mut s, &[capture(first)]);
         assert_eq!(
             s.units.iter().map(|u| u.id).collect::<Vec<_>>(),
             [second, other]
@@ -112,6 +112,117 @@ fn engineer_transfers_power_preserves_damage_and_only_pays_once() {
         }
         assert_eq!(s.credits(), base + 20);
     }
+}
+
+#[test]
+fn group_capture_resolves_arrivals_instead_of_reserving_jobs_by_id() {
+    for owner in [OWNER_NEUTRAL, OWNER_ENEMY] {
+        for damaged in [false, true] {
+            let mut s = setup(owner);
+            if !damaged {
+                s.buildings[0].hp = 256;
+            }
+            let far = worker(&mut s, 1, 8);
+            let first = worker(&mut s, 7, 8);
+            let second = worker(&mut s, 7, 9);
+            s.drain_events();
+            s.step(&[capture(second), capture(far), capture(first)]);
+            let mut events = vec![Event::BuildingCaptured { id: 1, kind: 0 }];
+            if damaged {
+                events.push(Event::EngineerRepaired { id: 1 });
+            }
+            assert_eq!(s.drain_events(), events);
+            assert_eq!(s.buildings[0].owner, OWNER_PLAYER);
+            assert_eq!(s.power(), (256, 0));
+            assert_eq!(s.credits(), if owner == OWNER_NEUTRAL { 600 } else { 100 });
+            assert_eq!(s.units.len(), if damaged { 1 } else { 2 });
+            assert_eq!(s.units[0].id, far);
+            assert!(s.units[0].target.is_some());
+            if !damaged {
+                assert_eq!(s.units[1].id, second);
+            }
+            assert!(s.engineers.orders.is_empty());
+            step(&mut s, &[]);
+        }
+    }
+}
+
+#[test]
+fn capture_preserves_the_followers_walk_until_repair_or_interruption() {
+    for case in [
+        "arrive",
+        "stop",
+        "destroy",
+        "change",
+        "intact",
+        "unrepairable",
+    ] {
+        let mut s = setup(OWNER_ENEMY);
+        if case == "intact" {
+            s.buildings[0].hp = 256;
+        } else if case == "unrepairable" {
+            s.engineers
+                .rules
+                .as_mut()
+                .unwrap()
+                .sites
+                .get_mut(&0)
+                .unwrap()
+                .repair = false;
+        }
+        let follower = worker(&mut s, 2, 8);
+        let leader = worker(&mut s, 7, 9);
+        step(&mut s, &[capture(follower), capture(leader)]);
+        assert_eq!(s.buildings[0].owner, OWNER_PLAYER);
+        if matches!(case, "intact" | "unrepairable") {
+            assert!(s.engineers.orders.is_empty());
+        } else {
+            assert_eq!(s.buildings[0].hp, 96);
+            let order = &s.engineers.orders[&follower];
+            assert_eq!(
+                (order.owner, order.action),
+                (OWNER_PLAYER, EngineerAction::Repair)
+            );
+        }
+        match case {
+            "stop" => step(&mut s, &[Command::Stop { id: follower }]),
+            "destroy" => step(&mut s, &[Command::Destroy { id: 1 }]),
+            "change" => {
+                s.buildings[0].owner = OWNER_ENEMY;
+                s.step(&[]);
+            }
+            _ => {}
+        }
+        for _ in 0..25 {
+            step(&mut s, &[]);
+        }
+        assert!(s.engineers.orders.is_empty());
+        assert_eq!(s.units.is_empty(), case == "arrive", "{case}");
+        if let Some(b) = s.buildings.first() {
+            assert_eq!(
+                b.hp,
+                if matches!(case, "arrive" | "intact") {
+                    256
+                } else {
+                    96
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn a_change_of_owner_outside_the_group_does_not_authorise_a_repair() {
+    let mut s = setup(OWNER_ENEMY);
+    let ids = [8, 9].map(|y| worker(&mut s, 2, y));
+    step(&mut s, &ids.map(capture));
+    assert_eq!(s.engineers.orders.len(), 2);
+    s.buildings[0].owner = OWNER_PLAYER;
+    s.step(&[]);
+    assert!(s.engineers.orders.is_empty());
+    assert_eq!(s.units.len(), 2);
+    assert!(s.units.iter().all(|u| u.target.is_none()));
+    assert_eq!(s.buildings[0].hp, 96);
 }
 
 #[test]

@@ -21,7 +21,7 @@ pub(crate) fn record_with_rules(s: &Session, dir: &PreferenceDirectory, rules: &
         ),
         (
             "EVAMD.INI",
-            "[EVA_StructureGarrisoned]\nAllied=inside\n[EVA_StructureAbandoned]\nAllied=outside\n[EVA_Repairing]\nAllied=inside\n",
+            "[EVA_StructureGarrisoned]\nAllied=inside\n[EVA_StructureAbandoned]\nAllied=outside\n[EVA_Repairing]\nAllied=inside\n[EVA_BuildingCaptured]\nAllied=outside\n",
         ),
     ] {
         fs::write(root.join(file), text).unwrap();

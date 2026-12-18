@@ -5,6 +5,7 @@ use yr_app::{
 };
 use yr_sim::{terrain::Loco, EngineerAction, Role, OWNER_NEUTRAL, OWNER_PLAYER};
 
+mod group;
 mod recovery;
 mod sound;
 
@@ -16,7 +17,7 @@ fn fixture(capturable: &str) -> Session {
 }
 
 #[test]
-fn engineer_click_changes_ownership_then_repairs_without_sending_the_entire_selection() {
+fn individual_engineer_clicks_capture_then_repair_with_a_tank_selected() {
     let size = (800, 600);
     let mut s = fixture("yes");
     s.sim.set_ai(None);
@@ -29,7 +30,7 @@ fn engineer_click_changes_ownership_then_repairs_without_sending_the_entire_sele
     let hp = s.sim.buildings()[0].hp;
     assert!(hp < 100);
     app.session = Some(s);
-    app.selected = [first, second, third, other].into();
+    app.selected = [first, other].into();
     point_at(&mut app, 1, size);
     assert_eq!(app.cursor_kind(size), Kind::Enter);
     capture(&app, "engineer-1");
@@ -43,7 +44,7 @@ fn engineer_click_changes_ownership_then_repairs_without_sending_the_entire_sele
         }]
     );
     app.tick_session();
-    assert_eq!(app.selected, [second, third, other].into());
+    assert_eq!(app.selected, [other].into());
     let s = app.session.as_ref().unwrap();
     let b = &s.sim.buildings()[0];
     assert_eq!((b.owner, b.role, b.hp), (OWNER_PLAYER, Role::Barracks, hp));
@@ -54,6 +55,7 @@ fn engineer_click_changes_ownership_then_repairs_without_sending_the_entire_sele
     snapshot::restore(&mut loaded, &bytes).unwrap();
     assert_eq!(snapshot::encode(&loaded).unwrap(), bytes);
     app.session = Some(loaded);
+    app.selected.insert(second);
     assert_eq!(app.cursor_kind(size), Kind::EngineerRepair);
     capture(&app, "engineer-2");
     click(&mut app);
@@ -66,7 +68,8 @@ fn engineer_click_changes_ownership_then_repairs_without_sending_the_entire_sele
         }]
     );
     app.tick_session();
-    assert_eq!(app.selected, [third, other].into());
+    assert_eq!(app.selected, [other].into());
+    app.selected.insert(third);
     let s = app.session.as_ref().unwrap();
     let b = &s.sim.buildings()[0];
     assert_eq!(b.hp, b.max_hp);
@@ -81,17 +84,26 @@ fn engineer_click_changes_ownership_then_repairs_without_sending_the_entire_sele
 fn engineer_repairs_a_neutral_house_without_taking_it() {
     let mut s = fixture("no");
     let id = garrison::spawn(&mut s, "E1", 18, 18, Loco::Foot);
+    let extra = garrison::spawn(&mut s, "E1", 14, 18, Loco::Foot);
     let size = (800, 600);
     let (mut app, _, _) = scene(size);
     app.session = Some(s);
-    app.selected = [id].into();
+    app.selected = [id, extra].into();
     point_at(&mut app, 1, size);
     assert_eq!(app.cursor_kind(size), Kind::EngineerRepair);
     click(&mut app);
+    assert_eq!(
+        app.pending,
+        [id, extra].map(|id| Command::Engineer {
+            id,
+            building: 1,
+            action: EngineerAction::Repair,
+        })
+    );
     app.tick_session();
     let b = &app.session.as_ref().unwrap().sim.buildings()[0];
     assert_eq!((b.hp, b.owner), (b.max_hp, OWNER_NEUTRAL));
-    assert!(app.selected.is_empty());
+    assert_eq!(app.selected, [extra].into());
 }
 
 #[test]
@@ -202,23 +214,29 @@ fn retail_engineer_production_for_each_side() {
         if country == Country::America {
             capture_oil(dir.to_str().unwrap(), u, false);
             capture_oil(dir.to_str().unwrap(), u, true);
+            group::damaged_derrick(dir.to_str().unwrap(), u);
         }
         sound::repair_base(dir.to_str().unwrap(), u.id, kind, &mut s);
     }
 }
 
-// Stage an engineer with the trained unit's stats near a neutral oil derrick.
-fn capture_oil(gamedir: &str, trained: &yr_sim::Unit, scouted: bool) {
-    let mut s = skirmish(gamedir, Country::America);
-    let b = s
-        .sim
+fn oil_site(s: &Session) -> yr_sim::Building {
+    s.sim
         .buildings()
         .iter()
         .find(|b| s.kinds[usize::from(b.kind)] == "CAOILD" && b.owner == OWNER_NEUTRAL)
         .unwrap()
-        .clone();
+        .clone()
+}
+
+// Stage an engineer with the trained unit's stats near a neutral oil derrick.
+fn stage_engineer(
+    s: &mut Session,
+    trained: &yr_sim::Unit,
+    b: &yr_sim::Building,
+    distance: u16,
+) -> u32 {
     let (x, y) = b.cell;
-    let distance = if scouted { 7 } else { 3 };
     let (x, y) = [
         (x - distance, y + 1),
         (x + 1, y - distance),
@@ -245,6 +263,13 @@ fn capture_oil(gamedir: &str, trained: &yr_sim::Unit, scouted: bool) {
             owner: OWNER_PLAYER,
         },
     ]);
+    id
+}
+
+fn capture_oil(gamedir: &str, trained: &yr_sim::Unit, scouted: bool) {
+    let mut s = skirmish(gamedir, Country::America);
+    let b = oil_site(&s);
+    let id = stage_engineer(&mut s, trained, &b, if scouted { 7 } else { 3 });
     if scouted {
         assert!(!s.explored_terrain_fog);
         assert!(!s.sight().building(&b));
@@ -353,4 +378,20 @@ fn capture_oil(gamedir: &str, trained: &yr_sim::Unit, scouted: bool) {
     assert_eq!(s.sim.credits(), money + 1000);
     s.step(&[]);
     assert_eq!(s.sim.credits(), money + 1050);
+}
+
+// Restore through the save validator after staging a damaged building.
+fn damage(s: &mut Session, id: u32) {
+    let bytes = s.sim.save_bytes().unwrap();
+    let mut state: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
+    let b = state["buildings"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|b| b["id"] == id)
+        .unwrap();
+    b["hp"] = (b["max_hp"].as_i64().unwrap() / 2).into();
+    let mut bytes = bytes[..12].to_vec();
+    bytes.extend(serde_json::to_vec(&state).unwrap());
+    s.sim = yr_sim::Sim::from_save_bytes(&bytes).unwrap();
 }

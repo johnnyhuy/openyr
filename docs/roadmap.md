@@ -1318,8 +1318,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       repair effect at the building on arrival (#1249, #1250).
 - [x] Play the wrench click on start and cancel. Keep the final paid step
       quiet (#567, #1252). See [repair trials](formats/audio.md#engineer-and-wrench-sounds-567-1249-1250-1252).
-- [ ] Check group orders when two engineers can capture and repair the
-      same damaged site in one trip (#1253).
+- [x] Send selected engineers together. Let the first capture, the next
+      repair any damage and the rest finish walking outside (#1253).
+      See [group orders](formats/rules.md#group-engineer-orders-1253).
 - [x] Play the configured building sale sound for each completed sale, alongside
       the existing EVA confirmation (#555).
 - [x] Play the Chrono Miner and War Miner harvest responses on ore orders
