@@ -428,8 +428,10 @@ string and never truncates the diagnostic to a character limit.
 The text viewport ends at y=544. Line spacing is at least 24 pixels and grows
 to cover taller optional fonts. Overflow scrolls with Up/Down, Page Up/Down,
 Home/End or the wheel. The footer shows the visible line range. Opening another
-page or message resets its scroll position. Back, Enter on Back and Escape
-retain their recovery routes; scrolling never reaches match input.
+page or message resets its scroll position. A diagnostic with an appended movie
+error retains its current first visible line (#1267). End can reach the added
+error. Back, Enter on Back and Escape retain their recovery routes.
+Scrolling stays within the recovery dialog.
 
 `retail_recovery_messages_use_font_width_and_stay_inside_the_panel` checks
 proportional widths, Unicode token reconstruction, all reachable lines,

@@ -16,11 +16,16 @@ impl App {
             self.view.dirty = true;
         }
         if let Some(error) = self.movie.as_mut().and_then(|v| v.error.take()) {
-            let (text, back) = match &self.menu.page {
-                Page::Message { text, back } => (format!("{text}\n\n{error}"), back.clone()),
-                _ => (error, Box::new(Page::Main)),
+            let (text, back, scroll) = match &self.menu.page {
+                Page::Message { text, back } => (
+                    format!("{text}\n\n{error}"),
+                    back.clone(),
+                    self.menu.message_scroll,
+                ),
+                _ => (error, Box::new(Page::Main), 0),
             };
             self.open_menu(Page::Message { text, back });
+            self.menu.message_scroll = scroll;
         }
     }
     pub(super) fn enter_front_at_startup(&mut self) {
