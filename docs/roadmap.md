@@ -537,6 +537,8 @@ Johnny on 2026-10-31.
 - [x] Drive tracked vehicles through the [war factory arch](formats/shp.md#driving-through-the-arch).
       Reserve an open lane, keep the roof selectable over the hull and
       resume a departure from a saved match (#1212).
+- [x] Expose the open gate under the arch during rollout and restore the
+      closed panel at the landing cell, including damaged factories (#1214).
 - [x] Sample shared building animation inputs once per redraw (#428): owner
       power totals and first production hosts avoid repeated full-base scans.
       Independent field comparisons cover stalls, READY work, host destruction,

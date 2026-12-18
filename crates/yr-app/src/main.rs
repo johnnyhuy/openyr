@@ -1622,7 +1622,10 @@ impl App {
                 (Some((id, facing, owner)), Some(bank)) => {
                     let remap = marker_remap(bank, m, *owner);
                     if let Some(animation) = m.building {
-                        if let Some(building) = bank.get_building(id, remap, animation) {
+                        let open = ramps.values().any(|&host| host == index);
+                        if let Some(building) =
+                            bank.get_building_with_ramp(id, remap, animation, open)
+                        {
                             for layer in building.layers {
                                 blit_sprite(
                                     frame,
@@ -1671,7 +1674,8 @@ impl App {
                     (&host.art, host.building, bank.as_mut())
                 {
                     let remap = marker_remap(bank, host, *owner);
-                    if let Some(building) = bank.get_building(id, remap, animation) {
+                    if let Some(building) = bank.get_building_with_ramp(id, remap, animation, true)
+                    {
                         if let Some(start) = building.roof_start {
                             for layer in &building.layers[start..] {
                                 blit_sprite(

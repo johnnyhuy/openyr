@@ -791,7 +791,18 @@ impl SpriteBank {
         &mut self,
         id: &str,
         remap: [u8; 3],
+        animation: BuildingAnimation,
+    ) -> Option<BuildingSprites<'_>> {
+        self.get_building_with_ramp(id, remap, animation, false)
+    }
+
+    /// Open the gate only while the departing vehicle is visible.
+    pub fn get_building_with_ramp(
+        &mut self,
+        id: &str,
+        remap: [u8; 3],
         mut animation: BuildingAnimation,
+        open: bool,
     ) -> Option<BuildingSprites<'_>> {
         let id = id.to_ascii_uppercase();
         self.cache_building(&id);
@@ -853,9 +864,16 @@ impl SpriteBank {
         let bib_keys = art.bib.as_ref().map(state_keys);
         // Factory shells are health states, not looping clips. Retail
         // Allied roof art has two body frames despite a LoopEnd of 9.
-        let mut keys: Vec<_> = art
-            .shell
-            .iter()
+        // UnderDoorAnim contains the exposed floor and inner door.
+        // At rest the closed side covers it. The arch stays above both.
+        let [door, interior, side] = &art.shell;
+        let shell = if open {
+            [interior, side, door]
+        } else {
+            [door, interior, side]
+        };
+        let mut keys: Vec<_> = shell
+            .into_iter()
             .filter_map(|overlay| overlay_keys(overlay, &|layer| Some(state_frame(layer))))
             .collect();
         let roof = overlay_keys(&art.roof, &|layer| Some(state_frame(layer)));

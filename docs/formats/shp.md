@@ -462,7 +462,8 @@ sheets loses panel and damaged-state pixels. The base sheet already
 contains most of the closed factory. Individual retail sheet renders show
 a lower shell, roof interior, raised side and closed roof. OpenYR draws
 them in that order after the base body and before active attachments.
-A departing vehicle passes between the raised side and the roof.
+A departing vehicle passes under the roof. During that drive OpenYR
+draws the lower shell after the raised side to expose the entrance.
 
 All twelve shell sheets below have four frames: normal body, damaged
 body, then two shadow masks. Canvas sizes are 266x224 for Allied,
@@ -509,6 +510,16 @@ of both `GGWEAP_1` and `GGWEAP_3`. None of the nine samples changed
 an opaque pixel of `GGWEAP_2` by more than 32 in any colour channel.
 OpenYR keeps that arch and later attachments above the hull for both
 drawing and picking. A missing arch leaves the normal unit visible.
+
+The Soviet `NGWEAP_1` canvas includes the open right door and inner floor.
+`NGWEAP_4` includes the closed panel. Drawing the latter last left a vehicle
+crossing that panel at ticks 12 and 21. The same check on `YGWEAP_1`
+and `YGWEAP_3` showed an open entrance and a shutter. The Allied layout
+has no comparable shutter. OpenYR moves `UnderDoorAnim` above
+`RoofDeployingAnim` until the vehicle reaches its landing cell. This
+selects the open and closed states without inferring intermediate frames.
+The body comparisons cover both health states and the return to idle
+on all three sides (#1214).
 
 A second Allied run at Speed 5 left four vehicles at (5,0), (5,2), (5,1)
 and (6,1). These are resting places. The trial did not establish which

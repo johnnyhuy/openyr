@@ -1,9 +1,14 @@
 use super::super::map_unit_lifetime::{voxel_part, Fixture};
 use super::*;
 
-// Two independent layers. The painted lane goes under the vehicle and the
-// corrugated shed has an opening cut through its front wall.
-fn shed(roof: bool) -> Vec<u8> {
+// The lane and shutter swap places under the fixed roof.
+enum Panel {
+    Lane,
+    Shutter,
+    Roof,
+}
+
+fn shed(panel: Panel) -> Vec<u8> {
     let mut data = Vec::new();
     let (w, h) = (320u16, 288u16);
     for v in [0, w, h, 2] {
@@ -21,13 +26,26 @@ fn shed(roof: bool) -> Vec<u8> {
         for x in -160..160i32 {
             let a = 2 * y + x;
             let b = 2 * y - x;
-            let p = if !roof {
+            let opening = (43..108).contains(&x) && (171..240).contains(&a);
+            let p = if matches!(panel, Panel::Shutter) {
+                if opening {
+                    if a % 12 < 3 {
+                        40
+                    } else {
+                        53
+                    }
+                } else {
+                    0
+                }
+            } else if matches!(panel, Panel::Lane) {
                 if (0..300).contains(&a) && (0..180).contains(&b) {
                     match b {
                         0..=4 | 175.. | 27..=31 | 148..=152 => 44,
                         32..=147 if a % 24 < 3 => 40,
                         _ => 42,
                     }
+                } else if opening {
+                    40
                 } else {
                     0
                 }
@@ -40,7 +58,7 @@ fn shed(roof: bool) -> Vec<u8> {
                     45
                 }
             } else if (30..120).contains(&x) && (148..240).contains(&a) {
-                if (43..108).contains(&x) && a > 170 {
+                if opening {
                     0
                 } else if a < 165 {
                     if (x + y).rem_euclid(14) < 7 {
@@ -96,14 +114,21 @@ fn garage() -> Fixture {
         .unwrap()
         .replace(
             "[GAWEAP]\nFoundation=2x2",
-            "[GAWEAP]\nFoundation=5x3\nDeployingAnim=ARCH",
+            "[GAWEAP]\nFoundation=5x3\nUnderDoorAnim=LANE\nRoofDeployingAnim=GATE\nDeployingAnim=ARCH",
         )
         .replace("[MTNK]", "[MTNK]\nVoxel=yes");
-    fs::write(art, format!("{text}\n[ARCH]\nLoopEnd=1\n")).unwrap();
-    fs::write(dir.0.join("GAWEAP.SHP"), shed(false)).unwrap();
-    fs::write(dir.0.join("ARCH.SHP"), shed(true)).unwrap();
+    fs::write(
+        art,
+        format!("{text}\n[ARCH]\nLoopEnd=1\n[GATE]\nLoopEnd=1\n[LANE]\nLoopEnd=1\n"),
+    )
+    .unwrap();
+    fs::write(dir.0.join("GAWEAP.SHP"), shed(Panel::Lane)).unwrap();
+    fs::write(dir.0.join("LANE.SHP"), shed(Panel::Lane)).unwrap();
+    fs::write(dir.0.join("GATE.SHP"), shed(Panel::Shutter)).unwrap();
+    fs::write(dir.0.join("ARCH.SHP"), shed(Panel::Roof)).unwrap();
     let path = dir.0.join("UNITTEM.PAL");
     let mut pal = fs::read(&path).unwrap();
+    pal[159..162].copy_from_slice(&[33, 44, 55]);
     pal[150..159].copy_from_slice(&[63, 16, 8, 63, 44, 20, 55, 62, 62]);
     fs::write(path, pal).unwrap();
     let cab = voxel_part([30, 18, 18], [-15., -9., 0.], |x, y, z| match (x, y, z) {
@@ -217,6 +242,7 @@ fn factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload() {
         let pixels = draw(&app);
         let mut exposed = 0;
         let mut roof = Vec::new();
+        let mut shutter = 0;
         {
             let hits = app.object_hits.borrow();
             for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
@@ -224,6 +250,10 @@ fn factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload() {
                 if p[..3] == [93, 227, 203] {
                     assert_eq!(hits.at(&app, pos), Some(host));
                     roof.push(i);
+                }
+                if p[..3] == [134, 178, 223] {
+                    assert_eq!(hits.at(&app, pos), Some(host));
+                    shutter += 1;
                 }
                 if hits.at(&app, pos) == Some(vehicle) {
                     exposed += 1;
@@ -235,6 +265,7 @@ fn factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload() {
             covered = roof.clone();
         }
         assert!(roof == covered, "vehicle painted over roof on tick {tick}");
+        assert_eq!(shutter > 0, done, "shutter at tick {tick}");
         counts.push(exposed);
         if let Some(out) = &proof {
             println!("tick {tick} arch {}, vehicle {exposed}", roof.len());
