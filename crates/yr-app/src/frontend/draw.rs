@@ -360,7 +360,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             setup_status.as_str()
         }
         Page::Load | Page::Delete => "PgUp/PgDn page; Home/End jump; Esc returns.",
-        Page::ChooseMap if button_focus && buttons.get(s.focus) == Some(&(Button::Back, true)) => {
+        Page::ChooseMap
+            if !s.maps.list_focus && buttons.get(s.focus) == Some(&(Button::Back, true)) =>
+        {
             "Enter or Escape cancels and keeps the current map."
         }
         Page::ChooseMap if s.maps.error.is_some() && s.maps.list_focus => {
