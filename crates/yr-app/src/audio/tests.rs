@@ -1323,7 +1323,7 @@ fn retail_sidebar_credit_cues_resume_with_the_visible_counter() {
 }
 
 #[test]
-fn retail_yard_turn_plays_only_the_visible_placement() {
+fn retail_yard_turn_plays_the_visible_engine_then_placement_once() {
     let install = super::retail_directory();
     if !install.is_dir() {
         return;
@@ -1348,6 +1348,8 @@ fn retail_yard_turn_plays_only_the_visible_placement() {
     let dir = CaptureDir::new();
     let mut scene = AudioScene::capture(root, map, &s, dir.0.to_str().unwrap()).unwrap();
     let mut placements = vec![];
+    let reload = CaptureDir::new();
+    let mut resumed = None;
     for step in 1..=36 {
         s.step(if step == 8 {
             std::slice::from_ref(&order)
@@ -1367,10 +1369,30 @@ fn retail_yard_turn_plays_only_the_visible_placement() {
             }
         }
         scene.update(&s, &events);
+        if step == 14 {
+            assert!(s.sim.units().iter().any(|u| u.deploying()));
+            let bytes = snapshot::encode(&s).unwrap();
+            snapshot::restore(&mut s, &bytes).unwrap();
+            resumed = Some(AudioScene::capture(root, map, &s, reload.0.to_str().unwrap()).unwrap());
+        } else if let Some(resumed) = &mut resumed {
+            resumed.update(&s, &events);
+        }
     }
     assert_eq!(placements, [(27, false), (34, true)]);
     scene.finish().unwrap();
+    resumed.unwrap().finish().unwrap();
     let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let after = std::fs::read_to_string(reload.0.join("audio-cues.tsv")).unwrap();
+    let starts: Vec<_> = log
+        .lines()
+        .filter_map(|l| {
+            l.split_once("\tEffect\tMCVMoveStart\t")
+                .map(|(tick, _)| tick)
+        })
+        .collect();
+    assert_eq!(starts, ["9"], "{log}");
+    assert!(!after.contains("MCVMoveStart"), "{after}");
+    assert!(after.contains("34\tEffect\tPlaceBuilding\t"), "{after}");
     let cues: Vec<_> = log
         .lines()
         .filter(|l| l.contains("\tEffect\tPlaceBuilding\t"))

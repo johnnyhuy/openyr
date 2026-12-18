@@ -499,6 +499,9 @@ pub struct Unit {
     pub loco: terrain::Loco,
     /// Zero is cell -y, clockwise in 256ths.
     pub facing: u8,
+    /// A started steering step can outlive the route that requested it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    drive_turn: Option<u8>,
     /// Remaining waypoints (map cells) from the last A* plan.
     pub path: std::collections::VecDeque<(u16, u16)>,
     pub hp: i64,
@@ -754,6 +757,12 @@ impl Sim {
     }
 
     fn interrupt_unit(&mut self, id: u32) -> Option<&mut Unit> {
+        let unit = self.interrupt_route(id)?;
+        unit.drive_turn = None;
+        Some(unit)
+    }
+
+    fn interrupt_route(&mut self, id: u32) -> Option<&mut Unit> {
         self.transports.cancel_unload(id);
         self.cancel_entry(id);
         let unit = self.units.iter_mut().find(|u| u.id == id)?;
@@ -840,6 +849,7 @@ impl Sim {
                         gather_ticks: 0,
                         stance: None,
                         pending_yard: None,
+                        drive_turn: None,
                         landing: None,
                         exit_from: None,
                         rollout: None,
@@ -886,6 +896,7 @@ impl Sim {
                 }
                 Command::SetMapUnitFacing { id, facing } => {
                     if let Some(unit) = self.units.iter_mut().find(|u| u.id == id) {
+                        unit.drive_turn = None;
                         unit.facing = facing;
                     }
                 }
@@ -990,7 +1001,7 @@ impl Sim {
                     }
                     self.stop_garrison_attack(id);
                     self.set_rally(id, None);
-                    if let Some(u) = self.interrupt_unit(id) {
+                    if let Some(u) = self.interrupt_route(id) {
                         u.attack = None;
                         u.guard = None;
                         u.target = None;
@@ -1000,7 +1011,7 @@ impl Sim {
                 Command::Move { id, x, y } => {
                     let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
                     let clear_route = self.vehicle_turn_rates.is_some();
-                    if let Some(u) = self.interrupt_unit(id).filter(|u| u.stance.is_none()) {
+                    if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
                         u.attack = None;
                         u.guard = None;
                         if clear_route && u.target != Some((x, y)) {
@@ -1048,6 +1059,7 @@ impl Sim {
             let u = &self.units[i];
             if u.role != Role::Combat
                 || u.deploying()
+                || u.steering()
                 || self.transports.unloading.contains(&u.id)
                 || self.transports.exit_turns.contains(&u.id)
                 || u.walking_out()
@@ -1115,6 +1127,7 @@ impl Sim {
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
+                u.drive_turn = None;
                 u.facing = if legacy {
                     native::legacy_facing(dx, dy)
                 } else {
@@ -1138,17 +1151,28 @@ impl Sim {
                 }
                 continue;
             }
+            // Finish the current heading even if Stop has cleared the route.
+            // A replacement route can travel on that heading this tick,
+            // but must wait for the next tick to turn again.
+            let turned = self.units[i].steering();
+            if let Some(goal) = self.units[i].drive_turn {
+                let (rate, _) = self.drive_step(i);
+                if !self.units[i].turn_towards(goal, rate) {
+                    continue;
+                }
+                self.units[i].drive_turn = None;
+            }
             let Some((tx, ty)) = self.units[i].target else {
                 continue;
             };
             match &terrain {
-                Some(grid) => self.move_on_grid(i, grid, tx, ty),
+                Some(grid) => self.move_on_grid(i, grid, tx, ty, turned),
                 None => {
                     let (rate, speed) = self.drive_step(i);
-                    let u = &mut self.units[i];
-                    if !legacy && !u.align_for_move(tx, ty, rate) {
+                    if !legacy && !self.align_for_drive(i, (tx, ty), rate, turned) {
                         continue;
                     }
+                    let u = &mut self.units[i];
                     let approach = if legacy {
                         native::legacy_approach
                     } else {
@@ -2072,6 +2096,7 @@ impl Sim {
             gather_ticks: 0,
             stance: None,
             pending_yard: None,
+            drive_turn: None,
             landing: None,
             exit_from: None,
             rollout: None,
@@ -2428,7 +2453,7 @@ impl Sim {
         self.routes().can_move_to(id, tx, ty)
     }
 
-    fn move_on_grid(&mut self, i: usize, grid: &TerrainGrid, tx: Fix, ty: Fix) {
+    fn move_on_grid(&mut self, i: usize, grid: &TerrainGrid, tx: Fix, ty: Fix, turned: bool) {
         let (ux, uy, loco) = {
             let u = &self.units[i];
             (u.x.to_int_floor(), u.y.to_int_floor(), u.loco)
@@ -2466,7 +2491,7 @@ impl Sim {
             (centre(goal.0), centre(goal.1))
         };
         if current {
-            self.follow_route(i, grid, goal, (tx, ty));
+            self.follow_route(i, grid, goal, (tx, ty), turned);
             return;
         }
         let Some(&(wx, wy)) = self.units[i].path.front() else {

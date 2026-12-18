@@ -64,6 +64,24 @@ and arrival at step 96. The previous calibration (#933) used 16 heading
 steps and 112 leptons per tick at Normal, giving steps 8 and 24. Older
 saves keep their own turn and travel budgets.
 
+In an offline skirmish a Flak Track drove right, then received a
+leftward order and Stop about 0.15 seconds apart (#1261). The hull
+was partway through the turn in the first screenshot after Stop. It
+faced left in the next one without changing position. At ROT 1 the same
+test showed two intermediate headings and a stationary selection bar.
+
+At the slower rate, replacing the destination about 0.59 seconds into
+a reversal left the order line pointing right. The hull kept turning
+left before turning back and driving right. The audio trace contained
+two replies and [one engine start](audio.md#unit-movement-932).
+
+In field matches, a ground vehicle finishes an active steering turn
+towards its current waypoint. Stop clears the route immediately. A new
+move replaces the destination but cannot turn the hull twice in a
+single tick. An order cancelled before the first steering step leaves
+no turn to finish. Deployment, unloading and weapon aim have their own
+heading rules. Only the Flak Track was measured in these trials.
+
 The live window blends positions and short heading arcs between consecutive
 visible poses (#934). Point selection, box selection and camera follow use
 the displayed position. A skipped tick, a jump over two cells on either

@@ -71,6 +71,7 @@ impl Unit {
         self.attack = None;
         self.path.clear();
         self.blocked = 0;
+        self.drive_turn = None;
         self.pending_yard = Some(Box::new(order));
     }
 }

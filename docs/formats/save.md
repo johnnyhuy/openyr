@@ -141,8 +141,15 @@ through load and restart. Each profile has its own hash tag. The
 simulation accepts at most 65,536 byte entries, one per possible kind tag.
 The rates enter the state hash and stay out of the initial setup key.
 The loader checks the table length against the session and compares the
-rates when the reconstructed simulation has them. A partially completed
-movement turn needs only the existing facing, position and route.
+rates when the reconstructed simulation has them.
+
+A field vehicle partway through a drive turn stores the waypoint heading
+in the optional byte `drive_turn` (#1261). Stop can clear the route and
+a new order can replace it before that heading is reached. The byte
+participates in the state hash while present. Previous saves omit it
+and reconstruct the next step from the existing facing and route.
+The loader rejects a completed heading, an absent turn rate, a unit
+off the field or a conflicting exit, unloading or deployment state.
 
 For matches with yard turns, Restart checks the original setup key when
 choosing the [starting positions](skirmish-setup.md#which-starting-points-fill-first).

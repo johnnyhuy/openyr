@@ -244,3 +244,115 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
         assert_eq!(rates.into_iter().collect::<Vec<_>>(), expected, "{event}");
     }
 }
+
+#[test]
+fn steering_starts_the_engine_before_travel_and_keeps_its_delay_after_stop() {
+    let assets = || {
+        AssetFs::from_files(vec![
+            (
+                "RULESMD.INI".into(),
+                b"[Scout]\nMoveSound=Motor\nVoiceMove=Drive".to_vec(),
+            ),
+            (
+                "SOUNDMD.INI".into(),
+                b"[Drive]\nSounds=voice\n[Motor]\nSounds=engine\nControl=predelay\nDelay=350 350"
+                    .to_vec(),
+            ),
+            ("engine.wav".into(), constant(2000)),
+            ("voice.wav".into(), constant(1000)),
+        ])
+    };
+    let mut session = drive_session("Scout");
+    session.sim.set_field_timing(vec![5]);
+    let dir = CaptureDir::new();
+    let mut scene = AudioScene::for_match(
+        SoundBank::new(assets(), "", Side::Allied),
+        &session,
+        Output::Capture(Recorder::new(&dir.0).unwrap()),
+    );
+    scene.set_volumes([0, 10, 0]);
+    let order = Command::Move {
+        id: 1,
+        x: yr_sim::Fix::from_int(20),
+        y: yr_sim::Fix::ZERO,
+    };
+    let mut restored = None;
+    let reload = CaptureDir::new();
+    for n in 1..=36 {
+        let command = match n {
+            1 => Some(order),
+            4 => Some(Command::Stop { id: 1 }),
+            _ => None,
+        };
+        scene.commands(&session, command.as_slice());
+        session.sim.step(command.as_slice());
+        assert_eq!(session.sim.units()[0].x, yr_sim::Fix::ZERO);
+        scene.update(&session, &[]);
+        if n == 5 {
+            restored = Some(AudioScene::for_match(
+                SoundBank::new(assets(), "", Side::Allied),
+                &session,
+                Output::Capture(Recorder::new(&reload.0).unwrap()),
+            ));
+        } else if let Some(restored) = &mut restored {
+            restored.update(&session, &[]);
+        }
+    }
+    scene.finish().unwrap();
+    restored.unwrap().finish().unwrap();
+    let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    assert_eq!(
+        log.lines().skip(1).collect::<Vec<_>>(),
+        ["1\tResponse\tDrive\tvoice", "2\tEffect\tMotor\tengine"]
+    );
+    let after = std::fs::read_to_string(reload.0.join("audio-cues.tsv")).unwrap();
+    assert_eq!(after.lines().count(), 1, "{after}");
+    let wav = decode_wav(&std::fs::read(dir.0.join("audio.wav")).unwrap()).unwrap();
+    let frame = |ms: usize| wav.samples[2 * (CAPTURE_RATE as usize * ms / 1000)];
+    assert!(frame(1) > 0);
+    assert_eq!(frame(349), 0);
+    assert!(frame(350) > 0);
+    assert_eq!(frame(551), 0);
+}
+
+#[test]
+fn steering_through_a_redirect_keeps_one_trip_until_stop() {
+    use yr_sim::Fix;
+    let mut session = drive_session("Scout");
+    session.sim.set_field_timing(vec![5]);
+    let mut motion = Motion {
+        position: (Fix::ZERO, Fix::ZERO),
+        facing: 192,
+        travelling: false,
+        resuming: false,
+        sound: None,
+        pan: Default::default(),
+    };
+    let drive = |x| Command::Move {
+        id: 1,
+        x: Fix::from_int(x),
+        y: Fix::ZERO,
+    };
+    for step in 1..=69 {
+        let command = match step {
+            // A facing change without a route does not start a trip.
+            1 => Some(Command::SetMapUnitFacing { id: 1, facing: 64 }),
+            2 => Some(drive(-20)),
+            8 | 68 => Some(drive(20)),
+            67 => Some(Command::Stop { id: 1 }),
+            _ => None,
+        };
+        session.sim.step(command.as_slice());
+        let u = &session.sim.units()[0];
+        let cue = motion.observe(u, true, true, false);
+        assert_eq!(
+            cue,
+            matches!(step, 2 | 68).then_some(MovementCue::Depart),
+            "step {step}"
+        );
+        if step == 65 {
+            assert_eq!(u.facing, 64);
+            assert!(u.x > Fix::ZERO);
+        }
+    }
+}

@@ -85,6 +85,7 @@ impl Sim {
             unit.landing = None;
             unit.exit_from = None;
             unit.rollout = None;
+            unit.drive_turn = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -271,6 +272,23 @@ impl Sim {
                             .binary_search_by_key(&u.id, |unit| unit.id)
                             .is_ok(),
                     "invalid infantry stance",
+                )?;
+            }
+            if let Some(heading) = u.drive_turn {
+                require(
+                    self.uses_field_timing()
+                        && u.loco == crate::terrain::Loco::Track
+                        && self
+                            .vehicle_turn_rates()
+                            .and_then(|rates| rates.get(usize::from(u.kind)))
+                            .is_some_and(|&rate| rate > 0)
+                        && heading != u.facing
+                        && !u.walking_out()
+                        && !u.deploying()
+                        && !self.transports.unloading.contains(&u.id)
+                        && !self.turning_to_unload(u.id)
+                        && self.ground_unit(u.id).is_some(),
+                    "invalid vehicle steering",
                 )?;
             }
             if let Some(order) = &u.pending_yard {

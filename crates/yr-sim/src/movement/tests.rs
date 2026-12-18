@@ -384,3 +384,84 @@ fn a_diagonal_approach_cannot_clip_a_building_corner() {
     assert_eq!(unit.approach_obstruction(grid, (3, 5), (5, 7)), None);
     assert!(unit.path.is_empty());
 }
+
+#[test]
+fn field_stop_finishes_the_turn_but_never_travels() {
+    for grid in [true, false] {
+        let mut sim = setup(grid, 192, 179);
+        sim.set_field_timing(vec![0, 5]);
+        sim.step(&[drive(9, 5)]);
+        for n in 2..=37 {
+            let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+            let stop = [Command::Stop { id: 1 }];
+            let commands = if matches!(n, 7 | 14) { &stop[..] } else { &[] };
+            sim.step(commands);
+            copy.step(commands);
+            assert_eq!(pose(&sim), ((192 + 4 * n.min(32)) as u8, 0, 0));
+            assert_eq!(sim.state_hash(), copy.state_hash());
+            if n >= 7 {
+                assert!(sim.units[0].target.is_none() && sim.units[0].path.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn field_redirect_waits_for_the_first_heading_before_turning_back() {
+    for grid in [false, true] {
+        let mut sim = setup(grid, 192, 179);
+        sim.set_field_timing(vec![0, 5]);
+        for n in 1..=64 {
+            let orders = match n {
+                1 => vec![drive(9, 5)],
+                8 => vec![drive(1, 5)],
+                _ => vec![],
+            };
+            sim.step(&orders);
+            if n == 15 {
+                sim = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+            }
+            assert_eq!(
+                pose(&sim),
+                ((192 + n * 4) as u8, if n == 64 { -29 } else { 0 }, 0)
+            );
+        }
+    }
+}
+
+#[test]
+fn field_stop_keeps_the_waypoint_heading_and_validates_saved_steering() {
+    let mut sim = setup(true, 0, 179);
+    sim.set_field_timing(vec![0, 5]);
+    sim.units[0].path = [(4, 5), (4, 4)].into();
+    sim.units[0].target = Some((centre(4), centre(4)));
+    sim.step(&[]);
+    sim.step(&[Command::Stop { id: 1 }]);
+    assert_eq!(pose(&sim), (8, 0, 0));
+    let mut idle = sim.clone();
+    idle.units[0].drive_turn = None;
+    assert_ne!(idle.state_hash(), sim.state_hash());
+    let old = idle.save_bytes().unwrap();
+    assert!(!String::from_utf8_lossy(&old).contains("drive_turn"));
+    let mut restored = Sim::from_save_bytes(&old).unwrap();
+    restored.step(&[]);
+    assert_eq!(pose(&restored), (8, 0, 0));
+
+    for heading in [0, 8, 64] {
+        let mut invalid = sim.clone();
+        invalid.units[0].drive_turn = Some(heading);
+        match heading {
+            0 => invalid.units[0].loco = Loco::Foot,
+            64 => invalid.set_field_timing(vec![0, 0]),
+            _ => {}
+        }
+        assert!(invalid.save_bytes().is_err());
+    }
+    for _ in 0..18 {
+        sim.step(&[]);
+    }
+    assert_eq!(pose(&sim), (64, 0, 0));
+    assert!(!sim.units[0].steering());
+    sim.step(&[drive(4, 4), Command::Stop { id: 1 }]);
+    assert_eq!(pose(&sim), (64, 0, 0));
+}

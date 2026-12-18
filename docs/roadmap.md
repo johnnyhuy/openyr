@@ -1049,6 +1049,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Move a selected yard with a ground order when repacking is enabled
       (#1020). Keep the vehicle selected and check the route before packing.
       See [yard movement](formats/skirmish-setup.md#moving-a-yard-1020).
+- [ ] Keep the yard visible while it packs. Measure when the vehicle takes
+      over, the foundation clears and the engine starts (#1265).
 
 - [x] Run two computer controllers in the free-for-all simulation (#695).
       Each owner pays for its own production and can target either rival.
@@ -1263,6 +1265,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Play the first movement effect for a vehicle created with a route.
       Keep restored trips quiet (#1035).
 - [x] Keep one engine start across a factory ramp turn and reload (#1213).
+- [x] Start the engine on the first steering step (#1260). Finish the
+      heading after Stop or a new move order (#1261). See the
+      [turn trials](formats/rules.md#vehicle-movement-885-to-888).
+- [x] Play the engine during construction vehicle turns before deployment
+      and after packing, separately from placement (#1262).
 - [x] Preserve the spoken line between radio clicks (#938). Play the
       opening and closing groups of visible movement loops (#939).
       See [audio evidence](formats/audio.md).
