@@ -1271,9 +1271,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Pan entry effects towards the building or carrier (#1240) and use
       whole percentage steps for pitch (#1241). See
       [entry sounds](formats/audio.md#unit-replies-and-physical-entry-sounds-1238-1239-1240).
-- [x] Play the building effect on the first visible arrival (#1145).
+- [x] Play the building effect on the first visible local arrival (#1145).
       Announce local entry and evacuation in the player's chosen voice
       (#1146). See [garrison audio](formats/audio.md#garrison-entry-and-evacuation-1145-1146).
+- [x] Keep rival entries and later arrivals in shared bunkers quiet (#1245).
+      Play each occupied shot at its firing window (#1246). See
+      [office and bunker trials](formats/audio.md#rival-entry-and-firing-windows-1245-1246).
 - [x] Play the EVA warning for blocked vehicle deployment (#832).
       Authored cue logs cover mute, cooldown and clear retries. The vehicle
       remains selected and its save bytes are preserved

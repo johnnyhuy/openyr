@@ -472,7 +472,9 @@ impl AudioScene {
                 continue;
             }
             match (previous.and_then(|e| e.first_occupant_owner), first_owner) {
-                (None, Some(owner)) => {
+                // Only the side opening the site hears entry. A later local
+                // arrival into a shared bunker does not open it again.
+                (None, Some(OWNER_PLAYER)) => {
                     if in_sight {
                         if let Some(name) = self
                             .bank
@@ -483,9 +485,7 @@ impl AudioScene {
                             self.spatial_effect(sim.tick(), &name, pan(b.id));
                         }
                     }
-                    if owner == OWNER_PLAYER {
-                        self.event(sim.tick(), "EVA_StructureGarrisoned", Bus::Eva, 0);
-                    }
+                    self.event(sim.tick(), "EVA_StructureGarrisoned", Bus::Eva, 0);
                 }
                 (Some(OWNER_PLAYER), None) => {
                     self.event(sim.tick(), "EVA_StructureAbandoned", Bus::Eva, 0);
@@ -620,17 +620,18 @@ impl AudioScene {
 
     /// Call after stepping and draining events, before the next sim tick.
     pub fn update(&mut self, session: &Session, events: &[Event]) {
-        self.update_with_pan(session, events, |_| 0.0);
+        self.update_with_pan(session, events, |_, _| 0.0);
     }
 
-    /// Sample the field position when a physical sound starts.
+    /// Sample the host at playback time. A shot from inside a building
+    /// also supplies the occupant's firing slot.
     pub fn update_with_pan(
         &mut self,
         session: &Session,
         events: &[Event],
-        pan: impl Fn(u32) -> f32,
+        pan: impl Fn(u32, Option<u8>) -> f32,
     ) {
-        self.remember(session, false, &pan);
+        self.remember(session, false, &|id| pan(id, None));
         let tick = session.sim.tick();
         for event in events {
             match *event {
@@ -667,7 +668,7 @@ impl AudioScene {
                         .and_then(|id| self.bank.rules.value(id, key))
                         .map(str::to_owned)
                     {
-                        self.spatial_effect(tick, &name, pan(carrier));
+                        self.spatial_effect(tick, &name, pan(carrier, None));
                     }
                 }
                 Event::BuildingDamaged {
@@ -688,7 +689,7 @@ impl AudioScene {
                         continue;
                     };
                     let name = name.to_owned();
-                    let balance = pan(target);
+                    let balance = pan(target, None);
                     for _ in 0..count {
                         self.spatial_effect(tick, &name, balance);
                     }
@@ -758,8 +759,12 @@ impl AudioScene {
                         .and_then(|w| rules.value(w, "Report"))
                         .map(str::to_owned)
                     {
+                        let balance = match *event {
+                            Event::GarrisonFired { slot, .. } => pan(shooter, Some(slot)),
+                            _ => 0.0,
+                        };
                         for name in report.split(',').map(str::trim) {
-                            self.effect(tick, name);
+                            self.spatial_effect(tick, name, balance);
                         }
                     }
                 }

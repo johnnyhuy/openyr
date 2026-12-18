@@ -512,13 +512,15 @@ impl SpriteBank {
             .value(infantry, "OccupyWeapon")
             .or_else(|| self.rules_ini.value(infantry, "Primary"))?;
         let clip = self.rules_ini.value(weapon, "OccupantAnim")?.trim();
+        Some((clip.to_owned(), self.occupant_offset(building, slot)?))
+    }
+
+    /// Native pixels from the building anchor, even for weapons without a flash.
+    pub fn occupant_offset(&self, building: &str, slot: u8) -> Option<(i16, i16)> {
         let image = &self.rules.techno(building)?.image;
         let pair = self.art_ini.value(image, &format!("MuzzleFlash{slot}"))?;
         let (x, y) = pair.split_once(',')?;
-        Some((
-            clip.to_owned(),
-            (x.trim().parse().ok()?, y.trim().parse().ok()?),
-        ))
+        Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
     }
 
     pub fn muzzle_effect(&self, kind: &str, facing: u8) -> Option<String> {

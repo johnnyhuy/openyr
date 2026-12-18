@@ -388,13 +388,41 @@ volume. The mono sample has 47,888 frames at 22,050 Hz. The two lines
 in `EVAMD.INI` use suffixes 107 and 108 with `ceva`, `csof` or `cyur`.
 
 OpenYR remembers the first occupant's side separately from ownership.
-It plays the effect for a visible transition from empty to occupied
-and queues speech for the local side. It seeds occupancy when loading
-a match and follows changes outside sight silently for rivals. A
-surviving building emptied by damage uses the same announcement as
-an ordered exit. The Soviet office trial below confirmed that pair.
-Rival audibility and mixed-side arrivals remain assumptions. Destruction
-has its own effects.
+When a local unit opens an empty site, OpenYR queues speech and plays
+the effect if the site is visible. Loading a match seeds occupancy
+without playing anything. A surviving building emptied by damage uses
+the same announcement as an ordered exit. The Soviet office trial
+below confirmed that pair. Destruction has its own effects.
+
+### Rival entry and firing windows (#1245, #1246)
+
+In an offline skirmish both offices were in view. A map override set
+`BuildingGarrisonedSound=IFVTransform` and silenced the rifles. The
+computer took the office on the right without starting the effect or
+the announcement. The first local arrival on the left started both
+together. The effect played to the left for 1.04 s and the muted voice
+buffer ran in the centre for 1.28 s. In a separate neutral bunker test,
+two local soldiers joined three rivals one at a time. Each order got
+a reply. Neither arrival repeated the opening sound.
+
+With rifle reports enabled, two computer occupants fired from alternating
+positions on the right. A single local occupant fired from the left.
+To isolate the individual shots, a further trial used one `CATEXS07`
+office at about x = 736 on a 1344 pixel field. The `UCPara` overrides
+set `Report=IFVTransform`, `Damage=1` and `ROF=60`. The table excludes
+the initial entry effect. Pan is in hundredths of a decibel.
+
+| Soldiers | Shots | Repeating pan values |
+| ---: | ---: | --- |
+| 1 | 10 | +120 |
+| 2 | 26 | +120, +14 |
+| 3 | 29 | +120, +14, +74 |
+
+The first three `MuzzleFlash` offsets in the art are (45, 26), (-45, 35)
+and (8, -3) in native pixels. OpenYR uses the firing slot and projects
+its offset from the same foundation cell as the flash. Missing offsets
+use the building centre. The camera fit below approximates the measured
+balance. These trials did not measure distant shots or off-screen limits.
 
 ## Unit replies and physical entry sounds (#1238, #1239, #1240)
 
@@ -417,7 +445,7 @@ before VoiceMove on entry.
 
 | Action | Sound setting or event | Sample |
 | --- | --- | --- |
-| First visible occupant | BuildingGarrisonedSound | ugarris |
+| First occupant, local and visible | BuildingGarrisonedSound | ugarris |
 | Local garrison and evacuation | EVA_StructureGarrisoned and EVA_StructureAbandoned | ceva, csof or cyur with 107 and 108 |
 | IFV entry and exit | IFVTransform | vifvtran |
 | Other configured carriers | EnterTransport and ExitTransport | genter1a and gexit1a |
