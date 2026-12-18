@@ -590,7 +590,7 @@ impl App {
                     if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
                         self.menu.set(Page::Confirm(Intent::Save(path)));
                     } else {
-                        self.publish_menu_save(path, yr_app::snapshot::save_new);
+                        self.publish_menu_save(path, yr_app::snapshot::Publish::Create);
                     }
                 }
             }
@@ -716,18 +716,15 @@ impl App {
         self.menu.message(message, Page::Delete);
     }
     pub(super) fn save_menu_path(&mut self, path: PathBuf) {
-        self.publish_menu_save(path, yr_app::snapshot::save);
+        self.publish_menu_save(path, yr_app::snapshot::Publish::Replace);
     }
 
-    fn publish_menu_save(
-        &mut self,
-        path: PathBuf,
-        save: fn(&Session, &std::path::Path) -> Result<(), String>,
-    ) {
+    fn publish_menu_save(&mut self, path: PathBuf, publish: yr_app::snapshot::Publish) {
         let Some(session) = &self.session else {
             return;
         };
-        match save(session, &path) {
+        let sounds = self.audio.as_ref().map(|scene| scene.sound_history());
+        match yr_app::snapshot::save_with_audio(session, &path, publish, sounds) {
             Ok(()) => {
                 self.save_path = path;
                 if let Ok(slots) = yr_app::menu::slots(self.save_directory()) {

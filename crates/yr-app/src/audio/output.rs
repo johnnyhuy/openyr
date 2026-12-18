@@ -29,19 +29,24 @@ pub struct LiveOutput {
 }
 
 impl LiveOutput {
-    pub fn open() -> Result<Self, String> {
+    pub(super) fn channel() -> (Self, mpsc::Receiver<Playback>) {
         let (tx, rx) = mpsc::sync_channel(64);
         let muted = Arc::new(AtomicBool::new(false));
         let stats = Arc::new(Stats::default());
-        let worker_mute = muted.clone();
-        let worker_stats = stats.clone();
+        (Self { tx, muted, stats }, rx)
+    }
+
+    pub fn open() -> Result<Self, String> {
+        let (output, rx) = Self::channel();
+        let worker_mute = output.muted.clone();
+        let worker_stats = output.stats.clone();
         std::thread::Builder::new()
             .name("openyr-audio".into())
             .spawn(move || {
                 run(rx, || Connection::open(&worker_mute, &worker_stats));
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { tx, muted, stats })
+        Ok(output)
     }
 
     pub fn play(&self, sound: Playback) -> bool {

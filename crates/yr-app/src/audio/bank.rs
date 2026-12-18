@@ -42,9 +42,7 @@ pub struct SoundBank {
     csf: Option<CsfFile>,
     banks: Vec<Bank>,
     cache: BTreeMap<String, Option<Arc<Pcm>>>,
-    choices: BTreeMap<String, usize>,
-    pitch_rng: yr_sim::Rng,
-    sample_rng: yr_sim::Rng,
+    pub(super) history: super::SoundHistory,
 }
 
 pub fn read_ini(fs: &AssetFs, name: &str) -> IniFile {
@@ -151,9 +149,7 @@ impl SoundBank {
             rules,
             banks,
             cache: BTreeMap::new(),
-            choices: BTreeMap::new(),
-            pitch_rng: yr_sim::Rng::new(0),
-            sample_rng: yr_sim::Rng::new(1),
+            history: Default::default(),
         })
     }
 
@@ -278,7 +274,7 @@ impl SoundBank {
                 if min == max {
                     return min;
                 }
-                return min + self.pitch_rng.below(u64::from(max - min) + 1) as u32;
+                return min + self.history.pitch_rng.below(u64::from(max - min) + 1) as u32;
             }
         }
         sample_rate
@@ -345,7 +341,7 @@ impl SoundBank {
         if random {
             // Draw without replacement within one request so a broken sample can be skipped.
             while samples.len() > 1 {
-                let index = self.sample_rng.below(samples.len() as u64) as usize;
+                let index = self.history.sample_rng.below(samples.len() as u64) as usize;
                 let sample = samples.swap_remove(index);
                 if let Some(pcm) = self.sample(&sample) {
                     return Some((sample, pcm));
@@ -359,10 +355,10 @@ impl SoundBank {
             return None;
         }
         let key = event.to_ascii_uppercase();
-        let start = self.choices.get(&key).copied().unwrap_or(0) % samples.len();
+        let start = self.history.ordered.get(&key).copied().unwrap_or(0) % samples.len();
         for index in (start..samples.len()).chain(0..start) {
             if let Some(pcm) = self.sample(&samples[index]) {
-                self.choices.insert(key, index + 1);
+                self.history.ordered.insert(key, index + 1);
                 return Some((samples.swap_remove(index), pcm));
             }
         }
@@ -393,7 +389,7 @@ impl SoundBank {
         let mut cue = self.make_cue(&name, Bus::Effect, repeat)?;
         if let Some((low, high)) = delay {
             cue.playback.delay_ms =
-                low as u16 + self.sample_rng.below((high - low + 1) as u64) as u16;
+                low as u16 + self.history.sample_rng.below((high - low + 1) as u64) as u16;
         }
         if repeat {
             if action == super::MovementCue::Resume {

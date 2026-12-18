@@ -76,6 +76,7 @@ pub struct Session {
     pub sim: Sim,
     pub animations: crate::animation::UnitAnimations,
     pub(crate) powered_loops: crate::animation::power::PoweredLoops,
+    pub(crate) sound_history: crate::audio::SoundHistory,
     pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
     /// IDs below this boundary existed before the first player order.
@@ -1650,6 +1651,7 @@ fn setup_profile(
     Ok(Session {
         credit_counter: crate::sidebar::credits::Counter::initial(&sim, config.mobile_start),
         animations: Default::default(),
+        sound_history: Default::default(),
         effect_history: Default::default(),
         powered_loops: crate::animation::power::PoweredLoops::new(&sim, rules, art_ini, &kinds),
         construction: crate::animation::construction::Construction::load(
@@ -3124,6 +3126,7 @@ pub(crate) mod save_tests {
         Session {
             credit_counter: Default::default(),
             animations: Default::default(),
+            sound_history: Default::default(),
             effect_history: Default::default(),
             powered_loops: Default::default(),
             construction: Default::default(),
