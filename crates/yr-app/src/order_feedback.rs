@@ -125,8 +125,11 @@ impl Feedback {
     }
 
     fn record(&mut self, kind: Kind, commands: &[Command], cell: (f32, f32), now: Instant) {
-        // The selected factory shows the localised result on the building.
-        if matches!(commands, [Command::SetPrimary { .. }]) {
+        // The primary badge and rally line already show the result.
+        if matches!(
+            commands,
+            [Command::SetPrimary { .. } | Command::SetRally { .. }]
+        ) {
             self.clear();
             return;
         }
@@ -450,7 +453,11 @@ impl App {
                     .sim
                     .buildings()
                     .iter()
-                    .filter(|b| self.selected.contains(&b.id) && session.sim.can_evacuate(b))
+                    .filter(|b| {
+                        self.selected.contains(&b.id)
+                            && (session.sim.can_evacuate(b) || b.rally.is_some()
+                                || self.pending.iter().any(|cmd| matches!(cmd, Command::SetRally { id, .. } if *id == b.id)))
+                    })
                     .map(|b| Command::Stop { id: b.id }),
             );
         }
@@ -551,6 +558,62 @@ impl App {
         draw_diamond(frame, size, (x, y), 14.0, [0, 0, 0, 255], None);
         draw_diamond_outline(frame, size.0, size.1, x, y, 12.0, color);
         draw_diamond_outline(frame, size.0, size.1, x, y, 8.0, color);
+    }
+}
+
+/// Clip work to the visible major axis. Dashes keep their phase when the camera pans.
+pub(super) fn draw_rally_line(
+    frame: &mut [u8],
+    size: (u32, u32),
+    from: (f32, f32),
+    to: (f32, f32),
+    tick: u64,
+) {
+    // Bound intermediate products even for invalid camera coordinates.
+    if ![from.0, from.1, to.0, to.1]
+        .iter()
+        .all(|v| v.abs() <= 1.0e9)
+    {
+        return;
+    }
+    let width = size.0.saturating_sub(SIDEBAR_W);
+    let (x, y) = (from.0.round() as i64, from.1.round() as i64);
+    let (dx, dy) = (to.0.round() as i64 - x, to.1.round() as i64 - y);
+    let steep = dy.abs() > dx.abs();
+    let (start, delta, limit) = if steep {
+        (y, dy, size.1)
+    } else {
+        (x, dx, width)
+    };
+    if delta == 0 || limit == 0 {
+        return;
+    }
+    let low = start.min(start + delta).max(0);
+    let high = start.max(start + delta).min(i64::from(limit) - 1);
+    for axis in low..=high {
+        let step = (axis - start).abs();
+        if (step - (tick % 8) as i64).rem_euclid(8) >= 5 {
+            continue;
+        }
+        let along = |d: i64| (d * step + d.signum() * (delta.abs() / 2)) / delta.abs();
+        let (px, py) = (x + along(dx), y + along(dy));
+        for offset in 0..3 {
+            let (cx, cy) = if steep {
+                (px + offset, py)
+            } else {
+                (px, py + offset)
+            };
+            if !(0..i64::from(width)).contains(&cx) || !(0..i64::from(size.1)).contains(&cy) {
+                continue;
+            }
+            let index = (cy as usize * size.0 as usize + cx as usize) * 4;
+            let colour = if offset == 2 {
+                [0, 0, 0, 255]
+            } else {
+                [240, 248, 64, 255]
+            };
+            frame[index..index + 4].copy_from_slice(&colour);
+        }
     }
 }
 

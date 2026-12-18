@@ -347,6 +347,7 @@ impl Sim {
                     };
                     self.prepare_factory_capture(role, building);
                     self.buildings[j].owner = OWNER_PLAYER;
+                    self.buildings[j].rally = None;
                     self.buildings[j].role = role;
                     self.forget_factory(order.owner, old_role, building);
                     if order.owner == OWNER_NEUTRAL && site.startup != 0 {

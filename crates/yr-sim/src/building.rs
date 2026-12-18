@@ -55,6 +55,9 @@ pub struct Building {
     pub role: crate::Role,
     /// Later buildings may place against this one (`BaseNormal=`).
     pub base_normal: bool,
+    /// Ground destination for units completed here. Older saves have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rally: Option<(u16, u16)>,
     /// Slave gatherers maintained by this structure. Omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slaves: Option<SlaveMiner>,
@@ -108,6 +111,7 @@ mod tests {
             owner: 0,
             role: crate::Role::Combat,
             base_normal: true,
+            rally: None,
             slaves: None,
         }
     }

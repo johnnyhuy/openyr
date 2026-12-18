@@ -5,6 +5,7 @@ use yr_app::{
 };
 use yr_sim::{Factory, Role, OWNER_ENEMY};
 
+mod rally;
 mod yard_move;
 
 const SIZE: (u32, u32) = (960, 520);

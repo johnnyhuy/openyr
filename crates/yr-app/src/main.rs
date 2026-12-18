@@ -1217,7 +1217,10 @@ impl App {
                     * zoom)
                     .max(8.0);
                 if contact && self.selected.contains(&b.id) {
-                    building_status.push((b, (wx, wy)));
+                    let rally = b
+                        .rally
+                        .map(|(x, y)| to_win(f32::from(x) + 0.5, f32::from(y) + 0.5));
+                    building_status.push((b, (wx, wy), rally));
                 }
                 // Static buildings still have live selection and status overlays.
                 let kind = session.kinds.get(usize::from(b.kind));
@@ -1703,7 +1706,10 @@ impl App {
             }
         }
         if let Some(session) = &self.session {
-            for (b, pos) in building_status {
+            for (b, pos, rally) in building_status {
+                if let Some(end) = rally {
+                    order_feedback::draw_rally_line(frame, (fw, fh), pos, end, tick);
+                }
                 session.draw_building_status(frame, (fw, fh), b, pos, k, true);
             }
         }

@@ -358,3 +358,31 @@ and position, leaving the full animation cadence open.
 In OpenYR the hover and click use the same action. A selection modifier,
 attack move, service tool or existing evacuation action takes precedence.
 The primary action updates the building label without a deployment message.
+
+## Ground rally points (#1228)
+
+In a fixed-camera offline match on The Alamo, selecting the barracks at
+(62, 23) and hovering over the road at screen (1040, 477) gave two Move
+samples. Frames 40 and 37 each matched every opaque, non-dark reference
+pixel at hotspot (27, 21) with a summed RGB tolerance of 70. A left click
+drew a yellow line towards the road. A right click cleared the selection
+and the line. Selecting the same building restored the line. After another
+deselection a newly trained infantryman walked to the road without a
+separate move order.
+
+Three captures showed five lit columns followed by three clear columns
+on the shallow diagonal. Each lit column had two pixels of RGB (240, 248, 64)
+above a black pixel. The pattern advanced between captures. OpenYR moves
+it one pixel per simulation tick and projects the two centres at terrain
+height. The exact phase speed and endpoint offsets remain unmeasured.
+
+In OpenYR, select a barracks or war factory and click open ground. Each
+building keeps its own destination. S clears it. A direct move or entry
+order can replace a recruit's route during the reserved step. Harvesters
+keep their resource orders. The vehicle and Stop rules are OpenYR choices
+pending separate offline checks.
+
+The installed-map test uses the middle exit from the [same barracks](radar.md#infantry-leaving-the-barracks).
+In OpenYR the recruit appears on tick 154, reaches (63, 25) on tick 164
+and stops at (71, 25) on tick 243. Reloading on tick 154 reproduces the
+remaining state hashes and final save. These ticks describe OpenYR only.

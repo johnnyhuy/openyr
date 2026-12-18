@@ -1031,6 +1031,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the localised Primary label (#1004). Click the selected yard,
       barracks or war factory to change the host without losing paid work.
       See [the offline observations](formats/skirmish-setup.md#primary-production-buildings-1004).
+- [x] Set a [ground rally point](formats/cursors.md#ground-rally-points-1228)
+      on each barracks or war factory. Keep the destination through selection
+      changes and reloads, and let a direct order override it (#1228).
 - [x] Centre headless captures on the owned base when the last local
       unit deploys (#1022). Keep placement close-ups and army framing.
 - [x] Move a selected yard with a ground order when repacking is enabled
@@ -1197,6 +1200,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Walk recruits to a reserved front cell at the normal terrain rate.
       Check orders, cancellation and mid-step saves at two barracks sites
       [in OpenYR](formats/radar.md#infantry-leaving-the-barracks) (#1057).
+- [x] Hold a paid recruit when the [barracks perimeter](formats/radar.md#infantry-leaving-the-barracks)
+      is sealed. Resume when a neighbouring cell opens (#1229).
 - [x] Separate the infantry health strip offset from the body position
       on the first steps outside the barracks (#1127).
 - [ ] Measure the first step against a simulation clock in a second
