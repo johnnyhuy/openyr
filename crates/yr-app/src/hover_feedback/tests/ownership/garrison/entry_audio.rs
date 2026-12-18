@@ -9,7 +9,7 @@ pub(super) fn record(s: &Session, dir: &PreferenceDirectory) -> AudioScene {
     record_with_rules(s, dir, "")
 }
 
-pub(super) fn record_with_rules(s: &Session, dir: &PreferenceDirectory, rules: &str) -> AudioScene {
+pub(crate) fn record_with_rules(s: &Session, dir: &PreferenceDirectory, rules: &str) -> AudioScene {
     let root = &dir.0;
     let rules = format!("[AudioVisual]\nBuildingGarrisonedSound=Default\n{rules}");
     for (file, text) in [
@@ -21,7 +21,7 @@ pub(super) fn record_with_rules(s: &Session, dir: &PreferenceDirectory, rules: &
         ),
         (
             "EVAMD.INI",
-            "[EVA_StructureGarrisoned]\nAllied=inside\n[EVA_StructureAbandoned]\nAllied=outside\n",
+            "[EVA_StructureGarrisoned]\nAllied=inside\n[EVA_StructureAbandoned]\nAllied=outside\n[EVA_Repairing]\nAllied=inside\n",
         ),
     ] {
         fs::write(root.join(file), text).unwrap();

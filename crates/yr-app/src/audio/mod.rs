@@ -336,8 +336,12 @@ impl AudioScene {
     }
 
     fn audio_visual_effect(&mut self, tick: u64, key: &str) {
+        self.audio_visual_effect_at(tick, key, 0.0);
+    }
+
+    fn audio_visual_effect_at(&mut self, tick: u64, key: &str, pan: f32) {
         if let Some(name) = self.bank.rules.value("AudioVisual", key).map(str::to_owned) {
-            self.effect(tick, &name);
+            self.spatial_effect(tick, &name, pan);
         }
     }
 
@@ -476,14 +480,11 @@ impl AudioScene {
                 // arrival into a shared bunker does not open it again.
                 (None, Some(OWNER_PLAYER)) => {
                     if in_sight {
-                        if let Some(name) = self
-                            .bank
-                            .rules
-                            .value("AudioVisual", "BuildingGarrisonedSound")
-                            .map(str::to_owned)
-                        {
-                            self.spatial_effect(sim.tick(), &name, pan(b.id));
-                        }
+                        self.audio_visual_effect_at(
+                            sim.tick(),
+                            "BuildingGarrisonedSound",
+                            pan(b.id),
+                        );
                     }
                     self.event(sim.tick(), "EVA_StructureGarrisoned", Bus::Eva, 0);
                 }
@@ -579,14 +580,12 @@ impl AudioScene {
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
         if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
-            Command::Engineer {
-                id,
-                action: yr_sim::EngineerAction::Capture,
-                ..
-            } => Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..])),
-            Command::Engineer { id, .. }
-            | Command::EnterBuilding { id, .. }
-            | Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
+            Command::Engineer { id, .. } => {
+                Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..]))
+            }
+            Command::EnterBuilding { id, .. } | Command::Board { id, .. } => {
+                Some((id, &["VoiceEnter", "VoiceMove"][..]))
+            }
             Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
                 Some((id, &["VoiceMove"][..]))
             }
@@ -705,9 +704,14 @@ impl AudioScene {
                         .to_owned();
                     self.event(tick, &name, Bus::Eva, 0);
                 }
-                Event::RepairStarted { .. } => self.event(tick, "EVA_Repairing", Bus::Eva, 15),
-                Event::RepairCompleted { .. } => {
-                    self.audio_visual_effect(tick, "BuildingRepairedSound")
+                Event::RepairStarted { id } | Event::RepairCancelled { id } => {
+                    self.audio_visual_effect_at(tick, "GenericClick", pan(id, None));
+                    if matches!(event, Event::RepairStarted { .. }) {
+                        self.event(tick, "EVA_Repairing", Bus::Eva, 15);
+                    }
+                }
+                Event::EngineerRepaired { id } => {
+                    self.audio_visual_effect_at(tick, "BuildingRepairedSound", pan(id, None))
                 }
                 Event::Sold { .. } => {
                     self.audio_visual_effect(tick, "SellSound");

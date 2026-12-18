@@ -361,7 +361,7 @@ impl Sim {
                 }
                 EngineerAction::Repair => {
                     self.buildings[j].hp = self.buildings[j].max_hp;
-                    self.events.push(Event::RepairCompleted { id: building });
+                    self.events.push(Event::EngineerRepaired { id: building });
                 }
             }
             for other in &mut self.units {

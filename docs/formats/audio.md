@@ -461,9 +461,9 @@ exit setting with a sound. The final three rows and the other carrier
 types are data observations, not independent gameplay trials.
 
 The retail entry inventory test follows 65 infantry definitions and
-nine carrier mappings. Including the building damage settings below,
-it decodes 370 distinct samples from 98 named sound events and six
-faction lines. The silent Dummy definition has no sample. A sound
+nine carrier mappings. Including engineer orders, repair, capture and
+building damage, it decodes 404 distinct samples from 102 named sound
+events and 33 faction lines. The silent Dummy definition has no sample. A sound
 mapping does not establish which units can enter a particular site.
 
 The field extended from x = 0 to 1344 in a 1512 pixel window. The
@@ -486,12 +486,41 @@ position at the start of the effect. It caps the offset at the field
 edge and centres playback without a camera. Edge positions and other
 window sizes remain unmeasured.
 
-## Building repair completion (#567)
+## Engineer and wrench sounds (#567, #1249, #1250, #1252)
 
-Retail `RULESMD.INI` sets `[AudioVisual] BuildingRepairedSound=BuildingRepaired`.
-In `SOUNDMD.INI`, that event uses the `urepair` sample at 55 percent volume.
-OpenYR plays the configured effect once per building when its last repair step
-restores full health. Starting the wrench still queues `EVA_Repairing`.
+In a private offline skirmish I assigned distinct sound events to the
+Allied engineer's five order settings. With `VoiceCapture=IFVTransform`,
+capture and repair orders on a damaged power plant started centred
+buffers lasting 1.02 s and 1.04 s. Swapping the capture and entry markers
+made the repair reply at a civilian office last 2.30 s, matching the new
+capture marker. The separate arrival effect still lasted 1.01 s. Times
+are between DirectSound play and stop calls, rounded to hundredths.
+
+| Action | Setting | Installed event or sample |
+| --- | --- | --- |
+| Allied engineer order | VoiceCapture | EngAllAttackCommand |
+| Soviet engineer order | VoiceCapture | EngSovAttackCommand |
+| Yuri engineer order | VoiceCapture | EngYuriCapture |
+| Engineer restores health | BuildingRepairedSound | BuildingRepaired, urepair at 55 percent |
+| Start or cancel a paid repair | GenericClick | MenuClick, umenucl1 at 60 percent |
+| Start a paid repair | EVA_Repairing | ceva057, csof057 or cyur057 |
+
+The two installed arrival effects at a power plant and office on the
+right lasted 1.80 s and 1.79 s with pan +234 and +358. The replacement
+at an office on the left had pan -234. The engineer disappeared when
+health returned to full. No additional speech started on arrival. OpenYR
+uses the building position at that tick and keeps the order reply centred.
+The Soviet and Yuri replies come from the installed rules and native
+playback tests. Only the Allied engineer was measured in the original.
+
+I also started, cancelled and restarted paid repairs on the left and
+started one on the right. With credit ticks muted, all four clicks
+lasted 0.27 s with pan -201 or +201. The three starts each queued one
+centred announcement. Replacing `GenericClick` with `IFVTransform` changed
+the click to 1.02 s. Neither job produced another sound at full health.
+This corrects the assumption in #567 that a paid repair played the
+engineer effect on its last step. The trials gave no evidence for
+`EVA_StructureRepaired` on either path.
 
 ## Production queue controls (#530)
 

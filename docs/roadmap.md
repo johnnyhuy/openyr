@@ -1314,8 +1314,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       balance rises or falls (#576, #1013).
 - [x] Play the retail crumble sound when a destroyed building has no
       type-specific death sound (#572).
-- [x] Play the configured repair sound when a player building reaches full
-      health on its final repair tick (#567).
+- [x] Use the engineer's capture reply for a repair order and play the
+      repair effect at the building on arrival (#1249, #1250).
+- [x] Play the wrench click on start and cancel. Keep the final paid step
+      quiet (#567, #1252). See [repair trials](formats/audio.md#engineer-and-wrench-sounds-567-1249-1250-1252).
+- [ ] Check group orders when two engineers can capture and repair the
+      same damaged site in one trip (#1253).
 - [x] Play the configured building sale sound for each completed sale, alongside
       the existing EVA confirmation (#555).
 - [x] Play the Chrono Miner and War Miner harvest responses on ore orders
