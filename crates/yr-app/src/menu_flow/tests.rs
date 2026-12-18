@@ -773,7 +773,12 @@ fn battle_cancel_keyboard_focus_stays_visible_on_scaled_loading_screens() {
                 };
                 capture_recovery(&app, image);
             }
-            press(&mut app, KeyCode::Enter);
+            let cancel = if front {
+                KeyCode::Enter
+            } else {
+                KeyCode::NumpadEnter
+            };
+            press(&mut app, cancel);
             assert_eq!(app.menu.page, back);
             assert!(app.load_job.as_ref().unwrap().cancelled);
             sender.send(Err("cancelled fixture".into())).unwrap();
@@ -782,7 +787,7 @@ fn battle_cancel_keyboard_focus_stays_visible_on_scaled_loading_screens() {
             assert!(app.load_job.is_none());
         }
     }
-    println!("Tab shows Cancel focus at three framebuffer sizes. Enter cancels front and pause battle loads.");
+    println!("Tab shows Cancel focus at three framebuffer sizes. Enter cancels the front load and keypad Enter cancels the pause load.");
 }
 
 #[test]
