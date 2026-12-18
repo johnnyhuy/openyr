@@ -482,9 +482,7 @@ fn frame_orders(
                     };
                     let mut action = Action::new(blocked);
                     action.building_target = Some(b.id);
-                    if let Some(u) =
-                        engineers.find(|u| sim.can_send_engineer(u, b, job, sight.policy))
-                    {
+                    for u in engineers.filter(|u| sim.can_send_engineer(u, b, job, sight.policy)) {
                         action.cursor = ready;
                         action.commands.push(Command::Engineer {
                             id: u.id,

@@ -824,8 +824,7 @@ warhead effects still need separate trials (#955).
 Two offline matches on The Alamo tested a single engineer per order.
 Map overrides placed structures near the start, adjusted the starting
 units, sight, strength and costs, and made both sides American. These
-observations establish the result of entry. They do not measure its
-duration or how the game picks one engineer from a group.
+observations establish the result of a single entry.
 
 | Target | Before entry | After entry |
 | --- | --- | --- |
@@ -847,14 +846,37 @@ overrides the base amount of 20. OpenYR reads `ProduceCashStartup`,
 counts 100 ticks from capture for this map and stops paying on sale or
 destruction. No timer precision is inferred from the credit display.
 
-OpenYR adds the eligible `Engineer=yes` infantry to each side's catalogue.
-A click sends the first reachable selected engineer in unit ID order.
-The order keeps the intended action and original owner. The simulation
-checks visibility, health, ownership and access again at the perimeter.
-An earlier arrival can invalidate another order. A capture grants the
-building's production role and preserves its health. A repair restores
-health and stops a paid repair. Computer orders, allied access, bridge
-huts and other special rewards still need separate checks.
+### Group engineer orders (#1253)
+
+In two more private skirmishes on The Alamo I slowed Allied engineers
+to `Speed=2` to separate their arrivals. I used the select-by-type
+shortcut and gave each group one order. The counts below exclude
+selection replies. Each click produced one order reply.
+
+| Target | Sent | Still selected | Sounds after the reply |
+| --- | ---: | ---: | --- |
+| Intact neutral power plant | 4 | 3 | Capture announcement |
+| Neutral power plant at 160/256 | 3 | 1 | Capture announcement, then repair effect |
+| Owned power plant at 160/256 | 3 | 2 | Repair effect |
+| Neutral office at 48/256 | 2 | 1 | Repair effect |
+
+On the damaged neutral plant the capture announcement started 8.90 s
+after the reply and the effect followed 1.50 s later. In an earlier
+two-engineer trial they started together. On the owned plant the
+distant engineer kept walking after the repair and stopped outside.
+These timings distinguish events. They depend on the starting positions
+and speed override.
+
+OpenYR sends each reachable selected engineer. The simulation checks
+sight, health, access and the original owner before applying arrivals.
+The first arrival captures and preserves damage. At a repairable
+damaged site the remaining orders become repairs, including any other
+arrivals on that tick. Unit ID breaks ties. The repair restores full
+health and ends any paid repair. Spare engineers finish walking and
+stay selected. An unrelated change of owner cancels the job.
+
+Computer orders, allied access, bridge huts and other special rewards
+still need separate checks.
 
 ### Hospital and machine shop recovery (#1142)
 

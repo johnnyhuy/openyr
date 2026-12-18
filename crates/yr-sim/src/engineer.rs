@@ -306,32 +306,40 @@ impl Sim {
         if self.engineers.orders.is_empty() {
             return;
         }
-        // Collected in unit id order. Recheck the original action and owner
-        // on arrival so a second capture never becomes a free repair.
-        let mut walking = Vec::new();
-        for (id, order) in std::mem::take(&mut self.engineers.orders) {
+        // Check the original owner before any arrivals change it. Collecting
+        // arrivals in unit id order breaks ties without reserving the first job.
+        let mut orders = std::mem::take(&mut self.engineers.orders);
+        let mut arrivals = Vec::new();
+        orders.retain(|&id, order| {
             let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) else {
-                continue;
+                return false;
             };
             let Ok(j) = self
                 .buildings
                 .binary_search_by_key(&order.building, |b| b.id)
             else {
                 stop_entry(&mut self.units[i]);
-                continue;
+                return false;
             };
             let b = &self.buildings[j];
             let u = &self.units[i];
             if b.owner != order.owner || !self.engineer_eligible(u, b, order.action, sight) {
                 stop_entry(&mut self.units[i]);
-                continue;
+                return false;
             }
             if u.walking_out() || !beside_footprint(b.cell, b.size, cell(u)) {
-                if u.target.is_some() {
-                    walking.push((id, order));
-                }
-                continue;
+                return u.target.is_some();
             }
+            arrivals.push((id, j));
+            true
+        });
+
+        for (id, j) in arrivals {
+            let Some(order) = orders.remove(&id) else {
+                continue;
+            };
+            let i = self.units.binary_search_by_key(&id, |u| u.id).unwrap();
+            let b = &self.buildings[j];
             let kind = b.kind;
             let building = b.id;
             let site = self.engineers.rules.as_ref().unwrap().sites[&kind];
@@ -364,6 +372,20 @@ impl Sim {
                     self.events.push(Event::EngineerRepaired { id: building });
                 }
             }
+            // The next arrival can repair a newly captured site. Once the
+            // work is done, spare engineers finish their walks without entering.
+            let b = &self.buildings[j];
+            let needs_repair = site.repair && b.hp < b.max_hp;
+            orders.retain(|_, next| {
+                if next.building != building {
+                    return true;
+                }
+                if needs_repair {
+                    next.owner = b.owner;
+                    next.action = EngineerAction::Repair;
+                }
+                needs_repair
+            });
             for other in &mut self.units {
                 if other.attack == Some(id)
                     || (other.attack == Some(building)
@@ -375,24 +397,7 @@ impl Sim {
                 }
             }
         }
-        for (id, order) in walking {
-            let Ok(i) = self.units.binary_search_by_key(&id, |u| u.id) else {
-                continue;
-            };
-            if self
-                .buildings
-                .binary_search_by_key(&order.building, |b| b.id)
-                .is_ok_and(|j| {
-                    let b = &self.buildings[j];
-                    b.owner == order.owner
-                        && self.engineer_eligible(&self.units[i], b, order.action, sight)
-                })
-            {
-                self.engineers.orders.insert(id, order);
-            } else {
-                stop_entry(&mut self.units[i]);
-            }
-        }
+        self.engineers.orders = orders;
     }
 
     pub(crate) fn validate_engineers(&self) -> Result<(), SaveError> {

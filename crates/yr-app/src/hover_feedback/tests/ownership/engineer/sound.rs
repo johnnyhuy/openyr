@@ -160,18 +160,7 @@ pub(super) fn repair_base(root: &str, id: u32, kind: &str, s: &mut Session) {
         .find(|b| b.owner == OWNER_PLAYER && b.role == Role::ConstructionYard)
         .unwrap()
         .id;
-    let bytes = s.sim.save_bytes().unwrap();
-    let mut state: serde_json::Value = serde_json::from_slice(&bytes[12..]).unwrap();
-    let b = state["buildings"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|b| b["id"] == yard)
-        .unwrap();
-    b["hp"] = (b["max_hp"].as_i64().unwrap() / 2).into();
-    let mut bytes = bytes[..12].to_vec();
-    bytes.extend(serde_json::to_vec(&state).unwrap());
-    s.sim = yr_sim::Sim::from_save_bytes(&bytes).unwrap();
+    damage(s, yard);
     // Leave the production cues and credit counter out of the repair recording.
     for _ in 0..30 {
         s.step(&[]);
