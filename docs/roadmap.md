@@ -930,6 +930,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep the group together when damage forces people out of an
       office and the only free tile is the opening. Preserve the group
       across a save and let everyone move once traffic clears (#1122).
+- [x] Resolve a lethal hit on a civilian garrison through a real opening.
+      A sealed perimeter traps the group. Test both outcomes through
+      impact, save, team recall and movement (#1237).
 - [x] Empty an occupied building on a second click or D, even when
       the only exit is blocked (#985). Keep a player-built bunker selected
       and release a neutral office (#987). See
@@ -1263,6 +1266,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Preserve the spoken line between radio clicks (#938). Play the
       opening and closing groups of visible movement loops (#939).
       See [audio evidence](formats/audio.md).
+- [x] Let selection and order replies overlap on the Sound slider (#1238).
+      Play replies for new type selections up to the event limit (#1239).
+- [x] Pan entry effects towards the building or carrier (#1240) and use
+      whole percentage steps for pitch (#1241). See
+      [entry sounds](formats/audio.md#unit-replies-and-physical-entry-sounds-1238-1239-1240).
 - [x] Play the building effect on the first visible arrival (#1145).
       Announce local entry and evacuation in the player's chosen voice
       (#1146). See [garrison audio](formats/audio.md#garrison-entry-and-evacuation-1145-1146).

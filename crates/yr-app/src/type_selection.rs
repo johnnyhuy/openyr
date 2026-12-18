@@ -99,7 +99,9 @@ impl App {
                 .map(|u| u.id)
                 .collect()
         };
-        let changed = self.selected != selected;
+        if let Some(audio) = &mut self.audio {
+            audio.select_added(session, selected.difference(&self.selected).copied());
+        }
         self.selected = selected;
         self.groups.reset_selection_order();
         self.type_press = (!types.is_empty()).then(|| (now, types, self.selected.clone()));
@@ -109,9 +111,6 @@ impl App {
         self.service_mode = ServiceMode::None;
         self.attack_move = false;
         self.order_feedback.type_selection(self.selected.len(), now);
-        if changed && !self.selected.is_empty() {
-            self.selection_audio();
-        }
         self.view.dirty = true;
         true
     }

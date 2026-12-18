@@ -1004,12 +1004,12 @@ fn drive_session(kind: &str) -> Session {
     session
 }
 
-fn record_drive(bank: SoundBank, kind: &str, dir: &Path) -> String {
+fn record_drive(bank: SoundBank, kind: &str, dir: &Path, replies: bool) -> String {
     use yr_sim::Fix;
     let mut session = drive_session(kind);
     let mut scene =
         AudioScene::for_match(bank, &session, Output::Capture(Recorder::new(dir).unwrap()));
-    // Silence speech so non-zero PCM must come from the engine.
+    // Run the same drive with and without the command response.
     scene.set_volumes([0, 10, 0]);
     let drive = Command::Move {
         id: 1,
@@ -1022,7 +1022,9 @@ fn record_drive(bank: SoundBank, kind: &str, dir: &Path) -> String {
             15 => &[Command::Stop { id: 1 }],
             _ => &[][..],
         };
-        scene.commands(&session, cmds);
+        if replies {
+            scene.commands(&session, cmds);
+        }
         session.sim.step(cmds);
         scene.update(&session, &[]);
     }
@@ -1038,7 +1040,7 @@ fn record_drive(bank: SoundBank, kind: &str, dir: &Path) -> String {
     let wav = std::fs::read(dir.join("audio.wav")).unwrap();
     let samples = &wav[44..];
     let split = 7 * (CAPTURE_RATE as usize / 15) * 4;
-    assert!(samples[..split].iter().all(|&b| b == 0));
+    assert_eq!(samples[..split].iter().any(|&b| b != 0), replies);
     assert!(samples[split..].iter().any(|&b| b != 0));
     cues
 }
@@ -1065,24 +1067,28 @@ fn movement_audio_separates_the_order_from_two_actual_departures() {
         ("engine.wav".into(), wav),
     ]);
     let dir = CaptureDir::new();
-    let cues = record_drive(SoundBank::new(fs, "", Side::Allied), "Truck", &dir.0);
+    let cues = record_drive(SoundBank::new(fs, "", Side::Allied), "Truck", &dir.0, true);
     assert!(cues.contains("1\tResponse\tReply\tvoice\n"));
     assert_eq!(cues.matches("Effect\tStart\tengine").count(), 2);
 }
 
 #[test]
-fn retail_movement_audio_mixes_the_configured_engine_with_speech_muted() {
+fn retail_movement_audio_mixes_the_configured_engine_with_and_without_replies() {
     let install = super::retail_directory();
     if !install.is_dir() {
         return;
     }
     let dir = CaptureDir::new();
-    let bank = SoundBank::new(
-        AssetFs::open(&install).unwrap(),
-        "XMP29U2.MAP",
-        Side::Allied,
-    );
-    let cues = record_drive(bank, "MTNK", &dir.0);
+    let bank = || {
+        SoundBank::new(
+            AssetFs::open(&install).unwrap(),
+            "XMP29U2.MAP",
+            Side::Allied,
+        )
+    };
+    let motor = record_drive(bank(), "MTNK", &dir.0, false);
+    assert!(!motor.contains("\tResponse\t"));
+    let cues = record_drive(bank(), "MTNK", &dir.0, true);
     assert!(cues.contains("1\tResponse\tGenAllVehicleMove\t"));
     assert_eq!(cues.matches("Effect\tGrizzlyTankMoveStart\t").count(), 2);
 }
@@ -1190,6 +1196,7 @@ fn movement_audio_does_not_restart_after_loading_an_active_route() {
 
 mod history;
 mod phases;
+mod responses;
 
 #[test]
 fn garrison_orders_acknowledge_once_with_enter_or_movement_voice() {

@@ -387,6 +387,7 @@ mod tests {
             effect_priority: Default::default(),
             effect_limit: None,
             delay_ms: 0,
+            pan: 0.0,
             sequence: Default::default(),
         }
     }

@@ -266,24 +266,69 @@ fn red_health_leaves_the_group_at_the_opening_when_the_next_step_is_blocked() {
 }
 
 #[test]
-fn destruction_and_legacy_damage_still_place_survivors_immediately() {
-    let mut legacy = single_opening(3);
-    let mut destroyed = legacy.clone();
-    legacy.vehicle_turn_rates = None;
-    next_hit(&mut legacy, 75);
-    next_hit(&mut destroyed, 75);
-    next_hit(&mut destroyed, 25);
-    for sim in [&mut legacy, &mut destroyed] {
-        step_across_save(sim, &[]);
+fn a_collapse_passes_through_the_only_opening_and_preserves_the_group() {
+    let mut sim = single_opening(3);
+    let people: Vec<_> = sim.occupants(1).iter().map(|u| (u.id, u.hp)).collect();
+    next_hit(&mut sim, 100);
+    step_across_save(&mut sim, &[]);
+    assert!(sim.buildings().is_empty() && sim.occupants(1).is_empty());
+    assert_eq!(
+        people,
+        sim.units.iter().map(|u| (u.id, u.hp)).collect::<Vec<_>>()
+    );
+    assert!(sim
+        .units
+        .iter()
+        .all(|u| cell(u) == (7, 8) && u.target.is_some()));
+    finish_walk(&mut sim);
+    assert_eq!(
+        sim.units.iter().map(cell).collect::<BTreeSet<_>>(),
+        [(6, 7), (6, 8), (6, 9)].into()
+    );
+}
+
+#[test]
+fn a_parked_vehicle_seals_the_only_opening_during_a_lethal_hit() {
+    let mut sim = single_opening(3);
+    let ids: Vec<_> = sim.occupants(1).iter().map(|u| u.id).collect();
+    let truck = spawn(&mut sim, (7, 8), 2, OWNER_PLAYER);
+    sim.units.last_mut().unwrap().loco = Loco::Track;
+    next_hit(&mut sim, 100);
+    sim.drain_events();
+    let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    sim.step(&[]);
+    restored.step(&[]);
+    let events = sim.drain_events();
+    assert_eq!(restored.drain_events(), events);
+    assert_eq!(sim.save_bytes().unwrap(), restored.save_bytes().unwrap());
+    assert!(sim.buildings().is_empty() && sim.occupants(1).is_empty());
+    for id in ids {
+        assert_eq!(
+            events.iter().filter(|e| **e == Event::Died { id }).count(),
+            1
+        );
+    }
+    assert_eq!(sim.units.len(), 1);
+    assert_eq!(sim.units[0].id, truck);
+    step_across_save(&mut sim, &[Command::Remove { id: truck }]);
+    assert!(sim.units.is_empty());
+}
+
+#[test]
+fn legacy_damage_and_destruction_still_place_survivors_immediately() {
+    for damage in [75, 100] {
+        let mut sim = single_opening(3);
+        sim.vehicle_turn_rates = None;
+        next_hit(&mut sim, damage);
+        step_across_save(&mut sim, &[]);
         assert!(sim.occupants(1).is_empty());
+        assert_eq!(sim.buildings().is_empty(), damage == 100);
         assert!(sim
             .units
             .iter()
             .all(|u| u.target.is_none() && u.path.is_empty()));
         assert_eq!(sim.units.iter().map(cell).collect::<BTreeSet<_>>().len(), 3);
     }
-    assert_eq!(legacy.buildings()[0].hp, 25);
-    assert!(destroyed.buildings().is_empty());
 }
 
 #[test]

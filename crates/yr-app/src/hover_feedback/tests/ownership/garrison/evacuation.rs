@@ -421,3 +421,65 @@ fn recover_after_traffic(damaged: bool) {
         assert!(stops.insert((u.x, u.y)));
     }
 }
+
+#[test]
+fn office_collapse_recall_finds_only_people_who_could_leave() {
+    for sealed in [false, true] {
+        let mut app = office_scene();
+        let mut s = office();
+        let team = [17, 18, 19].map(|y| spawn(&mut s, "E1", 18, y, Loco::Foot));
+        app.session = Some(s);
+        app.selected = team.into();
+        app.control = true;
+        press_key(&mut app, KeyCode::Digit2);
+        app.control = false;
+        point_at(&mut app, HOST, SIZE);
+        click(&mut app);
+        app.tick_session();
+        let s = app.session.as_mut().unwrap();
+        assert_eq!(s.sim.occupants(HOST).len(), 3);
+        if sealed {
+            for x in 18..=20 {
+                for y in 17..=19 {
+                    if (x, y) != (19, 18) {
+                        spawn(s, "MTNK", x, y, Loco::Track);
+                    }
+                }
+            }
+        }
+        let mut shot = red_health_hit(s, HOST);
+        let Command::Spawn {
+            weapon: Some(hit), ..
+        } = &mut shot[0]
+        else {
+            unreachable!()
+        };
+        hit.damage = s.sim.buildings()[0].hp;
+        // Isolate the collapse from follow-up shots at the people leaving it.
+        hit.rof_ticks = 100;
+        app.pending.extend(shot);
+        app.tick_session();
+        assert!(app.session.as_ref().unwrap().sim.target_pos(HOST).is_none());
+        app.selected.clear();
+        press_key(&mut app, KeyCode::Digit2);
+        if sealed {
+            assert!(app.selected.is_empty());
+            continue;
+        }
+        assert_eq!(app.selected, team.into());
+        point_cell(&mut app, (23.5, 18.5), SIZE);
+        click(&mut app);
+        assert_eq!(app.pending.len(), 3);
+        assert!(app
+            .pending
+            .iter()
+            .all(|cmd| matches!(cmd,Command::Move{id,..} if team.contains(id))));
+        for _ in 0..64 {
+            app.tick_session();
+        }
+        let sim = &app.session.as_ref().unwrap().sim;
+        assert!(team
+            .into_iter()
+            .all(|id| sim.target_pos(id).unwrap().0.to_int_floor() > 20));
+    }
+}

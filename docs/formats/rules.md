@@ -942,6 +942,24 @@ The captures stay private. Run `cargo test --release --workspace garrison`
 to check the boundary, repairs, exit paths, session restore and artwork.
 Set `OPENYR_GAMEDIR` for the installed data checks.
 
+### Lethal hits on an occupied office (#1237)
+
+In two private offline trials I reduced the office's strength so a
+single rifle hit destroyed it without an earlier red-health step.
+I numbered the three occupants before entry. With open ground, all
+three reappeared together beyond the bottom corner. With a vehicle
+parked in the only opening, moving it after the collapse and recalling
+the team returned nobody. Selecting the remaining infantry found five
+of the original eight.
+
+In current matches OpenYR finds a way out before clearing the civilian
+foundation. It uses the same outward walk as a voluntary evacuation.
+A sealed perimeter kills the trapped group. OpenYR preserves survivor
+health and uses its existing tie breaks for available positions. Neither
+detail was measured. The bunker trial did not isolate a single impact,
+so bunker destruction, sale and older matches retain their previous
+rules.
+
 ## Responses from occupied sites
 
 I ran two offline matches on The Alamo with a single place in an office
