@@ -57,6 +57,53 @@ fn startup_diagnostics_keep_a_late_movie_decode_error() {
 }
 
 #[test]
+fn late_movie_failure_preserves_the_diagnostic_reading_position() {
+    let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+    app.resize_window((640, 480), 1.0).unwrap();
+    app.menu.front = true;
+    let diagnostic = (1..=30)
+        .map(|line| format!("Checking installed data. Detail {line:02}."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    app.menu.message(diagnostic.clone(), Page::Controls);
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    key(&mut app, KeyCode::End);
+    let first = app.menu.message_scroll;
+    assert!(first > 0);
+    capture(&app, "reading-01-before", "56-byte authored BIKi");
+
+    poll_movie_failure_after_message(&mut app, &diagnostic);
+    let Page::Message { text, back } = &app.menu.page else {
+        panic!("movie error should leave the diagnostic open");
+    };
+    assert_eq!(**back, Page::Controls);
+    let suffix = text.strip_prefix(&diagnostic).unwrap();
+    assert!(suffix
+        .strip_prefix("\n\n")
+        .is_some_and(|error| !error.is_empty()));
+    capture(&app, "reading-02-appended", "56-byte authored BIKi");
+    assert_eq!(app.menu.message_scroll, first);
+
+    key(&mut app, KeyCode::End);
+    assert!(app.menu.message_scroll > first);
+    capture(&app, "reading-03-end", "56-byte authored BIKi");
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.menu.page, Page::Controls);
+    assert_eq!(app.menu.message_scroll, 0);
+
+    app.menu.message(diagnostic, Page::Controls);
+    key(&mut app, KeyCode::End);
+    assert_eq!(app.menu.message_scroll, first);
+    app.menu
+        .message("Another diagnostic".into(), Page::Controls);
+    assert_eq!(app.menu.message_scroll, 0);
+}
+
+#[test]
 fn late_movie_failure_preserves_saved_match_diagnostic_and_return() {
     let scratch = crate::menu_flow::Scratch::new();
     let invalid_save = b"invalid save";
