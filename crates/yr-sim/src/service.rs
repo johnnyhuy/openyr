@@ -1,6 +1,6 @@
 //! Structure repair and sale commands. All prices and timers use integers.
 
-use crate::{Event, Sim, OWNER_PLAYER};
+use crate::{garrison::Evacuation, Event, GarrisonType, Sim, OWNER_PLAYER};
 use yr_rules::Decimal;
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +130,17 @@ impl Sim {
         self.cancel_engineers_at(building.id);
         self.dismiss_slaves(building.id);
         self.repairs.remove(&building.id);
+        // Pick the exit before removing the foundation. Otherwise the group
+        // can walk back through rubble or appear beyond a sealed perimeter.
+        let collapse = building.hp <= 0
+            && self.uses_field_timing()
+            && matches!(
+                self.garrison_types().get(usize::from(building.kind)),
+                Some(GarrisonType::Building(_))
+            );
+        if collapse {
+            self.evacuate(building, Evacuation::ThroughOpening);
+        }
         if let Some(grid) = self.terrain.as_mut() {
             grid.set_building(
                 building.cell.0,
@@ -139,7 +150,9 @@ impl Sim {
                 false,
             );
         }
-        self.evacuate(building, crate::garrison::Evacuation::Removal);
+        if !collapse {
+            self.evacuate(building, Evacuation::Removal);
+        }
         for unit in &mut self.units {
             if unit.attack == Some(building.id) {
                 unit.attack = None;

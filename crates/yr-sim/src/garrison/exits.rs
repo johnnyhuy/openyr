@@ -1,4 +1,4 @@
-//! When a building still stands, everyone comes out through one opening, then
+//! Occupants come out through one opening, then each person
 //! walks to a nearby position on the normal movement clock.
 use super::{beside_footprint, centre, Building, Event, Loco, Sim, Unit};
 use crate::{movement::infantry_positions, path, Fix};

@@ -786,7 +786,7 @@ impl Sim {
                         .find(|b| b.id == building && self.can_evacuate(b))
                         .cloned()
                     {
-                        self.evacuate(&b, garrison::Evacuation::Ordered);
+                        self.evacuate(&b, garrison::Evacuation::ThroughOpening);
                     }
                 }
                 Command::Spawn {

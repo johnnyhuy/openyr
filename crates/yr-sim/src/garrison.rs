@@ -22,7 +22,8 @@ pub enum GarrisonType {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Evacuation {
-    Ordered,
+    /// Cancel incoming orders and lead survivors through an actual opening.
+    ThroughOpening,
     Damage,
     Removal,
 }
@@ -602,7 +603,7 @@ impl Sim {
             let dest = first.or_else(|| match reason {
                 Evacuation::Removal => self.exit_cell(Loco::Foot, b.cell, b.size),
                 // Fan out through actual openings. Never jump a sealed ring.
-                Evacuation::Ordered | Evacuation::Damage => {
+                Evacuation::ThroughOpening | Evacuation::Damage => {
                     while let Some(&(x, y)) = exits.front() {
                         if let Some(next) = [
                             (x, y.saturating_add(1)),
