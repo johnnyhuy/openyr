@@ -561,6 +561,11 @@ each carrier. The ID records where the walk began. The walker can finish
 that step after a stop order or the loss of its carrier. The new fields
 contribute to the hash only when present and are omitted when idle.
 
+[Destruction](rules.md#passenger-survival) clears the carrier's passenger
+list, pending entries and release timers in one tick (#1233). Survivors
+use their existing unit records on the field. No new save fields are
+needed. Tests reload a shot in flight and the field after impact.
+
 A carrier can still be turning when its last passenger steps outside.
 The optional `exit_turns` set keeps the original rear active through
 the tick that finishes the turn (#1203). The next release uses the

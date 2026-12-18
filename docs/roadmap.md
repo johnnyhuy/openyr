@@ -1010,8 +1010,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] [Deploy and pack up ranged infantry](formats/rules.md#infantry-firing-positions)
       with D or a second click. Check the cursor, weapon, sound and both
       transitions across a save (#1231).
-- [ ] Check specialist infantry, passenger abilities, carrier loss and
-      area powers against skirmish observations (#955).
+- [x] Return [surviving passengers](formats/rules.md#passenger-survival)
+      to the field after a ground transport is destroyed. Check health,
+      numbered teams and a save during the incoming shot (#1233).
+- [ ] Check specialist infantry, remaining passenger abilities and
+      area powers against skirmish observations (#955). Compare blocked
+      exits, scatter order and interrupted boarding after carrier loss.
       The rules distinguish each action from ordinary building entry.
 
 - [x] Deploy selected Allied and Soviet MCVs into working yards (#693).

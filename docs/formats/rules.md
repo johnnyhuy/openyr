@@ -522,12 +522,34 @@ exits keeps the unload running. A walker already outside finishes the
 first step.
 
 The FV changes [appearance](vxl.md#passenger-appearance-1104) while
-occupied. Losing the carrier currently removes its remaining passengers.
-Survival, changes to the carrier's abilities and firing from inside remain
-open under #955. Run
+occupied. Its passenger can also change its [weapon or repair ability](#passenger-weapons-and-vehicle-repair).
+Run
 `cargo test --release -p yr-app --bin openyr -- boarding --nocapture`
 with `OPENYR_GAMEDIR` set to check both carriers, sound cues, input and
 [save handling](save.md#ground-transports).
+
+### Passenger survival (#1233)
+
+In two offline skirmish trials on level ground, five numbered conscripts
+boarded a stationary HTK. Two other infantry destroyed it with rifle fire.
+Recalling the team showed all five with full health bars next to the wreck.
+They followed a move order and boarded a second HTK. All five returned
+again when it was destroyed. Their positions around the wreck varied.
+
+A single GI also returned after each of three FV losses. In the injury
+trial the same numbered soldier had 10 green pixels out of 16 both before
+boarding and after the loss. This measures the displayed bar, which
+cannot resolve every hit point. Neither vehicle section in the installed
+rules specifies a passenger survival rate. These trials give no basis
+for applying a crew escape roll to seated infantry.
+
+OpenYR puts the passengers back on the field in the destruction tick
+with their existing IDs and health. It tries separate neighbouring cells
+first, then uses free infantry places on shared ground. A passenger with
+no legal place dies. A soldier still approaching stops. The exact timing,
+scatter order, blocked exits and interrupted approaches are simulation
+choices pending separate observations. These trials did not test other
+damage types or open-topped vehicles.
 
 ### The last transport seat (#1137)
 
