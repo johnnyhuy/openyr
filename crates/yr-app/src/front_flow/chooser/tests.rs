@@ -275,6 +275,22 @@ fn chooser_footer_follows_cancel_focus_and_enter_dispatch() {
         asset: "READY.MAP".into(),
         title: "Ready map".into(),
     }];
+    app.menu
+        .maps
+        .entries
+        .extend((1..=20).map(|index| MapChoice {
+            asset: format!("SPARE{index}.MAP"),
+            title: format!("Spare map {index}"),
+        }));
+    let scroll_arrow = |app: &mut App| {
+        app.pointer_moved((525.5, 460.5));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.maps.top, 1);
+        assert_eq!(app.menu.maps.selected, 0);
+        assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::Back);
+        assert!(!app.menu.keyboard_focus && !app.menu.maps.list_focus);
+    };
     let key = |app: &mut App, code| {
         let physical = PhysicalKey::Code(code);
         for state in [ElementState::Pressed, ElementState::Released] {
@@ -315,6 +331,17 @@ fn chooser_footer_follows_cancel_focus_and_enter_dispatch() {
     let cancel = footer(&app);
     assert!(cancel != ready, "Cancel needs its own footer");
     capture(&app, "OPENYR_CHOOSER_FOOTER_PROOF", "chooser-cancel-hint");
+    scroll_arrow(&mut app);
+    capture(
+        &app,
+        "OPENYR_CHOOSER_FOOTER_PROOF",
+        "chooser-cancel-after-scroll",
+    );
+    assert!(
+        footer(&app) == cancel,
+        "Cancel still owns Enter after the scrollbar hides the underline"
+    );
+    assert_eq!(app.menu.maps.ready, Some(0));
     key(&mut app, KeyCode::Enter);
     assert_eq!(app.menu.page, Page::SinglePlayer);
     assert_eq!(app.map_name, "CURRENT.MAP");
@@ -335,8 +362,11 @@ fn chooser_footer_follows_cancel_focus_and_enter_dispatch() {
         footer(&app) == cancel,
         "Cancel also owns Enter after a preview error"
     );
+    scroll_arrow(&mut app);
+    assert!(footer(&app) == cancel && app.menu.maps.error.is_some());
     key(&mut app, KeyCode::Escape);
     assert_eq!(app.menu.page, Page::SinglePlayer);
     assert_eq!(app.map_name, "CURRENT.MAP");
     assert!(app.session.is_none());
+    println!("Scrolling hid the keyboard underline and preserved the Cancel footer, preview state and both return shortcuts.");
 }

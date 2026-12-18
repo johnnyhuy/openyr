@@ -2408,6 +2408,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show the Battle chooser Enter hint for Cancel focus (#1195, #96, #97).
       The authored footer matches Enter dispatch and the list keeps its ready
       and retry hints (`docs/formats/front-menu.md`).
+- [x] Keep the Battle Cancel hint after scrollbar clicks (#1234, #96, #97).
+      The footer follows Enter after pointer input clears the underline.
+      Authored checks preserve ready and failed previews while scrolling
+      (`docs/formats/front-menu.md`).
 - [x] Clarify Enter while the Battle map preview loads (#1218, #96, #97).
       The footer says Enter uses the map once the preview is ready
       (`docs/formats/front-menu.md`).

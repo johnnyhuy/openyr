@@ -164,6 +164,8 @@ Held navigation stops when focus moves between the list and buttons (#1193).
 Fresh arrows work on either side. Held arrows still repeat within the list.
 The footer describes Cancel when that button has keyboard focus (#1195).
 Enter or Escape returns and keeps the current map.
+Scrollbar clicks clear the underline and keep the Cancel hint (#1234).
+The footer follows the same list or button target as Enter.
 The list explains when Enter becomes available (#1218). The ready hint
 appears after the worker publishes the selected preview.
 
