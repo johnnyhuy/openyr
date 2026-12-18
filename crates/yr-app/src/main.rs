@@ -3587,11 +3587,13 @@ mod render_tests {
             )
         };
         let (picture, cues) = record(first, "first");
-        assert!(cues.contains("\tResponse\t"), "{cues}");
+        assert_eq!(cues.matches("\tSelection\t").count(), 1, "{cues}");
+        assert!(!cues.contains("\tResponse\t"), "{cues}");
         let mut next = new_app(dir.to_str().unwrap().into(), "EB1.MMX".into(), 1);
         next.load_path = Some(path);
         let (resumed, cues) = record(next, "resumed");
         assert!(picture == resumed);
+        assert!(!cues.contains("\tSelection\t"), "{cues}");
         assert!(!cues.contains("\tResponse\t"), "{cues}");
     }
 
