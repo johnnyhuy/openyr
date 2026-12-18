@@ -80,6 +80,8 @@ enum Source {
         facing: u8,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<u8>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        secondary: bool,
     },
     VehicleDestroyed {
         kind: u16,
@@ -147,7 +149,12 @@ impl Cue {
                     },
                 )
             }
-            Event::Fired { shooter, mode, .. } => {
+            Event::Fired {
+                shooter,
+                mode,
+                secondary,
+                ..
+            } => {
                 let units = sim.units();
                 let unit = &units[units.binary_search_by_key(&shooter, |u| u.id).ok()?];
                 (
@@ -157,6 +164,7 @@ impl Cue {
                         kind: unit.kind,
                         facing: unit.facing,
                         mode,
+                        secondary,
                     },
                 )
             }
@@ -236,9 +244,12 @@ impl Cue {
                                     .is_some_and(|cap| usize::from(slot) < cap)
                         })
                 }
-                Source::Unit { kind, mode, .. } => {
-                    usize::from(kind) < kinds && mode.is_none_or(|m| m < 64)
-                }
+                Source::Unit {
+                    kind,
+                    mode,
+                    secondary,
+                    ..
+                } => usize::from(kind) < kinds && mode.is_none_or(|m| !secondary && m < 64),
                 Source::VehicleDestroyed { kind } | Source::InfantryDeath { kind, .. } => {
                     usize::from(kind) < kinds
                 }
@@ -283,8 +294,13 @@ impl Cue {
                     bank.occupant_effect(kind_name(b.kind)?, kind_name(kind)?, slot)?;
                 (name, Some(offset), Some(b.foundation))
             }
-            Source::Unit { kind, facing, mode } => (
-                bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode)?,
+            Source::Unit {
+                kind,
+                facing,
+                mode,
+                secondary,
+            } => (
+                bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode, secondary)?,
                 None,
                 None,
             ),

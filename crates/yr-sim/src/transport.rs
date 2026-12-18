@@ -187,6 +187,7 @@ fn available(u: &Unit, loco: Loco) -> bool {
         && u.hp > 0
         && u.role == Role::Combat
         && u.master().is_none()
+        && u.stance.is_none()
         && u.pending_yard.is_none()
         && u.speed > Fix::ZERO
 }
@@ -245,7 +246,7 @@ impl Sim {
         self.transport_rules() == expected
     }
 
-    fn ground_unit(&self, id: u32) -> Option<&Unit> {
+    pub(crate) fn ground_unit(&self, id: u32) -> Option<&Unit> {
         self.units
             .binary_search_by_key(&id, |u| u.id)
             .ok()

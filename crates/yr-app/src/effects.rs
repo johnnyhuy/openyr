@@ -285,9 +285,14 @@ impl EffectScene {
                 }
                 continue;
             }
-            let (id, firing, mode) = match *event {
-                Event::Fired { shooter, mode, .. } => (shooter, true, mode),
-                Event::Died { id } => (id, false, None),
+            let (id, firing, mode, secondary) = match *event {
+                Event::Fired {
+                    shooter,
+                    mode,
+                    secondary,
+                    ..
+                } => (shooter, true, mode, secondary),
+                Event::Died { id } => (id, false, None, false),
                 _ => continue,
             };
             if !firing {
@@ -327,7 +332,7 @@ impl EffectScene {
                 continue;
             }
             let name = if firing {
-                bank.muzzle_effect_for_mode(&entity.kind, entity.facing, mode)
+                bank.muzzle_effect_for_mode(&entity.kind, entity.facing, mode, secondary)
             } else {
                 bank.destruction_effect(&entity.kind)
             };

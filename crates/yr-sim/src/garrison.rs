@@ -220,7 +220,8 @@ impl Sim {
     }
 
     pub fn can_occupy(&self, u: &Unit) -> bool {
-        u.owner != OWNER_NEUTRAL
+        u.stance.is_none()
+            && u.owner != OWNER_NEUTRAL
             && self.exploration.as_ref().map_or_else(
                 || {
                     matches!(u.owner, OWNER_PLAYER | crate::OWNER_ENEMY)

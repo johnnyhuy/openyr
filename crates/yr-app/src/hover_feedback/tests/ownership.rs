@@ -14,6 +14,7 @@ mod mobile_opening;
 mod mobile_proc;
 mod mobile_status;
 mod primary;
+mod stance;
 mod terrain_shroud;
 mod unit_pixels;
 mod visibility;

@@ -176,6 +176,7 @@ fn infantry_pixel([r, g, b, a]: [u8; 4]) -> [u8; 4] {
 #[test]
 fn infantry_animation_matches_retail_sequence_canvases() {
     use yr_render::sprites::{screen_octant, InfantryAnimation, SpriteBank, SHADOW_ALPHA};
+    use yr_sim::InfantryPhase::*;
 
     let Some(dir) = install_dir() else {
         eprintln!("skip: retail install not present");
@@ -196,11 +197,41 @@ fn infantry_animation_matches_retail_sequence_canvases() {
         let shp = yr_formats::ShpFile::parse(fs.read(image).unwrap()).unwrap();
         for facing in (0..=224u8).step_by(32) {
             let direction = usize::from((8 - screen_octant(facing)) % 8);
+            let (held, fire, pack) = if id == "E1" {
+                (292, 315, 276)
+            } else {
+                (315, 323, 180)
+            };
+            let pose = |stance, since_shot| InfantryAnimation {
+                stance: Some(stance),
+                since_shot,
+                ..Default::default()
+            };
             for phase in 0..15u64 {
                 for (action, animation, expected) in [
                     (
+                        "deploy",
+                        pose(Deploying(phase as u8), None),
+                        300 + phase as usize,
+                    ),
+                    (
+                        "deployed",
+                        pose(Deployed, Some(phase)),
+                        if phase < 6 {
+                            fire + direction * 6 + phase as usize
+                        } else {
+                            held + direction
+                        },
+                    ),
+                    (
+                        "pack",
+                        pose(Packing((phase % 2) as u8), None),
+                        pack + direction * 2 + (phase % 2) as usize,
+                    ),
+                    (
                         "walk",
                         InfantryAnimation {
+                            stance: None,
                             moving: true,
                             elapsed: phase * 6,
                             since_shot: None,
@@ -210,6 +241,7 @@ fn infantry_animation_matches_retail_sequence_canvases() {
                     (
                         "fire",
                         InfantryAnimation {
+                            stance: None,
                             moving: false,
                             elapsed: 0,
                             since_shot: Some(phase * 3),
@@ -223,6 +255,7 @@ fn infantry_animation_matches_retail_sequence_canvases() {
                     (
                         "idle",
                         InfantryAnimation {
+                            stance: None,
                             moving: false,
                             elapsed: 180 + phase,
                             since_shot: None,

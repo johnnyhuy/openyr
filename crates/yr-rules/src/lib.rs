@@ -164,6 +164,8 @@ pub struct TechnoType {
     pub water_bound: Option<bool>,
     pub primary: Option<String>,
     pub secondary: Option<String>,
+    /// Lengths of Deploy and Undeploy for a directional secondary weapon.
+    pub firing_stance: Option<(u8, u8)>,
     pub elite_primary: Option<String>,
     pub elite_secondary: Option<String>,
     pub gunner: bool,
@@ -894,6 +896,31 @@ fn load_techno(
     }
     let image = reference(sec, "Image").unwrap_or_else(|| id.to_string());
     let art_sec = art.section(&image);
+    let firing_stance = (|| {
+        let section = sec?;
+        if kind != TechnoKind::Infantry
+            || section.get_bool("Deployer") != Some(true)
+            || section.get_bool("DeployFire") != Some(true)
+        {
+            return None;
+        }
+        let seq = art.section(art_sec?.get("Sequence")?.trim())?;
+        let clip = |key: &str| {
+            let mut fields = seq.get(key)?.split(',').map(str::trim);
+            let start = fields.next()?.parse::<u16>().ok()?;
+            let count = fields.next()?.parse::<u8>().ok()?;
+            let stride = fields.next()?.parse::<u16>().ok()?;
+            start
+                .checked_add(stride.checked_mul(7)?)?
+                .checked_add(count.into())?;
+            (count > 0).then_some((count, stride))
+        };
+        // Area powers also set DeployFire but lack directional firing poses.
+        if clip("Deployed")?.1 == 0 || clip("DeployedFire")?.1 == 0 {
+            return None;
+        }
+        Some((clip("Deploy")?.0, clip("Undeploy")?.0))
+    })();
     let art_info = art_sec.map(|a| ArtInfo {
         section: a.name.clone(),
         voxel: a.get_bool("Voxel").unwrap_or(false),
@@ -958,6 +985,7 @@ fn load_techno(
             }),
         can_be_occupied: sec.and_then(|x| x.get_bool("CanBeOccupied")),
         max_number_occupants: int(sec, "MaxNumberOccupants"),
+        firing_stance,
         deploys_into: reference(sec, "DeploysInto"),
         undeploys_into: reference(sec, "UndeploysInto"),
         points: int(sec, "Points"),

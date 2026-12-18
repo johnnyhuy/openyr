@@ -1,0 +1,274 @@
+//! A deployed soldier keeps the same identity, health and primary cooldown.
+use crate::{
+    garrison::stop_entry, hash::Hasher, terrain::Loco, weapon_reaches, Command, Event, Fix, Role,
+    Sim, Unit, WeaponSpec, OWNER_PLAYER,
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FiringStance {
+    kind: u16,
+    deploy_ticks: u8,
+    pack_ticks: u8,
+    weapon: WeaponSpec,
+}
+
+impl FiringStance {
+    pub fn from_rules(rules: &yr_rules::Rules, name: &str, kind: u16) -> Option<Self> {
+        let t = rules.techno(name)?;
+        let (deploy_ticks, pack_ticks) = t.firing_stance?;
+        let weapon = WeaponSpec::from_rules(rules, t.secondary.as_deref()?)?;
+        let spec = Self {
+            kind,
+            deploy_ticks,
+            pack_ticks,
+            weapon,
+        };
+        spec.valid().then_some(spec)
+    }
+
+    fn valid(&self) -> bool {
+        self.deploy_ticks > 0
+            && self.pack_ticks > 0
+            && self.weapon.range > Fix::ZERO
+            && self.weapon.damage > 0
+            && self.weapon.rof_ticks > 0
+            && crate::save::weapon(self.weapon).is_ok()
+    }
+}
+
+/// Transition ages count completed simulation ticks starting at zero.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfantryPhase {
+    Deploying(u8),
+    Deployed,
+    Packing(u8),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Position {
+    spec: FiringStance,
+    phase: InfantryPhase,
+}
+
+impl Position {
+    pub(super) fn weapon(&self) -> Option<WeaponSpec> {
+        (self.phase == InfantryPhase::Deployed).then_some(self.spec.weapon)
+    }
+
+    pub(super) fn valid(&self, u: &Unit) -> bool {
+        u.can_take_position()
+            && self.spec.kind == u.kind
+            && self.spec.valid()
+            && u.path.is_empty()
+            && u.target.is_none()
+            && u.guard.is_none()
+            && match self.phase {
+                InfantryPhase::Deploying(t) => t < self.spec.deploy_ticks && u.attack.is_none(),
+                InfantryPhase::Packing(t) => t < self.spec.pack_ticks && u.attack.is_none(),
+                InfantryPhase::Deployed => true,
+            }
+    }
+
+    pub(super) fn hash(&self, h: &mut Hasher) {
+        h.write_u64(u64::from_be_bytes(*b"STANCE01"));
+        h.write_u64(self.spec.deploy_ticks.into());
+        h.write_u64(self.spec.pack_ticks.into());
+        self.spec.weapon.hash(h);
+        h.write_u64(match self.phase {
+            InfantryPhase::Deploying(t) => u64::from(t),
+            InfantryPhase::Deployed => 256,
+            InfantryPhase::Packing(t) => 512 + u64::from(t),
+        });
+    }
+}
+
+impl Unit {
+    pub fn infantry_phase(&self) -> Option<InfantryPhase> {
+        self.stance.as_ref().map(|p| p.phase)
+    }
+
+    pub fn firing_stance(&self) -> Option<&FiringStance> {
+        self.stance.as_ref().map(|p| &p.spec)
+    }
+
+    fn can_take_position(&self) -> bool {
+        self.hp > 0
+            && self.owner == OWNER_PLAYER
+            && self.loco == Loco::Foot
+            && self.role == Role::Combat
+            && self.weapon.is_some()
+            && !self.walking_out()
+            && self.master().is_none()
+    }
+
+    pub fn stance_order(&self, spec: FiringStance) -> Option<Command> {
+        if !self.can_take_position() || self.kind != spec.kind || !spec.valid() {
+            return None;
+        }
+        let stance = match self.infantry_phase() {
+            None => Some(spec),
+            Some(InfantryPhase::Deployed) if self.firing_stance() == Some(&spec) => None,
+            _ => return None,
+        };
+        Some(Command::SetStance {
+            id: self.id,
+            stance,
+        })
+    }
+
+    pub(super) fn advance_stance(&mut self) {
+        let Some(p) = &mut self.stance else { return };
+        match &mut p.phase {
+            InfantryPhase::Deploying(t) => {
+                *t += 1;
+                if *t == p.spec.deploy_ticks {
+                    p.phase = InfantryPhase::Deployed;
+                }
+            }
+            InfantryPhase::Deployed => {}
+            InfantryPhase::Packing(t) => {
+                *t += 1;
+                if *t == p.spec.pack_ticks {
+                    self.stance = None;
+                }
+            }
+        }
+    }
+}
+
+impl Sim {
+    pub fn can_attack_target(&self, u: &Unit, target: u32) -> bool {
+        let Some(w) = self.unit_weapon(u).filter(|w| w.damage > 0) else {
+            return false;
+        };
+        u.stance.is_none()
+            || self.target_pos(target).is_some_and(|(x, y)| {
+                weapon_reaches(x - u.x, y - u.y, w.range, self.rng.is_legacy())
+            })
+    }
+
+    pub(super) fn set_stance(&mut self, id: u32, stance: Option<FiringStance>) {
+        let Some(u) = self.ground_unit(id) else {
+            return;
+        };
+        let Some(spec) = stance.or_else(|| u.firing_stance().copied()) else {
+            return;
+        };
+        if u.stance_order(spec) != Some(Command::SetStance { id, stance }) {
+            return;
+        }
+        let u = self.interrupt_unit(id).unwrap();
+        stop_entry(u);
+        u.guard = None;
+        u.attack = None;
+        let deploying = stance.is_some();
+        let phase = if deploying {
+            InfantryPhase::Deploying(0)
+        } else {
+            InfantryPhase::Packing(0)
+        };
+        u.stance = Some(Box::new(Position { spec, phase }));
+        self.events.push(Event::StanceChanged { id, deploying });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{terrain::Loco, OWNER_ENEMY};
+    use yr_formats::IniFile;
+    use yr_rules::Rules;
+
+    fn rules(firing: &str) -> Rules {
+        Rules::load(
+            &IniFile::parse("[InfantryTypes]\n0=Scout\n[Scout]\nDeployer=yes\nDeployFire=yes\nPrimary=Gun\nSecondary=Rifle\n\
+                [Gun]\nRange=1\nROF=3\nDamage=1\nWarhead=Test\n[Rifle]\nRange=4\nROF=4\nDamage=12\nWarhead=Test\n\
+                [Test]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%"),
+            &IniFile::parse(&format!("[Scout]\nSequence=Post\n[Post]\nDeploy=0,3,0\nDeployed=3,1,1\nDeployedFire={firing}\nUndeploy=19,2,0"))
+        )
+    }
+
+    #[test]
+    fn stance_rejects_area_powers_and_invalid_frames() {
+        for clip in [
+            "",
+            "11,1,0",
+            "11,0,1",
+            "11,256,1",
+            "65535,1,1",
+            "11,1,65535",
+        ] {
+            assert!(FiringStance::from_rules(&rules(clip), "Scout", 0).is_none());
+        }
+    }
+
+    #[test]
+    fn stance_holds_when_the_target_leaves_and_validates_transition_age() {
+        let rules = rules("11,1,1");
+        let spec = FiringStance::from_rules(&rules, "Scout", 0).unwrap();
+        let mut sim = Sim::new(42);
+        let spawn = |x, weapon| Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(x),
+            y: Fix::ONE,
+            loco: Loco::Foot,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon,
+        };
+        sim.step(&[
+            spawn(2, WeaponSpec::from_rules(&rules, "Gun")),
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            spawn(6, None),
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_ENEMY,
+            },
+        ]);
+        let deploy = sim.units[0].stance_order(spec).unwrap();
+        assert!(sim.units[1].stance_order(spec).is_none());
+        sim.step(&[deploy]);
+        let hash = sim.state_hash();
+        let mut invalid = sim.clone();
+        invalid.units[0].stance.as_mut().unwrap().phase = InfantryPhase::Deploying(3);
+        assert_ne!(invalid.state_hash(), hash);
+        assert!(invalid.save_bytes().is_err());
+        for _ in 0..3 {
+            sim.step(&[]);
+        }
+        let attack = Command::Attack { id: 1, target: 2 };
+        assert_eq!(sim.units[0].shots, 1);
+        assert_eq!(sim.units[1].hp, 88);
+        sim.step(&[
+            attack,
+            Command::Move {
+                id: 2,
+                x: Fix::from_int(12),
+                y: Fix::ONE,
+            },
+        ]);
+        assert!(!sim.can_attack_target(&sim.units[0], 2));
+        for _ in 0..8 {
+            sim.step(&[attack]);
+        }
+        let u = &sim.units[0];
+        assert_eq!(
+            (u.x, u.y, u.attack, u.target, u.shots),
+            (Fix::from_int(2), Fix::ONE, None, None, 1)
+        );
+        sim.step(&[Command::Stop { id: 1 }]);
+        assert_eq!(sim.units[0].infantry_phase(), Some(InfantryPhase::Deployed));
+        sim.step(&[Command::AssignOwner {
+            id: 1,
+            owner: OWNER_ENEMY,
+        }]);
+        assert_eq!(sim.units[0].infantry_phase(), None);
+    }
+}

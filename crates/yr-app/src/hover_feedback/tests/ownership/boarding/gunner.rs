@@ -173,6 +173,7 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
                 }
             }
             if events.contains(&Event::Fired {
+                secondary: false,
                 shooter: host,
                 target,
                 mode: Some(mode),

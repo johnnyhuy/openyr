@@ -1007,8 +1007,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Switch [carrier weapons](formats/rules.md#passenger-weapons-and-vehicle-repair)
       and reports on boarding and release (#1216). Use the engineer
       carrier to repair damaged friendly vehicles (#1217).
+- [x] [Deploy and pack up ranged infantry](formats/rules.md#infantry-firing-positions)
+      with D or a second click. Check the cursor, weapon, sound and both
+      transitions across a save (#1231).
 - [ ] Check specialist infantry, passenger abilities, carrier loss and
-      deployment against skirmish observations (#955).
+      area powers against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.
 
 - [x] Deploy selected Allied and Soviet MCVs into working yards (#693).

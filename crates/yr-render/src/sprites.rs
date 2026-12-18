@@ -26,6 +26,7 @@ pub const SHADOW_ALPHA: u8 = 128;
 /// not change the simulation or advance when the window redraws.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct InfantryAnimation {
+    pub stance: Option<yr_sim::InfantryPhase>,
     pub moving: bool,
     /// Ticks since movement started or stopped.
     pub elapsed: u64,
@@ -47,6 +48,7 @@ const IDLE_WAIT_TICKS: u64 = 90;
 /// Idle2 and Die1 are 3, Die2 is 1.
 fn sequence_delay(name: &str) -> u64 {
     match name {
+        "Deploy" | "Undeploy" | "DeployedFire" => 1,
         "Walk" => 6,
         "FireUp" | "Idle2" | "Die1" => 3,
         "Down" | "Crawl" | "Up" | "FireProne" | "Idle1" | "Die2" => 1,
@@ -109,6 +111,10 @@ pub(crate) struct InfantrySequences {
     ready: Option<Sequence>,
     walk: Option<Sequence>,
     fire: Option<Sequence>,
+    deploy: Option<Sequence>,
+    deployed: Option<Sequence>,
+    deployed_fire: Option<Sequence>,
+    pack: Option<Sequence>,
     idle: [Option<Sequence>; 2],
     death: [Option<Sequence>; 2],
 }
@@ -120,6 +126,19 @@ impl InfantrySequences {
             .ready
             .and_then(|s| s.frame(facing, 0, self.body_frames))
             .unwrap_or(if facing < self.body_frames { facing } else { 0 });
+        if let Some(phase) = animation.stance {
+            use yr_sim::InfantryPhase::*;
+            let once = |seq: Option<Sequence>, age| seq?.once(facing, age, self.body_frames);
+            return match phase {
+                Deploying(t) => once(self.deploy, u64::from(t)),
+                Packing(t) => once(self.pack, u64::from(t)),
+                Deployed => animation
+                    .since_shot
+                    .and_then(|age| once(self.deployed_fire, age))
+                    .or_else(|| self.deployed?.frame(facing, 0, self.body_frames)),
+            }
+            .unwrap_or(ready);
+        }
         let (sequence, elapsed) = if animation.moving {
             (self.walk, animation.elapsed)
         } else if let Some(age) = animation
@@ -186,6 +205,10 @@ pub(crate) fn load_infantry_sequences(
                 ready: read("Ready"),
                 walk: read("Walk"),
                 fire: read("FireUp"),
+                deploy: read("Deploy"),
+                deployed: read("Deployed"),
+                deployed_fire: read("DeployedFire"),
+                pack: read("Undeploy"),
                 idle: [read("Idle1"), read("Idle2")],
                 death: [read("Die1"), read("Die2")],
             },
@@ -499,7 +522,7 @@ impl SpriteBank {
     }
 
     pub fn muzzle_effect(&self, kind: &str, facing: u8) -> Option<String> {
-        self.muzzle_effect_for_mode(kind, facing, None)
+        self.muzzle_effect_for_mode(kind, facing, None, false)
     }
 
     pub fn muzzle_effect_for_mode(
@@ -507,8 +530,10 @@ impl SpriteBank {
         kind: &str,
         facing: u8,
         mode: Option<u8>,
+        secondary: bool,
     ) -> Option<String> {
         let weapon = match mode {
+            None if secondary => self.rules_ini.value(kind, "Secondary")?,
             Some(mode) => self
                 .rules_ini
                 .value(kind, &format!("Weapon{}", u16::from(mode) + 1))?,
@@ -1759,6 +1784,7 @@ mod tests {
         let second = signature(bank.get_animated_at("SHAD", 0, remap, idle, 2).unwrap());
         assert_ne!(first, second);
         let moving = InfantryAnimation {
+            stance: None,
             moving: true,
             elapsed: 123,
             since_shot: Some(0),
@@ -1818,6 +1844,10 @@ mod tests {
     fn sequences() -> InfantrySequences {
         InfantrySequences {
             body_frames: 400,
+            deploy: None,
+            deployed: None,
+            deployed_fire: None,
+            pack: None,
             ready: Sequence::parse("0,1,1", sequence_delay("Ready")),
             walk: Sequence::parse("8,6,6", sequence_delay("Walk")),
             fire: Sequence::parse("164,6,6", sequence_delay("FireUp")),
@@ -1840,12 +1870,14 @@ mod tests {
             assert_eq!(s.frame(octant, InfantryAnimation::default()), facing);
             for phase in 0..6 {
                 let animation = InfantryAnimation {
+                    stance: None,
                     moving: true,
                     elapsed: phase * sequence_delay("Walk"),
                     since_shot: Some(0),
                 };
                 assert_eq!(s.frame(octant, animation), 8 + facing * 6 + phase as usize);
                 let animation = InfantryAnimation {
+                    stance: None,
                     moving: false,
                     elapsed: 0,
                     since_shot: Some(phase * sequence_delay("FireUp")),
@@ -1921,6 +1953,7 @@ mod tests {
                     s.frame(
                         octant,
                         InfantryAnimation {
+                            stance: None,
                             moving: true,
                             elapsed: u64::MAX,
                             since_shot: None
@@ -1946,6 +1979,7 @@ mod tests {
         let frame = s.frame(
             7,
             InfantryAnimation {
+                stance: None,
                 moving: true,
                 elapsed: u64::MAX,
                 since_shot: None,

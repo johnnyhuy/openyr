@@ -101,6 +101,9 @@ impl Sim {
     }
 
     pub(crate) fn armament(&self, u: &Unit) -> Option<(Option<u8>, WeaponSpec)> {
+        if let Some(p) = &u.stance {
+            return p.weapon().map(|w| (None, w));
+        }
         self.gunner(u)
             .map(|(m, w)| (Some(m), w))
             .or_else(|| u.weapon.map(|w| (None, w)))

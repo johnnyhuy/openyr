@@ -430,7 +430,7 @@ by field. Counts describe this install. Several flags can apply to one type.
 | Capture and repair | 3 engineers, 38 capturable buildings, 8 with `NeedsEngineer` | [Engineer orders](#engineer-orders) use different targets from sidebar repair. Bridge huts remain open. |
 | Infiltration | 1 infiltrator, 27 buildings with `Spyable` | Separate order still needed. |
 | Boarding | 11 vehicle types with positive `Passengers` | [Ground transports](#ground-transports) can take foot passengers. |
-| Deployment | 5 infantry and 1 vehicle with `Deployer`, 4 vehicles with `DeploysInto` | MCVs and the mobile refinery can convert to buildings. Infantry deployment remains open. |
+| Deployment | 5 infantry and 1 vehicle with `Deployer`, 4 vehicles with `DeploysInto` | MCVs and the mobile refinery can convert to buildings. Two infantry types use [stationary weapons](#infantry-firing-positions). Area powers remain open. |
 | Special structures | 1 each with `InfantryAbsorb`, `Bunker` or `Grinding`, 7 with `UnitRepair` | None of those fields grants ordinary entry. |
 | Harvesting | 3 vehicles with `ResourceGatherer` | Ore unloading and refinery work use the existing harvesting orders. |
 
@@ -438,6 +438,48 @@ Run `cargo test -p yr-app --test retail retail_garrison -- --nocapture`
 with `OPENYR_GAMEDIR` pointing at the installation to repeat the inventory.
 The native entry and exit checks use the same session and order resolver as
 the window.
+
+## Infantry firing positions
+
+In two offline skirmishes at 1512 by 982, a second click on a selected GI
+raised a sandbag wall. D deployed a Guardian GI, who then fired a missile
+without moving. The first packed up with D and the second with a click.
+The selection stayed on the soldier. Comparing the opaque cursor pixels
+with the installed sheet gave these matches.
+
+| Pointer target | GI | Guardian GI |
+| --- | --- | --- |
+| Selected soldier | 110 before setup, 113 after | 112 after setup |
+| Clear ground while deployed | 41 | 41 |
+| Empty office while deployed | 41 | Unchecked |
+| Clear ground after packing | 38 | 31 |
+
+Frame 41 blocks movement. Clicking the office also left the GI in place.
+The two samples after packing belong to the moving cursor sequence.
+
+In the installed rules five infantry types set both `Deployer` and
+`DeployFire`. Only two have directional `Deployed` and `DeployedFire`
+sequences. Both use the M60 on foot (4 cells, 15 damage, 20 ticks).
+
+| Type | Secondary | Range in cells | Base damage | Ticks between shots | Report |
+| --- | --- | ---: | ---: | ---: | --- |
+| E1 | Para | 5 | 25 | 15 | GIAttackDeployed |
+| GGI | MissileLauncher | 8 | 40 | 40 | GuardianGIDeployedAttack |
+
+OpenYR plays the configured `DeploySound` or `UndeploySound` once per
+accepted change. It keeps the primary weapon and cooldown on the unit.
+While stationary the soldier drops a target that moves beyond reach.
+Movement, boarding and building entry resume after packing. A mixed order
+still reaches other walkers.
+
+The installed art gives both troops 15 setup frames and two packing
+frames. The sequence delay table described in [SHP](shp.md) gives one
+tick per frame for Deploy, DeployedFire and Undeploy. OpenYR admits a
+shot on the first deployed tick. The precise first shot time and target
+selection against other armour types still need independent measurements.
+The retail animation test checks the two bodies, shadows and six firing
+frames in all eight directions. The match test on The Alamo uses a
+stationary target at maximum range and saves during both transitions.
 
 ## Ground transports
 
