@@ -152,24 +152,21 @@ fn order(s: &Session, id: &str) -> Command {
     cmd
 }
 
-#[test]
-fn factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload() {
-    let dir = garage();
-    let root = dir.0.to_str().unwrap();
-    let start = || {
-        session::load_with_config(
-            root,
-            MAP,
-            42,
-            Default::default(),
-            MatchConfig {
-                mobile_start: true,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    };
-    let mut s = start();
+fn start(root: &str) -> Session {
+    session::load_with_config(
+        root,
+        MAP,
+        42,
+        Default::default(),
+        MatchConfig {
+            mobile_start: true,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+fn prepare(root: &str) -> (Session, u32, u32) {
+    let mut s = start(root);
     let host = s.sim.next_id_peek();
     s.step(&[
         Command::Destroy {
@@ -180,6 +177,14 @@ fn factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload() {
     let vehicle = s.sim.next_id_peek();
     s.step(&[order(&s, "MTNK")]);
     assert_eq!(s.sim.units()[0].rolling_out_of(), Some(host));
+    (s, host, vehicle)
+}
+
+#[test]
+fn factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload() {
+    let dir = garage();
+    let root = dir.0.to_str().unwrap();
+    let (s, host, vehicle) = prepare(root);
     let mut app = new_app(root.into(), MAP.into(), 1);
     let size = (800, 600);
     app.frame_size = size;
@@ -240,7 +245,7 @@ fn factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload() {
             .unwrap();
             fs::write(out.join(format!("tick-{tick}.oyrsave")), &saved).unwrap();
         }
-        let mut loaded = start();
+        let mut loaded = start(root);
         snapshot::restore(&mut loaded, &saved).unwrap();
         app.install_session(loaded);
         assert!(pixels == draw(&app), "reload at tick {tick}");
@@ -277,13 +282,17 @@ fn retail_factory_rollout_keeps_each_vehicle_on_its_ramp() {
             .unwrap();
         let (cx, cy) = (mcv.x.to_int_floor() as u16, mcv.y.to_int_floor() as u16);
         let grid = s.sim.terrain().unwrap();
+        // Keep the MCV off the ramp and the headless pointer off the hull.
         let (x, y) = (cy - 6..=cy + 6)
             .flat_map(|y| (cx - 6..=cx + 6).map(move |x| (x, y)))
-            .find(|&(x, y)| grid.supports_foundation(x, y, 6, 3))
+            .find(|&(x, y)| {
+                !(x..x + 6).contains(&cx)
+                    && grid.supports_foundation(x, y, 6, 3)
+                    && grid.supports_foundation(x + 1, y + 5, 4, 3)
+            })
             .unwrap();
         let host = s.sim.next_id_peek();
         s.step(&[
-            Command::Destroy { id: mcv.id },
             factory(&s, plant, x, y),
             Command::PlaceBuilding {
                 kind: tag(&s, refinery),
@@ -306,8 +315,11 @@ fn retail_factory_rollout_keeps_each_vehicle_on_its_ramp() {
             fs::create_dir_all(path).unwrap();
             snapshot::save(&s, &path.join("start.oyrsave")).unwrap();
         }
-        let index = s.sim.units().iter().position(|u| u.id == id).unwrap();
-        let u = &s.sim.units()[index];
+        // Deployment can remove an earlier unit during this drive.
+        fn find(s: &Session, id: u32) -> &yr_sim::Unit {
+            s.sim.units().iter().find(|u| u.id == id).unwrap()
+        }
+        let u = find(&s, id);
         assert_eq!(u.rolling_out_of(), Some(host));
         assert_eq!(u.facing, 64);
         for age in 1..=100 {
@@ -319,12 +331,11 @@ fn retail_factory_rollout_keeps_each_vehicle_on_its_ramp() {
                 assert!(snapshot::encode(&loaded).unwrap() == saved);
                 s = loaded;
             }
-            if s.sim.units()[index].rolling_out_of().is_none() {
+            if find(&s, id).rolling_out_of().is_none() {
                 break;
             }
         }
-        let u = &s.sim.units()[index];
-        assert_eq!(u.id, id);
+        let u = find(&s, id);
         let dx = u.x.to_int_floor() - i32::from(x);
         let dy = u.y.to_int_floor() - i32::from(y);
         assert_eq!(dx, 5);
@@ -335,4 +346,47 @@ fn retail_factory_rollout_keeps_each_vehicle_on_its_ramp() {
             s.sim.tick()
         );
     }
+}
+
+#[test]
+fn factory_rollout_plays_one_start_across_the_ramp_turn_and_reload() {
+    use yr_formats::audio::{encode_wav, Pcm};
+    let dir = garage();
+    let root = dir.0.to_str().unwrap();
+    let rules = dir.0.join("RULESMD.INI");
+    let text = fs::read_to_string(&rules)
+        .unwrap()
+        .replace("[MTNK]", "[MTNK]\nMoveSound=Drive");
+    fs::write(rules, text).unwrap();
+    fs::write(dir.0.join("SOUNDMD.INI"), "[Drive]\nSounds=motor").unwrap();
+    fs::write(
+        dir.0.join("motor.wav"),
+        encode_wav(&Pcm {
+            sample_rate: 22050,
+            channels: 1,
+            samples: vec![800; 128],
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let (mut s, _, _) = prepare(root);
+    // Load before the first step, during travel and halfway through the turn.
+    for (end, expected) in [(7, 1), (22, 0), (40, 0)] {
+        let bytes = snapshot::encode(&s).unwrap();
+        s = start(root);
+        snapshot::restore(&mut s, &bytes).unwrap();
+        let mut scene = yr_app::audio::AudioScene::capture(root, MAP, &s, root).unwrap();
+        while s.sim.tick() < end {
+            s.step(&[]);
+            scene.update(&s, &[]);
+        }
+        scene.finish().unwrap();
+        let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        assert_eq!(
+            log.matches("\tEffect\tDrive\tmotor").count(),
+            expected,
+            "{log}"
+        );
+    }
+    assert_ne!(s.sim.units()[0].facing, 64);
 }

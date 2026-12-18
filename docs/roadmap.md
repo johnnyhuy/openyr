@@ -1234,6 +1234,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Keep sustained sounds tied to visible trips (#932).
 - [x] Play the first movement effect for a vehicle created with a route.
       Keep restored trips quiet (#1035).
+- [x] Keep one engine start across a factory ramp turn and reload (#1213).
 - [x] Preserve the spoken line between radio clicks (#938). Play the
       opening and closing groups of visible movement loops (#939).
       See [audio evidence](formats/audio.md).

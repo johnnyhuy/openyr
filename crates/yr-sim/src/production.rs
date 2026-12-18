@@ -300,6 +300,20 @@ pub(super) struct Rollout {
     pub door: (u16, u16),
 }
 
+impl Rollout {
+    fn start(self) -> (u16, u16) {
+        (self.door.0 - 2, self.door.1)
+    }
+}
+
+impl crate::Unit {
+    /// A save on the production tick still owes the first movement sound.
+    pub fn rollout_started(&self) -> bool {
+        self.rollout
+            .is_some_and(|r| self.x > crate::garrison::centre(r.start()).0)
+    }
+}
+
 impl crate::Sim {
     pub(super) fn produce_unit(
         &mut self,
@@ -424,12 +438,13 @@ impl crate::Sim {
             1 => free[0],
             _ => free[self.next_random() as usize % count],
         };
-        let id = self.spawn_owned(kind, spec, (door.0 - 2, door.1), owner);
+        let ramp = Rollout { factory, door };
+        let id = self.spawn_owned(kind, spec, ramp.start(), owner);
         let u = self.units.last_mut().unwrap();
         let (tx, ty) = crate::garrison::centre(door);
         u.align_for_move(tx, ty, 0);
         u.landing = Some(landing);
-        u.rollout = Some(Rollout { factory, door });
+        u.rollout = Some(ramp);
         Some(id)
     }
 }
