@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 12 |
+| 8 | 4 | Match format version, 1 through 13 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -652,7 +652,8 @@ tick (`born`), fixed-point position (`x`, `y`) and one `source` variant.
 | Variant | Fields |
 | --- | --- |
 | `Window` | Host ID, occupant kind and window slot |
-| `Unit` | Unit kind and facing at emission |
+| `Unit` | Unit kind, facing and optional zero-based carrier weapon mode at emission |
+| `VehicleDestroyed` | Last visible vehicle kind (version 13, #1223) |
 | `Impact` | Target ID, weapon key and positive damage |
 
 Records must be less than 120 ticks old. The reader checks the byte range
@@ -722,6 +723,27 @@ that event once. Reloading restores the clock directly without issuing
 another order. Versions 1 to 11 start without a placement clock. When
 the last crane stops, the writer returns to the earliest format that
 can store the remaining state.
+
+## Particle history (#1219, #1220)
+
+Version 13 follows version 12 through the yard clocks. That block may
+now have zero length. Before the profile, a little-endian u16 byte
+length introduces the UTF-8 JSON pair `[puffs, segments]`. A zero length
+is valid only when a vehicle destruction cue needs version 13 on its
+own. Versions 1 through 12 load with empty particle lists.
+
+| List | Record | Limit |
+| --- | --- | --- |
+| Puffs | `[born, emitter_id, unit_kind, [x, y]]` | 128 |
+| Segments | `[born, weapon_key, [from_x, from_y], [to_x, to_y]]` | 512 |
+
+Coordinates are raw fixed-point values. Birth ticks must be positive,
+in order and no later than the saved tick. Puff IDs increase within a
+tick. A destroyed emitter can still have smoke, so its ID must have
+been allocated but need not be live. The reader rejects invalid indices,
+coordinates, stationary segments and excessive counts before replacing
+the session. It resolves styles from the current rules and art, dropping
+missing, expired or hidden effects. No sprite data enters the save.
 
 ## Primary production buildings (#1004)
 

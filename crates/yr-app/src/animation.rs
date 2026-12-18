@@ -140,6 +140,7 @@ impl<'a> BuildingAnimations<'a> {
 }
 
 struct Observation {
+    vehicle: Option<u16>,
     from: ((Fix, Fix), u8),
     facing: u8,
     visible: bool,
@@ -180,6 +181,7 @@ impl UnitAnimations {
             let position = (u.x, u.y);
             let visible = sight.unit(u);
             let previous = self.units.entry(u.id).or_insert(Observation {
+                vehicle: (u.loco == yr_sim::terrain::Loco::Track).then_some(u.kind),
                 from: (position, u.facing),
                 facing: u.facing,
                 visible,
@@ -246,6 +248,12 @@ impl UnitAnimations {
     pub fn cell(&self, u: &yr_sim::Unit) -> (i32, i32) {
         let ((x, y), _) = self.pose(u);
         (x.floor() as i32, y.floor() as i32)
+    }
+
+    /// Read the visible vehicle pose before a destruction event releases it.
+    pub(crate) fn last_vehicle(&self, id: u32) -> Option<(u16, Fix, Fix)> {
+        let state = self.units.get(&id).filter(|u| u.visible)?;
+        Some((state.vehicle?, state.position.0, state.position.1))
     }
 
     pub fn get(&self, id: u32) -> InfantryAnimation {

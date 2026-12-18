@@ -135,9 +135,17 @@ sent again.
 
 Window offsets and depth use the surviving building. A missing host
 drops the flash. A unit removed on its firing tick cannot provide a pose
-for the history. Death clips, trails, smoke and older cues still reset.
-The history can include expired clips because a session can advance
-without loading art.
+for the history. A destroyed vehicle leaves its last visible position
+and kind in the cue list (#1223). Its explosion resumes at the saved
+age even when the vehicle is gone. Building and infantry death clips
+still reset. The history can include expired clips because a session
+can advance without loading art.
+
+The [version 13 save](save.md#particle-history-1219-1220) also retains
+visible vehicle smoke and missile segments. The session advances both
+lists once a tick, including ticks without a draw. A puff needs a visible
+emission point and a segment needs both ends in sight. Losing sight
+discards the entry, so revisiting the area cannot bring it back.
 
 ## Warhead impacts
 
@@ -617,11 +625,9 @@ Presentation retains at most 512 segments, dropping the oldest first. At age
 all-black segments expire. Thus DRAGON expires at age 16 and MEDUSA at age
 18 under this provisional one-decrement-per-sim-tick policy. Checked ages
 reject future segments after clock replacement. Draws never advance the
-clock or consume RNG. Past history resets on load like muzzle/impact clips;
-new movement from a saved flight immediately creates fresh segments. Match
-snapshots drain tick events before saving, so no trail history enters their
-bytes. Raw simulation snapshots taken with pending events can include the
-new additive movement observation; those events round-trip like other events.
+clock or consume RNG. Loading restores each segment at its original
+age using the weapon key. The next flight step adds a new segment
+without replaying the previous movement (#1220).
 
 Each short segment joins world painter order at its midpoint, precedes its
 missile at an equal depth and projects both endpoints using terrain lift.
@@ -936,8 +942,8 @@ rise, independent of zoom and map downscaling. Original Velocity/Deacc,
 SpawnRadius, wind, MaxEC, spawn cutoffs, DamageSmokeOffset and per-facing emitter
 attachment are not implemented. These policies must not be treated as observed
 particle physics. Health recovery and death stop new emission; emitted puffs
-finish their own clips. Load resets past transient history and resumes future
-emission from saved health, positions and absolute ticks, like existing trails.
+finish their own clips. Loading restores their original positions and ages.
+Later emissions still use current health, position and absolute tick (#1219).
 
 Smoke shares the existing 128-entry clip and 64-frame FIFO caches, with a separate
 global 128-puff cap and each emitter's declared ParticleCap (1-64). System lists

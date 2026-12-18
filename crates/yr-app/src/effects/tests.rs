@@ -29,25 +29,24 @@ fn retail_damage_smoke_has_global_and_per_emitter_caps_without_duplicate_tick_em
         .collect();
     session.sim.step(&health);
     session.sim.step(&[]);
-    let mut bank = SpriteBank::open(dir, "EB1.MMX").unwrap();
-    let mut scene = EffectScene::default();
+    let mut scene = Particles::default();
     let save = crate::snapshot::encode(&session).unwrap();
-    scene.update(&session, &[], &mut bank);
+    scene.update(&session.particle_sources, session.sight(), &[]);
     assert_eq!(scene.smoke.len(), MAX_SMOKE);
     assert_eq!(scene.smoke.first().unwrap().emitter, 13);
     assert_eq!(scene.smoke.last().unwrap().emitter, 140);
     let first_born = scene.smoke[0].born;
-    scene.update(&session, &[], &mut bank);
+    scene.update(&session.particle_sources, session.sight(), &[]);
     assert_eq!(scene.smoke.len(), MAX_SMOKE);
     assert!(scene.smoke.iter().all(|p| p.born == first_born));
     assert_eq!(crate::snapshot::encode(&session).unwrap(), save);
     let remove: Vec<_> = (2..=140).map(|id| Command::Remove { id }).collect();
     session.sim.step(&remove);
-    scene.update(&session, &[], &mut bank);
+    scene.update(&session.particle_sources, session.sight(), &[]);
     assert_eq!(scene.smoke.len(), MAX_SMOKE, "old puffs survive removal");
     for _ in 0..90 {
         session.sim.step(&[]);
-        scene.update(&session, &[], &mut bank);
+        scene.update(&session.particle_sources, session.sight(), &[]);
         assert!(scene.smoke.len() <= MAX_SMOKE);
         assert!(scene.smoke.iter().filter(|p| p.emitter == 1).count() <= 7);
     }
@@ -59,7 +58,7 @@ fn retail_damage_smoke_has_global_and_per_emitter_caps_without_duplicate_tick_em
     for _ in 0..80 {
         session.sim.step(&[]);
     }
-    scene.update(&session, &[], &mut bank);
+    scene.update(&session.particle_sources, session.sight(), &[]);
     assert!(scene.smoke.is_empty());
 }
 
@@ -566,9 +565,10 @@ fn retail_line_trail_history_is_bounded_and_expires_without_draws() {
         &yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("RULESMD.INI").unwrap())),
         &yr_formats::IniFile::parse(&String::from_utf8_lossy(fs.read("ARTMD.INI").unwrap())),
     );
-    let session = crate::session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
-    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
-    let mut scene = EffectScene::default();
+    let mut session = crate::session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
+    session.sim = yr_sim::Sim::new(1);
+    session.sim.step(&[]);
+    let mut scene = Particles::default();
     let event = Event::ProjectileMoved {
         from: (Fix::ZERO, Fix::ZERO),
         to: (Fix::ONE, Fix::ONE),
@@ -580,11 +580,19 @@ fn retail_line_trail_history_is_bounded_and_expires_without_draws() {
     };
     let hash = session.sim.state_hash();
     let save = crate::snapshot::encode(&session).unwrap();
-    scene.update(&session, &vec![event; 600], &mut bank);
+    scene.update(
+        &session.particle_sources,
+        session.sight(),
+        &vec![event; 600],
+    );
     assert_eq!(scene.trails.len(), MAX_TRAILS);
     let old_count = scene.trails.len();
+    assert_eq!(session.sim.state_hash(), hash);
+    assert_eq!(crate::snapshot::encode(&session).unwrap(), save);
+    session.sim.step(&[]);
     scene.update(
-        &session,
+        &session.particle_sources,
+        session.sight(),
         &[
             Event::ProjectileMoved {
                 from: (Fix::ONE, Fix::ONE),
@@ -597,25 +605,22 @@ fn retail_line_trail_history_is_bounded_and_expires_without_draws() {
                 origin: None,
             },
         ],
-        &mut bank,
     );
     assert_eq!(scene.trails.len(), old_count);
-    assert_eq!(session.sim.state_hash(), hash);
-    assert_eq!(crate::snapshot::encode(&session).unwrap(), save);
-    for trail in &mut scene.trails {
-        trail.born = session.sim.tick() + 1;
-    }
-    scene.update(&session, &[], &mut bank);
+    session.sim = yr_sim::Sim::new(1);
+    scene.update(&session.particle_sources, session.sight(), &[]);
     assert!(
         scene.trails.is_empty(),
         "future trails are discarded after clock replacement"
     );
-    scene.update(&session, &[event], &mut bank);
+    session.sim.step(&[]);
+    scene.update(&session.particle_sources, session.sight(), &[event]);
+    assert_eq!(scene.trails.len(), 1);
     let mut later = session;
     for _ in 0..16 {
         later.sim.step(&[]);
     }
-    scene.update(&later, &[], &mut bank);
+    scene.update(&later.particle_sources, later.sight(), &[]);
     assert!(scene.trails.is_empty());
 }
 

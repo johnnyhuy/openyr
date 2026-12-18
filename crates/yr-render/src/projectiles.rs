@@ -42,7 +42,23 @@ pub struct LineTrail {
     pub decrement: u8,
 }
 
+pub(crate) fn projectile_art<'a>(
+    rules: &Rules,
+    art: &'a IniFile,
+    weapon: &yr_rules::WeaponType,
+) -> Option<&'a yr_formats::IniSection> {
+    let projectile = rules.projectiles.get(weapon.projectile.as_deref()?)?;
+    if !projectile.defined || projectile.inviso == Some(true) {
+        return None;
+    }
+    art.section(projectile.image.as_deref().unwrap_or(&projectile.id))
+}
+
 impl LineTrail {
+    pub fn for_weapon(rules: &Rules, art: &IniFile, weapon: &yr_rules::WeaponType) -> Option<Self> {
+        Self::load(projectile_art(rules, art, weapon)?)
+    }
+
     pub(crate) fn load(section: &yr_formats::IniSection) -> Option<Self> {
         if section.get_bool("UseLineTrail") != Some(true) {
             return None;

@@ -3,6 +3,13 @@ use map_unit_lifetime::voxel_part;
 
 // A postal van with a flat rack and two interchangeable cargo boxes.
 pub(super) fn van_bank() -> yr_render::sprites::SpriteBank {
+    van_bank_with("", Vec::new())
+}
+
+pub(super) fn van_bank_with(
+    extra_rules: &str,
+    mut files: Vec<(String, Vec<u8>)>,
+) -> yr_render::sprites::SpriteBank {
     let mut pal = vec![0u8; 768];
     for (i, rgb) in [
         [4, 8, 12],
@@ -90,7 +97,7 @@ pub(super) fn van_bank() -> yr_render::sprites::SpriteBank {
         [E1]\nIFVMode=7\n[RUNNER]\nIFVMode=3\n";
     let art = b"[VAN]\nVoxel=yes\n[E1]\nSequence=Courier\n[RUNNER]\nSequence=Courier\n\
         [Courier]\nReady=0,1,0\nWalk=1,1,0\n";
-    let fs = AssetFs::from_files(vec![
+    files.extend([
         ("UNITTEM.PAL".into(), pal.clone()),
         ("ISOTEM.PAL".into(), pal),
         ("VAN.VXL".into(), van),
@@ -99,9 +106,13 @@ pub(super) fn van_bank() -> yr_render::sprites::SpriteBank {
         ("VANTUR2.VXL".into(), bag),
         ("E1.SHP".into(), idle_reload::courier_sheet()),
         ("RUNNER.SHP".into(), idle_reload::courier_sheet()),
-        ("RULESMD.INI".into(), rules.to_vec()),
+        (
+            "RULESMD.INI".into(),
+            [rules.as_slice(), extra_rules.as_bytes()].concat(),
+        ),
         ("ARTMD.INI".into(), art.to_vec()),
     ]);
+    let fs = AssetFs::from_files(files);
     let map = MapFile::parse(
         "[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n\
         [IsoMapPack5]\n1=CAAEABUAAAAAEQAA\n",

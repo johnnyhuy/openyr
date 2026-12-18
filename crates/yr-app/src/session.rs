@@ -77,6 +77,8 @@ pub struct Session {
     pub animations: crate::animation::UnitAnimations,
     pub(crate) powered_loops: crate::animation::power::PoweredLoops,
     pub(crate) sound_history: crate::audio::SoundHistory,
+    pub particles: crate::effects::Particles,
+    pub(crate) particle_sources: crate::effects::particles::Sources,
     pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
     /// IDs below this boundary existed before the first player order.
@@ -1659,6 +1661,15 @@ fn setup_profile(
         animations: Default::default(),
         sound_history: Default::default(),
         effect_history: Default::default(),
+        particles: Default::default(),
+        particle_sources: crate::effects::particles::Sources::load(
+            fs,
+            rules,
+            merged_rules,
+            art_ini,
+            &kinds,
+            cancelled,
+        )?,
         powered_loops: crate::animation::power::PoweredLoops::new(&sim, rules, art_ini, &kinds),
         construction: crate::animation::construction::Construction::load(
             fs, rules, art_ini, &kinds, cancelled,
@@ -2713,10 +2724,13 @@ impl Session {
         self.credit_counter.advance(displayed, self.sim.credits());
         self.construction.update(&self.sim, first_event);
         self.powered_loops.update(&self.sim);
-        self.effect_history.update(
-            crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog),
-            self.kinds.len(),
-            first_event,
+        let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
+        self.effect_history
+            .update(sight, &self.animations, self.kinds.len(), first_event);
+        self.particles.update(
+            &self.particle_sources,
+            sight,
+            &self.sim.events()[first_event..],
         );
         self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
@@ -3138,6 +3152,8 @@ pub(crate) mod save_tests {
             animations: Default::default(),
             sound_history: Default::default(),
             effect_history: Default::default(),
+            particles: Default::default(),
+            particle_sources: Default::default(),
             powered_loops: Default::default(),
             construction: Default::default(),
             initial_id_limit: sim.next_id_peek(),

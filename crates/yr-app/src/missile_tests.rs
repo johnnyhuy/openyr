@@ -12,6 +12,13 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
     if let Some(out) = &output {
         std::fs::create_dir_all(out).unwrap();
     }
+    // Restore the entire match between directions. Rewinding just the
+    // simulation leaves the preceding shot's effects on the old clock.
+    let session = app.session.as_mut().unwrap();
+    session.sim = yr_sim::Sim::new(42);
+    session.sim.set_terrain(grid);
+    session.outcome = Outcome::Ongoing;
+    let initial = yr_app::snapshot::encode(session).unwrap();
     for (direction, (dx, dy)) in [
         (0, -1),
         (1, -1),
@@ -25,10 +32,9 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
     .into_iter()
     .enumerate()
     {
-        app.session.as_mut().unwrap().sim = yr_sim::Sim::new(42);
-        app.session.as_mut().unwrap().sim.set_terrain(grid.clone());
-        app.session.as_mut().unwrap().outcome = Outcome::Ongoing;
-        app.effects = Default::default();
+        let mut session = app.session.take().unwrap();
+        yr_app::snapshot::restore(&mut session, &initial).unwrap();
+        app.install_session(session);
         let spawn = |x, y, weapon| Command::Spawn {
             kind,
             x: Fix::from_int(x),
@@ -124,12 +130,13 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
             changed > 0,
             "missile must be visible, direction {direction}"
         );
-        yr_app::snapshot::restore(app.session.as_mut().unwrap(), &save).unwrap();
+        let mut resumed = app.session.take().unwrap();
+        yr_app::snapshot::restore(&mut resumed, &save).unwrap();
         app.sprites = load_sprites(dir, "EB1.MMX");
-        assert_eq!(
-            compose(&app),
-            frame,
-            "saved direction reconstructs without shooter or draw history"
+        app.install_session(resumed);
+        assert!(
+            compose(&app) == frame,
+            "saved direction {direction} reconstructs without shooter or draw history"
         );
         if let Some(out) = &output {
             for (label, pixels) in [("visible", &frame), ("hidden", &baseline)] {
@@ -221,7 +228,7 @@ fn missile_app() -> Option<(App, u16, u16, u16, yr_sim::WeaponSpec)> {
 }
 
 #[test]
-fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
+fn retail_line_trails_follow_actual_flight_and_resume_after_load() {
     let Some((mut app, cx, cy, kind, weapon)) = missile_app() else {
         return;
     };
@@ -229,15 +236,23 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
     if let Some(out) = &output {
         std::fs::create_dir_all(out).unwrap();
     }
-    let grid = app.session.as_ref().unwrap().sim.terrain().unwrap().clone();
-    app.session.as_mut().unwrap().sim = yr_sim::Sim::new(42);
-    app.session.as_mut().unwrap().sim.set_terrain(grid);
+    let session = app.session.as_mut().unwrap();
+    session.sim.set_ai(None);
+    let shooter = session.sim.next_id_peek();
+    let target = shooter + 1;
+    app.pending.extend(
+        session
+            .sim
+            .units()
+            .iter()
+            .map(|u| Command::Remove { id: u.id }),
+    );
     let spawn = |x, y, weapon| Command::Spawn {
         kind,
         x: Fix::from_int(x),
         y: Fix::from_int(y),
         loco: yr_sim::terrain::Loco::Track,
-        speed: Fix::from_raw(32),
+        speed: Fix::from_raw(200),
         hp: 2000,
         armor: 0,
         weapon,
@@ -245,36 +260,48 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
     app.pending.extend([
         spawn(i32::from(cx) - 2, i32::from(cy) - 2, Some(weapon)),
         Command::AssignOwner {
-            id: 1,
+            id: shooter,
             owner: yr_sim::OWNER_PLAYER,
         },
         spawn(i32::from(cx) + 2, i32::from(cy) + 2, None),
         Command::AssignOwner {
-            id: 2,
+            id: target,
             owner: yr_sim::OWNER_ENEMY,
         },
-        Command::Attack { id: 1, target: 2 },
+        // Keep a friendly observer after the launcher dies.
+        spawn(i32::from(cx), i32::from(cy) - 3, None),
+        Command::AssignOwner {
+            id: target + 1,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+        Command::Attack {
+            id: shooter,
+            target,
+        },
     ]);
     app.tick_session();
-    app.pending.push(Command::Destroy { id: 1 });
+    app.pending.push(Command::Destroy { id: shooter });
     app.tick_session();
     let checkpoint = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     let mut expected = Vec::new();
+    let before = app.session.as_ref().unwrap().particles.trails.len();
+    assert!(before > 0);
+    assert_eq!(&checkpoint[8..12], &13u32.to_le_bytes());
     for pass in 0..2 {
-        yr_app::snapshot::restore(app.session.as_mut().unwrap(), &checkpoint).unwrap();
-        app.effects = Default::default();
-        app.sprites = load_sprites(&app.gamedir, &app.map_name);
-        assert!(
-            app.effects.trails.is_empty(),
-            "past trail history resets on load"
-        );
+        if pass == 1 {
+            let mut loaded = app.load_session().unwrap();
+            yr_app::snapshot::restore(&mut loaded, &checkpoint).unwrap();
+            app.sprites = load_sprites(&app.gamedir, &app.map_name);
+            app.install_session(loaded);
+            assert_eq!(app.session.as_ref().unwrap().particles.trails.len(), before);
+        }
         let mut found_turn = false;
         let mut initial_direction = None;
         let mut arrived = false;
         for age in 1..=32 {
             if age == 1 {
                 app.pending.push(Command::Move {
-                    id: 2,
+                    id: target,
                     x: Fix::from_int(i32::from(cx) - 3),
                     y: Fix::from_int(i32::from(cy) + 3),
                 });
@@ -284,7 +311,7 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
             let tick = session.sim.tick();
             let hash = session.sim.state_hash();
             let save = yr_app::snapshot::encode(session).unwrap();
-            if let Some(trail) = app.effects.trails.last().filter(|t| t.born == tick) {
+            if let Some(trail) = session.particles.trails.last().filter(|t| t.born == tick) {
                 assert_eq!(trail.style.color, [216, 216, 255]);
                 assert_eq!(trail.style.decrement, 16);
                 let delta = (
@@ -301,7 +328,7 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
             if session.sim.projectiles().is_empty() && !arrived {
                 arrived = true;
                 assert!(
-                    app.effects.trails.iter().any(|t| t.born == tick),
+                    session.particles.trails.iter().any(|t| t.born == tick),
                     "arrival keeps the last segment"
                 );
             }
@@ -312,9 +339,9 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
                 yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
                 save
             );
-            let trails = std::mem::take(&mut app.effects.trails);
+            let trails = std::mem::take(&mut app.session.as_mut().unwrap().particles.trails);
             let hidden = compose(&app);
-            app.effects.trails = trails;
+            app.session.as_mut().unwrap().particles.trails = trails;
             let changed = visible
                 .as_chunks::<4>()
                 .0
@@ -336,24 +363,30 @@ fn retail_line_trails_follow_actual_flight_and_restart_after_load() {
                             )
                             .unwrap();
                         }
-                        std::fs::write(out.join(format!("state-t{tick:03}.json")),serde_json::to_vec_pretty(&serde_json::json!({"tick":tick,"hash":format!("{hash:016x}"),"changed_pixels":changed,"segments":app.effects.trails.iter().map(|t| serde_json::json!({"from":[t.from.0.raw(),t.from.1.raw()],"to":[t.to.0.raw(),t.to.1.raw()],"born":t.born,"color":t.color(tick)})).collect::<Vec<_>>()})).unwrap()).unwrap();
+                        std::fs::write(out.join(format!("state-t{tick:03}.json")),serde_json::to_vec_pretty(&serde_json::json!({"tick":tick,"hash":format!("{hash:016x}"),"changed_pixels":changed,"segments":app.session.as_ref().unwrap().particles.trails.iter().map(|t| serde_json::json!({"from":[t.from.0.raw(),t.from.1.raw()],"to":[t.to.0.raw(),t.to.1.raw()],"born":t.born,"color":t.color(tick)})).collect::<Vec<_>>()})).unwrap()).unwrap();
                     }
                 }
             } else {
                 let (old_hash, old_save, old_frame) = &expected[age - 1];
                 assert_eq!(*old_hash, hash);
-                assert_eq!(*old_save, save);
-                assert_eq!(
-                    *old_frame, visible,
-                    "fresh-cache saved flight reproduces tick {tick}"
-                );
+                assert!(*old_save == save, "saved flight differs at tick {tick}");
+                if *old_frame != visible {
+                    if let Some(out) = &output {
+                        std::fs::write(
+                            out.join(format!("reloaded-t{tick:03}.png")),
+                            yr_render::png::encode_rgba(WIN_W, WIN_H, &visible),
+                        )
+                        .unwrap();
+                    }
+                    panic!("fresh-cache saved flight differs at tick {tick}");
+                }
             }
-            println!("pass {pass}, tick {tick}, {} segments, {changed} changed trail pixels, hash {hash:016x}",app.effects.trails.len());
+            println!("pass {pass}, tick {tick}, {} segments, {changed} changed trail pixels, hash {hash:016x}",app.session.as_ref().unwrap().particles.trails.len());
         }
         assert!(found_turn, "moving target bends the observed trail");
         assert!(arrived);
         assert!(
-            app.effects.trails.is_empty(),
+            app.session.as_ref().unwrap().particles.trails.is_empty(),
             "past segments expire after arrival without redraw dependence"
         );
     }
