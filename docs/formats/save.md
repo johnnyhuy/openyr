@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 13 |
+| 8 | 4 | Match format version, 1 through 14 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -655,6 +655,8 @@ tick (`born`), fixed-point position (`x`, `y`) and one `source` variant.
 | `Unit` | Unit kind, facing and optional zero-based carrier weapon mode at emission |
 | `VehicleDestroyed` | Last visible vehicle kind (version 13, #1223) |
 | `Impact` | Target ID, weapon key and positive damage |
+| `BuildingDestroyed` | Building ID, kind, foundation cell and size, visible sample mask (version 14, #1225) |
+| `InfantryDeath` | Victim kind, owner, facing and lethal weapon key (version 14, #1226) |
 
 Records must be less than 120 ticks old. The reader checks the byte range
 before decoding, then checks the order, ages, coordinates, type indices,
@@ -744,6 +746,28 @@ been allocated but need not be live. The reader rejects invalid indices,
 coordinates, stationary segments and excessive counts before replacing
 the session. It resolves styles from the current rules and art, dropping
 missing, expired or hidden effects. No sprite data enters the save.
+
+## Destroyed buildings and infantry (#1225, #1226)
+
+Version 14 keeps the version 13 layout and extends the visible cue list.
+A match uses this version only while at least one building destruction
+or infantry death cue is retained. Its particle block can have zero
+length. The loader rejects a newer cue in an older envelope. Older files
+still load without the missing history.
+
+One building record covers the whole lost foundation. Its `site` contains
+`id`, `kind` and `foundation` with `cell` and `size` pairs. Its centre must
+match the saved position. The building ID must have been allocated, gone
+from the map and recorded at most once. Width and height must be positive
+and the last cell must fit the coordinate range and terrain. The u64
+`seen` mask uses one bit per sample in row order, starting at the low bit.
+A footprint with more than 64 cells uses 64 evenly spaced samples. An
+empty mask or a bit beyond the last sample is invalid.
+
+An infantry record keeps `kind`, `owner`, `facing` and `weapon` at the
+fatal hit. The renderer resolves the sequence and its lifetime from the
+installed data. No victim, building, animation frames or audio are added
+to the simulation. See [playback](effects.md#resuming-visible-effects).
 
 ## Primary production buildings (#1004)
 

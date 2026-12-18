@@ -354,6 +354,15 @@ pub struct SpriteBank {
     projectiles: crate::projectiles::Projectiles,
 }
 
+/// Read the same bounded list when recording a lost building and rendering it.
+/// Repeated names retain their weight in the selection.
+pub fn building_explosion_names(list: &str) -> impl Iterator<Item = &str> {
+    list.split(',')
+        .take(32)
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && name.len() <= 64)
+}
+
 impl SpriteBank {
     /// Open the install and resolve the map's theater and rules (map INI
     /// overrides merged, as in game).
@@ -538,13 +547,7 @@ impl SpriteBank {
         let Some(list) = self.rules_ini.value(kind, "Explosion") else {
             return Vec::new();
         };
-        let mut clips: Vec<_> = list
-            .split(',')
-            .take(32)
-            .map(str::trim)
-            .filter(|name| !name.is_empty() && name.len() <= 64)
-            .map(str::to_owned)
-            .collect();
+        let mut clips: Vec<_> = building_explosion_names(list).map(str::to_owned).collect();
         clips.retain(|name| self.effect_alive(name, 0));
         clips
     }

@@ -143,7 +143,6 @@ pub(super) fn check_office(app: &mut App, b: &yr_sim::Building, proof: Option<&s
     app.pending.clear();
     app.pending.push(Command::Destroy { id: b.id });
     app.tick_session();
-    app.effects = Default::default();
     let s = app.session.as_ref().unwrap();
     assert!(s
         .cleared_civilian_sites()
@@ -173,7 +172,6 @@ pub(super) fn check_office(app: &mut App, b: &yr_sim::Building, proof: Option<&s
         );
     }
     app.install_session(loaded);
-    app.effects = Default::default();
     let mut reloaded = vec![0; frame.len()];
     app.compose(&mut reloaded, w, h);
     assert!(frame == reloaded);

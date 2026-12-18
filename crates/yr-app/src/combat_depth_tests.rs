@@ -486,6 +486,10 @@ fn retail_building_and_blast_stop_at_the_shroud() {
         ]);
         sim.step(&[Command::Remove { id }]);
     };
+    // The empty test simulation needs the same transport and engineer
+    // tables that a normal match loads before the first shot.
+    let initial = yr_app::snapshot::encode(&session).unwrap();
+    yr_app::snapshot::restore(&mut session, &initial).unwrap();
     reveal(&mut session.sim, i32::from(cx) - 6);
     assert!(session.sight().cell(cx.into(), cy.into()));
     assert!(!session.sight().cell(i32::from(cx) + 1, cy.into()));
@@ -557,11 +561,11 @@ fn retail_building_and_blast_stop_at_the_shroud() {
         changed
     };
     let visible = check_mask(&partial);
-    let before = app.session.as_ref().unwrap().sim.clone();
+    let before = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
     let step = |app: &mut App, commands: &[Command]| {
         let session = app.session.as_mut().unwrap();
         app.effects.remember(session);
-        session.sim.step(commands);
+        session.step(commands);
         let events = session.sim.drain_events();
         app.effects.update(
             session,
@@ -573,11 +577,23 @@ fn retail_building_and_blast_stop_at_the_shroud() {
     for _ in 0..5 {
         step(&mut app, &[]);
     }
-    let blast = check_mask(&capture(&app, "partial-blast"));
+    let frame = capture(&app, "partial-blast");
+    let blast = check_mask(&frame);
+    let reload = |app: &mut App, bytes: &[u8]| {
+        let mut session = app.session.take().unwrap();
+        yr_app::snapshot::restore(&mut session, bytes).unwrap();
+        app.install_session(session);
+    };
+    let bytes = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    reload(&mut app, &bytes);
+    assert!(
+        capture(&app, "partial-reloaded") == frame,
+        "partial blast after loading"
+    );
+    assert!(yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap() == bytes);
     println!("Scouted pixels changed on the building {visible}, on the blast {blast}. No change behind black shroud.");
 
-    app.effects = Default::default();
-    app.session.as_mut().unwrap().sim = before;
+    reload(&mut app, &before);
     reveal(&mut app.session.as_mut().unwrap().sim, cx.into());
     let full = capture(&app, "scouted");
     assert_ne!(full, partial);

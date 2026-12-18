@@ -79,6 +79,7 @@ pub struct Session {
     pub(crate) sound_history: crate::audio::SoundHistory,
     pub particles: crate::effects::Particles,
     pub(crate) particle_sources: crate::effects::particles::Sources,
+    pub(crate) blast_kinds: Vec<bool>,
     pub(crate) effect_history: crate::effects::history::History,
     pub(crate) construction: crate::animation::construction::Construction,
     /// IDs below this boundary existed before the first player order.
@@ -1661,6 +1662,16 @@ fn setup_profile(
         animations: Default::default(),
         sound_history: Default::default(),
         effect_history: Default::default(),
+        blast_kinds: kinds
+            .iter()
+            .map(|id| {
+                merged_rules.value(id, "Explosion").is_some_and(|names| {
+                    yr_render::sprites::building_explosion_names(names)
+                        .next()
+                        .is_some()
+                })
+            })
+            .collect(),
         particles: Default::default(),
         particle_sources: crate::effects::particles::Sources::load(
             fs,
@@ -2717,6 +2728,7 @@ impl Session {
     /// Advance the match and re-judge win/lose on owned entities.
     pub fn step(&mut self, commands: &[Command]) {
         self.sample_units();
+        self.effect_history.remember(&self.sim, &self.building_ui);
         let first_event = self.sim.events().len();
         let displayed = self.displayed_credits();
         self.sim
@@ -2725,8 +2737,13 @@ impl Session {
         self.construction.update(&self.sim, first_event);
         self.powered_loops.update(&self.sim);
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
-        self.effect_history
-            .update(sight, &self.animations, self.kinds.len(), first_event);
+        self.effect_history.update(
+            sight,
+            &self.animations,
+            self.kinds.len(),
+            &self.blast_kinds,
+            first_event,
+        );
         self.particles.update(
             &self.particle_sources,
             sight,
@@ -3151,6 +3168,7 @@ pub(crate) mod save_tests {
             credit_counter: Default::default(),
             animations: Default::default(),
             sound_history: Default::default(),
+            blast_kinds: vec![false; kinds.len()],
             effect_history: Default::default(),
             particles: Default::default(),
             particle_sources: Default::default(),

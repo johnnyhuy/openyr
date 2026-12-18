@@ -48,10 +48,48 @@ struct Entity {
 
 /// Retained structure bounds keep its combat art above its own body while
 /// still allowing foreground neighbours to occlude it after destruction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Foundation {
     pub cell: (u16, u16),
     pub size: (u16, u16),
+}
+
+impl Foundation {
+    fn centre(self) -> (Fix, Fix) {
+        let axis = |c: u16, w: u16| Fix::from_raw(i32::from(c) * 256 + i32::from(w) * 128);
+        (
+            axis(self.cell.0, self.size.0),
+            axis(self.cell.1, self.size.1),
+        )
+    }
+
+    fn area(self) -> u64 {
+        u64::from(self.size.0) * u64::from(self.size.1)
+    }
+
+    // The jitter stays inside its cell. Record only samples the player
+    // could see, even if the centre of the foundation is behind shroud.
+    fn samples(self) -> impl Iterator<Item = (u64, u64, u64)> {
+        let area = self.area();
+        let count = area.min(64);
+        let width = u64::from(self.size.0);
+        (0..count).map(move |i| {
+            let cell = i * area / count;
+            (1u64 << i, cell % width, cell / width)
+        })
+    }
+
+    fn visible_samples(self, sight: crate::visibility::Sight<'_>) -> u64 {
+        self.samples()
+            .filter(|&(_, dx, dy)| {
+                sight.cell(
+                    i32::from(self.cell.0) + dx as i32,
+                    i32::from(self.cell.1) + dy as i32,
+                )
+            })
+            .fold(0, |mask, (bit, _, _)| mask | bit)
+    }
 }
 
 #[derive(Clone)]
@@ -203,6 +241,9 @@ impl EffectScene {
                 origin,
             } = *event
             {
+                if owner != yr_sim::OWNER_PLAYER && !session.sight().point(x, y) {
+                    continue;
+                }
                 if let Some(kind) = session.kinds.get(usize::from(kind)) {
                     fatal_hits.entry(target).or_insert((
                         Entity {
@@ -276,8 +317,13 @@ impl EffectScene {
                 continue;
             };
             if let (false, Some(foundation)) = (firing, entity.foundation) {
-                let clips = bank.building_explosions(&entity.kind);
-                self.building_blasts(id, tick, foundation, &clips, bank);
+                let site = history::Site {
+                    id,
+                    kind: entity.kind.as_str(),
+                    foundation,
+                };
+                let seen = foundation.visible_samples(session.sight());
+                self.building_blasts(site, tick, tick, seen, bank);
                 continue;
             }
             let name = if firing {
@@ -305,36 +351,43 @@ impl EffectScene {
     /// presentation choices independent of simulation draws and frame rate.
     fn building_blasts(
         &mut self,
-        id: u32,
+        site: history::Site<&str>,
         tick: u64,
-        foundation: Foundation,
-        clips: &[String],
+        now: u64,
+        seen: u64,
         bank: &mut SpriteBank,
     ) {
+        if seen == 0 {
+            return;
+        }
+        let clips = bank.building_explosions(site.kind);
         if clips.is_empty() {
             return;
         }
-        let mut rng = yr_sim::Rng::new(tick ^ (u64::from(id) << 32));
-        let width = u64::from(foundation.size.0);
-        let area = width * u64::from(foundation.size.1);
-        // Sample large custom foundations evenly without exhausting the scene.
-        let count = area.min(64);
-        for i in 0..count {
-            let cell = i * area / count;
+        let foundation = site.foundation;
+        let mut rng = yr_sim::Rng::new(tick ^ (u64::from(site.id) << 32));
+        for (bit, dx, dy) in foundation.samples() {
             let mut coordinate = |origin: u16, offset: u64| {
                 let centre = (i32::from(origin) + offset as i32) * 256 + 128;
                 Fix::from_raw(centre + rng.below(129) as i32 - 64)
             };
-            let x = coordinate(foundation.cell.0, cell % width);
-            let y = coordinate(foundation.cell.1, cell / width);
+            let x = coordinate(foundation.cell.0, dx);
+            let y = coordinate(foundation.cell.1, dy);
+            let clip = &clips[rng.below(clips.len() as u64) as usize];
+            let born = tick.saturating_add(rng.below(4));
+            // Consume all draws, including hidden and expired samples, so
+            // later cells get the same clip and delay on either path.
+            if seen & bit == 0 || (born < now && !bank.effect_alive(clip, now - born)) {
+                continue;
+            }
             self.push(
                 bank,
                 Effect {
                     window: None,
-                    name: clips[rng.below(clips.len() as u64) as usize].clone(),
+                    name: clip.clone(),
                     x,
                     y,
-                    born: tick.saturating_add(rng.below(4)),
+                    born,
                     foundation: Some(foundation),
                 },
             );
