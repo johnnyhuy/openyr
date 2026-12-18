@@ -362,6 +362,9 @@ cue unchanged (#1179). Arrow adjustments still change the setting.
 The scroll rate applies to edge and keyboard panning. Tooltips controls
 the battlefield sidebar. Keyboard can assign Attack Move to an available
 letter and restore A. The native preferences file stores these choices.
+A captured key's repeats stay out of menu navigation until release (#1269).
+The current control retains focus when the Reserved diagnostic appears. A fresh
+arrow still navigates.
 The display, campaign difficulty, target lines, hidden objects and network
 controls remain unavailable. OpenYR controls opens mute, zoom, edge
 scrolling and game data selection.

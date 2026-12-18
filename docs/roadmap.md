@@ -2678,6 +2678,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Tab and mouse focus changes preserve the Unit Count default during a
       stale Credits repeat. A fresh press records a deliberate override
       (`docs/formats/skirmish-setup.md`).
+- [x] Stop reserved hotkey repeats from moving Keyboard focus (#1269, #96, #97).
+      A held arrow leaves the Reserved diagnostic and preferences intact.
+      A fresh arrow navigates, and normal assignment still saves the binding
+      (`docs/formats/front-menu.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons

@@ -327,6 +327,7 @@ impl App {
         let shortcut = self.control || self.super_key;
         if self.menu.page == Page::Keyboard && self.menu.awaiting_key {
             if !repeat && !shortcut && !self.alt_key && !self.shift {
+                self.suppressed_keys.insert(code);
                 if code == KeyCode::Escape {
                     self.menu.awaiting_key = false;
                 } else {
