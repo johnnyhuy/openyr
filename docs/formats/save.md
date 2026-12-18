@@ -538,12 +538,17 @@ that step after a stop order or the loss of its carrier. The new fields
 contribute to the hash only when present and are omitted when idle.
 
 A carrier can still be turning when its last passenger steps outside.
-The optional `exit_turns` set retains the original rear direction during
-the turn and until the last release. A turn before the release point
-needs an active unload. Each turn requires a stationary carrier with a
-heading above 0 and at most 32. A carrier at 32 can stay in this set
-only while unloading. The passenger's movement target holds its exact
-second step, including the place within a shared tile.
+The optional `exit_turns` set keeps the original rear active through
+the tick that finishes the turn (#1203). The next release uses the
+[new heading](rules.md#passenger-order-and-direction). Each turn
+requires a stationary carrier with a heading above 0 and at most 32.
+A turn before the release point needs an active unload.
+
+Earlier saves kept a completed turn at heading 32 until the last
+release. Loading accepts that marker only during an active unload.
+The next tick clears it without moving a walker or resetting the wait.
+The passenger's movement target holds its exact second step, including
+the place within a shared tile.
 
 The transport table holds the [interval between exits](rules.md#passenger-exit-timing)
 in `release_ticks`. This positive tick count contributes to the state

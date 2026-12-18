@@ -716,7 +716,7 @@ fn wait_belongs_to_an_active_carrier_and_survives_the_end_of_a_turn() {
         s.step(&[]);
     }
     assert_eq!(s.units[0].facing, EXIT_TURN);
-    assert!(s.transports.exit_turns.contains(&1));
+    assert!(s.transports.exit_turns.is_empty());
     assert_eq!(s.transports.release_wait[&1], 10);
     let mut copy = resume(&s);
     for (id, n) in [(1, 0), (1, 20), (2, 1)] {
@@ -747,9 +747,41 @@ fn wait_belongs_to_an_active_carrier_and_survives_the_end_of_a_turn() {
     assert!(s.transports.release_wait.is_empty());
     assert_eq!(
         s.units[1..].iter().map(cell).collect::<Vec<_>>(),
-        [(8, 12), (8, 12), (10, 12), (10, 12), (10, 12)]
+        [(8, 10), (8, 12), (8, 12), (8, 12), (10, 12)]
     );
     resume(&s);
+}
+
+#[test]
+fn a_completed_turn_in_an_older_save_uses_the_new_rear_on_the_next_release() {
+    for blocked in [false, true] {
+        let mut s = five_passengers(0);
+        if blocked {
+            spawn(&mut s, 0, (9, 11));
+        }
+        let first = s.passengers(1)[4].id;
+        let second = s.passengers(1)[3].id;
+        s.step(&[UNLOAD]);
+        assert_eq!(s.units[0].facing, EXIT_TURN);
+        assert_eq!(s.ground_unit(first).unwrap().landing, Some((10, 11)));
+        for _ in 1..DEFAULT_RELEASE_TICKS {
+            s.step(&[]);
+        }
+        assert_eq!(s.transports.release_wait[&1], 1);
+        let mut earlier = s.clone();
+        earlier.transports.exit_turns.insert(1);
+        let mut restored = resume(&earlier);
+        restored.step(&[]);
+        s.step(&[]);
+        assert_eq!(restored.state_hash(), s.state_hash());
+        let expected = if blocked { (9, 10) } else { (9, 11) };
+        assert_eq!(
+            restored.ground_unit(second).unwrap().landing,
+            Some(expected)
+        );
+        assert_eq!(cell(restored.ground_unit(first).unwrap()), (10, 12));
+        resume(&restored);
+    }
 }
 
 #[test]

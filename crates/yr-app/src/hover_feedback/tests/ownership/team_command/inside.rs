@@ -150,70 +150,97 @@ fn a_passenger_returns_to_the_team_after_a_partial_recall() {
 
 #[test]
 fn the_last_passenger_returns_to_their_team_first() {
+    // The first two sequences match the numbered trials in docs/formats/rules.md.
+    check_exit_order("turn", 0, [0, 1, 2]);
+    check_exit_order("straight", 32, [2, 0, 1]);
+    check_exit_order("recall", 32, [1, 2, 0]);
+}
+
+fn check_exit_order(label: &str, facing: u8, arrivals: [usize; 3]) {
     let (mut app, _, _) = scene(SIZE);
     boarding::prepare_scene(&mut app);
+    app.view.zoom = 2.;
     app.sprites = Some(std::cell::RefCell::new(boarding::shuttle_map("")));
     let mut s = session_with_rules("", "[MTNK]\nPassengers=3\nSizeLimit=1\n[E1]\nSize=1\n");
     s.sim.set_ai(None);
     s.sim.set_field_timing(vec![5; s.kinds.len()]);
     let carrier = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
-    let passengers = [(17, 16), (19, 16), (18, 17)]
+    let people = [(18, 15), (19, 16), (17, 16)]
         .map(|(x, y)| garrison::spawn(&mut s, "E1", x, y, Loco::Foot));
+    s.step(&[Command::SetMapUnitFacing {
+        id: carrier,
+        facing,
+    }]);
     app.session = Some(s);
-    let keys = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
-    for (id, key) in passengers.into_iter().zip(keys) {
+    for (i, id) in people.into_iter().enumerate() {
         app.selected = [id].into();
-        assign(&mut app, key);
+        assign(&mut app, DIGITS[i]);
     }
-    // Board 2, 3, 1 so release order differs from both key and unit ID order.
-    let boarding = [1, 2, 0];
-    for index in boarding {
-        app.pending.push(Command::Board {
-            id: passengers[index],
-            carrier,
-        });
+    for i in arrivals {
+        tap(&mut app, DIGITS[i]);
+        assert_eq!(app.selected, [people[i]].into());
+        point_at(&mut app, carrier, SIZE);
+        click(&mut app);
+        assert_eq!(
+            app.pending,
+            [Command::Board {
+                id: people[i],
+                carrier
+            }]
+        );
         app.tick_session();
+        assert!(app.selected.is_empty());
     }
-    let s = app.session.as_mut().unwrap();
+    let s = app.session.as_ref().unwrap();
     assert_eq!(
         s.sim
             .passengers(carrier)
             .iter()
             .map(|u| u.id)
             .collect::<Vec<_>>(),
-        boarding.map(|index| passengers[index])
+        arrivals.map(|i| people[i])
     );
-    s.step(&[Command::SetMapUnitFacing {
-        id: carrier,
-        facing: 32,
-    }]);
-    app.center_world_at((18., 16.), (SIZE.0 - SIDEBAR_W, SIZE.1));
     app.selected = [carrier].into();
-    capture(&app, "exit-order-00-aboard");
+    app.pointer.inside = false;
     press_key(&mut app, KeyCode::KeyD);
     assert_eq!(app.pending, [Command::Unload { id: carrier }]);
-    for (released, index) in boarding.into_iter().rev().enumerate() {
-        for _ in 0..40 {
-            if app.session.as_ref().unwrap().sim.passengers(carrier).len() <= 2 - released {
-                break;
-            }
+    let mut remaining = people.len();
+    for step in 0..=52 {
+        if step > 0 {
             app.tick_session();
         }
-        assert_eq!(
-            app.session.as_ref().unwrap().sim.passengers(carrier).len(),
-            2 - released
-        );
-        let before = saved(&app);
-        for (offset, team) in boarding.into_iter().rev().enumerate() {
-            tap(&mut app, keys[team]);
-            assert_eq!(app.selected.contains(&passengers[team]), offset <= released);
+        let aboard = app.session.as_ref().unwrap().sim.passengers(carrier);
+        if aboard.len() != remaining {
+            remaining -= 1;
+            assert_eq!(aboard.len(), remaining);
+            let before = saved(&app);
+            for (offset, i) in arrivals.into_iter().enumerate() {
+                tap(&mut app, DIGITS[i]);
+                assert_eq!(app.selected.contains(&people[i]), offset >= remaining);
+            }
+            let i = arrivals[remaining];
+            tap(&mut app, DIGITS[i]);
+            assert_eq!(app.selected, [people[i]].into());
+            assert!(app.pending.is_empty() && saved(&app) == before);
+            // Repeated team keys can centre the camera on a walker.
+            app.center_world_at((18., 16.), (SIZE.0 - SIDEBAR_W, SIZE.1));
         }
-        tap(&mut app, keys[index]);
-        assert_eq!(app.selected, [passengers[index]].into());
-        assert!(app.pending.is_empty() && saved(&app) == before);
-        capture(
-            &app,
-            &format!("exit-order-0{}-team-{}", released + 1, index + 1),
+        capture(&app, &format!("exit-{label}-{step:02}"));
+    }
+    assert_eq!(remaining, 0);
+    let s = app.session.as_ref().unwrap();
+    for (n, i) in arrivals.into_iter().rev().enumerate() {
+        let u = s.sim.units().iter().find(|u| u.id == people[i]).unwrap();
+        let expected = if facing == 0 && n == 0 {
+            (18, 18)
+        } else {
+            (16, 18)
+        };
+        assert_eq!(
+            (u.x.to_int_floor(), u.y.to_int_floor()),
+            expected,
+            "{label} team {}",
+            i + 1
         );
     }
 }

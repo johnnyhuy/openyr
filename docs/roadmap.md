@@ -981,8 +981,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       running through Stop and reload (#1152).
 - [x] Release the last passenger aboard first on ground transports
       and check numbered team selection after each exit (#1151).
-- [ ] Repeat the original exit-order observation with different boarding
-      orders (#1151). Check which two places a pair uses after unloading (#955).
+- [x] Repeat the [numbered passenger trials](formats/rules.md#passenger-order-and-direction)
+      with different boarding orders (#1151). Use the new rear for
+      passengers leaving after the carrier turns (#1203).
+- [ ] Check which two places a pair uses within a landing tile, how
+      individual waits vary and how Stop works before the first exit (#955).
 - [x] Change the carrier's appearance on entry and exit. Keep the
       passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)
       while moving, turning and reloading (#1104).
