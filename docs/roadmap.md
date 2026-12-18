@@ -1257,8 +1257,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       structure keeps its death effect and leaves the next unit loss audible (#598).
 - [x] Honour `Control=random` for sound variants (#610). Weapon reports and
       unit responses draw from playable samples in live and recorded matches.
-- [ ] Continue the sound selection sequence after loading a skirmish.
-      Check the sample as well as the event and tick in recorded cues (#1206).
+- [x] Keep [sound choices and pitch](formats/save.md#sound-choices-1206)
+      across skirmish saves (#1206). Resume a headless recording without
+      another selection voice (#1208).
 - [x] Vary sound playback speed within the retail `FShift` range (#604).
       Live and recorded cues share the resampler and use an independent audio RNG.
 - [x] Play the configured Stop sound once when the player orders a unit or

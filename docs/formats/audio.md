@@ -173,7 +173,8 @@ Observed in the retail INIs and archives:
   the bank draws from the remaining entries until one plays or the list runs
   out. Events without random control cycle in list order, resuming after
   the last playable entry. Sample selection has its own seeded generator,
-  independent of pitch and simulation. The original game's repeat policy
+  independent of pitch and simulation. [Match saves](save.md#sound-choices-1206)
+  retain both audio generators and the ordered cursors. The original game's repeat policy
   and random sequence remain unmeasured (#610).
 - `soundmd.ini` documents `Volume=` as a percentage in the range 0..100 and
   opens with a `[Defaults]` section whose `Volume=80` applies to every event

@@ -1,5 +1,6 @@
 //! Match save envelope and app-side disk I/O. Presentation is rebuilt on load.
 
+use crate::audio::SoundHistory;
 use crate::match_config::MatchConfig;
 use crate::session::{LoadedSession, Outcome, Session, StartOptions};
 use crate::sidebar::credits::Counter;
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 use yr_assets::AssetFs;
 
 mod storage;
+pub use storage::Publish;
 
 const MAGIC: &[u8; 8] = b"OYRMATCH";
 const HEADER: usize = 37;
@@ -34,6 +36,11 @@ pub(crate) fn fingerprint(bytes: impl Iterator<Item = u8>) -> u64 {
 }
 
 pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
+    encode_with_history(session, &session.sound_history)
+}
+
+fn encode_with_history(session: &Session, audio: &SoundHistory) -> Result<Vec<u8>, String> {
+    let sounds = audio.encode()?;
     let mut out = MAGIC.to_vec();
     let map = session.source_map.as_deref();
     if map.is_some_and(|name| !valid_map_reference(name)) {
@@ -76,7 +83,9 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
     session
         .powered_loops
         .write_history(&session.sim, &mut power);
-    let version = if !power.is_empty() {
+    let version = if !sounds.is_empty() {
+        11
+    } else if !power.is_empty() {
         10
     } else if !effects.is_empty() {
         9
@@ -116,10 +125,15 @@ pub fn encode(session: &Session) -> Result<Vec<u8>, String> {
             out.extend(len.to_le_bytes());
             out.extend(effects);
         }
-        if version == 10 {
+        if version >= 10 {
             let len = u32::try_from(power.len()).map_err(|_| INVALID_SAVE)?;
             out.extend(len.to_le_bytes());
             out.append(&mut power);
+        }
+        if version >= 11 {
+            let len = u16::try_from(sounds.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(sounds);
         }
     }
     if configured || map.is_some() {
@@ -159,6 +173,7 @@ struct Header<'a> {
     construction: &'a [u8],
     effects: &'a [u8],
     power: &'a [u8],
+    sounds: SoundHistory,
     displayed_credits: Option<i64>,
     payload_at: usize,
 }
@@ -172,9 +187,10 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     let mut displayed_credits = None;
     let mut effects = &[][..];
     let mut power = &[][..];
+    let mut sounds = SoundHistory::default();
     let (version, history, fields) = match version {
         1..=5 => (version, &[][..], HEADER),
-        6..=10 => {
+        6..=11 => {
             let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
             let profile = u32::from(prefix[0]);
             let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
@@ -219,21 +235,31 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
                 fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
                 effects = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
             }
-            if version == 10 {
+            if version >= 10 {
                 let start = fields.checked_add(4).ok_or(INVALID_SAVE)?;
                 let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
                 let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
-                if length == 0 || !length.is_multiple_of(crate::animation::power::RECORD) {
+                if (length == 0 && version == 10)
+                    || !length.is_multiple_of(crate::animation::power::RECORD)
+                {
                     return Err(INVALID_SAVE.into());
                 }
                 fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
                 power = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
             }
+            if version >= 11 {
+                let start = fields.checked_add(2).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                sounds = SoundHistory::decode(bytes.get(start..fields).ok_or(INVALID_SAVE)?)
+                    .ok_or(INVALID_SAVE)?;
+            }
             (profile, history, fields)
         }
         _ => {
             return Err(format!(
-                "unsupported match save version {version}; expected 1 through 10"
+                "unsupported match save version {version}; expected 1 through 11"
             ))
         }
     };
@@ -326,6 +352,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         construction,
         effects,
         power,
+        sounds,
         displayed_credits,
         payload_at,
     })
@@ -432,6 +459,7 @@ fn restore_with_cancel(
     session.sim = sim;
     session.credit_counter = credit_counter;
     session.animations = animations;
+    session.sound_history = h.sounds;
     session.effect_history = effects;
     session.powered_loops = powered_loops;
     session.radar.reset(&session.sim, &session.kinds);
@@ -584,16 +612,22 @@ fn load_bytes(
 
 /// Replace a save only after all bytes reach a sibling temporary file.
 pub fn save(session: &Session, path: &Path) -> Result<(), String> {
-    save_to(session, path, storage::Publish::Replace)
+    save_with_audio(session, path, Publish::Replace, None)
 }
 
 /// Publish a complete new save only when the destination name is unoccupied.
 pub fn save_new(session: &Session, path: &Path) -> Result<(), String> {
-    save_to(session, path, storage::Publish::Create)
+    save_with_audio(session, path, Publish::Create, None)
 }
 
-fn save_to(session: &Session, path: &Path, publish: storage::Publish) -> Result<(), String> {
-    let bytes = encode(session)?;
+/// Saving without an audio device keeps any choices from the loaded match.
+pub fn save_with_audio(
+    session: &Session,
+    path: &Path,
+    publish: Publish,
+    sounds: Option<&SoundHistory>,
+) -> Result<(), String> {
+    let bytes = encode_with_history(session, sounds.unwrap_or(&session.sound_history))?;
     storage::write(path, &bytes, publish)?;
     println!(
         "OpenYR: saved {} at tick {}, hash {:016x}, {:?}",

@@ -3,11 +3,13 @@
 
 mod bank;
 mod front;
+mod history;
 pub mod mixer;
 mod output;
 
 pub use bank::SoundBank;
 pub use front::{FrontAudioLoad, PreparedFrontAudio};
+pub use history::SoundHistory;
 pub use output::LiveOutput;
 
 use crate::match_config::{GameSpeed, Side};
@@ -229,11 +231,17 @@ impl AudioScene {
 
     fn for_match(bank: SoundBank, session: &Session, output: Output) -> Self {
         let mut scene = Self::empty(bank, output);
+        scene.bank.history.clone_from(&session.sound_history);
         scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
         scene.remember(session, true);
         scene
+    }
+
+    /// Capture choices at the save boundary, including commands between ticks.
+    pub fn sound_history(&self) -> &SoundHistory {
+        &self.bank.history
     }
 
     pub fn theme_name(&self) -> Option<&str> {
@@ -401,8 +409,16 @@ impl AudioScene {
             entity.owner = u.owner;
             let was_visible = std::mem::replace(&mut entity.in_sight, visible);
             if let Some(motion) = &mut entity.motion {
+                let restoring = motion.resuming && was_visible;
                 if let Some(action) = motion.observe(u, visible, was_visible) {
-                    if let Some(cue) = self.bank.movement(kind, &mut motion.sound, action) {
+                    // Rebuilding an audible loop after loading must leave
+                    // the next sample and pitch for the next new event.
+                    let saved = restoring.then(|| self.bank.history.clone());
+                    let cue = self.bank.movement(kind, &mut motion.sound, action);
+                    if let Some(history) = saved {
+                        self.bank.history = history;
+                    }
+                    if let Some(cue) = cue {
                         self.emit(sim.tick(), cue);
                     }
                 }

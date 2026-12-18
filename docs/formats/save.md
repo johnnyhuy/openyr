@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 10 |
+| 8 | 4 | Match format version, 1 through 11 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -390,7 +390,9 @@ The headless demo queues units and power at tick 2 and a refinery at tick
 1200, sends attacks every 450 ticks, and derives its placement ghost
 phases from the absolute tick. Future commands therefore agree across a
 split run. `--passive` disables demo orders. A capture may include the
-loaded tick itself without stepping. Setup finishes at tick 1.
+loaded tick itself without stepping. The army highlight remains visible.
+Only a new recording without `--load` plays an initial selection response
+(#1208). Setup finishes at tick 1.
 Headless exports reject ticks earlier than the session start before creating
 the output directory or opening capture files.
 
@@ -670,6 +672,29 @@ defaults. They cannot recover an earlier outage. Removing the last
 delayed building lets the writer choose the earlier layout again. Older
 builds cannot open version 10. The simulation payload and hash are
 unchanged.
+
+## Sound choices (#1206)
+
+Version 11 follows version 10 through the powered clock block, which
+may now be empty. A little-endian u16 gives the number of sound history
+bytes before the profile. The first 16 bytes hold the current pitch and
+sample generator states in that order, each a little-endian u64. Neither
+generator affects the simulation or its hash.
+
+The remaining bytes hold ordered sound cursors. Each record starts with
+a little-endian u16 key length and a little-endian u32 position, followed
+by the key in UTF-8. The key is the event name with ASCII letters in
+uppercase. Attack and decay groups have their own keys. Keys must be
+nonempty and strictly increasing. The position is one past the last
+playable index and must be positive. The bank takes it modulo the current
+list length before searching for the next playable sample.
+
+The writer keeps the earlier format until a sound changes this state.
+Versions 1 through 10 start with fresh generators and empty cursors.
+Saving without an audio device keeps the loaded choices. The mixer and
+in-flight audio are not saved. Music restarts. Rebuilding a moving
+unit's loop can select a new sustained clip but leaves the next sound
+choice and pitch intact.
 
 ## Primary production buildings (#1004)
 

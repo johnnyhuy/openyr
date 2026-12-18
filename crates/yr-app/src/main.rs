@@ -2469,7 +2469,8 @@ fn headless_frames(
             }
         }
         app.selected = army.iter().copied().collect();
-        if t == start {
+        // A resumed recording restores the highlight without a new selection.
+        if t == start && app.load_path.is_none() {
             app.selection_audio();
         }
         let audio_start_frame = captured_frames(&app);
@@ -2547,7 +2548,11 @@ fn headless_frames(
         }
     }
     let audio_frame_count = captured_frames(&app);
+    let mut sounds = None;
     if let Some(audio) = app.audio.take() {
+        if app.save_requested {
+            sounds = Some(audio.sound_history().clone());
+        }
         audio.finish()?;
     }
     if let Some(dir) = dir {
@@ -2575,7 +2580,12 @@ fn headless_frames(
         session.outcome
     );
     if app.save_requested {
-        yr_app::snapshot::save(session, &app.save_path)?;
+        yr_app::snapshot::save_with_audio(
+            session,
+            &app.save_path,
+            yr_app::snapshot::Publish::Replace,
+            sounds.as_ref(),
+        )?;
     }
     Ok(())
 }
@@ -3487,6 +3497,37 @@ mod render_tests {
                 .free_for_all
         );
         assert!(parse("game XMP26S6.MAP --free-for-all --load match.oyrsave").is_err());
+    }
+
+    #[test]
+    fn retail_headless_load_keeps_the_army_highlight_without_a_selection_voice() {
+        let dir = crate::menu_flow::retail_directory();
+        if !dir.is_dir() {
+            return;
+        }
+        let scratch = crate::menu_flow::Scratch::new();
+        let mut first = new_app(dir.to_str().unwrap().into(), "EB1.MMX".into(), 1);
+        let session = first.load_session().unwrap();
+        let tick = session.sim.tick();
+        first.session = Some(session);
+        let path = scratch.0.join("first.oyrsave");
+        first.save_requested = true;
+        first.save_path = path.clone();
+        let record = |app, name| {
+            let folder = scratch.0.join(name);
+            headless_frames(app, folder.to_str(), &[tick], Some(tick), true).unwrap();
+            (
+                std::fs::read(folder.join(format!("frame-{tick:05}.png"))).unwrap(),
+                std::fs::read_to_string(folder.join("audio-cues.tsv")).unwrap(),
+            )
+        };
+        let (picture, cues) = record(first, "first");
+        assert!(cues.contains("\tResponse\t"), "{cues}");
+        let mut next = new_app(dir.to_str().unwrap().into(), "EB1.MMX".into(), 1);
+        next.load_path = Some(path);
+        let (resumed, cues) = record(next, "resumed");
+        assert!(picture == resumed);
+        assert!(!cues.contains("\tResponse\t"), "{cues}");
     }
 
     #[test]

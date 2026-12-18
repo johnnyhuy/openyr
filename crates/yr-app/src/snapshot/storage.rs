@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 const TEMP_ATTEMPTS: usize = 32;
 
-pub(super) enum Publish {
+pub enum Publish {
     Create,
     Replace,
 }
