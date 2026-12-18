@@ -2475,6 +2475,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       handler fixtures check exact confirmation/Commit intents and protected
       sibling bytes without a Session (`docs/formats/menus.md`). Retail overwrite
       and physical Mac/Retina checks remain unverified; save encoding is unchanged.
+- [x] Keep the clicked save selected through held navigation (#1279, #96, #97).
+      Load and Delete confirmations keep the mouse-selected path through
+      held repeats. A fresh key press navigates the list (`docs/formats/menus.md`).
 - [x] Preserve occupied paths when creating named saves (#551). Publish the
       complete snapshot only at a free path. Concurrent writes have one winner,
       dangling symlinks survive, and existing regular files require confirmation
