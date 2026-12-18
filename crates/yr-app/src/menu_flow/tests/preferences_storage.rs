@@ -44,8 +44,27 @@ fn a_held_reserved_hotkey_does_not_navigate_keyboard_controls() {
     key(&mut app, KeyCode::KeyU);
     assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::AssignKey);
     assert_eq!(std::fs::read(&path).unwrap(), preferences);
-    key(&mut app, KeyCode::Enter);
+    capture_recovery(&app, "keyboard-assign-ready");
+    let enter = KeyCode::Enter;
+    send(&mut app, enter, ElementState::Pressed, false);
     assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+    assert!(!app.menu.buttons().contains(&(Button::AssignKey, true)));
+    capture_recovery(&app, "keyboard-assigned");
+    assert!(app.menu.keyboard_focus);
+    assert_eq!(app.menu.buttons()[app.menu.focus], (Button::NewKey, true));
+
+    let stored = std::fs::read(&path).unwrap();
+    send(&mut app, enter, ElementState::Pressed, true);
+    assert!(!app.menu.awaiting_key);
+    send(&mut app, enter, ElementState::Released, false);
+    key(&mut app, enter);
+    assert!(
+        app.menu.awaiting_key,
+        "fresh Enter should edit the next hotkey"
+    );
+    key(&mut app, KeyCode::Escape);
+    assert!(!app.menu.awaiting_key);
+    assert_eq!(std::fs::read(&path).unwrap(), stored);
     let mut reopened = new_app(String::new(), String::new(), 1);
     reopened.read_preferences_file(path);
     assert_eq!(reopened.menu.settings.attack_key, AttackKey::U);

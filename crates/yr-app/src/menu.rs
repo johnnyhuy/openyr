@@ -606,6 +606,8 @@ impl State {
             (Page::Keyboard, AssignKey) => {
                 if let Some(key) = self.proposed_key.take() {
                     self.settings.attack_key = key;
+                    // Assign is now disabled. Return focus to New Key.
+                    self.focus = 0;
                 }
                 Effect::SaveSettings
             }
