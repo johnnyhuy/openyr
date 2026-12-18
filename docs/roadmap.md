@@ -471,8 +471,9 @@ Johnny on 2026-10-31.
 - [x] Building active/production overlays and damaged variants from retail
       art, refinery/war-factory bibs below live objects, unioned ground
       shadows and foundation-based adjacent-structure ordering (#6).
-      Production frames follow queue progress and stop while ready for
-      placement (`docs/formats/shp.md`).
+- [x] Play the [yard crane](formats/shp.md#yard-placement-animation-1210)
+      once on accepted placement from either page (#1210, #6). Keep the
+      idle pose through payment and Ready. Resume mid-motion on load.
 - [x] Align building art and yard selection outlines with the first
       foundation tile (#1021). See [canvas measurements](formats/shp.md#building-canvas-position-1021).
       Check the body, shadows and attached layers throughout construction.

@@ -306,9 +306,9 @@ The window and `--frames` now use the same building presentation policy:
 - A positive ARTMD `Rate` holds each frame for
   `max(1, floor(900 / Rate))` simulation ticks. Missing `Rate` holds
   for one tick. Looping layers wrap within their frame ranges.
-- Production uses whole ticks of queue progress at the owner's
-  production host for that role. Credit stalls freeze the frame, and a
-  finished structure awaiting placement stops the production overlay.
+- Construction yards play one production clip on accepted placement.
+  Other factories use whole ticks of queue progress at the owner's
+  production host for that role. A credit stall freezes those frames.
 - Refinery `SpecialAnim` starts at elapsed tick zero of an actual
   harvester unloading operation. It plays once through the exclusive end,
   then disappears; it never loops while the unloading timer finishes.
@@ -340,9 +340,9 @@ The installed rules resolve 13 building types with `IdleAnim` in
 a damaged variant. Some are single poses, including the Soviet and Yuri
 construction yard cranes. Their separate active layers keep moving.
 
-The native renderer draws active layers first. It adds both idle slots
-when the building has neither an unfinished production order nor a
-harvester unloading. A stalled order still owns the work animation.
+The renderer draws active layers first. Both idle slots appear when
+there is no production or unloading clip. A yard waiting for placement
+remains idle. Other factories retain their work animation on a stall.
 When work finishes, ordinary idle loops resume at the world tick.
 Power-dependent layers resume on the building clock below.
 
@@ -353,6 +353,42 @@ frames after 72 ticks. The renderer test checks 209 samples against
 the installed SHP canvases, including both health states and the first
 frame after wrap. The original game's exact restart phase and sorting
 of overlapping attachments still need comparison under #6.
+
+## Yard placement animation (#1210)
+
+In an offline Allied skirmish on The Alamo, I ordered a barracks,
+waited for Ready and clicked a valid site. I compared the yard at
+(1014, 270) in the 1512x983 captures with the installed body and
+attachment canvases. The trial used a local map override for build
+time and cost so the payment phase could be sampled separately.
+
+All 34 samples around the order and payment, plus the Ready preview,
+matched the idle crane. The first two samples of the placement series
+still showed the preview. Samples 3 to 19 showed the moving attachment,
+including poses 1, 6, 13 and 18 in that order. Samples 20 to 37 had
+returned to idle. The active layer kept cycling. These observations
+establish the trigger and one pass. Capture intervals varied, so the
+per-frame delay still needs calibration under #6.
+
+OpenYR starts at age zero on a successful Structures or Defences
+placement. Each yard keeps its own clock. A second placement by that
+yard restarts the clip. The motion stays at its original yard if the
+player changes the primary factory. Deploying a vehicle starts only
+the new building's buildup.
+
+The installed clips use rate 200 and a loop count of one. At four
+ticks per frame, the exclusive end gives the following durations.
+The damaged Allied clip omits the shadow flag. The other five include it.
+
+| Yard | Intact frames | Ticks | Damaged frames | Ticks |
+|---|---|---|---|---|
+| Allied | 0 to 19 | 80 | 20 to 39 | 80 |
+| Soviet | 0 to 20 | 84 | 22 to 41 | 80 |
+| Yuri | 0 to 17 | 72 | 19 to 35 | 68 |
+
+The timing and artwork for the other two yards follow the installed
+definitions. The offline observation covers the intact Allied yard.
+See [saved placement clocks](save.md#yard-placement-clocks-1210).
 
 ## Powered building loops (#1095)
 

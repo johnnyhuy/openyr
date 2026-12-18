@@ -19,8 +19,8 @@ pub struct BuildingAnimation {
     pub powered_elapsed: Option<u64>,
     /// Body frame within the one-shot construction sheet, before normal layers.
     pub construction: Option<usize>,
-    /// Build progress in whole ticks. Absent when this factory is idle.
-    /// Stalled production keeps the same progress and therefore frame.
+    /// Elapsed ticks since the yard placed a structure, or whole ticks
+    /// of queue progress for other factories. Absent when idle.
     pub production: Option<u64>,
     /// Elapsed ticks of the current harvester unloading operation.
     pub unloading: Option<u64>,
@@ -157,33 +157,7 @@ impl BuildingArt {
         let bib = section
             .get("BibShape")
             .and_then(|name| load_layer(vfs, ini, name, theater, offset, true, Playback::State));
-        let overlay = |key: &str, playback| {
-            let load = |name: &str| {
-                let coord = |axis| match section.get(&format!("{key}{axis}")) {
-                    Some(v) => v.parse::<i32>().ok(),
-                    None => Some(0),
-                };
-                let offset = (
-                    offset.0.checked_add(coord("X")?)?,
-                    offset.1.checked_add(coord("Y")?)?,
-                );
-                let shadow = ini
-                    .section(name)
-                    .and_then(|s| s.get_bool("Shadow"))
-                    .unwrap_or(false);
-                let mut layer = load_layer(vfs, ini, name, theater, offset, shadow, playback)?;
-                layer.powered = section.get_bool(&format!("{key}Powered")).unwrap_or(false);
-                Some(layer)
-            };
-            Overlay {
-                normal: section.get(key).and_then(load),
-                damaged: section.get(&format!("{key}Damaged")).and_then(load),
-                garrisoned: section
-                    .get(&format!("{key}Garrisoned"))
-                    .and_then(load)
-                    .map(Box::new),
-            }
-        };
+        let overlay = |key: &str, playback| load_overlay(vfs, ini, section, theater, key, playback);
         Some(Self {
             base,
             construction: construction_layer(vfs, ini, section, theater, offset),
@@ -207,6 +181,79 @@ impl BuildingArt {
             .map(|key| overlay(key, Playback::State))
             .collect(),
         })
+    }
+}
+
+fn load_overlay(
+    vfs: &AssetFs,
+    ini: &IniFile,
+    section: &IniSection,
+    theater: Theater,
+    key: &str,
+    playback: Playback,
+) -> Overlay {
+    let offset = CANVAS_OFFSET;
+    let load = |name: &str| {
+        let coord = |axis| match section.get(&format!("{key}{axis}")) {
+            Some(v) => v.parse::<i32>().ok(),
+            None => Some(0),
+        };
+        let offset = (
+            offset.0.checked_add(coord("X")?)?,
+            offset.1.checked_add(coord("Y")?)?,
+        );
+        let shadow = ini
+            .section(name)
+            .and_then(|s| s.get_bool("Shadow"))
+            .unwrap_or(false);
+        let mut layer = load_layer(vfs, ini, name, theater, offset, shadow, playback)?;
+        layer.powered = section.get_bool(&format!("{key}Powered")).unwrap_or(false);
+        Some(layer)
+    };
+    Overlay {
+        normal: section.get(key).and_then(load),
+        damaged: section.get(&format!("{key}Damaged")).and_then(load),
+        garrisoned: section
+            .get(&format!("{key}Garrisoned"))
+            .and_then(load)
+            .map(Box::new),
+    }
+}
+
+/// The placement clock uses the same validated ranges as the sprite bank.
+/// No decoded frames are needed when a session runs without a renderer.
+pub struct PlacementClip {
+    normal: Option<Clip>,
+    damaged: Option<Clip>,
+}
+
+impl PlacementClip {
+    pub fn load(vfs: &AssetFs, rules: &yr_rules::Rules, ini: &IniFile, id: &str) -> Option<Self> {
+        let building = rules.buildings.get(id)?;
+        if building.construction_yard != Some(true) {
+            return None;
+        }
+        let section = ini.section(&building.art.as_ref()?.section)?;
+        let overlay = load_overlay(
+            vfs,
+            ini,
+            section,
+            vfs.theater()?,
+            "ProductionAnim",
+            Playback::Animated,
+        );
+        let normal = overlay.normal.map(|layer| layer.clip);
+        let damaged = overlay.damaged.map(|layer| layer.clip);
+        normal.or(damaged)?;
+        Some(Self { normal, damaged })
+    }
+
+    pub fn playing(&self, age: u64, damaged: bool) -> bool {
+        self.damaged
+            .filter(|_| damaged)
+            .or(self.normal)
+            .and_then(|clip| clip.frame_once(age))
+            .is_some()
     }
 }
 

@@ -389,6 +389,9 @@ pub enum Event {
         kind: u16,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deployed_from: Option<u16>,
+        /// The production host at the instant the order was placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        yard_id: Option<u32>,
         /// The vehicle consumed by this placement. Used to follow selection.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vehicle_id: Option<u32>,
@@ -1828,11 +1831,11 @@ impl Sim {
         let Product::Building(spec) = order.product else {
             return;
         };
-        let yard = self
-            .buildings
-            .iter()
-            .any(|b| b.owner == owner && b.role == Role::ConstructionYard);
-        if !order.done() || !yard || !self.can_place(owner, &spec, x, y) {
+        let Some(yard) = self.production_host(owner, Role::ConstructionYard) else {
+            return;
+        };
+        let yard_id = yard.id;
+        if !order.done() || !self.can_place(owner, &spec, x, y) {
             return;
         }
         self.economies.get_mut(&owner).unwrap().production.remove(i);
@@ -1841,6 +1844,7 @@ impl Sim {
             id,
             kind,
             deployed_from: None,
+            yard_id: Some(yard_id),
             vehicle_id: None,
         });
         if let Some((unit_kind, unit)) = spec.free_unit {
@@ -2059,6 +2063,7 @@ impl Sim {
             id,
             kind: building_kind,
             deployed_from: Some(vehicle_kind),
+            yard_id: None,
             vehicle_id: Some(vehicle_id),
         });
     }

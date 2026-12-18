@@ -12,7 +12,7 @@ All header integers are little-endian. A match file has this layout:
 | Offset | Bytes | Value |
 | --- | --- | --- |
 | 0 | 8 | ASCII `OYRMATCH` |
-| 8 | 4 | Match format version, 1 through 11 |
+| 8 | 4 | Match format version, 1 through 12 |
 | 12 | 8 | Original setup seed |
 | 20 | 8 | Setup compatibility fingerprint |
 | 28 | 8 | Saved sim state hash |
@@ -695,6 +695,26 @@ Saving without an audio device keeps the loaded choices. The mixer and
 in-flight audio are not saved. Music restarts. Rebuilding a moving
 unit's loop can select a new sustained clip but leaves the next sound
 choice and pitch intact.
+
+## Yard placement clocks (#1210)
+
+Version 12 follows version 11 through the sound block. A zero sound
+length selects the initial sound state in version 12. A little-endian
+u32 then gives the nonzero byte length of the placement records before
+the profile. Each record holds the yard ID (u32) and the tick when it
+placed a structure (u64), both little-endian.
+
+IDs must increase strictly and resolve to live yards with a playing
+clip at the saved health and tick. Starts before tick 2, future ticks,
+expired clips, partial records and counts above the building count
+are rejected. A yard can predate the first player order.
+
+An accepted queue placement records the production host in the
+optional `yard_id` field of the placement event. The session consumes
+that event once. Reloading restores the clock directly without issuing
+another order. Versions 1 to 11 start without a placement clock. When
+the last crane stops, the writer returns to the earliest format that
+can store the remaining state.
 
 ## Primary production buildings (#1004)
 

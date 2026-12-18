@@ -15,25 +15,21 @@ pub fn garrison_owner(sim: &Sim, building: &yr_sim::Building) -> Option<u8> {
 }
 
 fn production_clock(sim: &Sim, building: &yr_sim::Building) -> Option<u64> {
-    let orders = sim.production_of(building.owner);
-    let order = if building.role == yr_sim::Role::ConstructionYard {
-        // A completed or held order must not mask work on the other page.
-        orders
-            .iter()
-            .filter(|o| o.factory.uses_yard() && !o.done())
-            .min_by_key(|o| o.held)
-    } else {
-        orders
-            .iter()
-            .find(|o| o.factory.role() == building.role)
-            .filter(|o| !o.done())
-    }?;
+    // A yard moves only when a placement succeeds. Queue progress
+    // remains a sidebar concern even if both pages have work.
+    if building.role == yr_sim::Role::ConstructionYard {
+        return None;
+    }
+    let order = sim
+        .production_of(building.owner)
+        .iter()
+        .find(|o| o.factory.role() == building.role)
+        .filter(|o| !o.done())?;
     Some(order.progress.max(0) as u64 / 256)
 }
 
 /// Use the same host as the production queue, including player choices.
-/// Reading progress directly also freezes the clip when credits stall
-/// and stops it when a finished structure waits for placement.
+/// Use BuildingAnimations::for_session for placement and buildup clocks.
 pub fn building_animation(
     sim: &Sim,
     building: &yr_sim::Building,
@@ -127,7 +123,12 @@ impl<'a> BuildingAnimations<'a> {
             powered_elapsed: self.session.and_then(|s| s.powered_loops.get(b.id)),
             construction: self.session.and_then(|s| s.construction_frame(b)),
             garrison_owner: garrison_owner(self.sim, b),
-            production: host.and_then(|h| h.2),
+            production: if b.role == yr_sim::Role::ConstructionYard {
+                self.session
+                    .and_then(|s| s.construction.placement_age(b, self.sim.tick()))
+            } else {
+                host.and_then(|h| h.2)
+            },
             unloading: host
                 .filter(|h| h.0 == yr_sim::Role::Refinery)
                 .and_then(|_| owner?.unloading),
@@ -266,7 +267,7 @@ mod tests {
     use yr_sim::{Command, WeaponSpec};
 
     #[test]
-    fn building_production_uses_host_progress_stalls_and_stops_when_ready() {
+    fn neither_yard_queue_moves_the_crane_during_payment_stalls_or_ready() {
         use yr_sim::{BuildingSpec, Factory, Product, Role, OWNER_ENEMY, OWNER_PLAYER};
         let mut sim = Sim::new(4);
         let yard = |x, owner| Command::PlaceBuilding {
@@ -307,7 +308,7 @@ mod tests {
         ]);
         assert_eq!(
             building_animation(&sim, &sim.buildings()[0]).production,
-            Some(0)
+            None
         );
         assert_eq!(
             building_animation(&sim, &sim.buildings()[1]).production,
@@ -322,12 +323,12 @@ mod tests {
         sim.step(&[]);
         assert_eq!(
             building_animation(&sim, &sim.buildings()[0]).production,
-            Some(2)
+            None
         );
         sim.step(&[]);
         assert_eq!(
             building_animation(&sim, &sim.buildings()[0]).production,
-            Some(2)
+            None
         );
         let hash = sim.state_hash();
         for _ in 0..10 {
@@ -352,8 +353,8 @@ mod tests {
             ticks: 4,
         }]);
         let first = &sim.buildings()[0];
-        assert_eq!(building_animation(&sim, first).production, Some(1));
-        assert_eq!(BuildingAnimations::new(&sim).get(first).production, Some(1));
+        assert_eq!(building_animation(&sim, first).production, None);
+        assert_eq!(BuildingAnimations::new(&sim).get(first).production, None);
         let mut damaged = sim.buildings()[0].clone();
         damaged.hp = 500;
         assert!(building_animation(&sim, &damaged).damaged);
