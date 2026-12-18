@@ -454,15 +454,16 @@ uses the normal layers. The first tick after the last frame resumes the
 current health and work state. Map buildings and prebuilt bases start
 complete. Production and sight still follow the simulation.
 
-## Static factory shells
+## Factory shells and vehicle exits
 
 `UnderDoorAnim`, `UnderRoofDoorAnim`, `RoofDeployingAnim` and
 `DeployingAnim` also supply pieces of the idle factory. Omitting these
 sheets loses panel and damaged-state pixels. The base sheet already
 contains most of the closed factory. Individual retail sheet renders show
-a lower shell, roof interior, raised side and closed roof. The prototype draws them in that order after the base body
-and before the active attachments. These panels remain closed during
-vehicle rollout; their movement and depth still need the Wine comparison.
+a lower shell, roof interior, raised side and closed roof. OpenYR draws
+them in that order after the base body and before active attachments.
+A departing vehicle passes under the roof. During that drive OpenYR
+draws the lower shell after the raised side to expose the entrance.
 
 All twelve shell sheets below have four frames: normal body, damaged
 body, then two shadow masks. Canvas sizes are 266x224 for Allied,
@@ -493,10 +494,46 @@ to the shared sheets explicitly. `OPENYR_BUILDING_DUMP` also writes
 `GAWEAP-<health>-<tick>-before.png` by omitting just the four new layers
 at the same tick, health and remap for comparison with the fixed output.
 
-Factory door/deployment animations, per-overlay
-`ZAdjust`/`YSort` depth and the Wine side-by-side comparison
-remain fidelity work under #6. Static map objects are still baked into
-the terrain image; the new layers and ordering apply to live objects.
+### Driving through the arch
+
+In an offline Allied skirmish on The Alamo I held the camera still and
+slowed the tank to Speed 2. With the factory's top vertex at (1044,375),
+the tank stopped at (1164,480). On a 60x30 grid that is the centre of
+cell (5,1) relative to the factory. The last part of the approach followed
+positive map X. Relative to the stopped hull I measured offsets of
+(-40,-21), (-30,-16), (-20,-10), (-8,-4) and (0,0) pixels. The old exit
+at (2,3) put the centre at (1014,465), on the other side of the factory.
+
+I compared nine captures of the ramp against the last empty frame.
+The first 119 changed pixels in that region all overlapped opaque parts
+of both `GGWEAP_1` and `GGWEAP_3`. None of the nine samples changed
+an opaque pixel of `GGWEAP_2` by more than 32 in any colour channel.
+OpenYR keeps that arch and later attachments above the hull for both
+drawing and picking. A missing arch leaves the normal unit visible.
+
+The Soviet `NGWEAP_1` canvas includes the open right door and inner floor.
+`NGWEAP_4` includes the closed panel. Drawing the latter last left a vehicle
+crossing that panel at ticks 12 and 21. The same check on `YGWEAP_1`
+and `YGWEAP_3` showed an open entrance and a shutter. The Allied layout
+has no comparable shutter. OpenYR moves `UnderDoorAnim` above
+`RoofDeployingAnim` until the vehicle reaches its landing cell. This
+selects the open and closed states without inferring intermediate frames.
+The body comparisons cover both health states and the return to idle
+on all three sides (#1214).
+
+A second Allied run at Speed 5 left four vehicles at (5,0), (5,2), (5,1)
+and (6,1). These are resting places. The trial did not establish which
+vehicle moved forward, the lane selection rule or the hidden starting
+point. All three installed war factories have a 5x3 foundation and
+`ExitCoord=512,256,0`. OpenYR starts tracked vehicles at (2,1), drives
+straight to (4,1) and turns there for the reserved lane. A single free
+lane consumes no random draw. A blocked queue can ask an idle friendly
+vehicle in the centre to move one cell forward. Otherwise paid work waits.
+
+The Soviet and Yuri routes use the same layout. Independent trials on
+those sides, exact timing, moving panels and per-overlay `ZAdjust` and
+`YSort` depth remain open under #6. The new ordering applies to live
+objects.
 
 The retail EB1 economy test starts the existing harvester with the same
 `Harvest` command as the native Ctrl+H shortcut (formerly H). Unloading starts at tick 623, pays 500

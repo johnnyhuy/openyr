@@ -242,8 +242,9 @@ The Skirmish menu chooses a seed when it queues a new mobile match
 generator uses the match seed to place both sides without advancing the
 simulation. Restart reuses the seed and checks the setup fingerprint.
 Older saves can still select the fixed ring, earlier group offsets or
-separate tiles for each person. For matches with terrain rates, the saved
-barracks exit rule also matters on restart (#1073).
+separate tiles for each person. For matches with terrain rates, restart
+also restores the saved barracks and war factory exit rules independently
+(#1073, #1212).
 
 ### Infantry around a partly blocked start
 

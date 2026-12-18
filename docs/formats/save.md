@@ -146,11 +146,18 @@ movement turn needs only the existing facing, position and route.
 
 For matches with yard turns, Restart checks the original setup key when
 choosing the [starting positions](skirmish-setup.md#which-starting-points-fill-first).
-It also carries the barracks exit rule from the loaded terrain. The
-`land.walk_out` flag affects the state hash but sits outside the setup key.
+The terrain keeps separate exit rules for barracks (`land.walk_out`) and
+war factories (`land.roll_out`). Each affects the state hash and sits
+outside the setup key. A missing flag keeps the previous instant exit.
 On The Alamo, restarting from tick 14 reproduced the tick 1 bytes for
 three sides across three earlier opening layouts. The oldest set omitted
 the flag and placed recruits outside immediately (#1073).
+
+During a [factory exit](shp.md#driving-through-the-arch), `rollout` holds
+the host ID and door cell. The existing `landing` field reserves the first
+outdoor cell. Validation checks the approach, the lane, unique reservations
+and the host footprint if the building still exists. Destruction leaves
+the unit free to finish the drive. Arrival clears both fields (#1212).
 
 Field matches with `yard_turns` enabled (#1006) use a distinct state hash
 tag. The switch and the initial facing of the opening vehicles are applied

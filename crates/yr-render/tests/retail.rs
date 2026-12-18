@@ -760,24 +760,23 @@ fn building_layers_match_retail_canvases() {
     ] {
         for damaged in [false, true] {
             for elapsed in [0, 17, u64::MAX] {
-                let sprites = bank
-                    .get_building(
-                        id,
-                        remap,
-                        BuildingAnimation {
-                            elapsed,
-                            production: Some(elapsed),
-                            damaged,
-                            powered: false,
-                            ..Default::default()
-                        },
-                    )
-                    .unwrap();
-                for (&part, sprite) in order.iter().zip(&sprites.layers[1..5]) {
-                    let file = format!("{prefix}_{part}.SHP");
-                    let shp = ShpFile::parse(fs.read(&file).unwrap()).unwrap();
-                    assert_eq!(shp.frames.len(), 4, "{file} has two health states");
-                    check(sprite, &file, usize::from(damaged), false, (5, 3));
+                let state = BuildingAnimation {
+                    elapsed,
+                    production: Some(elapsed),
+                    damaged,
+                    powered: false,
+                    ..Default::default()
+                };
+                let opened = [order[1], order[2], 1, 2];
+                for (open, parts) in [(false, order), (true, opened), (false, order)] {
+                    let sprites = bank.get_building_with_ramp(id, remap, state, open).unwrap();
+                    assert_eq!(sprites.roof_start, Some(4));
+                    for (&part, sprite) in parts.iter().zip(&sprites.layers[1..5]) {
+                        let file = format!("{prefix}_{part}.SHP");
+                        let shp = ShpFile::parse(fs.read(&file).unwrap()).unwrap();
+                        assert_eq!(shp.frames.len(), 4, "{file} has two health states");
+                        check(sprite, &file, usize::from(damaged), false, (5, 3));
+                    }
                 }
             }
         }

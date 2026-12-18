@@ -862,13 +862,14 @@ pub enum MatchRules {
     SplitMix,
 }
 
-/// The starting positions are fingerprinted. The barracks exit rule is
+/// The starting positions are fingerprinted. Factory exit rules are
 /// stored in the terrain payload and must be carried separately on restart.
 #[derive(Clone, Copy)]
 pub struct SetupMode {
     rules: MatchRules,
     saved_setup: Option<u64>,
     walk_out: bool,
+    roll_out: bool,
 }
 
 impl From<MatchRules> for SetupMode {
@@ -877,6 +878,7 @@ impl From<MatchRules> for SetupMode {
             rules,
             saved_setup: None,
             walk_out: true,
+            roll_out: true,
         }
     }
 }
@@ -931,6 +933,7 @@ pub(crate) fn load_with_setup(
         seed,
         match_rules: mode.rules,
         walk_out: mode.walk_out,
+        roll_out: mode.roll_out,
         legacy_auto_starts: false,
         layout: opening::Layout::Varied { scatter: true },
         legacy_terrain: false,
@@ -1101,6 +1104,7 @@ pub fn setup(
             seed,
             match_rules: MatchRules::Current,
             walk_out: true,
+            roll_out: true,
             legacy_auto_starts: false,
             layout: opening::Layout::Varied { scatter: true },
             legacy_terrain: false,
@@ -1190,6 +1194,7 @@ struct MatchSetup<'a> {
     seed: u64,
     match_rules: MatchRules,
     walk_out: bool,
+    roll_out: bool,
     legacy_auto_starts: bool,
     layout: opening::Layout,
     legacy_terrain: bool,
@@ -1210,6 +1215,7 @@ fn setup_profile(
         seed,
         match_rules,
         walk_out,
+        roll_out,
         legacy_auto_starts,
         layout,
         legacy_terrain,
@@ -1232,7 +1238,7 @@ fn setup_profile(
     let mut grid =
         yr_render::build_terrain_with_cancel(fs, map, overlay_types, theater, cancelled)?;
     if shared_forces && match_rules == MatchRules::Current && !legacy_terrain {
-        grid.configure_land_with_exit(&rules.globals.land, walk_out);
+        grid.configure_land_with_exits(&rules.globals.land, walk_out, roll_out);
     }
     let starts = match_starts(config, map, &grid, legacy_auto_starts)?;
     let player_at = starts[0].expect("the human always has a starting position");
@@ -2469,6 +2475,10 @@ impl Session {
         } else if self.sim.uses_yard_turns() {
             return SetupMode {
                 walk_out: self.sim.terrain().is_some_and(TerrainGrid::walks_from_door),
+                roll_out: self
+                    .sim
+                    .terrain()
+                    .is_some_and(TerrainGrid::rolls_from_factory),
                 ..SetupMode::saved(self.setup_hash)
             };
         } else if self.sim.uses_field_timing() {

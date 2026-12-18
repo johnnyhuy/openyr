@@ -84,6 +84,7 @@ impl Sim {
         for unit in &mut setup.units {
             unit.landing = None;
             unit.exit_from = None;
+            unit.rollout = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -290,7 +291,51 @@ impl Sim {
                     "invalid transport exit",
                 )?;
             }
-            if let Some(cell) = u.landing {
+            if let Some(ramp) = u.rollout {
+                let (dx, dy) = ramp.door;
+                let (x, y) = crate::garrison::centre(ramp.door);
+                let host = self
+                    .buildings
+                    .binary_search_by_key(&ramp.factory, |b| b.id)
+                    .ok()
+                    .map(|i| &self.buildings[i]);
+                require(
+                    ramp.factory > 0
+                        && ramp.factory < u.id
+                        && departures.insert(ramp.factory)
+                        && u.exit_from.is_none()
+                        && u.enslaver.is_none()
+                        && !u.deploying()
+                        && u.loco == crate::terrain::Loco::Track
+                        && u.speed > crate::Fix::ZERO
+                        && matches!(u.role, crate::Role::Combat | crate::Role::Harvester)
+                        && dx >= 4
+                        && dy >= 1
+                        && host.is_none_or(|b| {
+                            b.role == crate::Role::WarFactory
+                                && b.size == (5, 3)
+                                && b.cell == (dx - 4, dy - 1)
+                        })
+                        && u.landing.is_some_and(|cell| {
+                            let dest = crate::garrison::centre(cell);
+                            dx.checked_add(1) == Some(cell.0)
+                                && dy.abs_diff(cell.1) <= 1
+                                && (u.x, u.y) != dest
+                                && landings.insert(cell)
+                                && if u.x < x {
+                                    (x - u.x).raw() <= 512 && u.y == y
+                                } else {
+                                    u.x <= dest.0 && (y.min(dest.1)..=y.max(dest.1)).contains(&u.y)
+                                }
+                                && self.terrain.as_ref().is_some_and(|g| {
+                                    g.rolls_from_factory()
+                                        && g.cell(dx, dy).is_some()
+                                        && g.passable(u.loco, cell.0, cell.1)
+                                })
+                        }),
+                    "invalid factory rollout",
+                )?;
+            } else if let Some(cell) = u.landing {
                 let (x, y) = crate::garrison::centre(cell);
                 // A carrier can stop anywhere within its cell. Barracks
                 // start at the centre of the door and always head forwards.

@@ -598,6 +598,13 @@ packing tick. Its first change of position triggers `MCVMoveStart` once.
 The initial audio scene suppresses this start for an existing route.
 Vehicles created later can start with a target while they turn (#1035).
 
+The factory ramp is a trip even when the vehicle has no player order.
+At the starting cell the first movement cue is still due. After the
+vehicle moves, a lane turn or reload keeps the same trip (#1213).
+On The Alamo, loading at tick 12 used to add an engine start on tick 13
+and turning on the ramp added another at tick 29. The Allied test now
+expects one departure at tick 4.
+
 Both mixers count the delay in output frames. Invalid ranges and delays
 above ten seconds fall back to immediate playback.
 

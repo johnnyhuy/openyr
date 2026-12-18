@@ -192,6 +192,7 @@ fn tower_install() -> super::map_unit_lifetime::Fixture {
 
 mod crane;
 mod powered;
+mod rollout;
 
 #[test]
 fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {

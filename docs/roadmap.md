@@ -534,7 +534,11 @@ Johnny on 2026-10-31.
 - [x] Complete static war-factory shells (#71): lower shell, roof interior,
       raised side and closed roof panels from retail art. All three factions'
       normal/damaged body pixels and anchors match independent SHP canvases.
-      Panels remain closed during rollout pending the Wine comparison (#6).
+- [x] Drive tracked vehicles through the [war factory arch](formats/shp.md#driving-through-the-arch).
+      Reserve an open lane, keep the roof selectable over the hull and
+      resume a departure from a saved match (#1212).
+- [x] Expose the open gate under the arch during rollout and restore the
+      closed panel at the landing cell, including damaged factories (#1214).
 - [x] Sample shared building animation inputs once per redraw (#428): owner
       power totals and first production hosts avoid repeated full-base scans.
       Independent field comparisons cover stalls, READY work, host destruction,
@@ -1232,6 +1236,7 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Keep sustained sounds tied to visible trips (#932).
 - [x] Play the first movement effect for a vehicle created with a route.
       Keep restored trips quiet (#1035).
+- [x] Keep one engine start across a factory ramp turn and reload (#1213).
 - [x] Preserve the spoken line between radio clicks (#938). Play the
       opening and closing groups of visible movement loops (#939).
       See [audio evidence](formats/audio.md).

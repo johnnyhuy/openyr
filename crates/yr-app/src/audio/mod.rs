@@ -59,7 +59,7 @@ impl Motion {
         let resuming = std::mem::take(&mut self.resuming);
         let moved = self.position != position;
         // Keep a trip through a bend, but release it when blocked or stopped.
-        let turning = u.target.is_some() && self.facing != u.facing;
+        let turning = (u.target.is_some() || u.rollout_started()) && self.facing != u.facing;
         let start = moved && !self.travelling;
         self.travelling = moved || (self.travelling && turning);
         self.position = position;
@@ -388,7 +388,12 @@ impl AudioScene {
                 std::collections::btree_map::Entry::Vacant(e) => {
                     // Only the initial scene can resume a saved trip. A new
                     // vehicle may already have an order while still turning.
-                    let resuming = initial && u.target.is_some();
+                    let resuming = initial
+                        && if u.rolling_out_of().is_some() {
+                            u.rollout_started()
+                        } else {
+                            u.target.is_some()
+                        };
                     e.insert(Entity {
                         kind: kind.clone(),
                         owner: u.owner,
