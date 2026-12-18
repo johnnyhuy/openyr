@@ -543,7 +543,16 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         c.rect((517, y + 1), (16, height - 2), shadow);
     }
     if let Some(error) = &state.maps.error {
-        c.text((116, 492), &fit(c.face, error, 419), YELLOW, 128);
+        const TOP: i32 = 492;
+        const BOTTOM: i32 = 568;
+        let step = message::line_step(c.face);
+        let rows = ((BOTTOM - TOP) / step) as usize;
+        for (row, line) in crate::menu::message::lines(c.face, error, 419)
+            .take(rows)
+            .enumerate()
+        {
+            c.text((116, TOP + row as i32 * step), line, YELLOW, usize::MAX);
+        }
     } else if state.maps.ready != Some(state.maps.selected) {
         c.text((116, 492), "Loading map preview...", YELLOW, 80);
     }

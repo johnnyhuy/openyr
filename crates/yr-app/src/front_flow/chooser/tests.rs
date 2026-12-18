@@ -128,6 +128,46 @@ fn obsolete_chooser_worker_releases_slot_without_publishing_after_return() {
 }
 
 #[test]
+fn chooser_draws_both_preview_failure_reasons() {
+    let root = Scratch::new();
+    let broken = MAP
+        .replace("TEMPERATE", "UNKNOWN")
+        .replace("EAAMAB0KFB4KFB4KFB4KFB4RAAA=", "invalid!");
+    std::fs::write(root.0.join("BROKEN.MAP"), broken).unwrap();
+    let mut app = new_app(root.0.to_str().unwrap().into(), "CURRENT.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    app.menu.maps.entries.push(MapChoice {
+        asset: "BROKEN.MAP".into(),
+        title: "Broken map".into(),
+    });
+    app.open_map_chooser();
+    finish_preview(&mut app);
+    let error = app.menu.maps.error.as_deref().unwrap();
+    assert!(error.contains("unknown theater UNKNOWN"));
+    assert!(error.contains("Invalid map thumbnail"));
+    assert!(!app.menu.buttons().contains(&(Button::UseMap, true)));
+    assert_eq!(app.map_name, "CURRENT.MAP");
+    capture(&app, "OPENYR_CHOOSER_ERROR_PROOF", "preview-failure");
+
+    let mut frame = vec![0; 800 * 600 * 4];
+    app.compose(&mut frame, 800, 600);
+    let has_text_at = |y: usize| {
+        let start = (y * 800 + 116) * 4;
+        frame[start..start + 419 * 4]
+            .as_chunks::<4>()
+            .0
+            .contains(&[248, 252, 0, 255])
+    };
+    assert!((492..500).any(has_text_at), "missing terrain diagnostic");
+    assert!(
+        (516..568).any(has_text_at),
+        "the thumbnail diagnostic was clipped after the first line"
+    );
+    println!("{error}");
+}
+
+#[test]
 fn chooser_enter_retries_failed_preview_before_committing_the_map() {
     let root = Scratch::new();
     let path = root.0.join("RETRY.MAP");

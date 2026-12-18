@@ -281,6 +281,10 @@ leaves the active map alone when the preview becomes ready. A fresh press
 accepts it.
 Navigation that stays on the same row keeps the diagnostic (#1201).
 Clicking the failed row or pressing Enter can retry it.
+When the thumbnail and terrain fallback both fail, the chooser wraps the
+diagnostic within the body below the list (#1247). The text uses measured
+glyph widths and fits as many lines as the body allows before the footer.
+The authored unknown-theater and invalid-thumbnail case shows both reasons.
 Front reload clears the previous installation's catalog, art, and previews
 before opening the selected directory (#640). If opening fails, the menu uses
 fallback visuals and a failed Skirmish preview returns to Single Player. Once

@@ -2432,6 +2432,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Clarify Enter while the Battle map preview loads (#1218, #96, #97).
       The footer says Enter uses the map once the preview is ready
       (`docs/formats/front-menu.md`).
+- [x] Keep both Battle preview failure reasons visible (#1247, #96).
+      Wrap the diagnostic below the map list. The authored invalid thumbnail
+      and unknown theater show both reasons with Use Map disabled
+      (`docs/formats/front-menu.md`).
 - [x] Retry a failed Battle map preview with Enter (#1185, #96, #97).
       The list keeps the active map while retrying. A fresh press accepts the
       ready preview after a held repeat is ignored (`docs/formats/front-menu.md`).
