@@ -283,6 +283,36 @@ fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
 }
 
 #[test]
+fn loading_cancel_names_both_keyboard_shortcuts() {
+    let mut frame = vec![0; 800 * 600 * 4];
+    draw(
+        &mut frame,
+        800,
+        600,
+        &Art::default(),
+        &state(),
+        None,
+        (-1.0, -1.0),
+    );
+    let mut expected = [0; 144 * 8 * 4];
+    let mut canvas = Canvas {
+        frame: &mut expected,
+        width: 144,
+        height: 8,
+        face: Typeface(None),
+    };
+    canvas.rect((0, 0), (144, 8), [0, 8, 24, 255]);
+    canvas.text((0, 0), "Cancel (Esc/Enter)", FALLBACK_CAPTION, 18);
+    for (row, expected_row) in expected.as_chunks::<{ 144 * 4 }>().0.iter().enumerate() {
+        let start = ((573 + row) * 800 + 24) * 4;
+        assert!(
+            &frame[start..start + expected_row.len()] == expected_row,
+            "the loading Cancel label should show both shortcuts"
+        );
+    }
+}
+
+#[test]
 fn loading_cancel_hit_matches_the_visible_control_on_front_and_pause_surfaces() {
     let art = Art::default();
     let mut state = state();

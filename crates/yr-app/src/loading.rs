@@ -228,16 +228,19 @@ pub fn draw(
         canvas.rect((x, y), (w, h), fill);
     }
     let cancel_color = if hovered { WHITE } else { caption };
+    let cancel_label = "Cancel (Esc/Enter)";
+    let label_width = w - 16;
     text(
         &mut canvas,
         (x + 8, y + 5),
-        w - 16,
-        "Esc: Cancel",
+        label_width,
+        cancel_label,
         cancel_color,
     );
     if state.keyboard_focus {
         // A single row can be skipped when the loading canvas is scaled down.
-        canvas.rect((x + 8, y + 21), (100, 2), caption);
+        let underline = canvas.face.width(cancel_label).min(label_width);
+        canvas.rect((x + 8, y + 21), (underline, 2), caption);
     }
     for y in 0..height {
         for x in 0..width {
