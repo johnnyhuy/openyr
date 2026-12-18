@@ -1156,14 +1156,15 @@ fn movement_audio_holds_only_the_sustain_clip_until_contact_is_lost() {
         travelling: false,
         resuming: false,
         sound: None,
+        pan: Default::default(),
     };
     let mut u = drive_session("Rotor").sim.units()[0].clone();
     u.target = Some((yr_sim::Fix::ONE, yr_sim::Fix::ZERO));
-    assert_eq!(motion.observe(&u, true, true), None);
+    assert_eq!(motion.observe(&u, true, true, false), None);
     u.x = yr_sim::Fix::from_raw(32);
-    assert_eq!(motion.observe(&u, false, true), None);
+    assert_eq!(motion.observe(&u, false, true, false), None);
     u.x = yr_sim::Fix::from_raw(64);
-    let resume = motion.observe(&u, true, false).unwrap();
+    let resume = motion.observe(&u, true, false, false).unwrap();
     assert_eq!(resume, MovementCue::Resume);
     let mut mixer = Mixer::new(1000);
     let cue = bank.movement("Rotor", &mut motion.sound, resume).unwrap();
@@ -1176,7 +1177,7 @@ fn movement_audio_holds_only_the_sustain_clip_until_contact_is_lost() {
         assert!(mixer.next_frame()[0] > 0.0);
     }
     u.x = yr_sim::Fix::from_raw(96);
-    assert_eq!(motion.observe(&u, false, true), None);
+    assert_eq!(motion.observe(&u, false, true, false), None);
     assert_eq!(mixer.next_frame(), [0.0; 2]);
 }
 
@@ -1233,7 +1234,7 @@ mod phases;
 mod responses;
 
 #[test]
-fn garrison_orders_acknowledge_once_with_enter_or_movement_voice() {
+fn group_entry_replies_prefer_capture_only_at_buildings() {
     use yr_formats::audio::{encode_wav, Pcm};
     let wav = encode_wav(&Pcm {
         sample_rate: 22050,
@@ -1241,7 +1242,17 @@ fn garrison_orders_acknowledge_once_with_enter_or_movement_voice() {
         samples: vec![1200; 128],
     })
     .unwrap();
-    for (extra, expected) in [("VoiceEnter=Entering", "Entering"), ("", "Moving")] {
+    let building = Command::EnterBuilding { id: 1, building: 3 };
+    let vehicle = Command::Board { id: 1, carrier: 3 };
+    let both = "VoiceCapture=Taking\nVoiceEnter=Entering";
+    for (order, extra, expected) in [
+        (building, both, "Taking"),
+        (vehicle, both, "Entering"),
+        (building, "VoiceEnter=Entering", "Entering"),
+        (vehicle, "VoiceCapture=Taking", "Moving"),
+        (building, "", "Moving"),
+        (vehicle, "", "Moving"),
+    ] {
         let fs = AssetFs::from_files(vec![
             (
                 "RULESMD.INI".into(),
@@ -1249,7 +1260,8 @@ fn garrison_orders_acknowledge_once_with_enter_or_movement_voice() {
             ),
             (
                 "SOUNDMD.INI".into(),
-                b"[Moving]\nSounds=reply\n[Entering]\nSounds=reply".to_vec(),
+                b"[Moving]\nSounds=reply\n[Entering]\nSounds=reply\n[Taking]\nSounds=reply"
+                    .to_vec(),
             ),
             ("reply.wav".into(), wav.clone()),
         ]);
@@ -1261,7 +1273,6 @@ fn garrison_orders_acknowledge_once_with_enter_or_movement_voice() {
             &session,
             Output::Capture(Recorder::new(&dir.0).unwrap()),
         );
-        let order = Command::EnterBuilding { id: 1, building: 3 };
         scene.commands(&session, &[order, order]);
         scene.finish().unwrap();
         let cues = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();

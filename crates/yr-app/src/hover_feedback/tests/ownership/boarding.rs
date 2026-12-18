@@ -382,6 +382,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         let capture = crate::menu_flow::Scratch::new();
         let mut audio =
             yr_app::audio::AudioScene::capture(root, map, &s, capture.0.to_str().unwrap()).unwrap();
+        audio.set_volumes([0, 10, 0]);
         s.sim.drain_events();
         audio.commands(&s, &commands);
         s.step(&commands);
@@ -444,7 +445,15 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             id: carrier,
             facing: 0,
         }]);
+        let turn_dir = crate::menu_flow::Scratch::new();
+        let mut motor =
+            yr_app::audio::AudioScene::capture(root, map, &turning, turn_dir.0.to_str().unwrap())
+                .unwrap();
+        motor.set_volumes([0, 10, 0]);
         turning.step(&[Command::Unload { id: carrier }]);
+        let events = turning.sim.drain_events();
+        motor.update(&turning, &events);
+        let started = turning.sim.tick();
         let heading = |session: &Session| {
             session
                 .sim
@@ -463,15 +472,40 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             .unwrap();
         }
         snapshot::restore(&mut copy, &snapshot::encode(&turning).unwrap()).unwrap();
+        let reload_dir = crate::menu_flow::Scratch::new();
+        let mut restored =
+            yr_app::audio::AudioScene::capture(root, map, &copy, reload_dir.0.to_str().unwrap())
+                .unwrap();
         let mut first = None;
         for _ in 0..96 {
             turning.step(&[]);
             copy.step(&[]);
+            let events = turning.sim.drain_events();
+            motor.update(&turning, &events);
+            let events = copy.sim.drain_events();
+            restored.update(&copy, &events);
             assert_eq!(turning.sim.state_hash(), copy.sim.state_hash());
             if turning.sim.passengers(carrier).len() < places {
                 first.get_or_insert(heading(&turning));
             }
         }
+        motor.finish().unwrap();
+        restored.finish().unwrap();
+        let engine = if vehicle == "FV" {
+            "IFVMoveStart"
+        } else {
+            "FlakTrackMoveStart"
+        };
+        let starts = |dir: &std::path::Path| {
+            std::fs::read_to_string(dir.join("audio-cues.tsv"))
+                .unwrap()
+                .lines()
+                .filter(|line| line.contains(&format!("\tEffect\t{engine}\t")))
+                .map(|line| line.split_once('\t').unwrap().0.parse::<u64>().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(starts(&turn_dir.0), [started]);
+        assert!(starts(&reload_dir.0).is_empty());
         assert_eq!(heading(&turning), 32);
         assert!((16..=32).contains(&first.unwrap()));
         assert!(turning.sim.passengers(carrier).is_empty());
@@ -558,6 +592,17 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
             s.sim.tick()
         );
         audio.finish().unwrap();
+        if let Some(path) = std::env::var_os("OPENYR_BOARD_PRIVATE").map(PathBuf::from) {
+            for (dir, action) in [(&capture.0, "board"), (&turn_dir.0, "turn")] {
+                for file in ["audio.wav", "audio-cues.tsv"] {
+                    std::fs::copy(
+                        dir.join(file),
+                        path.join(format!("{vehicle}-{action}-{file}")),
+                    )
+                    .unwrap();
+                }
+            }
+        }
         let cues = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
         let (voice, enter, leave) = if vehicle == "FV" {
             ("GIMove", "IFVTransform", "IFVTransform")
@@ -570,6 +615,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
                 .count()
         };
         assert_eq!(emitted("Response", voice), 1, "{cues}");
+        assert!(starts(&capture.0).is_empty(), "already aligned\n{cues}");
         assert_eq!(
             emitted("Effect", enter),
             places + usize::from(enter == leave),

@@ -68,15 +68,16 @@ fn movement_loop_has_one_opening_and_one_visible_stop() {
         travelling: false,
         resuming: false,
         sound: None,
+        pan: Default::default(),
     };
     let mut u = drive_session("Scout").sim.units()[0].clone();
     let mut mixer = Mixer::new(1000);
     u.x = yr_sim::Fix::ONE;
-    let action = motion.observe(&u, true, true).unwrap();
+    let action = motion.observe(&u, true, true, false).unwrap();
     let cue = bank.movement("Scout", &mut motion.sound, action).unwrap();
     mixer.play(cue.playback);
     let mut actual = frames(&mut mixer, 8, 0.5);
-    assert_eq!(motion.observe(&u, true, true), None);
+    assert_eq!(motion.observe(&u, true, true, false), None);
     actual.extend(frames(&mut mixer, 4, 0.5));
     println!("Motor at 1 kHz {actual:?}");
     assert_eq!(

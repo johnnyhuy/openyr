@@ -1,8 +1,8 @@
 //! Bounded PCM mixer shared by the device callback and headless proof runs.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Weak};
 use yr_formats::audio::Pcm;
 
 pub(super) const MAX_VOICES: usize = 32;
@@ -55,8 +55,32 @@ impl Drop for MovementSound {
     }
 }
 
+/// Movement clips can outlast the trip or overlap the next departure.
+/// Only live clips keep the source alive. The callback reads one atomic
+/// value without locking or looking up a unit in the simulation.
+#[derive(Default)]
+pub(super) struct MovementPan(Weak<AtomicU32>);
+
+impl MovementPan {
+    pub(super) fn attach(&mut self, sequence: &mut Sequence) {
+        let source = self.0.upgrade().unwrap_or_default();
+        self.0 = Arc::downgrade(&source);
+        sequence.source = Some(source);
+    }
+
+    pub(super) fn update(&self, position: impl FnOnce() -> f32) {
+        if let Some(source) = self.0.upgrade() {
+            let pan = position();
+            if pan.is_finite() {
+                source.store(pan.to_bits(), Ordering::Relaxed);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Sequence {
+    source: Option<Arc<AtomicU32>>,
     pub(super) attack: Option<Arc<Pcm>>,
     pub(super) decay: Option<Arc<Pcm>>,
     movement: Option<Arc<AtomicU8>>,
@@ -97,6 +121,11 @@ struct Voice {
     after_attack: Option<(Arc<Pcm>, u32)>,
 }
 
+fn stereo_balance(pan: f32) -> [f32; 2] {
+    let pan = pan.clamp(-1.0, 1.0);
+    [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)]
+}
+
 impl Voice {
     fn new(mut sound: Playback, delay_frames: u64) -> Self {
         let after_attack = sound.sequence.attack.take().map(|intro| {
@@ -106,10 +135,9 @@ impl Voice {
                 std::mem::replace(&mut sound.playback_rate, rate),
             )
         });
-        let pan = sound.pan.clamp(-1.0, 1.0);
         Self {
+            balance: stereo_balance(sound.pan),
             sound,
-            balance: [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)],
             phase: 0,
             delay_frames,
             started: false,
@@ -292,11 +320,19 @@ impl Mixer {
                 Bus::Eva => 0.8 * self.volumes[2],
                 Bus::Effect => 0.5 * self.volumes[1],
             } * v.sound.gain.clamp(0.0, 1.0);
+            let balance = v
+                .sound
+                .sequence
+                .source
+                .as_ref()
+                .map_or(v.balance, |source| {
+                    stereo_balance(f32::from_bits(source.load(Ordering::Relaxed)))
+                });
             for (channel, output) in out.iter_mut().enumerate() {
                 let c = channel.min(channels - 1);
                 let a = f32::from(pcm.samples[at * channels + c]);
                 let b = f32::from(pcm.samples[next * channels + c]);
-                *output += (a + (b - a) * fraction) / 32768.0 * level * v.balance[channel];
+                *output += (a + (b - a) * fraction) / 32768.0 * level * balance[channel];
             }
             v.phase += u64::from(v.sound.playback_rate);
             if looping {

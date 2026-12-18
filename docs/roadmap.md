@@ -1271,6 +1271,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Pan entry effects towards the building or carrier (#1240) and use
       whole percentage steps for pitch (#1241). See
       [entry sounds](formats/audio.md#unit-replies-and-physical-entry-sounds-1238-1239-1240).
+- [x] Choose the garrison reply separately from boarding (#1256). Follow
+      moving vehicles in stereo (#1257) and play the engine once when a
+      carrier turns to unload (#1258). See the
+      [entry trials](formats/audio.md#entry-orders-and-carrier-movement-1256-1257-1258).
 - [x] Play the building effect on the first visible local arrival (#1145).
       Announce local entry and evacuation in the player's chosen voice
       (#1146). See [garrison audio](formats/audio.md#garrison-entry-and-evacuation-1145-1146).

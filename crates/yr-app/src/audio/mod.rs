@@ -46,6 +46,7 @@ struct Motion {
     travelling: bool,
     resuming: bool,
     sound: Option<mixer::MovementSound>,
+    pan: mixer::MovementPan,
 }
 
 impl Motion {
@@ -54,10 +55,11 @@ impl Motion {
         u: &yr_sim::Unit,
         visible: bool,
         was_visible: bool,
+        unload_turn: bool,
     ) -> Option<MovementCue> {
         let position = (u.x, u.y);
         let resuming = std::mem::take(&mut self.resuming);
-        let moved = self.position != position;
+        let moved = self.position != position || unload_turn;
         // Keep a trip through a bend, but release it when blocked or stopped.
         let turning = (u.target.is_some() || u.rollout_started()) && self.facing != u.facing;
         let start = moved && !self.travelling;
@@ -249,7 +251,7 @@ impl AudioScene {
         scene.credits = session.displayed_credits();
         scene.radar_enabled = session.radar.enabled();
         scene.low_power = session.sim.low_power();
-        scene.remember(session, true, &|_| 0.0);
+        scene.remember(session, true, &[], &|_| 0.0);
         scene
     }
 
@@ -398,7 +400,13 @@ impl AudioScene {
         }
     }
 
-    fn remember(&mut self, session: &Session, initial: bool, pan: &impl Fn(u32) -> f32) {
+    fn remember(
+        &mut self,
+        session: &Session,
+        initial: bool,
+        events: &[Event],
+        pan: &impl Fn(u32) -> f32,
+    ) {
         let sim = &session.sim;
         for u in sim.units() {
             let Some(kind) = session.kinds.get(usize::from(u.kind)) else {
@@ -415,7 +423,7 @@ impl AudioScene {
                         && if u.rolling_out_of().is_some() {
                             u.rollout_started()
                         } else {
-                            u.target.is_some()
+                            u.target.is_some() || sim.turning_to_unload(u.id)
                         };
                     e.insert(Entity {
                         kind: kind.clone(),
@@ -429,6 +437,7 @@ impl AudioScene {
                             travelling: resuming,
                             resuming,
                             sound: None,
+                            pan: Default::default(),
                         }),
                     });
                     continue;
@@ -438,7 +447,16 @@ impl AudioScene {
             let was_visible = std::mem::replace(&mut entity.in_sight, visible);
             if let Some(motion) = &mut entity.motion {
                 let restoring = motion.resuming && was_visible;
-                if let Some(action) = motion.observe(u, visible, was_visible) {
+                // An instant turn can finish in the tick that releases a passenger.
+                let unload_turn = motion.facing != u.facing
+                    && (sim.turning_to_unload(u.id)
+                        || events.iter().any(|event| {
+                            matches!(
+                                event,
+                                Event::Passenger { carrier, entered: false, .. } if *carrier == u.id
+                            )
+                        }));
+                if let Some(action) = motion.observe(u, visible, was_visible, unload_turn) {
                     // Rebuilding an audible loop after loading must leave
                     // the next sample and pitch for the next new event.
                     let saved = restoring.then(|| self.bank.history.clone());
@@ -446,9 +464,15 @@ impl AudioScene {
                     if let Some(history) = saved {
                         self.bank.history = history;
                     }
-                    if let Some(cue) = cue {
+                    if let Some(mut cue) = cue {
+                        motion.pan.attach(&mut cue.playback.sequence);
+                        motion.pan.update(|| pan(u.id));
                         self.emit(sim.tick(), cue);
+                        continue;
                     }
+                }
+                if visible {
+                    motion.pan.update(|| pan(u.id));
                 }
             }
         }
@@ -580,12 +604,10 @@ impl AudioScene {
     pub fn commands(&mut self, session: &Session, commands: &[Command]) {
         let tick = session.sim.tick();
         if let Some((id, keys)) = commands.iter().find_map(|cmd| match *cmd {
-            Command::Engineer { id, .. } => {
+            Command::Engineer { id, .. } | Command::EnterBuilding { id, .. } => {
                 Some((id, &["VoiceCapture", "VoiceEnter", "VoiceMove"][..]))
             }
-            Command::EnterBuilding { id, .. } | Command::Board { id, .. } => {
-                Some((id, &["VoiceEnter", "VoiceMove"][..]))
-            }
+            Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
             Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
                 Some((id, &["VoiceMove"][..]))
             }
@@ -630,7 +652,7 @@ impl AudioScene {
         events: &[Event],
         pan: impl Fn(u32, Option<u8>) -> f32,
     ) {
-        self.remember(session, false, &|id| pan(id, None));
+        self.remember(session, false, events, &|id| pan(id, None));
         let tick = session.sim.tick();
         for event in events {
             match *event {

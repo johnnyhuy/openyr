@@ -74,6 +74,71 @@ fn entry_replies_overlap_and_follow_the_effects_slider() {
 }
 
 #[test]
+fn one_movement_sound_follows_the_vehicle_after_its_delay() {
+    for control in ["predelay", "predelay loop"] {
+        let fs = AssetFs::from_files(vec![
+            ("RULESMD.INI".into(), b"[Scout]\nMoveSound=Motor".to_vec()),
+            (
+                "SOUNDMD.INI".into(),
+                format!("[Motor]\nSounds=engine\nControl={control}\nDelay=80 80").into_bytes(),
+            ),
+            ("engine.wav".into(), constant(2000)),
+        ]);
+        let mut session = drive_session("Scout");
+        let dir = CaptureDir::new();
+        let mut scene = AudioScene::for_match(
+            SoundBank::new(fs, "", Side::Allied),
+            &session,
+            Output::Capture(Recorder::new(&dir.0).unwrap()),
+        );
+        scene.set_volumes([0, 10, 0]);
+        let drive = Command::Move {
+            id: 1,
+            x: yr_sim::Fix::from_int(20),
+            y: yr_sim::Fix::ZERO,
+        };
+        for step in 1..=11 {
+            session.sim.step(if step == 1 {
+                std::slice::from_ref(&drive)
+            } else {
+                &[]
+            });
+            scene.update_with_pan(&session, &[], |id, _| {
+                assert_eq!(id, 1);
+                match step {
+                    9 => -0.5,
+                    10 => 0.0,
+                    _ => 0.75,
+                }
+            });
+        }
+        scene.finish().unwrap();
+        let log = std::fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        assert_eq!(
+            log.lines().skip(1).collect::<Vec<_>>(),
+            ["9\tEffect\tMotor\tengine"]
+        );
+        let wav = decode_wav(&std::fs::read(dir.0.join("audio.wav")).unwrap()).unwrap();
+        let ticks = wav
+            .samples
+            .as_chunks::<{ 2 * CAPTURE_RATE as usize / 15 }>()
+            .0;
+        // The session begins at tick one. Its eighth step starts the delay.
+        let first = 7 * (CAPTURE_RATE as usize / 15) + CAPTURE_RATE as usize * 80 / 1000;
+        assert!(wav.samples[..2 * first].iter().all(|&v| v == 0));
+        for (pair, expected) in [
+            (&wav.samples[2 * first..][..2], [1000, 500]),
+            (&ticks[9][..2], [1000, 1000]),
+            (&ticks[10][..2], [250, 1000]),
+        ] {
+            for (&level, target) in pair.iter().zip(expected) {
+                assert!(level.abs_diff(target) <= 1, "{control} {pair:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
     let install = super::super::retail_directory();
     if !install.is_dir() {
@@ -99,6 +164,7 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
         if let Some(enter) = rules.value(kind, "EnterTransportSound") {
             carriers += 1;
             events.insert(enter);
+            events.extend(rules.value(kind, "MoveSound"));
             events.insert(rules.value(kind, "LeaveTransportSound").unwrap());
         }
     }
