@@ -81,7 +81,10 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
         frame
     };
     app.tick_session();
-    assert!(app.effects.smoke.is_empty(), "healthy vehicles do not emit");
+    assert!(
+        app.session.as_ref().unwrap().particles.smoke.is_empty(),
+        "healthy vehicles do not emit"
+    );
     app.pending.push(Command::AssignOwner {
         id: shooter,
         owner: yr_sim::OWNER_ENEMY,
@@ -104,9 +107,12 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
         let tick = session.sim.tick();
         let hash = session.sim.state_hash();
         let save = yr_app::snapshot::encode(session).unwrap();
-        assert!(app.effects.smoke.len() <= 7);
+        assert!(app.session.as_ref().unwrap().particles.smoke.len() <= 7);
         assert!(app
-            .effects
+            .session
+            .as_ref()
+            .unwrap()
+            .particles
             .smoke
             .iter()
             .all(|p| p.emitter == target && p.particle == "SMALLGREYSMOKE"));
@@ -116,9 +122,9 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
             visible,
             "redrawing never emits or advances smoke"
         );
-        let puffs = std::mem::take(&mut app.effects.smoke);
+        let puffs = std::mem::take(&mut app.session.as_mut().unwrap().particles.smoke);
         let hidden = compose(&app);
-        app.effects.smoke = puffs;
+        app.session.as_mut().unwrap().particles.smoke = puffs;
         let changed = visible
             .as_chunks::<4>()
             .0
@@ -169,11 +175,18 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
             }
             println!(
                 "tick {tick}: {} puffs, {changed} visible smoke pixels, hash {hash:016x}",
-                app.effects.smoke.len()
+                app.session.as_ref().unwrap().particles.smoke.len()
             );
         }
     }
-    let old = app.effects.smoke.last().unwrap();
+    let old = app
+        .session
+        .as_ref()
+        .unwrap()
+        .particles
+        .smoke
+        .last()
+        .unwrap();
     let old_position = (old.x, old.y, old.born);
     app.pending.push(Command::Move {
         id: target,
@@ -182,18 +195,30 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
     });
     app.tick_session();
     assert!(
-        app.effects
+        app.session
+            .as_ref()
+            .unwrap()
+            .particles
             .smoke
             .iter()
             .any(|p| (p.x, p.y, p.born) == old_position),
         "emitted puffs stay at their world position"
     );
     let checkpoint = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let at_save = compose(&app);
+    assert_eq!(&checkpoint[8..12], &13u32.to_le_bytes());
     let mut sequences = Vec::new();
-    for _ in 0..2 {
-        yr_app::snapshot::restore(app.session.as_mut().unwrap(), &checkpoint).unwrap();
-        app.effects = Default::default();
-        app.sprites = load_sprites(dir, "EB1.MMX");
+    for pass in 0..2 {
+        if pass == 1 {
+            let mut loaded = app.load_session().unwrap();
+            yr_app::snapshot::restore(&mut loaded, &checkpoint).unwrap();
+            app.sprites = load_sprites(dir, "EB1.MMX");
+            app.install_session(loaded);
+            assert!(
+                compose(&app) == at_save,
+                "puffs resume at their original positions and ages"
+            );
+        }
         let mut sequence = Vec::new();
         for _ in 0..24 {
             app.tick_session();
@@ -206,7 +231,7 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
     }
     assert!(
         sequences[0] == sequences[1],
-        "saved motion resumes the same future smoke without old history"
+        "the moving vehicle keeps its smoke across a reload"
     );
     let tick = app.session.as_ref().unwrap().sim.tick();
     app.pending.push(Command::SetMapUnitHealth {
@@ -217,11 +242,17 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
         app.tick_session();
     }
     assert!(
-        app.effects.smoke.iter().all(|p| p.born <= tick),
+        app.session
+            .as_ref()
+            .unwrap()
+            .particles
+            .smoke
+            .iter()
+            .all(|p| p.born <= tick),
         "recovered health stops emission"
     );
     assert!(
-        app.effects.smoke.is_empty(),
+        app.session.as_ref().unwrap().particles.smoke.is_empty(),
         "old puffs expire without redraws"
     );
     app.pending.extend([
@@ -234,15 +265,15 @@ fn retail_damage_smoke_follows_health_movement_and_shared_composition() {
     for _ in 0..6 {
         app.tick_session();
     }
-    assert!(!app.effects.smoke.is_empty());
+    assert!(!app.session.as_ref().unwrap().particles.smoke.is_empty());
     app.pending.push(Command::Destroy { id: target });
     app.tick_session();
     assert!(
-        !app.effects.smoke.is_empty(),
+        !app.session.as_ref().unwrap().particles.smoke.is_empty(),
         "death does not erase already emitted puffs"
     );
     for _ in 0..80 {
         app.tick_session();
     }
-    assert!(app.effects.smoke.is_empty());
+    assert!(app.session.as_ref().unwrap().particles.smoke.is_empty());
 }

@@ -22,6 +22,14 @@ pub(crate) fn damage_smoke_spec(
     hp: i64,
     max_hp: i64,
 ) -> Option<DamageSmokeSpec> {
+    let threshold = smoke_threshold(rules)?;
+    if !emits(threshold, hp, max_hp) {
+        return None;
+    }
+    smoke_system(rules, kind)
+}
+
+fn smoke_threshold(rules: &IniFile) -> Option<yr_rules::Decimal> {
     let value = rules.value("AudioVisual", "ConditionYellow")?;
     // Bound the whole part before the shared exact-decimal conversion.
     let number = value
@@ -38,14 +46,47 @@ pub(crate) fn damage_smoke_spec(
         return None;
     }
     let threshold = yr_rules::Decimal::parse(value)?;
-    if threshold <= yr_rules::Decimal::ZERO
-        || threshold > yr_rules::Decimal::ONE
-        || hp <= 0
-        || max_hp <= 0
-        || i128::from(hp) * 1_000_000 > i128::from(max_hp) * i128::from(threshold.units())
-    {
-        return None;
+    (threshold > yr_rules::Decimal::ZERO && threshold <= yr_rules::Decimal::ONE)
+        .then_some(threshold)
+}
+
+fn emits(threshold: yr_rules::Decimal, hp: i64, max_hp: i64) -> bool {
+    hp > 0
+        && max_hp > 0
+        && i128::from(hp) * 1_000_000 <= i128::from(max_hp) * i128::from(threshold.units())
+}
+
+/// Timing and emission rules for advancing a match without a sprite cache.
+pub struct SmokeProfile {
+    pub spec: DamageSmokeSpec,
+    threshold: yr_rules::Decimal,
+    frames: u64,
+    advance: u64,
+}
+
+impl SmokeProfile {
+    pub fn load(fs: &AssetFs, rules: &IniFile, kind: &str) -> Option<Self> {
+        let threshold = smoke_threshold(rules)?;
+        let spec = smoke_system(rules, kind)?;
+        let clip = Clip::load_smoke(fs, rules, &spec.particle)?;
+        Some(Self {
+            spec,
+            threshold,
+            frames: (clip.end - clip.start) as u64,
+            advance: clip.delay.get(),
+        })
     }
+
+    pub fn emits(&self, hp: i64, max_hp: i64, tick: u64) -> bool {
+        tick.is_multiple_of(self.spec.interval) && emits(self.threshold, hp, max_hp)
+    }
+
+    pub fn alive(&self, age: u64) -> bool {
+        smoke_phase(age, self.advance) < self.frames
+    }
+}
+
+fn smoke_system(rules: &IniFile, kind: &str) -> Option<DamageSmokeSpec> {
     let systems: Vec<_> = rules
         .value(kind, "DamageParticleSystems")?
         .split(',')

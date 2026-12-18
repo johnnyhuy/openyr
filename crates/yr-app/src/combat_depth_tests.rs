@@ -217,26 +217,32 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     app.effects = Default::default();
     let baseline = compose(&app);
     let tick = app.session.as_ref().unwrap().sim.tick();
-    app.effects.trails.push(yr_app::effects::Trail {
-        from: (
-            Fix::from_int(i32::from(cx) + 2),
-            Fix::from_int(i32::from(cy) + 2),
-        ),
-        to: (
-            Fix::from_raw((i32::from(cx) + 2) * 256 + 160),
-            Fix::from_int(i32::from(cy) + 2),
-        ),
-        born: tick,
-        style: yr_render::LineTrail {
-            color: [216, 216, 255],
-            decrement: 16,
-        },
-    });
+    app.session
+        .as_mut()
+        .unwrap()
+        .particles
+        .trails
+        .push(yr_app::effects::Trail {
+            source: 0,
+            from: (
+                Fix::from_int(i32::from(cx) + 2),
+                Fix::from_int(i32::from(cy) + 2),
+            ),
+            to: (
+                Fix::from_raw((i32::from(cx) + 2) * 256 + 160),
+                Fix::from_int(i32::from(cy) + 2),
+            ),
+            born: tick,
+            style: yr_render::LineTrail {
+                color: [216, 216, 255],
+                decrement: 16,
+            },
+        });
     let actual = compose(&app);
     let mut overlay = baseline.clone();
     yr_app::trails::draw(
         &mut overlay,
-        &app.effects.trails[0],
+        &app.session.as_ref().unwrap().particles.trails[0],
         tick,
         yr_app::trails::View {
             size: (WIN_W, WIN_H),
@@ -273,7 +279,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
             .unwrap();
         }
     }
-    app.effects.trails.clear();
+    app.session.as_mut().unwrap().particles.trails.clear();
     // A building's own impact must remain above its body. Its full retained
     // foundation ties with the body, rather than sorting its centre behind it.
     let b = &app.session.as_ref().unwrap().sim.buildings()[0];

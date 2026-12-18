@@ -107,10 +107,10 @@ fn unobserved_activity_never_enters_history() {
         shooter: s.sim.units()[0].id,
         target: 2,
     };
-    let cue = Cue::observe(&s.sim, &event).unwrap();
+    let cue = Cue::observe(&s.sim, &s.animations, &event).unwrap();
     assert!(!s.sight().point(cue.x, cue.y));
     let mut history = History::default();
-    history.observe(s.sight(), s.kinds.len(), &event);
+    history.observe(s.sight(), &s.animations, s.kinds.len(), &event);
     assert!(history.0.is_empty());
 }
 
@@ -140,7 +140,7 @@ fn visible_cues_evict_the_oldest_before_writing_a_save() {
                 damage: i64::MAX,
             }),
         };
-        history.observe(s.sight(), s.kinds.len(), &event);
+        history.observe(s.sight(), &s.animations, s.kinds.len(), &event);
     }
     assert_eq!(history.0.len(), MAX_EFFECTS);
     assert!(matches!(history.0[0].source, Source::Impact { weapon, .. } if weapon == u64::MAX - 1));
@@ -172,4 +172,50 @@ fn gunner_flash_keeps_the_launch_mode_across_reload() {
         "source":{"Unit":{"kind":0,"facing":16,"mode":64}}})])
     .unwrap();
     assert!(History::decode(&invalid, &copy.sim, 1).is_err());
+}
+
+#[test]
+fn particles_keep_a_visible_vehicle_blast_without_restoring_the_unit() {
+    let mut s = fresh("Scout", 100, None);
+    s.sim.set_terrain(TerrainGrid::new(0, 0, 16, 16));
+    s.sim.enable_exploration(vec![4]);
+    let spawn = |n| yr_sim::Command::Spawn {
+        kind: 0,
+        x: Fix::from_int(n),
+        y: Fix::from_int(n),
+        hp: 50,
+        loco: yr_sim::terrain::Loco::Track,
+        speed: Fix::ONE,
+        armor: 0,
+        weapon: None,
+    };
+    s.step(&[
+        spawn(1),
+        yr_sim::Command::AssignOwner {
+            id: 1,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+        spawn(3),
+        spawn(12),
+    ]);
+    assert!(s.sight().unit(&s.sim.units()[1]));
+    assert!(!s.sight().unit(&s.sim.units()[2]));
+    s.step(&[
+        yr_sim::Command::Destroy { id: 2 },
+        yr_sim::Command::Destroy { id: 3 },
+    ]);
+    assert_eq!(s.effect_history.0.len(), 1);
+    let mut loaded = fresh("Scout", 100, None);
+    let save = snapshot::encode(&s).unwrap();
+    assert_eq!(&save[8..12], &13u32.to_le_bytes());
+    snapshot::restore(&mut loaded, &save).unwrap();
+    assert_eq!(snapshot::encode(&loaded).unwrap(), save);
+    let cue = &loaded.effect_history.0[0];
+    assert!(matches!(cue.source, Source::VehicleDestroyed { kind: 0 }));
+    assert_eq!(
+        (cue.x, cue.y, cue.born),
+        (Fix::from_int(3), Fix::from_int(3), 2)
+    );
+    assert_eq!(loaded.sim.units().len(), 1);
+    assert_eq!(loaded.sim.events(), s.sim.events());
 }

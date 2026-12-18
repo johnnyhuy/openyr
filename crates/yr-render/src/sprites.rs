@@ -703,12 +703,7 @@ impl SpriteBank {
         if matches.next().is_some() {
             return None;
         }
-        let projectile = self.rules.projectiles.get(weapon.projectile.as_deref()?)?;
-        if !projectile.defined || projectile.inviso == Some(true) {
-            return None;
-        }
-        self.art_ini
-            .section(projectile.image.as_deref().unwrap_or(&projectile.id))
+        crate::projectiles::projectile_art(&self.rules, &self.art_ini, weapon)
     }
 
     /// Optional directional art uses the authoritative next flight step in leptons.

@@ -1,7 +1,7 @@
 //! Keep recent visual cues even when advancing a match without a sprite bank.
 //! Rebuild clips from the current art without sending events back through the sim.
 use super::{Effect, EffectScene, Foundation, MAX_EFFECTS};
-use crate::{session::Session, visibility::Sight};
+use crate::{animation::UnitAnimations, session::Session, visibility::Sight};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use yr_render::sprites::SpriteBank;
@@ -36,6 +36,9 @@ enum Source {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<u8>,
     },
+    VehicleDestroyed {
+        kind: u16,
+    },
     Impact {
         target: u32,
         weapon: u64,
@@ -56,7 +59,7 @@ fn foundation(b: &Building) -> Foundation {
 }
 
 impl Cue {
-    fn observe(sim: &Sim, event: &Event) -> Option<Self> {
+    fn observe(sim: &Sim, previous: &UnitAnimations, event: &Event) -> Option<Self> {
         let (x, y, source) = match *event {
             Event::GarrisonFired {
                 building: id,
@@ -87,6 +90,10 @@ impl Cue {
                         mode,
                     },
                 )
+            }
+            Event::Died { id } => {
+                let (kind, x, y) = previous.last_vehicle(id)?;
+                (x, y, Source::VehicleDestroyed { kind })
             }
             Event::Impact {
                 target,
@@ -139,6 +146,7 @@ impl Cue {
                 Source::Unit { kind, mode, .. } => {
                     usize::from(kind) < kinds && mode.is_none_or(|m| m < 64)
                 }
+                Source::VehicleDestroyed { kind } => usize::from(kind) < kinds,
                 Source::Impact { target, damage, .. } => valid_id(target) && damage > 0,
             }
     }
@@ -162,6 +170,9 @@ impl Cue {
                 None,
                 None,
             ),
+            Source::VehicleDestroyed { kind } => {
+                (bank.destruction_effect(kind_name(kind)?)?, None, None)
+            }
             Source::Impact {
                 target,
                 weapon,
@@ -185,7 +196,13 @@ impl Cue {
 }
 
 impl History {
-    pub(crate) fn update(&mut self, sight: Sight<'_>, kinds: usize, first_event: usize) {
+    pub(crate) fn update(
+        &mut self,
+        sight: Sight<'_>,
+        previous: &UnitAnimations,
+        kinds: usize,
+        first_event: usize,
+    ) {
         let sim = sight.sim;
         while self
             .0
@@ -195,12 +212,18 @@ impl History {
             self.0.pop_front();
         }
         for event in &sim.events()[first_event..] {
-            self.observe(sight, kinds, event);
+            self.observe(sight, previous, kinds, event);
         }
     }
 
-    fn observe(&mut self, sight: Sight<'_>, kinds: usize, event: &Event) {
-        let Some(cue) = Cue::observe(sight.sim, event) else {
+    fn observe(
+        &mut self,
+        sight: Sight<'_>,
+        previous: &UnitAnimations,
+        kinds: usize,
+        event: &Event,
+    ) {
+        let Some(cue) = Cue::observe(sight.sim, previous, event) else {
             return;
         };
         if cue.valid(sight.sim, kinds) && sight.point(cue.x, cue.y) {
@@ -211,16 +234,21 @@ impl History {
         }
     }
 
+    fn recent(&self, tick: u64) -> impl Iterator<Item = &Cue> {
+        self.0.iter().filter(move |cue| {
+            tick.checked_sub(cue.born)
+                .is_some_and(|age| age < HISTORY_TICKS)
+        })
+    }
+
+    // Older readers reject unknown cue variants even if the clip has ended.
+    pub(crate) fn has_vehicle_blast(&self, tick: u64) -> bool {
+        self.recent(tick)
+            .any(|cue| matches!(cue.source, Source::VehicleDestroyed { .. }))
+    }
+
     pub(crate) fn encode(&self, sim: &Sim) -> Result<Vec<u8>, String> {
-        let cues: Vec<_> = self
-            .0
-            .iter()
-            .filter(|c| {
-                sim.tick()
-                    .checked_sub(c.born)
-                    .is_some_and(|age| age < HISTORY_TICKS)
-            })
-            .collect();
+        let cues: Vec<_> = self.recent(sim.tick()).collect();
         if cues.is_empty() {
             return Ok(Vec::new());
         }

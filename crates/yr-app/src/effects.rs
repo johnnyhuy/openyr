@@ -1,6 +1,8 @@
 //! Combat art follows simulation events. Saves retain recent visible cues.
 
 pub(crate) mod history;
+pub(crate) mod particles;
+pub use particles::Particles;
 
 use crate::session::Session;
 use std::collections::BTreeMap;
@@ -13,6 +15,7 @@ const MAX_SMOKE: usize = 128;
 
 pub struct DamageSmoke {
     pub emitter: u32,
+    kind: u16,
     pub particle: String,
     pub x: Fix,
     pub y: Fix,
@@ -20,6 +23,7 @@ pub struct DamageSmoke {
 }
 
 pub struct Trail {
+    pub source: u64,
     pub from: (Fix, Fix),
     pub to: (Fix, Fix),
     pub born: u64,
@@ -76,9 +80,6 @@ pub struct EffectScene {
     entities: BTreeMap<u32, Entity>,
     pub active: Vec<Effect>,
     pub deaths: Vec<InfantryDeath>,
-    pub trails: Vec<Trail>,
-    pub smoke: Vec<DamageSmoke>,
-    smoke_tick: Option<u64>,
 }
 
 impl EffectScene {
@@ -121,13 +122,11 @@ impl EffectScene {
 
     pub fn update(&mut self, session: &Session, events: &[Event], bank: &mut SpriteBank) {
         let tick = session.sim.tick();
-        self.trails.retain(|t| t.color(tick).is_some());
         self.active
             .retain(|e| tick < e.born || bank.effect_alive(&e.name, tick - e.born));
         self.deaths.retain(|d| {
             tick >= d.born && bank.infantry_death_alive(&d.kind, d.sequence, tick - d.born)
         });
-        self.update_smoke(session, bank);
         // Current poses win for survivors; previous poses preserve entities
         // which fire and die in the same tick. Refresh the table afterwards.
         let mut entities = self.entities.clone();
@@ -171,20 +170,6 @@ impl EffectScene {
             }
             if let Event::ProjectileMoved { from, to, origin } = *event {
                 if from != to {
-                    if let Some(style) = origin
-                        .and_then(|o| o.weapon)
-                        .and_then(|source| bank.projectile_line_trail(source))
-                    {
-                        if self.trails.len() == MAX_TRAILS {
-                            self.trails.remove(0);
-                        }
-                        self.trails.push(Trail {
-                            from,
-                            to,
-                            born: tick,
-                            style,
-                        });
-                    }
                     if let Some(trailer) = origin
                         .and_then(|o| o.weapon)
                         .and_then(|source| bank.projectile_trailer(source))
@@ -353,40 +338,6 @@ impl EffectScene {
                     foundation: Some(foundation),
                 },
             );
-        }
-    }
-
-    fn update_smoke(&mut self, session: &Session, bank: &mut SpriteBank) {
-        let tick = session.sim.tick();
-        self.smoke
-            .retain(|p| tick >= p.born && bank.damage_smoke_alive(&p.particle, tick - p.born));
-        if self.smoke_tick == Some(tick) {
-            return;
-        }
-        self.smoke_tick = Some(tick);
-        for unit in session.sim.units() {
-            let Some(spec) = session
-                .kinds
-                .get(usize::from(unit.kind))
-                .and_then(|kind| bank.damage_smoke(kind, unit.hp, unit.max_hp))
-            else {
-                continue;
-            };
-            if !tick.is_multiple_of(spec.interval)
-                || self.smoke.iter().filter(|p| p.emitter == unit.id).count() >= spec.cap
-            {
-                continue;
-            }
-            if self.smoke.len() == MAX_SMOKE {
-                self.smoke.remove(0);
-            }
-            self.smoke.push(DamageSmoke {
-                emitter: unit.id,
-                particle: spec.particle,
-                x: unit.x,
-                y: unit.y,
-                born: tick,
-            });
         }
     }
 

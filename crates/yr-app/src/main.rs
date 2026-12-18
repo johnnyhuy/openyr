@@ -1402,9 +1402,9 @@ impl App {
                 .is_none_or(|session| session.sight().point(x, y))
         };
         world.extend(
-            self.effects
-                .trails
+            self.session
                 .iter()
+                .flat_map(|s| &s.particles.trails)
                 .filter(|trail| {
                     in_sight(trail.from.0, trail.from.1) && in_sight(trail.to.0, trail.to.1)
                 })
@@ -1462,9 +1462,9 @@ impl App {
                 }),
         );
         world.extend(
-            self.effects
-                .smoke
+            self.session
                 .iter()
+                .flat_map(|s| &s.particles.smoke)
                 .filter(|p| in_sight(p.x, p.y))
                 .map(|p| (point(p.x, p.y), WorldArt::Smoke(p))),
         );

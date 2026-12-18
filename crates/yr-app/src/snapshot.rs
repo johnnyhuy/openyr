@@ -84,23 +84,27 @@ fn encode_with_history(session: &Session, audio: &SoundHistory) -> Result<Vec<u8
     session
         .powered_loops
         .write_history(&session.sim, &mut power);
-    let version = if !yards.is_empty() {
-        12
-    } else if !sounds.is_empty() {
-        11
-    } else if !power.is_empty() {
-        10
-    } else if !effects.is_empty() {
-        9
-    } else if session.displayed_credits() != inferred.value(session.sim.credits()) {
-        8
-    } else if !construction.is_empty() {
-        7
-    } else if !history.is_empty() {
-        6
-    } else {
-        profile
-    };
+    let particles = session.particles.encode(session.sight())?;
+    let version =
+        if !particles.is_empty() || session.effect_history.has_vehicle_blast(session.sim.tick()) {
+            13
+        } else if !yards.is_empty() {
+            12
+        } else if !sounds.is_empty() {
+            11
+        } else if !power.is_empty() {
+            10
+        } else if !effects.is_empty() {
+            9
+        } else if session.displayed_credits() != inferred.value(session.sim.credits()) {
+            8
+        } else if !construction.is_empty() {
+            7
+        } else if !history.is_empty() {
+            6
+        } else {
+            profile
+        };
     out.extend(version.to_le_bytes());
     out.extend(session.seed.to_le_bytes());
     out.extend(session.setup_hash.to_le_bytes());
@@ -143,6 +147,11 @@ fn encode_with_history(session: &Session, audio: &SoundHistory) -> Result<Vec<u8
             out.extend(len.to_le_bytes());
             out.extend(yards);
         }
+        if version >= 13 {
+            let len = u16::try_from(particles.len()).map_err(|_| INVALID_SAVE)?;
+            out.extend(len.to_le_bytes());
+            out.extend(particles);
+        }
     }
     if configured || map.is_some() {
         let name = map.unwrap_or("");
@@ -182,6 +191,7 @@ struct Header<'a> {
     effects: &'a [u8],
     power: &'a [u8],
     yards: &'a [u8],
+    particles: Option<&'a [u8]>,
     sounds: SoundHistory,
     displayed_credits: Option<i64>,
     payload_at: usize,
@@ -198,9 +208,10 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
     let mut power = &[][..];
     let mut sounds = SoundHistory::default();
     let mut yards = &[][..];
+    let mut particles = None;
     let (version, history, fields) = match version {
         1..=5 => (version, &[][..], HEADER),
-        6..=12 => {
+        6..=13 => {
             let prefix = bytes.get(HEADER..HEADER + 5).ok_or(INVALID_SAVE)?;
             let profile = u32::from(prefix[0]);
             let len = u32::from_le_bytes(prefix[1..5].try_into().unwrap()) as usize;
@@ -271,17 +282,26 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
                 let start = fields.checked_add(4).ok_or(INVALID_SAVE)?;
                 let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
                 let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
-                if length == 0 || !length.is_multiple_of(crate::animation::construction::RECORD) {
+                if (length == 0 && version == 12)
+                    || !length.is_multiple_of(crate::animation::construction::RECORD)
+                {
                     return Err(INVALID_SAVE.into());
                 }
                 fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
                 yards = bytes.get(start..fields).ok_or(INVALID_SAVE)?;
             }
+            if version >= 13 {
+                let start = fields.checked_add(2).ok_or(INVALID_SAVE)?;
+                let size = bytes.get(fields..start).ok_or(INVALID_SAVE)?;
+                let length = usize::from(u16::from_le_bytes(size.try_into().unwrap()));
+                fields = start.checked_add(length).ok_or(INVALID_SAVE)?;
+                particles = Some(bytes.get(start..fields).ok_or(INVALID_SAVE)?);
+            }
             (profile, history, fields)
         }
         _ => {
             return Err(format!(
-                "unsupported match save version {version}; expected 1 through 12"
+                "unsupported match save version {version}; expected 1 through 13"
             ))
         }
     };
@@ -375,6 +395,7 @@ fn header(bytes: &[u8]) -> Result<Header<'_>, String> {
         effects,
         power,
         yards,
+        particles,
         sounds,
         displayed_credits,
         payload_at,
@@ -475,6 +496,18 @@ fn restore_with_cancel(
         cancelled,
     )?;
     let effects = crate::effects::history::History::decode(h.effects, &sim, session.kinds.len())?;
+    let blast = effects.has_vehicle_blast(sim.tick());
+    let particle_bytes = match h.particles {
+        None if blast => return Err(INVALID_SAVE.into()),
+        Some([]) if !blast => return Err(INVALID_SAVE.into()),
+        bytes => bytes.unwrap_or_default(),
+    };
+    let particles = crate::effects::Particles::decode(
+        particle_bytes,
+        &session.particle_sources,
+        crate::visibility::Sight::new(&sim, session.explored_terrain_fog),
+        session.kinds.len(),
+    )?;
     let powered_loops = session.powered_loops.restored(&sim, h.power, cancelled)?;
     session.construction.restore(
         &sim,
@@ -488,6 +521,7 @@ fn restore_with_cancel(
     session.animations = animations;
     session.sound_history = h.sounds;
     session.effect_history = effects;
+    session.particles = particles;
     session.powered_loops = powered_loops;
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;

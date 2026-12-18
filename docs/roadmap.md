@@ -268,8 +268,11 @@ Johnny on 2026-10-31.
 - [x] Resume visible unit flashes, occupied window flashes and impacts on
       match load (#1091, #102). Direct and menu loads preserve clip age
       without repeating sounds or sim events. History covers the last 256
-      visible cues under 120 ticks old. Death clips, trails and smoke still
-      reset (`docs/formats/effects.md`, `docs/formats/save.md`).
+      visible cues under 120 ticks old.
+- [x] Keep vehicle smoke (#1219), missile trails (#1220) and vehicle
+      explosions (#1223) in place across a reload. Age them on the match
+      clock and check sight before drawing (`docs/formats/effects.md`,
+      `docs/formats/save.md`). Building and infantry death clips still reset.
 - [ ] Complete original effects and graphics calibration (#102): special
       warhead impacts, other projectile classes/trails, smoke/fire, debris, environmental and
       special-weapon effects, special infantry deaths, muzzle offsets, depth, timing
