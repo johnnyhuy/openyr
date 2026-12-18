@@ -6,6 +6,7 @@ use yr_app::{
 use yr_sim::{terrain::Loco, EngineerAction, Role, OWNER_NEUTRAL, OWNER_PLAYER};
 
 mod recovery;
+mod sound;
 
 fn fixture(capturable: &str) -> Session {
     session_with_rules(
@@ -202,6 +203,7 @@ fn retail_engineer_production_for_each_side() {
             capture_oil(dir.to_str().unwrap(), u, false);
             capture_oil(dir.to_str().unwrap(), u, true);
         }
+        sound::repair_base(dir.to_str().unwrap(), u.id, kind, &mut s);
     }
 }
 

@@ -43,7 +43,9 @@ impl Sim {
             return;
         };
         let Some(spec) = spec else {
-            self.repairs.remove(&id);
+            if self.repairs.remove(&id).is_some() {
+                self.events.push(Event::RepairCancelled { id });
+            }
             return;
         };
         if !spec.valid() || building.hp >= building.max_hp || building.max_hp > i64::from(i32::MAX)
@@ -306,7 +308,14 @@ mod tests {
             sim.step(&[]);
         }
         assert_eq!(sim.buildings[0].hp, 28);
-        assert_eq!(sim.drain_events(), [Event::RepairStarted { id: 1 }]);
+        sim.step(&[Command::Repair { id: 1, spec: None }]);
+        assert_eq!(
+            sim.drain_events(),
+            [
+                Event::RepairStarted { id: 1 },
+                Event::RepairCancelled { id: 1 }
+            ]
+        );
     }
 
     #[test]

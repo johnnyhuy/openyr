@@ -87,6 +87,7 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
     let mut events = std::collections::BTreeSet::new();
     for (_, kind) in &rules.section("InfantryTypes").unwrap().entries {
         events.extend(rules.value(kind, "VoiceSelect"));
+        events.extend(rules.value(kind, "VoiceCapture"));
         events.extend(
             rules
                 .value(kind, "VoiceEnter")
@@ -102,8 +103,15 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
         }
     }
     assert_eq!(carriers, 9);
+    let mut announcements = std::collections::BTreeSet::from([
+        "EVA_StructureGarrisoned",
+        "EVA_StructureAbandoned",
+        "EVA_Repairing",
+        "EVA_BuildingCaptured",
+    ]);
     let mut overrides = std::collections::BTreeMap::new();
     for (_, kind) in &rules.section("BuildingTypes").unwrap().entries {
+        announcements.extend(rules.value(kind, "CaptureEvaEvent"));
         if let Some(event) = rules.value(kind, "DamageSound") {
             *overrides.entry(event).or_insert(0) += 1;
             events.insert(event);
@@ -114,6 +122,8 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
         std::collections::BTreeMap::from([("BuildingMetalDamaged", 30), ("Dummy", 4)])
     );
     for key in [
+        "GenericClick",
+        "BuildingRepairedSound",
         "BuildingDamageSound",
         "BuildingGarrisonedSound",
         "BunkerWallsUpSound",
@@ -140,14 +150,15 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
                 .map(|name| name.trim_start_matches('$')),
         );
     }
-    for key in ["EVA_StructureGarrisoned", "EVA_StructureAbandoned"] {
+    for key in &announcements {
         for side in ["Allied", "Russian", "Yuri"] {
             samples.insert(eva.value(key, side).unwrap());
         }
     }
     eprintln!(
-        "{} events, 6 announcements, {} unique samples",
+        "{} events, {} announcements, {} unique samples",
         events.len(),
+        announcements.len() * 3,
         samples.len()
     );
     let missing: Vec<_> = samples

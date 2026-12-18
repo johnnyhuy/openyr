@@ -8,6 +8,7 @@ use yr_sim::{terrain::Loco, GarrisonType, OWNER_NEUTRAL, OWNER_PLAYER};
 mod arrival;
 mod blast;
 mod entry_audio;
+pub(super) use entry_audio::record_with_rules;
 mod evacuation;
 mod group_entry;
 mod roof;

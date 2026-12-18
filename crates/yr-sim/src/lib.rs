@@ -311,11 +311,17 @@ pub enum Event {
     RepairStarted {
         id: u32,
     },
+    RepairCancelled {
+        id: u32,
+    },
     BuildingCaptured {
         id: u32,
         kind: u16,
     },
     RepairCompleted {
+        id: u32,
+    },
+    EngineerRepaired {
         id: u32,
     },
     Sold {
