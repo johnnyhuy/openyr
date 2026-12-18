@@ -423,7 +423,7 @@ fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
 }
 
 #[test]
-fn entry_balance_tracks_the_field_centre_without_the_sidebar() {
+fn field_balance_tracks_the_field_centre_without_the_sidebar() {
     for (x, attenuation) in [
         (440., -0.266),
         (920., 0.295),
@@ -431,6 +431,10 @@ fn entry_balance_tracks_the_field_centre_without_the_sidebar() {
         (798., 0.145),
         (582., -0.114),
         (808., 0.161),
+        // Three windows in the same office at x = 736.
+        (736. + 45., 0.129),
+        (736. - 45., 0.016),
+        (736. + 8., 0.082),
     ] {
         assert!((field_pan(x, 1344) - attenuation).abs() < 0.015);
     }

@@ -77,7 +77,7 @@ pub(super) fn verify(dir: &PreferenceDirectory, start: u64, inside: u64, exit: u
 }
 
 #[test]
-fn garrison_sound_follows_sight_and_does_not_repeat_on_reveal() {
+fn rival_entry_is_quiet_in_sight_and_on_reveal() {
     for visible in [false, true] {
         let mut s = fixture("2");
         s.explored_terrain_fog = true;
@@ -107,11 +107,7 @@ fn garrison_sound_follows_sight_and_does_not_repeat_on_reveal() {
         scene.update(&s, &[]);
         scene.finish().unwrap();
         let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
-        assert_eq!(
-            log.matches("\tEffect\tDoor\t").count(),
-            usize::from(visible)
-        );
-        assert!(!log.contains("\tEva\t"), "{log}");
+        assert_eq!(log.lines().count(), 1, "{log}");
     }
 }
 
@@ -289,5 +285,157 @@ fn boarding_and_unloading_follow_the_camera_while_both_replies_stay_centred() {
     if let Some(out) = std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").map(PathBuf::from) {
         fs::write(out.join("ride.wav"), wav).unwrap();
         fs::write(out.join("ride.tsv"), log).unwrap();
+    }
+}
+
+#[test]
+fn shared_bunker_announces_only_a_local_first_arrival_even_across_reload() {
+    let start = || {
+        let mut s = session_with_rules(
+            "[Structures]\n0=Neutral,GAPOWR,256,19,18,0\n",
+            "[E1]\nOccupier=yes\n[GAPOWR]\nTechLevel=1\nCanBeOccupied=yes\nMaxNumberOccupants=2\n",
+        );
+        s.sim.set_ai(None);
+        s
+    };
+    for local_first in [false, true] {
+        let mut s = start();
+        let local = spawn(&mut s, "E1", 18, 18, Loco::Foot);
+        let rival = spawn(&mut s, "E1", 18, 19, Loco::Foot);
+        s.step(&[Command::AssignOwner {
+            id: rival,
+            owner: OWNER_ENEMY,
+        }]);
+        let [first, second] = if local_first {
+            [local, rival]
+        } else {
+            [rival, local]
+        };
+        let enter = |id| Command::EnterBuilding { id, building: 1 };
+        let dir = PreferenceDirectory::new();
+        let mut scene = record(&s, &dir);
+        s.step(&[enter(first)]);
+        scene.update(&s, &[]);
+        let occupied = snapshot::encode(&s).unwrap();
+        s.step(&[enter(second)]);
+        scene.update(&s, &[]);
+        scene.finish().unwrap();
+        assert_eq!(s.sim.occupants(1).len(), 2);
+        let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        let expected = usize::from(local_first);
+        assert_eq!(log.matches("\tEffect\tDoor\t").count(), expected, "{log}");
+        assert_eq!(
+            log.matches("\tEva\tEVA_StructureGarrisoned\t").count(),
+            expected,
+            "{log}"
+        );
+        let mut replay = start();
+        snapshot::restore(&mut replay, &occupied).unwrap();
+        let mut scene = record(&replay, &dir);
+        replay.step(&[enter(second)]);
+        scene.update(&replay, &[]);
+        scene.finish().unwrap();
+        assert_eq!(replay.sim.state_hash(), s.sim.state_hash());
+        let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        assert_eq!(log.lines().count(), 1, "{log}");
+    }
+}
+
+#[test]
+fn occupied_reports_follow_the_firing_window_or_fall_back_to_the_host() {
+    let make = || {
+        let mut s = session_with_rules(
+            "[Structures]\n0=Neutral,GAPOWR,256,19,18,0\n",
+            concat!("[E1]\nOccupier=yes\nOccupyWeapon=Inside\n",
+                "[GAPOWR]\nTechLevel=-1\nSight=6\nCanBeOccupied=yes\nMaxNumberOccupants=3\nCanOccupyFire=yes\n",
+                "[CombatDamage]\nOccupyROFMultiplier=1\n[Inside]\nDamage=1\nROF=30\nRange=5\nWarhead=Test\n",
+                "[Test]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n")
+        );
+        s.sim.set_ai(None);
+        s.match_config.speed = yr_app::match_config::GameSpeed::Slow;
+        s
+    };
+    let mut s = make();
+    let target = s.sim.next_id_peek();
+    s.step(&[Command::PlaceBuilding {
+        kind: s.sim.buildings()[0].kind,
+        x: 22,
+        y: 18,
+        w: 1,
+        h: 1,
+        hp: 100,
+        armor: 0,
+        power: 0,
+        owner: OWNER_ENEMY,
+        role: yr_sim::Role::Combat,
+    }]);
+    let party = [17, 18, 19].map(|y| spawn(&mut s, "E1", 18, y, Loco::Foot));
+    s.step(&party.map(|id| Command::EnterBuilding { id, building: 1 }));
+    assert_eq!(s.sim.occupants(1).len(), 3);
+    s.sim.drain_events();
+    let dir = PreferenceDirectory::new();
+    let size = (800, 600);
+    let (mut app, _, _) = scene(size);
+    boarding::prepare_scene(&mut app);
+    app.sprites = Some(std::cell::RefCell::new(house_bank()));
+    app.view.zoom = 8.;
+    let mut audio = record_with_rules(
+        &s,
+        &dir,
+        "[E1]\nOccupyWeapon=Inside\n[Inside]\nReport=Walk\n",
+    );
+    audio.set_volumes([0, 10, 0]);
+    app.audio = Some(audio);
+    let start = s.sim.tick();
+    app.session = Some(s);
+    app.selected.clear();
+    point_at(&mut app, 1, size);
+    app.pointer.inside = false;
+    for n in 1..=60 {
+        if n == 8 {
+            app.pending.push(Command::Attack { id: 1, target });
+        }
+        if n == 15 {
+            let bytes = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+            let mut loaded = make();
+            snapshot::restore(&mut loaded, &bytes).unwrap();
+            app.session = Some(loaded);
+        }
+        if n == 34 {
+            app.view.cam_x += 9.;
+        }
+        app.tick_session();
+        capture(&app, &format!("windows-{n:02}"));
+    }
+    app.audio.take().unwrap().finish().unwrap();
+    let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let shots = [8, 18, 28, 38, 48, 58];
+    assert_eq!(
+        log.lines().skip(1).collect::<Vec<_>>(),
+        shots.map(|n| format!("{}\tEffect\tWalk\toutside", start + n))
+    );
+    let wav = fs::read(dir.0.join("audio.wav")).unwrap();
+    let pcm = decode_wav(&wav).unwrap();
+    // The first two slots have opposite offsets. Slot two has no art setting.
+    let ratios = shots.map(|n| {
+        let offset = (n as usize - 1) * 4410;
+        let frames = &pcm.samples.as_chunks::<2>().0[offset..offset + 4410];
+        let level = |side: usize| {
+            frames
+                .iter()
+                .map(|f| u64::from(f[side].unsigned_abs()))
+                .sum::<u64>()
+        };
+        level(1) as f64 / level(0) as f64
+    });
+    let [right, left, centre, r, l, c] = ratios;
+    assert!(
+        left < centre && centre == 1. && right > centre,
+        "{ratios:?}"
+    );
+    assert!(l < c && c < r && r < 1., "{ratios:?}");
+    if let Some(out) = std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").map(PathBuf::from) {
+        fs::write(out.join("windows.wav"), wav).unwrap();
+        fs::write(out.join("windows.tsv"), log).unwrap();
     }
 }

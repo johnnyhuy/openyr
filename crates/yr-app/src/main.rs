@@ -850,11 +850,30 @@ impl App {
                 .update(session, &events, &mut bank.borrow_mut());
         }
         if let Some(audio) = &mut self.audio {
-            audio.update_with_pan(session, &events, |host| {
-                let (Some(map), Some((x, y))) = (&self.map, session.sim.target_pos(host)) else {
+            audio.update_with_pan(session, &events, |host, window| {
+                let Some(map) = &self.map else { return 0.0 };
+                // Like the flash, a window starts at the foundation cell.
+                // On rectangular buildings this differs from the centre.
+                let window_x = window.and_then(|slot| {
+                    let b = session.sim.buildings().iter().find(|b| b.id == host)?;
+                    let kind = session.kinds.get(usize::from(b.kind))?;
+                    let (dx, _) = self
+                        .sprites
+                        .as_ref()?
+                        .borrow()
+                        .occupant_offset(kind, slot)?;
+                    let (x, _) = map.cell_to_px(f32::from(b.cell.0), f32::from(b.cell.1));
+                    Some(x + f32::from(dx) / map.scale.max(1) as f32)
+                });
+                let Some(world_x) = window_x.or_else(|| {
+                    let (x, y) = session.sim.target_pos(host)?;
+                    Some(
+                        map.cell_to_px(x.raw() as f32 / 256.0, y.raw() as f32 / 256.0)
+                            .0,
+                    )
+                }) else {
                     return 0.0;
                 };
-                let (world_x, _) = map.cell_to_px(x.raw() as f32 / 256.0, y.raw() as f32 / 256.0);
                 let screen_x = (world_x - self.view.cam_x) * self.view.zoom;
                 camera::field_pan(screen_x, field_width)
             });

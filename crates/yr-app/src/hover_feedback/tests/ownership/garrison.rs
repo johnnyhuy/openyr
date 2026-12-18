@@ -182,7 +182,7 @@ fn house_scene(courier: Option<Vec<u8>>, with_blast: bool) -> yr_render::sprites
                   [Colors]\nHouseTint=160,255,200\n[FixtureHouse]\nColor=HouseTint\n\
                   [BuildingTypes]\n0=GAPOWR\n[GAPOWR]\nStrength=100\nTechLevel=-1\nCanBeOccupied=yes\nLeaveRubble=yes\n";
     let mut art =
-        b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\n[SPARK]\nRate=225\nEnd=1\n".to_vec();
+        b"[GAPOWR]\nFoundation=1x1\nMuzzleFlash0=2,0\nMuzzleFlash1=-2,0\n[SPARK]\nRate=225\nEnd=1\n".to_vec();
     let mut rules = rules.to_vec();
     let mut files = Vec::new();
     if with_blast {
@@ -1282,11 +1282,13 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
     let size = app.frame_size;
     app.map = Some(yr_render::render_map_background(gamedir, map, 1).unwrap());
     app.sprites = load_sprites(gamedir, map);
+    let temp = PreferenceDirectory::new();
+    let audio_dir = proof.as_ref().unwrap_or(&temp.0);
+    std::fs::create_dir_all(audio_dir).unwrap();
+    app.audio = Some(
+        yr_app::audio::AudioScene::capture(gamedir, map, &s, audio_dir.to_str().unwrap()).unwrap(),
+    );
     if let Some(out) = &proof {
-        std::fs::create_dir_all(out).unwrap();
-        app.audio = Some(
-            yr_app::audio::AudioScene::capture(gamedir, map, &s, out.to_str().unwrap()).unwrap(),
-        );
         app.boundary_masks = yr_render::load_boundary_masks(gamedir);
         snapshot::save(&s, &out.join("start.oyrsave")).unwrap();
     }
@@ -1380,15 +1382,15 @@ fn retail_garrison_computer_claims_the_scouted_office_on_the_alamo() {
         bright >= 10,
         "only {bright} bright pixels on the right window"
     );
-    if let Some(out) = &proof {
-        app.audio.take().unwrap().finish().unwrap();
-        let cues = std::fs::read_to_string(out.join("audio-cues.tsv")).unwrap();
-        for tick in shot_ticks {
-            assert!(
-                cues.contains(&format!("{tick}\tEffect\tAlliedOccupiedAttack\t")),
-                "{cues}"
-            );
-        }
+    app.audio.take().unwrap().finish().unwrap();
+    let cues = std::fs::read_to_string(audio_dir.join("audio-cues.tsv")).unwrap();
+    assert!(!cues.contains("BuildingGarrisoned"), "{cues}");
+    assert!(!cues.contains("EVA_StructureGarrisoned"), "{cues}");
+    for tick in shot_ticks {
+        assert!(
+            cues.contains(&format!("{tick}\tEffect\tAlliedOccupiedAttack\t")),
+            "{cues}"
+        );
     }
     point_at(&mut app, b.id, size);
     assert_eq!(app.cursor_kind(size), Kind::Attack);
