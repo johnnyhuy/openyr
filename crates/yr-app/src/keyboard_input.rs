@@ -76,14 +76,17 @@ impl App {
         let focus = self.menu.focus;
         let setup_focus = self.menu.setup.focus;
         let list_focus = self.menu.maps.list_focus;
-        let dragging_slider = self.menu.slider_drag.is_some();
+        let dragging_slider = self.menu.slider_drag.is_some() || self.menu.setup.drag.is_some();
         input(self);
-        let grabbed_slider = !dragging_slider && self.menu.slider_drag.is_some();
+        let grabbed_slider =
+            !dragging_slider && (self.menu.slider_drag.is_some() || self.menu.setup.drag.is_some());
         if self.menu.page != page || self.menu.setup.popup.map(|popup| popup.field) != popup {
             self.suppress_held_keys();
         } else if page == Page::Options && (self.menu.focus != focus || grabbed_slider) {
             self.suppress_held_menu_keys(OPTIONS_ADJUSTMENT_KEYS);
-        } else if page == Page::Skirmish && self.menu.front && self.menu.setup.focus != setup_focus
+        } else if page == Page::Skirmish
+            && self.menu.front
+            && (self.menu.setup.focus != setup_focus || grabbed_slider)
         {
             self.suppress_held_menu_keys(SKIRMISH_ADJUSTMENT_KEYS);
         } else if page == Page::ChooseMap && self.menu.maps.list_focus != list_focus {

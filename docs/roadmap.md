@@ -2681,6 +2681,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Tab and mouse focus changes preserve the Unit Count default during a
       stale Credits repeat. A fresh press records a deliberate override
       (`docs/formats/skirmish-setup.md`).
+- [x] Keep Skirmish slider drags through held arrow repeats (#1275, #96, #97).
+      Grabbing either slider stops the prior repeat. Dragging and a fresh
+      adjustment still set starting resources (`docs/formats/skirmish-setup.md`).
 - [x] Stop reserved hotkey repeats from moving Keyboard focus (#1269, #96, #97).
       A held arrow leaves the Reserved diagnostic and preferences intact.
       A fresh arrow navigates, and normal assignment still saves the binding
