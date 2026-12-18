@@ -259,10 +259,12 @@ fn routing_records_selection_orders_combat_production_and_result_without_changin
         &session,
         &[
             Event::Fired {
+                mode: None,
                 shooter: gi,
                 target: gi,
             },
             Event::Fired {
+                mode: None,
                 shooter: other_gi,
                 target: gi,
             },

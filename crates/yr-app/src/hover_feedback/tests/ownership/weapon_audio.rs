@@ -112,7 +112,11 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
             session.sim.step(&commands);
             let events = session.sim.drain_events();
             assert!(
-                events.contains(&Event::Fired { shooter, target }),
+                events.contains(&Event::Fired {
+                    mode: None,
+                    shooter,
+                    target
+                }),
                 "{phase}: {events:?}"
             );
             if phase == "reaped" {
@@ -136,6 +140,7 @@ fn weapon_reports_follow_sight_and_keep_visible_shots_from_reaped_units() {
         session.sim.step(&commands);
         let events = session.sim.drain_events();
         assert!(events.contains(&Event::Fired {
+            mode: None,
             shooter: owned,
             target
         }));

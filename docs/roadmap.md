@@ -996,6 +996,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Change the carrier's appearance on entry and exit. Keep the
       passenger's [vehicle attachment](formats/vxl.md#passenger-appearance-1104)
       while moving, turning and reloading (#1104).
+- [x] Switch [carrier weapons](formats/rules.md#passenger-weapons-and-vehicle-repair)
+      and reports on boarding and release (#1216). Use the engineer
+      carrier to repair damaged friendly vehicles (#1217).
 - [ ] Check specialist infantry, passenger abilities, carrier loss and
       deployment against skirmish observations (#955).
       The rules distinguish each action from ordinary building entry.

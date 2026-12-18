@@ -2497,7 +2497,7 @@ fn headless_frames(
             .sim
             .units()
             .iter()
-            .filter(|u| u.owner == yr_sim::OWNER_PLAYER && u.weapon.is_some())
+            .filter(|u| u.owner == yr_sim::OWNER_PLAYER && session.sim.unit_weapon(u).is_some())
             .map(|u| u.id)
             .collect();
         if advancing && t % 450 == 0 && !passive {
@@ -2513,7 +2513,9 @@ fn headless_frames(
                 .collect();
             if let Some(&(x, y)) = enemy.first() {
                 for &id in &army {
-                    app.pending.push(Command::AttackMove { id, x, y });
+                    if !session.sim.is_repair_carrier(id) {
+                        app.pending.push(Command::AttackMove { id, x, y });
+                    }
                 }
             }
         }

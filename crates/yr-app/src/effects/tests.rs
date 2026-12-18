@@ -495,6 +495,7 @@ fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
         &session,
         &[
             Event::Fired {
+                mode: None,
                 shooter: tank.id,
                 target: 0,
             },
@@ -530,6 +531,7 @@ fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
         .id;
     let events = vec![
         Event::Fired {
+            mode: None,
             shooter: survivor,
             target: 0
         };

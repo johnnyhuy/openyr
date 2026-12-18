@@ -110,6 +110,17 @@ click or D, the empty office lost selection and showed a green ring.
 The empty bunker retained its white corners and showed a pointer (#987).
 See [voluntary evacuation](rules.md#voluntary-evacuation).
 
+## Engineer carrier (#1217)
+
+In a private offline skirmish, the pointer over a damaged friendly
+vehicle matched green wrench frames 165, 167 and 166 before and during
+the approach. At full health the best match was frame 99, the barred
+cursor also used for blocked entry. Sidebar repair still uses frame 190
+for an invalid target. The comparison minimised the mean absolute RGB
+difference over opaque cursor pixels in a 96 by 96 crop around the
+pointer. The four matches had a summed channel error of 6, 6, 6 and
+4 per pixel. The client keeps the vehicle repair message on rejection.
+
 ## Cursor timing
 
 The [speed 5 recording](rules.md#vehicle-movement-885-to-888) shows the Move cursor at a

@@ -12,7 +12,7 @@
 pub mod ai;
 pub mod value;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use value::{parse_list, parse_ref};
 use yr_formats::{IniFile, IniSection};
 
@@ -166,8 +166,11 @@ pub struct TechnoType {
     pub secondary: Option<String>,
     pub elite_primary: Option<String>,
     pub elite_secondary: Option<String>,
-    /// `Weapon1`..`WeaponN` (IFV-style and multi-weapon units).
-    pub weapons: Vec<String>,
+    pub gunner: bool,
+    /// Zero-based passenger mode, independent of the turret art index.
+    pub ifv_mode: Option<u8>,
+    /// Zero-based numbered weapons. A missing slot leaves a gap.
+    pub weapons: BTreeMap<u8, String>,
     /// Building `SuperWeapon=`: the superweapon this structure grants.
     pub super_weapon: Option<String>,
     /// `Image=`, defaulting to the ID.
@@ -193,7 +196,7 @@ impl TechnoType {
             &self.elite_secondary,
             &self.occupy_weapon,
         ];
-        for w in named.into_iter().flatten().chain(self.weapons.iter()) {
+        for w in named.into_iter().flatten().chain(self.weapons.values()) {
             if !out.iter().any(|o| o.eq_ignore_ascii_case(w)) {
                 out.push(w);
             }
@@ -880,12 +883,12 @@ fn load_techno(
         }
         a
     });
-    let mut weapons = Vec::new();
+    let mut weapons = BTreeMap::new();
     if let Some(s) = sec {
         let count = s.get_i64("WeaponCount").unwrap_or(0).clamp(0, 64);
         for n in 1..=count {
             if let Some(w) = reference(Some(s), &format!("Weapon{n}")) {
-                weapons.push(w);
+                weapons.insert((n - 1) as u8, w);
             }
         }
     }
@@ -987,6 +990,8 @@ fn load_techno(
         secondary: reference(sec, "Secondary"),
         elite_primary: reference(sec, "ElitePrimary"),
         elite_secondary: reference(sec, "EliteSecondary"),
+        gunner: sec.and_then(|s| s.get_bool("Gunner")) == Some(true),
+        ifv_mode: int(sec, "IFVMode").and_then(|n| n.try_into().ok()),
         weapons,
         super_weapon: reference(sec, "SuperWeapon"),
         image,

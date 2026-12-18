@@ -10,6 +10,7 @@ fn unit(tick: u64) -> Cue {
         source: Source::Unit {
             kind: 0,
             facing: 16,
+            mode: None,
         },
     }
 }
@@ -102,6 +103,7 @@ fn unobserved_activity_never_enters_history() {
         weapon: None,
     }]);
     let event = Event::Fired {
+        mode: None,
         shooter: s.sim.units()[0].id,
         target: 2,
     };
@@ -147,4 +149,27 @@ fn visible_cues_evict_the_oldest_before_writing_a_save() {
     let mut restored = fresh("Scout", 100, None);
     snapshot::restore(&mut restored, &saved).unwrap();
     assert_eq!(snapshot::encode(&restored).unwrap(), saved);
+}
+
+#[test]
+fn gunner_flash_keeps_the_launch_mode_across_reload() {
+    let mut s = fresh("Scout", 100, None);
+    s.step(&[]);
+    let mut cue = unit(1);
+    let Source::Unit { ref mut mode, .. } = cue.source else {
+        unreachable!()
+    };
+    *mode = Some(16);
+    s.effect_history.0.push_back(cue);
+    let saved = snapshot::encode(&s).unwrap();
+    let mut copy = fresh("Scout", 100, None);
+    snapshot::restore(&mut copy, &saved).unwrap();
+    assert!(matches!(
+        copy.effect_history.0[0].source,
+        Source::Unit { mode: Some(16), .. }
+    ));
+    let invalid = serde_json::to_vec(&[serde_json::json!({"born":1,"x":256,"y":256,
+        "source":{"Unit":{"kind":0,"facing":16,"mode":64}}})])
+    .unwrap();
+    assert!(History::decode(&invalid, &copy.sim, 1).is_err());
 }

@@ -722,6 +722,39 @@ the entry order. With seed 42 the office changed hands on tick 55.
 Run `cargo test --release --workspace garrison` to include competing
 orders, forced exits, fog, radar and save restoration.
 
+### Passenger weapons and vehicle repair
+
+In two offline skirmishes on a private test map, a single-seat carrier
+changed its launcher when a GI boarded. The loaded vehicle fired short
+ground bursts. Unloading restored the launcher. In the second trial an
+engineer boarded another carrier. A click on a smoking friendly vehicle
+sent the carrier across the field. The smoke cleared and the repair
+cursor changed once the target was healthy (#1216, #1217).
+
+The installed rules define 17 numbered weapons on the gunner carrier.
+The passenger's zero-based `IFVMode` selects `Weapon1` plus that offset.
+The turret index only selects artwork. These values come from the rules.
+The skirmishes did not measure shot intervals.
+
+| Passenger | Mode | Weapon | Damage | Reload ticks | Range in leptons |
+|---|---:|---|---:|---:|---:|
+| Empty | 0 | HoverMissile | 25 | 50 | 1536 |
+| Engineer | 1 | RepairBullet | -50 | 80 | 460 |
+| GI | 2 | CRM60 | 25 | 15 | 1536 |
+| Guardian GI | 16 | CRMissileLauncher | 30 | 40 | 2048 |
+
+OpenYR keeps the ordinary weapon until admission and uses it again
+after release. A missing numbered entry leaves a gap. An unresolved
+mode falls back to the ordinary weapon. Existing cooldowns continue
+when the passenger changes. Each shot keeps its launch mode for sound
+and muzzle effects, including when a match resumes during an effect.
+
+The repair tool applies its armour multiplier to damaged ground vehicles
+owned by the player. It cannot acquire enemies or target the carrier
+itself. Health stops at the vehicle maximum. The observed order was
+manual. Automatic repair, allied targets, exact burst timing and special
+warhead effects still need separate trials (#955).
+
 ## Engineer orders
 
 Two offline matches on The Alamo tested a single engineer per order.

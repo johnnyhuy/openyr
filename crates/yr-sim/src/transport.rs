@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use yr_rules::{Rules, TechnoKind};
 
+mod gunner;
+use gunner::Gunners;
+
 type Cell = (u16, u16);
 
 // A carrier pointing along -y turns one eighth clockwise as the passenger
@@ -53,6 +56,8 @@ pub struct TransportRules {
     carriers: BTreeMap<u16, Seats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     release_ticks: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gunners: Option<Gunners>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -122,6 +127,9 @@ impl Transports {
         if let Some(ticks) = rules.release_ticks {
             h.write_u64(u64::from_be_bytes(*b"EXITRATE"));
             h.write_u64(ticks.into());
+        }
+        if let Some(gunners) = &rules.gunners {
+            gunners.hash(h);
         }
         h.write_u64(self.orders.len() as u64);
         for (&id, o) in &self.orders {
@@ -208,6 +216,7 @@ impl Sim {
             }
         }
         if !table.sizes.is_empty() && !table.carriers.is_empty() {
+            table.gunners = Gunners::resolve(&table, kinds, rules);
             table.release_ticks = Some(release_ticks(rules));
             self.transports.rules = Some(table);
         }
@@ -224,11 +233,13 @@ impl Sim {
         // The app checks the old state hash before filling in the missing
         // rate. Keep a wait already in progress, including its final tick.
         if let (Some(saved), Some(current)) = (&mut self.transports.rules, expected) {
-            if saved.release_ticks.is_none()
-                && saved.sizes == current.sizes
-                && saved.carriers == current.carriers
-            {
-                saved.release_ticks = current.release_ticks;
+            if saved.sizes == current.sizes && saved.carriers == current.carriers {
+                if saved.release_ticks.is_none() {
+                    saved.release_ticks = current.release_ticks;
+                }
+                if saved.gunners.is_none() {
+                    saved.gunners.clone_from(&current.gunners);
+                }
             }
         }
         self.transport_rules() == expected
@@ -465,6 +476,12 @@ impl Sim {
                 .entry(carrier)
                 .or_default()
                 .push(guest);
+            if self.is_repair_carrier(carrier) {
+                let host = self.units.iter_mut().find(|u| u.id == carrier).unwrap();
+                if host.attack.take().is_some() {
+                    stop_entry(host);
+                }
+            }
             self.events.push(Event::Passenger {
                 carrier,
                 kind,
@@ -698,6 +715,9 @@ impl Sim {
                     .all(|s| s.capacity > 0 && s.limit > 0),
             "invalid transport rules",
         )?;
+        if let Some(gunners) = &table.gunners {
+            gunners.validate(table)?;
+        }
         let mut used = BTreeMap::<u32, usize>::new();
         let mut reserve = |id, u: &Unit, waiting: bool| {
             let host = self.ground_unit(id)?;
