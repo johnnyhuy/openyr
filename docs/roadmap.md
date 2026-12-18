@@ -2445,6 +2445,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Arrows held on the list cannot move button focus after Tab. Returning
       to the list preserves the preview until a fresh navigation press
       (`docs/formats/front-menu.md`).
+- [x] Keep the Battle scrollbar drag through held navigation (#1277, #96, #97).
+      Grabbing the thumb preserves the selected preview while an arrow key
+      is held. A fresh arrow press resumes navigation (`docs/formats/front-menu.md`).
 - [x] Show the Battle chooser Enter hint for Cancel focus (#1195, #96, #97).
       The authored footer matches Enter dispatch and the list keeps its ready
       and retry hints (`docs/formats/front-menu.md`).

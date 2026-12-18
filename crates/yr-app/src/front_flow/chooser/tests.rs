@@ -239,6 +239,57 @@ fn chooser_enter_retries_failed_preview_before_committing_the_map() {
 }
 
 #[test]
+fn chooser_thumb_drag_stops_held_navigation() {
+    let root = Scratch::new();
+    let mut app = new_app(root.0.to_str().unwrap().into(), "MAP0.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    for index in 0..40 {
+        let asset = format!("MAP{index}.MAP");
+        if index < 3 {
+            std::fs::write(root.0.join(&asset), MAP).unwrap();
+        }
+        app.menu.maps.entries.push(MapChoice {
+            asset,
+            title: format!("Map {index}"),
+        });
+    }
+    app.open_map_chooser();
+    finish_preview(&mut app);
+
+    let down = PhysicalKey::Code(KeyCode::ArrowDown);
+    app.keyboard_input(down, ElementState::Pressed, None, false, false);
+    finish_preview(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(1));
+    let preview = app.chooser_preview.as_ref().unwrap().rgba.clone();
+    let grab_y = f64::from(app.menu.maps.thumb().0) + 10.5;
+    app.pointer_moved((525.5, grab_y));
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    assert!(app.menu.maps.drag.is_some());
+
+    app.keyboard_input(down, ElementState::Pressed, None, true, false);
+    capture(&app, "OPENYR_CHOOSER_DRAG_PROOF", "chooser-held-repeat");
+    assert_eq!(app.menu.maps.selected, 1);
+    assert!(app.menu.maps.drag.is_some() && app.chooser_job.is_none());
+    app.pointer_moved((525.5, grab_y + 75.0));
+    assert!(app.menu.maps.top > 0);
+    assert_eq!(app.menu.maps.ready, Some(1));
+    assert_eq!(app.chooser_preview.as_ref().unwrap().rgba, preview);
+    capture(&app, "OPENYR_CHOOSER_DRAG_PROOF", "chooser-thumb-moved");
+
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert!(app.menu.maps.drag.is_none());
+    app.keyboard_input(down, ElementState::Pressed, None, true, false);
+    assert_eq!(app.menu.maps.selected, 1);
+    app.keyboard_input(down, ElementState::Released, None, false, false);
+    app.keyboard_input(down, ElementState::Pressed, None, false, false);
+    finish_preview(&mut app);
+    assert_eq!(app.menu.maps.ready, Some(2));
+    assert_eq!(app.map_name, "MAP0.MAP");
+    assert!(app.session.is_none());
+}
+
+#[test]
 fn chooser_focus_change_stops_held_navigation() {
     let root = Scratch::new();
     let mut app = new_app(root.0.to_str().unwrap().into(), "CURRENT.MAP".into(), 1);
