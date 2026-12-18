@@ -338,8 +338,13 @@ towards the reserved centre at the outdoor cell's terrain rate.
 Sight follows the recruit. A queued move or entry starts from the
 landing cell. Stop clears the order and the recruit finishes the step.
 A blocked production queue grants no sight. If all three front cells
-are unavailable, the perimeter search still places the recruit directly
-on a free cell. Earlier saves retain their original exit behaviour.
+are unavailable, a recruit can appear directly on another free cell
+touching the footprint. When the whole perimeter is blocked, a paid
+recruit waits. On a 24 by 24 test map the old search put a recruit from
+(10, 8) at (2, 21) beyond a ring of walls. The regression test closes
+only the perimeter, reloads the paid order and opens (10, 10). The
+recruit reserves that cell without a random draw, then follows the rally
+order. Profiles with instant exits keep their earlier search (#1229).
 
 The OpenYR trial starts at the door on tick 154. The three routes
 expose 160 sampled cells there, with 159 currently visible. At tick

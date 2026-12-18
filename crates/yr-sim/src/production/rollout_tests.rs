@@ -197,3 +197,35 @@ fn factory_rollout_keeps_a_move_order_and_leaves_enemy_blockers_alone() {
     assert_eq!((blocked.units[0].x, blocked.units[0].y), centre(13, 11));
     assert!(blocked.production()[0].done());
 }
+
+#[test]
+fn rally_keeps_the_ramp_and_leaves_harvesters_on_their_own_orders() {
+    let mut s = match_with_factory(12);
+    let cell = (19, 14);
+    s.step(&[Command::SetRally { id: 1, cell }]);
+    let mut miner = s.clone();
+    let mut order = tank();
+    let Command::Produce {
+        product: Product::Unit(ref mut spec),
+        ..
+    } = order
+    else {
+        unreachable!()
+    };
+    spec.role = Role::Harvester;
+    miner.step(&[order]);
+    assert_eq!(miner.units[0].target, None);
+    s.step(&[tank()]);
+    assert_eq!(s.units[0].rolling_out_of(), Some(1));
+    assert_eq!(s.units[0].target, Some(garrison::centre(cell)));
+    s.step(&[Command::Destroy { id: 1 }]);
+    for _ in 0..180 {
+        s.step(&[]);
+    }
+    assert_eq!(
+        (s.units[0].x, s.units[0].y),
+        garrison::centre(cell),
+        "{:?}",
+        s.units[0]
+    );
+}

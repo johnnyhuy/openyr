@@ -444,3 +444,34 @@ fn proof(app: &App, name: &str, now: Instant) {
     )
     .unwrap();
 }
+
+#[test]
+fn rally_line_keeps_its_pattern_and_clips_at_the_sidebar() {
+    let size = (SIDEBAR_W + 16, 16);
+    let draw = |from, to, tick| {
+        let mut out = vec![0; 4 * size.0 as usize * size.1 as usize];
+        draw_rally_line(&mut out, size, from, to, tick);
+        for row in out.chunks_exact(size.0 as usize * 4) {
+            assert!(row[16 * 4..].iter().all(|&v| v == 0));
+        }
+        out
+    };
+    let on = [240, 248, 64, 255];
+    let frame = draw((-8., 4.), (1200., 4.), 0);
+    let pixel = |x: usize, y: usize| {
+        let i = 4 * (x + y * size.0 as usize);
+        &frame[i..i + 4]
+    };
+    for x in 0..16 {
+        assert_eq!(pixel(x, 4) == on, x % 8 < 5);
+        assert_eq!(pixel(x, 4), pixel(x, 5));
+        assert_eq!(pixel(x, 6) == [0, 0, 0, 255], x % 8 < 5);
+    }
+    assert_ne!(frame, draw((-8., 4.), (1200., 4.), 1));
+    assert_eq!(frame, draw((-8., 4.), (1200., 4.), 8));
+    let up = draw((15., 200.), (15., -90.), 0);
+    assert_eq!(
+        up.as_chunks::<4>().0.iter().filter(|p| **p == on).count(),
+        10
+    );
+}

@@ -162,6 +162,33 @@ fn recruited_infantry_wait_without_scouting_or_drawing_a_blocked_exit() {
 }
 
 #[test]
+fn rally_beyond_a_sealed_perimeter_waits_for_an_opening_across_reload() {
+    let mut sim = walking_yard(4, (10, 8));
+    let rng = sim.rng.clone();
+    let grid = sim.terrain.as_mut().unwrap();
+    for (x, y) in footprint_perimeter((10, 8), (3, 2)) {
+        grid.set_overlay(x, y, terrain::Overlay::Wall);
+    }
+    sim.step(&[train()]);
+    sim.step(&[Command::SetRally {
+        id: 1,
+        cell: (2, 21),
+    }]);
+    assert!(sim.units().is_empty() && sim.production()[0].done());
+    assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 15, 12), Some(Unexplored));
+    let mut sim = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    sim.terrain
+        .as_mut()
+        .unwrap()
+        .set_overlay(10, 10, terrain::Overlay::None);
+    sim.step(&[]);
+    assert_eq!(sim.units[0].landing, Some((10, 10)));
+    assert_eq!(sim.cell_knowledge(OWNER_PLAYER, 15, 12), Some(Visible));
+    assert_eq!(rng, sim.rng);
+    assert_eq!(sim.units[0].target, Some(garrison::centre((2, 21))));
+}
+
+#[test]
 fn recruited_infantry_respect_the_saved_profile_and_terrain_cost() {
     let mut sim = yard(4);
     let key = sim.setup_fingerprint_bytes().unwrap();
@@ -426,4 +453,40 @@ fn a_blocked_front_keeps_the_perimeter_fallback_outside_the_foundation() {
     assert!(!u.leaving_barracks());
     let (x, y) = garrison::cell(u);
     assert!(sim.terrain().unwrap().passable(u.loco, x, y));
+    assert!(beside_footprint((10, 8), (3, 2), (x, y)));
+}
+
+#[test]
+fn rally_starts_after_the_reserved_step_and_direct_orders_win() {
+    let mut sim = walking_yard(4, (10, 8));
+    let cell = (7, 13);
+    sim.step(&[Command::SetRally { id: 1, cell }, train()]);
+    let u = &sim.units[0];
+    let id = u.id;
+    let landing = u.landing.unwrap();
+    assert_eq!((u.x, u.y), garrison::centre((11, 9)));
+    assert_eq!(u.target, Some(garrison::centre(cell)));
+    let mut redirected = sim.clone();
+    sim.step(&[Command::SetRally {
+        id: 1,
+        cell: (8, 8),
+    }]);
+    redirected.step(&[Command::EnterBuilding { id, building: 2 }]);
+    let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    for _ in 0..150 {
+        if sim.units[0].leaving_barracks() {
+            assert_eq!(redirected.units[0].landing, Some(landing));
+            assert_eq!(
+                (sim.units[0].x, sim.units[0].y),
+                (redirected.units[0].x, redirected.units[0].y)
+            );
+        }
+        sim.step(&[]);
+        restored.step(&[]);
+        redirected.step(&[]);
+        assert_eq!(sim.state_hash(), restored.state_hash());
+    }
+    assert_eq!((sim.units[0].x, sim.units[0].y), garrison::centre(cell));
+    assert_eq!(redirected.occupants(2)[0].id, id);
+    assert_eq!(restored.buildings[0].rally, Some((8, 8)));
 }

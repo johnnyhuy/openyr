@@ -205,6 +205,11 @@ pub enum Command {
     SetPrimary {
         id: u32,
     },
+    /// Set the destination for future units from this production building.
+    SetRally {
+        id: u32,
+        cell: (u16, u16),
+    },
     /// Convert a player-owned deployable vehicle into its rules-defined structure.
     Deploy {
         id: u32,
@@ -642,6 +647,18 @@ fn beside_footprint(origin: (u16, u16), size: (u16, u16), cell: (u16, u16)) -> b
     !inside && cx >= x - 1 && cx <= right && cy >= y - 1 && cy <= bottom
 }
 
+fn footprint_perimeter(origin: (u16, u16), size: (u16, u16)) -> impl Iterator<Item = (u16, u16)> {
+    let (x, y) = origin;
+    let right = x.saturating_add(size.0);
+    let bottom = y.saturating_add(size.1);
+    let left = x.saturating_sub(1);
+    let top = y.saturating_sub(1);
+    (left..=right)
+        .flat_map(move |cx| [(cx, bottom), (cx, top)])
+        .chain((y..bottom).flat_map(move |cy| [(left, cy), (right, cy)]))
+        .filter(move |&p| beside_footprint(origin, size, p))
+}
+
 impl Sim {
     pub fn new(seed: u64) -> Sim {
         Self::new_with_rng(native::Streams::from_seed(seed))
@@ -850,6 +867,7 @@ impl Sim {
                     }
                 }
                 Command::SetPrimary { id } => self.set_primary(id),
+                Command::SetRally { id, cell } => self.set_rally(id, Some(cell)),
                 Command::PlaceProduced { kind, x, y } => {
                     self.place_produced(OWNER_PLAYER, kind, x, y);
                 }
@@ -936,6 +954,7 @@ impl Sim {
                         continue;
                     }
                     self.stop_garrison_attack(id);
+                    self.set_rally(id, None);
                     if let Some(u) = self.interrupt_unit(id) {
                         u.attack = None;
                         u.guard = None;
@@ -1924,9 +1943,9 @@ impl Sim {
                 else {
                     continue;
                 };
-                let Some(host) = self
+                let Some((host, origin, size, rally)) = self
                     .production_host(owner, factory.role())
-                    .map(|b| (b.id, b.cell, b.size))
+                    .map(|b| (b.id, b.cell, b.size, b.rally))
                 else {
                     continue;
                 };
@@ -1950,10 +1969,18 @@ impl Sim {
                         continue;
                     }
                 };
-                let Some(id) = self.produce_unit(owner, &order, &spec, host.0, host.1, host.2)
-                else {
+                let Some(id) = self.produce_unit(owner, &order, &spec, host, origin, size) else {
                     continue;
                 };
+                // The reserved exit step runs before the unit's ordinary move
+                // target. A direct order can replace it even while leaving.
+                if let Some(cell) =
+                    rally.filter(|_| spec.role == Role::Combat && spec.speed > Fix::ZERO)
+                {
+                    let unit = self.units.last_mut().unwrap();
+                    debug_assert_eq!(unit.id, id);
+                    unit.target = Some(garrison::centre(cell));
+                }
                 self.economies.get_mut(&owner).unwrap().production.remove(i);
                 self.events.push(Event::Produced {
                     id,
@@ -2033,6 +2060,7 @@ impl Sim {
             owner,
             role: spec.role,
             base_normal: spec.base_normal,
+            rally: None,
             slaves: spec
                 .slaves
                 .filter(|roster| roster.sane())

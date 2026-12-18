@@ -557,17 +557,7 @@ impl Sim {
     }
 
     fn open_perimeter(&self, b: &Building) -> impl Iterator<Item = (u16, u16)> + '_ {
-        let origin = b.cell;
-        let size = b.size;
-        let (x, y) = origin;
-        let right = x.saturating_add(b.size.0);
-        let bottom = y.saturating_add(b.size.1);
-        let left = x.saturating_sub(1);
-        let top = y.saturating_sub(1);
-        (left..=right)
-            .flat_map(move |cx| [(cx, bottom), (cx, top)])
-            .chain((y..bottom).flat_map(move |cy| [(left, cy), (right, cy)]))
-            .filter(move |&p| beside_footprint(origin, size, p) && self.free_exit(p))
+        crate::footprint_perimeter(b.cell, b.size).filter(|&p| self.free_exit(p))
     }
 
     /// Only the controlling player can order a voluntary exit.

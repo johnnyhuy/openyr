@@ -359,7 +359,12 @@ impl crate::Sim {
                 count += 1;
             }
         }
+        let walks = self.terrain.as_ref().is_some_and(|g| g.walks_from_door());
         let exit = match count {
+            // A recruit cannot cross a sealed perimeter to reach an open
+            // tile in the wider search used by older movement profiles.
+            0 if walks => crate::footprint_perimeter(origin, size)
+                .find_map(|(x, y)| self.standable_exit(loco, x.into(), y.into()))?,
             0 => self.exit_cell(loco, origin, size)?,
             1 => free[0],
             _ => free[self.next_random() as usize % count],
@@ -367,11 +372,7 @@ impl crate::Sim {
         let id = self.spawn_owned(order.kind, spec, exit, owner);
         // A ring fallback can be on the opposite side of the building.
         // Only walk directly to an adjacent, reserved front cell.
-        if count > 0
-            && spec.speed > Fix::ZERO
-            && spec.role == Role::Combat
-            && self.terrain.as_ref().is_some_and(|g| g.walks_from_door())
-        {
+        if count > 0 && spec.speed > Fix::ZERO && spec.role == Role::Combat && walks {
             let u = self.units.last_mut().unwrap();
             let (tx, ty) = (u.x, u.y);
             (u.x, u.y) = crate::garrison::centre((door.0 as u16, door.1 as u16));

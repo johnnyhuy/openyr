@@ -265,6 +265,11 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(b.owner));
         h.write_u64(b.role as u64);
         h.write_u64(u64::from(b.base_normal));
+        if let Some((x, y)) = b.rally {
+            h.write_u64(0x52414c4c);
+            h.write_u64(u64::from(x));
+            h.write_u64(u64::from(y));
+        }
         if let Some(slaves) = b.slaves {
             h.write_u64(0x534C4156);
             h.write_u64(u64::from(slaves.spec.kind));

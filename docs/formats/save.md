@@ -153,6 +153,14 @@ On The Alamo, restarting from tick 14 reproduced the tick 1 bytes for
 three sides across three earlier opening layouts. The oldest set omitted
 the flag and placed recruits outside immediately (#1073).
 
+A player barracks or war factory may store a `rally` cell (#1228).
+A missing field leaves the old save bytes and hash unchanged. The
+loader checks ownership, building role, footprint and terrain. It
+ignores other buildings on the destination because one can arrive
+after the order. Production takes the current host's destination on
+release. The new unit keeps that move in `target`, so changing the
+factory's orders later leaves units already walking alone.
+
 During a [factory exit](shp.md#driving-through-the-arch), `rollout` holds
 the host ID and door cell. The existing `landing` field reserves the first
 outdoor cell. Validation checks the approach, the lane, unique reservations

@@ -422,6 +422,9 @@ impl Sim {
                     "building outside terrain",
                 )?;
             }
+            if let Some(cell) = b.rally {
+                require(self.can_rally_to(b, cell), "invalid rally point")?;
+            }
             if let Some(slaves) = b.slaves {
                 require(slaves.spec.sane(), "invalid slave roster")?;
                 require(

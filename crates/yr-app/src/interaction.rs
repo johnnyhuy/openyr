@@ -522,6 +522,19 @@ fn frame_orders(
         }
     }
     let enemy = enemy_at_pointer();
+    if !attack_move && enemy.is_none() {
+        if let Some(b) = selected_building
+            .and_then(|id| sim.buildings().iter().find(|b| b.id == id))
+            .filter(|b| b.accepts_rally())
+        {
+            if !sim.can_rally_to(b, cell) {
+                return Action::new(Kind::Blocked);
+            }
+            let mut action = Action::new(Kind::Move);
+            action.commands.push(Command::SetRally { id: b.id, cell });
+            return action;
+        }
+    }
     let units: Vec<_> = sim
         .units()
         .iter()

@@ -10,6 +10,12 @@ fn factory_for(role: Role) -> Option<Factory> {
 }
 
 impl Building {
+    pub fn accepts_rally(&self) -> bool {
+        self.owner == OWNER_PLAYER
+            && self.hp > 0
+            && matches!(self.role, Role::Barracks | Role::WarFactory)
+    }
+
     pub fn factory(&self) -> Option<Factory> {
         factory_for(self.role)
     }
@@ -49,6 +55,37 @@ impl Sim {
         }
         self.first_factory(b.owner, b.role)
             .is_some_and(|host| host.id == b.id)
+    }
+
+    /// A hidden foundation must not change the cursor or reject the command.
+    /// The actual unit plans around obstacles once its exit is clear.
+    pub fn can_rally_to(&self, b: &Building, (x, y): (u16, u16)) -> bool {
+        use crate::terrain::Loco;
+        if !b.accepts_rally()
+            || (x >= b.cell.0
+                && x - b.cell.0 < b.size.0
+                && y >= b.cell.1
+                && y - b.cell.1 < b.size.1)
+        {
+            return false;
+        }
+        let loco = if b.role == Role::Barracks {
+            Loco::Foot
+        } else {
+            Loco::Track
+        };
+        self.terrain
+            .as_ref()
+            .is_some_and(|g| g.passable_ignoring_buildings(loco, x, y))
+    }
+
+    pub(super) fn set_rally(&mut self, id: u32, cell: Option<(u16, u16)>) {
+        let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) else {
+            return;
+        };
+        if cell.is_none_or(|c| self.can_rally_to(&self.buildings[i], c)) {
+            self.buildings[i].rally = cell;
+        }
     }
 
     pub(super) fn set_primary(&mut self, id: u32) {
