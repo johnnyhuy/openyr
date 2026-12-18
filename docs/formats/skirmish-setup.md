@@ -29,8 +29,10 @@ Tab and Shift+Tab navigate the two sliders and enabled buttons. Arrows adjust
 one step. Home and End select the endpoints.
 Moving focus stops held Skirmish adjustments (#1191). The next field
 requires a fresh adjustment press. Mouse presses select a track value or
-begin a thumb drag. Grabbing a thumb retains its value. Focus loss, leaving a
-menu and mouse release clear drag state. Menu input does not reach the world.
+begin a thumb drag. Grabbing either thumb retains its value and stops prior
+held adjustments (#1275). The pointer can still drag, and a fresh arrow press
+can adjust the value. Focus loss, leaving a menu and mouse release clear drag
+state. Menu input does not reach the world.
 Full track clicks and thumb drags reach the map's exact credit limits when
 the interval has a partial increment (#618). Interior motion retains its
 existing increment rounding. Authored rules exercise aligned and unaligned

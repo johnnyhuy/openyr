@@ -471,6 +471,55 @@ fn options_focus_change_stops_held_adjustment() {
 }
 
 #[test]
+fn skirmish_same_slider_drag_stops_held_adjustment() {
+    use yr_app::menu::setup::{Field, Setup};
+
+    for field in [Field::Credits, Field::Units] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window((800, 600), 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        key(&mut app, KeyCode::Tab);
+        if field == Field::Units {
+            key(&mut app, KeyCode::Tab);
+        }
+        assert_eq!(app.menu.setup.focus, Some(field));
+        let down = PhysicalKey::Code(KeyCode::ArrowDown);
+        app.keyboard_input(down, ElementState::Pressed, None, false, false);
+        let adjusted = app.menu.setup.value(field);
+        let (min, _, step) = app.menu.setup.range(field);
+        let x = app.menu.setup.thumb_x(field) + 3;
+        let y = Setup::y(field) + 10;
+        app.pointer_moved(local(&app, x, y));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(app.menu.setup.focus, Some(field));
+        assert!(app.menu.setup.drag.is_some());
+
+        app.keyboard_input(down, ElementState::Pressed, None, true, false);
+        if field == Field::Credits {
+            capture_recovery(&app, "skirmish-same-slider-held");
+        }
+        assert_eq!(app.menu.setup.value(field), adjusted);
+        assert!(app.menu.setup.drag.is_some());
+        app.pointer_moved(local(&app, x - 33, y));
+        let dragged = app.menu.setup.value(field);
+        assert!(dragged > min && dragged < adjusted);
+        if field == Field::Credits {
+            capture_recovery(&app, "skirmish-same-slider-dragged");
+        }
+
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(app.menu.setup.drag.is_none());
+        app.keyboard_input(down, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.setup.value(field), dragged);
+        app.keyboard_input(down, ElementState::Released, None, false, false);
+        key(&mut app, KeyCode::ArrowDown);
+        assert_eq!(app.menu.setup.value(field), dragged - step);
+        assert!(app.load_job.is_none() && app.pending.is_empty());
+    }
+}
+
+#[test]
 fn skirmish_focus_change_stops_held_adjustment() {
     use yr_app::menu::setup::{Field, Setup};
 
