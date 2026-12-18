@@ -253,6 +253,11 @@ impl Sim {
             .map(|i| &self.units[i])
     }
 
+    /// A carrier can keep turning after its last passenger steps out.
+    pub fn turning_to_unload(&self, id: u32) -> bool {
+        self.transports.exit_turns.contains(&id)
+    }
+
     pub fn passengers(&self, id: u32) -> &[Unit] {
         self.transports.inside.get(&id).map_or(&[], Vec::as_slice)
     }

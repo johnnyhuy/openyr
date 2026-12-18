@@ -17,7 +17,7 @@ pub(crate) fn record_with_rules(s: &Session, dir: &PreferenceDirectory, rules: &
         ("entry.map", "[AudioVisual]\nBuildingGarrisonedSound=Door\n"),
         (
             "SOUNDMD.INI",
-            "[Door]\nSounds=click\n[Ready]\nSounds=inside\n[Walk]\nSounds=outside\n",
+            "[Door]\nSounds=click\n[Ready]\nSounds=inside\n[Walk]\nSounds=outside\n[Motor]\nSounds=engine\n",
         ),
         (
             "EVAMD.INI",
@@ -26,7 +26,12 @@ pub(crate) fn record_with_rules(s: &Session, dir: &PreferenceDirectory, rules: &
     ] {
         fs::write(root.join(file), text).unwrap();
     }
-    for (name, hz) in [("click", 196), ("inside", 784), ("outside", 392)] {
+    for (name, hz) in [
+        ("click", 196),
+        ("inside", 784),
+        ("outside", 392),
+        ("engine", 98),
+    ] {
         let samples = (0..4410)
             .map(|i| {
                 let phase = std::f32::consts::TAU * hz as f32 * i as f32 / 22050.;
@@ -437,5 +442,102 @@ fn occupied_reports_follow_the_firing_window_or_fall_back_to_the_host() {
     if let Some(out) = std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").map(PathBuf::from) {
         fs::write(out.join("windows.wav"), wav).unwrap();
         fs::write(out.join("windows.tsv"), log).unwrap();
+    }
+}
+
+#[test]
+fn entry_group_hears_one_destination_reply_then_the_host_on_arrival() {
+    for vehicle in [false, true] {
+        let size = (800, 600);
+        let (mut app, _, _) = scene(size);
+        boarding::prepare_scene(&mut app);
+        app.view.zoom = 1.0;
+        let (mut s, bank, name) = if vehicle {
+            (
+                session_with_rules("", "[MTNK]\nPassengers=2\nSizeLimit=1\n[E1]\nSize=1\n"),
+                boarding::shuttle_map(""),
+                "carrier",
+            )
+        } else {
+            (fixture("2"), house_with_courier(), "office")
+        };
+        app.sprites = Some(std::cell::RefCell::new(bank));
+        s.sim.set_ai(None);
+        s.match_config.speed = yr_app::match_config::GameSpeed::Slow;
+        let host = if vehicle {
+            let id = spawn(&mut s, "MTNK", 19, 18, Loco::Track);
+            s.sim.step(&[Command::SetMapUnitFacing { id, facing: 0 }]);
+            id
+        } else {
+            1
+        };
+        let group = [14, 12].map(|x| spawn(&mut s, "E1", x, 18, Loco::Foot));
+        let dir = PreferenceDirectory::new();
+        let mut audio = record_with_rules(
+            &s,
+            &dir,
+            concat!(
+                "[MTNK]\nEnterTransportSound=Door\nLeaveTransportSound=Door\nMoveSound=Motor\n",
+                "[E1]\nVoiceCapture=Ready\nVoiceEnter=Walk\n"
+            ),
+        );
+        audio.set_volumes([0, 10, 0]);
+        app.audio = Some(audio);
+        let start = s.sim.tick();
+        app.session = Some(s);
+        app.selected = group.into();
+        point_at(&mut app, host, size);
+        for step in 0..if vehicle { 64 } else { 36 } {
+            if step == 5 {
+                click(&mut app);
+                assert_eq!(app.pending.len(), 2);
+                app.view.cam_x -= 96.;
+                app.pointer.inside = false;
+                app.order_feedback.clear();
+            }
+            if step == 35 {
+                let sim = &app.session.as_ref().unwrap().sim;
+                if vehicle {
+                    assert_eq!(sim.passengers(host).len(), 2);
+                    app.selected = [host].into();
+                    app.pending.push(Command::Unload { id: host });
+                } else {
+                    assert_eq!(sim.occupants(host).len(), 2);
+                }
+            }
+            capture(&app, &format!("{name}-{step:02}"));
+            app.tick_session();
+        }
+        app.audio.take().unwrap().finish().unwrap();
+        let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+        let wav = fs::read(dir.0.join("audio.wav")).unwrap();
+        if let Some(out) = std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF").map(PathBuf::from) {
+            fs::write(out.join(format!("{name}.wav")), &wav).unwrap();
+            fs::write(out.join(format!("{name}.tsv")), &log).unwrap();
+        }
+        let reply = if vehicle {
+            "Walk\toutside"
+        } else {
+            "Ready\tinside"
+        };
+        assert_eq!(log.matches("\tResponse\t").count(), 1, "{log}");
+        assert_eq!(
+            log.lines().nth(1).unwrap(),
+            format!("{}\tResponse\t{reply}", start + 5)
+        );
+        assert_eq!(
+            log.matches("\tEffect\tDoor\t").count(),
+            if vehicle { 4 } else { 1 },
+            "{log}"
+        );
+        if vehicle {
+            assert_eq!(log.matches("\tEffect\tMotor\t").count(), 1, "{log}");
+            assert!(
+                log.contains(&format!("{}\tEffect\tMotor\t", start + 36)),
+                "{log}"
+            );
+        } else {
+            assert_eq!(log.matches("\tEva\tEVA_StructureGarrisoned\t").count(), 1);
+        }
     }
 }

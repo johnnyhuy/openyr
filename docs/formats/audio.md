@@ -440,8 +440,9 @@ Dragging a box around two people gave one reply. Starting with one
 selected conscript and pressing T to select five gave four more.
 Expanding one to eight started five, matching the default event limit.
 Repeating T without adding anyone was quiet. One group order produced
-one reply. OpenYR reads VoiceSelect on selection and tries VoiceEnter
-before VoiceMove on entry.
+one reply. OpenYR reads VoiceSelect on selection. The destination
+determines which [order reply](#entry-orders-and-carrier-movement-1256-1257-1258)
+plays before arrival.
 
 | Action | Sound setting or event | Sample |
 | --- | --- | --- |
@@ -461,10 +462,11 @@ exit setting with a sound. The final three rows and the other carrier
 types are data observations, not independent gameplay trials.
 
 The retail entry inventory test follows 65 infantry definitions and
-nine carrier mappings. Including engineer orders, repair, capture and
-building damage, it decodes 404 distinct samples from 102 named sound
-events and 33 faction lines. The silent Dummy definition has no sample. A sound
-mapping does not establish which units can enter a particular site.
+nine carrier mappings. Including carrier movement, engineer orders,
+repair, capture and building damage, it decodes 427 distinct samples
+from 108 named sound events and 33 faction lines. The silent Dummy
+definition has no sample. A sound mapping does not establish which
+units can enter a particular site.
 
 The field extended from x = 0 to 1344 in a 1512 pixel window. The
 following positions are approximate host centres. Pan is the signed
@@ -485,6 +487,39 @@ the distance from centre in half-field widths. OpenYR samples the host
 position at the start of the effect. It caps the offset at the field
 edge and centres playback without a camera. Edge positions and other
 window sizes remain unmeasured.
+
+## Entry orders and carrier movement (#1256, #1257, #1258)
+
+In private offline skirmishes I assigned different existing sounds to
+the same conscript's order settings. The table gives the duration of
+the centred reply in seconds. The host played a separate effect on
+arrival. A bunker also gave the 0.52 second reply in the first trial.
+
+| VoiceCapture | VoiceEnter | VoiceMove | Office | Flak Track |
+| --- | --- | --- | ---: | ---: |
+| ExitTransport | BuildingGarrisoned | IFVTransform | 0.53 | 2.29 |
+| BuildingRepaired | IFVTransform | BuildingGarrisoned | 1.81 | 1.03 |
+| absent | IFVTransform | BuildingGarrisoned | 1.04 | 1.03 |
+| BuildingRepaired | absent | IFVTransform | 1.81 | 1.04 |
+
+Building orders try VoiceCapture, VoiceEnter and VoiceMove in that
+order. Boarding skips VoiceCapture. E1, E2 and INIT only set VoiceMove
+among these three, so they still use GIMove, ConscriptMove and
+InitiateMove. The distinction matters for map overrides.
+
+A Flak Track turned to unload without changing cells. With
+MoveSound set to BuildingRepaired, the 1.80 second marker and the
+0.52 second exit effect started together at pan +286. A second trial
+at +269 gave the same pair. After another passenger boarded, unloading
+without a turn gave only the exit effect. OpenYR starts the engine
+once per visible turn. Loading during the turn skips that start.
+
+A single movement clip gave 31 pan values from -44 to +515. On two
+further trips the replacement marker moved from +286 to +168 and
+from -415 to -269 while the order replies stayed centred. OpenYR
+updates the field balance of playing movement sounds each visible
+tick, including during the delay. The tests also cover looping clips.
+Only the Flak Track was measured for movement and unloading here.
 
 ## Engineer and wrench sounds (#567, #1249, #1250, #1252)
 
@@ -742,7 +777,8 @@ a 0 to 400 ms pre-delay and volume 40. AMCV has a single start clip. E1
 has no MoveSound on this install. OpenYR uses the map-merged definitions.
 
 A group order submits one voice response. Visible units start effects
-when their positions first change. Turning before a trip is silent.
+when their positions first change or when they turn to unload.
+OpenYR keeps an initial turn towards a drive destination silent.
 A bend keeps the trip active. Stopping, losing sight or removing the unit
 releases its loop. Restoring an active trip skips the start effect.
 An MCV that packs with a ground order gets its move response on the
