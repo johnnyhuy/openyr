@@ -33,6 +33,8 @@ enum Source {
     Unit {
         kind: u16,
         facing: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<u8>,
     },
     Impact {
         target: u32,
@@ -73,7 +75,7 @@ impl Cue {
                     },
                 )
             }
-            Event::Fired { shooter, .. } => {
+            Event::Fired { shooter, mode, .. } => {
                 let units = sim.units();
                 let unit = &units[units.binary_search_by_key(&shooter, |u| u.id).ok()?];
                 (
@@ -82,6 +84,7 @@ impl Cue {
                     Source::Unit {
                         kind: unit.kind,
                         facing: unit.facing,
+                        mode,
                     },
                 )
             }
@@ -133,7 +136,9 @@ impl Cue {
                                     .is_some_and(|cap| usize::from(slot) < cap)
                         })
                 }
-                Source::Unit { kind, .. } => usize::from(kind) < kinds,
+                Source::Unit { kind, mode, .. } => {
+                    usize::from(kind) < kinds && mode.is_none_or(|m| m < 64)
+                }
                 Source::Impact { target, damage, .. } => valid_id(target) && damage > 0,
             }
     }
@@ -152,9 +157,11 @@ impl Cue {
                     bank.occupant_effect(kind_name(b.kind)?, kind_name(kind)?, slot)?;
                 (name, Some(offset), Some(foundation(b)))
             }
-            Source::Unit { kind, facing } => {
-                (bank.muzzle_effect(kind_name(kind)?, facing)?, None, None)
-            }
+            Source::Unit { kind, facing, mode } => (
+                bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode)?,
+                None,
+                None,
+            ),
             Source::Impact {
                 target,
                 weapon,

@@ -4,6 +4,7 @@ use yr_sim::{terrain::Loco, OWNER_PLAYER};
 
 mod appearance;
 mod group_walk;
+mod gunner;
 
 const SIZE: (u32, u32) = (800, 600);
 
@@ -360,31 +361,7 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
     ] {
         let create = || mobile_opening::match_on_map(root, map, country, 10);
         let mut s = create();
-        let grid = s.sim.terrain().unwrap();
-        let occupied = |x, y| {
-            s.sim
-                .units()
-                .iter()
-                .any(|u| u.x.to_int_floor() == x && u.y.to_int_floor() == y)
-        };
-        let clear = |x: i32, y: i32| {
-            grid.passable(Loco::Foot, x as u16, y as u16)
-                && grid.passable(Loco::Track, x as u16, y as u16)
-                && !occupied(x, y)
-        };
-        let start = s
-            .sim
-            .units()
-            .iter()
-            .find(|u| u.owner == OWNER_PLAYER)
-            .unwrap();
-        let (x, y) = (5..160)
-            .flat_map(|x| (5..160).map(move |y| (x, y)))
-            .filter(|&(x, y)| (-4..=3).all(|dx| (-3..=3).all(|dy| clear(x + dx, y + dy))))
-            .min_by_key(|&(x, y)| {
-                x.abs_diff(start.x.to_int_floor()) + y.abs_diff(start.y.to_int_floor())
-            })
-            .unwrap();
+        let (x, y) = clear_boarding_area(&s);
         let carrier = garrison::spawn(&mut s, vehicle, x, y, Loco::Track);
         let walkers: Vec<_> = (0..places)
             .map(|i| garrison::spawn(&mut s, person, x - 4, y + i as i32 - 2, Loco::Foot))
@@ -610,4 +587,32 @@ fn retail_boarding_both_ground_carriers_resume_and_release_infantry() {
         assert!(s.sim.passengers(carrier).is_empty());
         assert!(walkers.iter().all(|&id| s.sight().contact(id).is_some()));
     }
+}
+
+fn clear_boarding_area(s: &Session) -> (i32, i32) {
+    let grid = s.sim.terrain().unwrap();
+    let occupied = |x, y| {
+        s.sim
+            .units()
+            .iter()
+            .any(|u| u.x.to_int_floor() == x && u.y.to_int_floor() == y)
+    };
+    let clear = |x: i32, y: i32| {
+        grid.passable(Loco::Foot, x as u16, y as u16)
+            && grid.passable(Loco::Track, x as u16, y as u16)
+            && !occupied(x, y)
+    };
+    let start = s
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == OWNER_PLAYER)
+        .unwrap();
+    (5..160)
+        .flat_map(|x| (5..160).map(move |y| (x, y)))
+        .filter(|&(x, y)| (-4..=3).all(|dx| (-3..=3).all(|dy| clear(x + dx, y + dy))))
+        .min_by_key(|&(x, y)| {
+            x.abs_diff(start.x.to_int_floor()) + y.abs_diff(start.y.to_int_floor())
+        })
+        .unwrap()
 }

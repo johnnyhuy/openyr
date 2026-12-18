@@ -30,7 +30,7 @@ impl App {
                 self.selected.contains(&u.id)
                     && u.owner == yr_sim::OWNER_PLAYER
                     && u.hp > 0
-                    && u.weapon.is_some_and(|w| w.damage > 0)
+                    && session.sim.unit_weapon(u).is_some_and(|w| w.damage > 0)
             })
             .filter_map(|u| u.attack)
             .chain(

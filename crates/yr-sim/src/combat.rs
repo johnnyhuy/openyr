@@ -146,6 +146,7 @@ mod tests {
         assert!(launch.iter().any(|e| matches!(
             e,
             Event::Fired {
+                mode: None,
                 shooter: 1,
                 target: 2
             }

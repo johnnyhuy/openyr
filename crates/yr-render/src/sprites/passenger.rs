@@ -26,7 +26,7 @@ impl PassengerArt {
             let Some(s) = ini.section(&t.id) else {
                 continue;
             };
-            if s.get_bool("Gunner") != Some(true) {
+            if !t.gunner {
                 continue;
             }
             let Some(count) = s
@@ -66,10 +66,7 @@ impl PassengerArt {
         if !art.carriers.is_empty() {
             for t in rules.infantry.iter() {
                 check_render_cancel(cancelled)?;
-                if let Some(mode) = ini
-                    .value(&t.id, "IFVMode")
-                    .and_then(|v| v.trim().parse().ok())
-                {
+                if let Some(mode) = t.ifv_mode {
                     art.modes.insert(t.id.to_ascii_uppercase(), mode);
                 }
             }

@@ -267,6 +267,7 @@ fn movement_and_building_cursors_use_the_observed_frames_and_centred_hotspots() 
         (Kind::Select, 18, 13),
         (Kind::Enter, 89, 10),
         (Kind::NoEnter, 99, 1),
+        (Kind::NoVehicleRepair, 99, 1),
         (Kind::Evacuate, 110, 9),
         (Kind::Deploy, 110, 9),
         (Kind::NoDeploy, 119, 1),

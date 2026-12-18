@@ -379,8 +379,7 @@ fn techno(
     let numbered: Vec<(String, Option<String>)> = t
         .weapons
         .iter()
-        .enumerate()
-        .map(|(i, w)| (format!("Weapon{}", i + 1), Some(w.clone())))
+        .map(|(&i, w)| (format!("Weapon{}", i + 1), Some(w.clone())))
         .collect();
     let all = slots
         .iter()

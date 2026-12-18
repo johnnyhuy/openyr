@@ -140,6 +140,7 @@ impl Feedback {
                 ..
             } => Some(Target::Ground(f32::from(x) + 0.5, f32::from(y) + 0.5)),
             Command::Attack { target, .. }
+            | Command::RepairVehicle { target, .. }
             | Command::Board {
                 carrier: target, ..
             } => Some(Target::Entity(target)),
@@ -148,7 +149,7 @@ impl Feedback {
         let (text, marker) = if commands.is_empty() {
             (
                 match kind {
-                    Kind::NoRepair => "Cannot repair here",
+                    Kind::NoRepair | Kind::NoVehicleRepair => "Cannot repair here",
                     Kind::NoEnter => "Cannot enter here",
                     Kind::NoDeploy => "Cannot deploy here",
                     _ => "No selected unit can act here",
@@ -165,6 +166,11 @@ impl Feedback {
                 Kind::AttackMove => ("Attack-move", [255, 220, 64, 255]),
                 Kind::Harvest => ("Harvest", PLAYER_COL),
                 Kind::Deploy => ("Deploy", PLAYER_COL),
+                Kind::EngineerRepair
+                    if matches!(commands.first(), Some(Command::RepairVehicle { .. })) =>
+                {
+                    ("Repair vehicle", PLAYER_COL)
+                }
                 Kind::EngineerRepair => ("Repair building", PLAYER_COL),
                 Kind::Enter if matches!(commands.first(), Some(Command::Engineer { .. })) => {
                     ("Capture building", PLAYER_COL)

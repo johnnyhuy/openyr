@@ -14,6 +14,7 @@ fn scene() -> Sim {
             },
         )]
         .into(),
+        gunners: None,
         release_ticks: Some(DEFAULT_RELEASE_TICKS),
         sizes: [(1, 1), (2, 2), (3, 3)].into(),
     });
@@ -1016,3 +1017,5 @@ fn earlier_movement_profiles_accept_only_promised_places() {
     s.transports.orders.get_mut(&a).unwrap().waiting = true;
     assert!(s.validate_transports().is_err());
 }
+
+mod gunner;

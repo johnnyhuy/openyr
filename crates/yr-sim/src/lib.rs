@@ -95,6 +95,10 @@ pub enum Command {
         id: u32,
         carrier: u32,
     },
+    RepairVehicle {
+        id: u32,
+        target: u32,
+    },
     Unload {
         id: u32,
     },
@@ -310,6 +314,9 @@ pub enum Event {
     Fired {
         shooter: u32,
         target: u32,
+        /// Numbered weapon at launch, even if the passenger has since left.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<u8>,
     },
     GarrisonFired {
         building: u32,
@@ -894,7 +901,18 @@ impl Sim {
                         }
                     }
                 }
+                Command::RepairVehicle { id, target } => {
+                    if self.can_repair_vehicle(id, target) {
+                        let host = self.interrupt_unit(id).unwrap();
+                        garrison::stop_entry(host);
+                        host.attack = Some(target);
+                        host.guard = None;
+                    }
+                }
                 Command::Attack { id, target } => {
+                    if self.is_repair_carrier(id) {
+                        continue;
+                    }
                     if let Some(u) = self.interrupt_unit(id) {
                         u.attack = Some(target);
                         u.guard = None;
@@ -1027,7 +1045,14 @@ impl Sim {
             let Some(enemy) = self.units[i].attack else {
                 continue;
             };
-            let (Some(w), Some(e)) = (self.units[i].weapon, self.target_pos(enemy)) else {
+            let Some((mode, w)) = self.armament(&self.units[i]) else {
+                continue;
+            };
+            if mode.is_some() && w.damage < 0 && !self.can_repair_vehicle(self.units[i].id, enemy) {
+                self.end_repair(i);
+                continue;
+            }
+            let Some(e) = self.target_pos(enemy) else {
                 continue;
             };
             let (ex, ey) = (e.0, e.1);
@@ -1101,7 +1126,7 @@ impl Sim {
         if me.owner == OWNER_NEUTRAL {
             return None;
         }
-        let w = me.weapon?;
+        let w = self.unit_weapon(me).filter(|w| w.damage > 0)?;
         let legacy = self.rng.is_legacy();
         let mut best: Option<(i64, u32)> = None;
         let mut consider = |id: u32, owner: u8, x: Fix, y: Fix| {
@@ -1526,10 +1551,16 @@ impl Sim {
                 self.units[i].cooldown -= 1;
             }
             let u = &self.units[i];
-            let (Some(w), Some(enemy_id)) = (u.weapon, u.attack) else {
+            let Some(enemy_id) = u.attack else { continue };
+            if u.cooldown > 0 || u.walking_out() {
+                continue;
+            }
+            let Some((mode, w)) = self.armament(u) else {
                 continue;
             };
-            if u.cooldown > 0 || u.walking_out() {
+            let repairing = mode.is_some() && w.damage < 0;
+            if repairing && !self.can_repair_vehicle(u.id, enemy_id) {
+                self.end_repair(i);
                 continue;
             }
             let Some(((ex, ey), earmor)) =
@@ -1544,8 +1575,20 @@ impl Sim {
             self.events.push(Event::Fired {
                 shooter: u.id,
                 target: enemy_id,
+                mode,
             });
-            shots.fire(u.id, (u.x, u.y), w, enemy_id, earmor);
+            if repairing {
+                let target = self.units.iter_mut().find(|u| u.id == enemy_id).unwrap();
+                target.hp = target
+                    .hp
+                    .saturating_sub(w.damage_against(earmor))
+                    .min(target.max_hp);
+                if target.hp == target.max_hp {
+                    self.end_repair(i);
+                }
+            } else {
+                shots.fire(u.id, (u.x, u.y), w, enemy_id, earmor);
+            }
             let u = &mut self.units[i];
             u.shots += 1;
             u.cooldown = w.rof_ticks;

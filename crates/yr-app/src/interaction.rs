@@ -289,6 +289,24 @@ pub fn selected_building(
         .then_some(id)
 }
 
+fn vehicle_repair_action(
+    sim: &yr_sim::Sim,
+    selected: &std::collections::BTreeSet<u32>,
+    target: u32,
+) -> Option<Action> {
+    let mut action = Action::new(Kind::NoVehicleRepair);
+    for &id in selected {
+        if id != target && sim.is_repair_carrier(id) {
+            action.unit_target = Some(target);
+            if sim.can_repair_vehicle(id, target) {
+                action.commands.push(Command::RepairVehicle { id, target });
+                action.cursor = Kind::EngineerRepair;
+            }
+        }
+    }
+    action.unit_target.map(|_| action)
+}
+
 fn transport_action(
     sight: crate::visibility::Sight<'_>,
     selected: &std::collections::BTreeSet<u32>,
@@ -389,7 +407,9 @@ fn frame_orders(
     if selection_only || !attack_move {
         if let Some(id) = nearest(true) {
             if !selection_only && !selected.is_empty() {
-                if let Some(action) = transport_action(sight, selected, id) {
+                if let Some(action) = transport_action(sight, selected, id)
+                    .or_else(|| vehicle_repair_action(sim, selected, id))
+                {
                     return action;
                 }
             }
@@ -515,7 +535,7 @@ fn frame_orders(
         action.commands.extend(
             units
                 .iter()
-                .filter(|u| u.weapon.is_some_and(|w| w.damage > 0))
+                .filter(|u| sim.unit_weapon(u).is_some_and(|w| w.damage > 0))
                 .map(|u| Command::Attack { id: u.id, target }),
         );
         if !action.commands.is_empty() {

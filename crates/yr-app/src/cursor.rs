@@ -69,6 +69,7 @@ pub enum Kind {
     EngineerRepair,
     Repair,
     NoRepair,
+    NoVehicleRepair,
     Sell,
     NoSell,
     /// True when both requested camera axes are blocked.
@@ -76,7 +77,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::Pointer,
         Self::Select,
         Self::Move,
@@ -92,6 +93,7 @@ impl Kind {
         Self::EngineerRepair,
         Self::Repair,
         Self::NoRepair,
+        Self::NoVehicleRepair,
         Self::Sell,
         Self::NoSell,
         Self::Scroll(Direction::North, false),
@@ -117,7 +119,7 @@ impl Kind {
             Self::Pointer => (0, 1),
             Self::Select => (18, 13),
             Self::Enter => (89, 10),
-            Self::NoEnter => (99, 1),
+            Self::NoEnter | Self::NoVehicleRepair => (99, 1),
             Self::Deploy | Self::Evacuate => (110, 9),
             Self::NoDeploy => (119, 1),
             Self::Move => (31, 10),

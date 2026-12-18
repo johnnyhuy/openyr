@@ -490,7 +490,21 @@ impl SpriteBank {
     }
 
     pub fn muzzle_effect(&self, kind: &str, facing: u8) -> Option<String> {
-        let weapon = self.rules_ini.value(kind, "Primary")?;
+        self.muzzle_effect_for_mode(kind, facing, None)
+    }
+
+    pub fn muzzle_effect_for_mode(
+        &self,
+        kind: &str,
+        facing: u8,
+        mode: Option<u8>,
+    ) -> Option<String> {
+        let weapon = match mode {
+            Some(mode) => self
+                .rules_ini
+                .value(kind, &format!("Weapon{}", u16::from(mode) + 1))?,
+            None => self.rules_ini.value(kind, "Primary")?,
+        };
         let names: Vec<_> = self
             .rules_ini
             .value(weapon, "Anim")?

@@ -531,7 +531,9 @@ impl AudioScene {
             Command::Engineer { id, .. }
             | Command::EnterBuilding { id, .. }
             | Command::Board { id, .. } => Some((id, &["VoiceEnter", "VoiceMove"][..])),
-            Command::Move { id, .. } => Some((id, &["VoiceMove"][..])),
+            Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
+                Some((id, &["VoiceMove"][..]))
+            }
             Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
             Command::Attack { id, .. } | Command::AttackMove { id, .. } => {
                 Some((id, &["VoiceAttack"][..]))
@@ -643,6 +645,11 @@ impl AudioScene {
                         rules
                             .value(infantry, "OccupyWeapon")
                             .or_else(|| rules.value(infantry, "Primary"))
+                    } else if let Event::Fired {
+                        mode: Some(mode), ..
+                    } = *event
+                    {
+                        rules.value(&entity.kind, &format!("Weapon{}", u16::from(mode) + 1))
                     } else {
                         rules.value(&entity.kind, "Primary")
                     };
