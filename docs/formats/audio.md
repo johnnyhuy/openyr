@@ -652,13 +652,21 @@ radar panel starts opening or closing, including a reversal during animation.
 A new audio scene takes its initial state from the sidebar, so opening a
 checkpoint with powered radar does not replay the activation.
 
-## MCV deployment (#707)
+## MCV deployment (#707, #1262)
 
 In the retail `RULESMD.INI` from `expandmd01.mix`, both `[AMCV]` and
 `[SMCV]` set `DeploySound=PlaceBuilding`. The sidebar's `[AudioVisual]`
 setting `BuildingSlam` names the same effect. OpenYR reads the vehicle's
 `DeploySound` when deployment succeeds. A map can replace or silence it
 independently of ordinary structure placement.
+
+In a private Soviet skirmish I set ROT to 1, VoiceMove to MenuClick
+and MoveSound to BuildingRepaired. Deploying played the 1.80 s engine
+marker while the vehicle was still turning. The placement sound began
+15.14 s later. Packing the yard with a ground order played the 0.27 s
+reply first, then the engine marker 1.22 s later. The vehicle turned
+on the spot before driving. OpenYR packs in a single step, so these
+two starts are closer together (#1265).
 
 The placement must be visible on the step that creates the structure
 (#1018). In a staggered mobile opening on The Alamo, the computer placed
@@ -776,15 +784,23 @@ In SOUNDMD.INI, GrizzlyTankMoveStart has three samples, random selection,
 a 0 to 400 ms pre-delay and volume 40. AMCV has a single start clip. E1
 has no MoveSound on this install. OpenYR uses the map-merged definitions.
 
-A group order submits one voice response. Visible units start effects
-when their positions first change or when they turn to unload.
-OpenYR keeps an initial turn towards a drive destination silent.
+A group order submits one voice response. In two offline Flak Track
+reversals with an immediate marker for MoveSound, the marker began
+within 0.05 seconds of the reply. Stop cancelled travel. The marker
+kept the same pan until it finished (#1260). With the installed engine
+samples, the reply began at 9.32 s, Stop sounded at 9.55 s and the
+delayed engine started at 9.69 s. Its pan stayed at +377.
+
+OpenYR starts the configured delay at the first visible steering step
+of a drive order or at the first displacement on an aligned route.
+A [turn after Stop](rules.md#vehicle-movement-885-to-888) keeps the
+existing sound. A vehicle can also turn to unload (#1258).
 A bend keeps the trip active. Stopping, losing sight or removing the unit
 releases its loop. Restoring an active trip skips the start effect.
 An MCV that packs with a ground order gets its move response on the
-packing tick. Its first change of position triggers `MCVMoveStart` once.
+packing tick. The first steering step triggers `MCVMoveStart` once, even
+if the vehicle started turning on the tick it appeared (#1035).
 The initial audio scene suppresses this start for an existing route.
-Vehicles created later can start with a target while they turn (#1035).
 
 The factory ramp is a trip even when the vehicle has no player order.
 At the starting cell the first movement cue is still due. After the

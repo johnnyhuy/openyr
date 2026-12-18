@@ -59,7 +59,10 @@ impl Motion {
     ) -> Option<MovementCue> {
         let position = (u.x, u.y);
         let resuming = std::mem::take(&mut self.resuming);
-        let moved = self.position != position || unload_turn;
+        let moved = self.position != position
+            || unload_turn
+            || u.steering()
+            || (u.deploying() && self.facing != u.facing);
         // Keep a trip through a bend, but release it when blocked or stopped.
         let turning = (u.target.is_some() || u.rollout_started()) && self.facing != u.facing;
         let start = moved && !self.travelling;
@@ -423,9 +426,12 @@ impl AudioScene {
                         && if u.rolling_out_of().is_some() {
                             u.rollout_started()
                         } else {
-                            u.target.is_some() || sim.turning_to_unload(u.id)
+                            u.target.is_some()
+                                || u.steering()
+                                || u.deploying()
+                                || sim.turning_to_unload(u.id)
                         };
-                    e.insert(Entity {
+                    let entity = e.insert(Entity {
                         kind: kind.clone(),
                         owner: u.owner,
                         is_building: false,
@@ -440,7 +446,11 @@ impl AudioScene {
                             pan: Default::default(),
                         }),
                     });
-                    continue;
+                    // A packed yard can begin steering on its creation tick.
+                    if initial || !u.steering() {
+                        continue;
+                    }
+                    entity
                 }
             };
             entity.owner = u.owner;

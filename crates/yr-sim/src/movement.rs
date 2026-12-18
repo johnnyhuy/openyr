@@ -169,7 +169,11 @@ impl Unit {
         budget
     }
 
-    /// Turn once along the shorter arc. Break an exact half turn clockwise.
+    /// The hull is turning for a drive order, independently of weapon aim.
+    pub fn steering(&self) -> bool {
+        self.drive_turn.is_some()
+    }
+
     pub(super) fn align_for_move(&mut self, x: Fix, y: Fix, rate: u8) -> bool {
         if (self.x, self.y) == (x, y) {
             return true;
@@ -178,6 +182,7 @@ impl Unit {
         self.turn_towards(goal, rate)
     }
 
+    /// Turn once along the shorter arc. Break an exact half turn clockwise.
     pub(super) fn turn_towards(&mut self, goal: u8, rate: u8) -> bool {
         let clockwise = goal.wrapping_sub(self.facing);
         self.facing = if rate == 0 {
@@ -346,12 +351,38 @@ impl Sim {
         }
     }
 
+    pub(super) fn align_for_drive(
+        &mut self,
+        i: usize,
+        (x, y): (Fix, Fix),
+        rate: u8,
+        turned: bool,
+    ) -> bool {
+        let field = self.uses_field_timing();
+        let u = &mut self.units[i];
+        if (x, y) == (u.x, u.y) {
+            return true;
+        }
+        let heading = native::facing((x - u.x).raw(), (y - u.y).raw());
+        if turned {
+            return heading == u.facing;
+        }
+        if u.turn_towards(heading, rate) {
+            return true;
+        }
+        if field && u.attack.is_none() && u.guard.is_none() && u.harvest == crate::Harvest::Idle {
+            u.drive_turn = Some(heading);
+        }
+        false
+    }
+
     pub(super) fn follow_route(
         &mut self,
         i: usize,
         grid: &TerrainGrid,
         goal: (u16, u16),
         target: (Fix, Fix),
+        turned: bool,
     ) {
         let (rate, mut remaining) = self.drive_step(i);
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
@@ -388,11 +419,11 @@ impl Sim {
             if !u.path.is_empty() && self.waypoint_blocked(i, grid, start, waypoint, goal) {
                 return;
             }
-            let u = &mut self.units[i];
-            u.blocked = 0;
-            if !u.align_for_move(px, py, rate) {
+            self.units[i].blocked = 0;
+            if !self.align_for_drive(i, (px, py), rate, turned) {
                 return;
             }
+            let u = &mut self.units[i];
             // Convert the unused part of this tick at the new ground speed.
             let next = grid
                 .speed_factor(u.loco, start.0, start.1)

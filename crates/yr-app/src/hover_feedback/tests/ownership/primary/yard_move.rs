@@ -260,6 +260,7 @@ fn retail_yard_move_clears_the_sidebar_and_keeps_the_vehicle_selected() {
             )
             .unwrap(),
         );
+        let mut steering = None;
         let mut departure = None;
         let mut packed = None;
         for step in 0..=180 {
@@ -286,6 +287,9 @@ fn retail_yard_move_clears_the_sidebar_and_keeps_the_vehicle_selected() {
                 assert_eq!(app.selected, [u.id].into());
                 assert_eq!(u.id, *packed.get_or_insert(u.id));
                 let centre = |cell| Fix::from_int(cell) + Fix::from_raw(128);
+                if u.steering() {
+                    steering.get_or_insert(s.sim.tick());
+                }
                 if (u.x, u.y) != (centre(65), centre(20)) {
                     departure.get_or_insert(s.sim.tick());
                 }
@@ -333,7 +337,9 @@ fn retail_yard_move_clears_the_sidebar_and_keeps_the_vehicle_selected() {
                     .map(|(tick, _)| tick.parse::<u64>().unwrap())
             })
             .collect();
-        assert_eq!(starts, [departure.unwrap()], "{vehicle} {cues}");
+        assert_eq!(steering, Some(61), "{vehicle}");
+        assert!(steering.unwrap() < departure.unwrap(), "{vehicle}");
+        assert_eq!(starts, [steering.unwrap()], "{vehicle} {cues}");
     }
 }
 

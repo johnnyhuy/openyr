@@ -112,6 +112,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
     h.write_i64(i64::from(u.speed.raw()));
     h.write_u64(u.loco as u64);
     h.write_u64(u64::from(u.facing));
+    if let Some(heading) = u.drive_turn {
+        h.write_u64(u64::from_be_bytes(*b"DRIVETRN"));
+        h.write_u64(u64::from(heading));
+    }
     if let Some((x, y)) = u.landing {
         h.write_u64(u64::from_be_bytes(*b"LANDCELL"));
         h.write_u64(u64::from(x));
