@@ -372,7 +372,9 @@ The thumb follows the pointer, and a fresh arrow press can adjust it again.
 An active slider drag continues through rejected modifier chords (#1295).
 Mouse motion still adjusts and saves the setting after the rejected key.
 Enter and keypad Enter keep focus on the slider and leave its value and click
-cue unchanged (#1179). Arrow adjustments still change the setting.
+cue unchanged (#1179). These keys also leave a held thumb active, so the
+player can keep dragging and saving the value (#1297). Arrow adjustments
+still change the setting.
 The scroll rate applies to edge and keyboard panning. Tooltips controls
 the battlefield sidebar. Keyboard can assign Attack Move to an available
 letter and restore A. The native preferences file stores these choices.

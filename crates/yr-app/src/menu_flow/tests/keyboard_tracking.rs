@@ -450,6 +450,55 @@ fn options_slider_drag_survives_rejected_modifier_chords() {
 }
 
 #[test]
+fn options_slider_drag_survives_activation_keys() {
+    use yr_app::menu::options::Slider;
+
+    let slider = Slider::Sound;
+    let point = |value| (f64::from(slider.thumb(value) + 5), 480.0);
+    for code in [KeyCode::Enter, KeyCode::NumpadEnter] {
+        let dir = Scratch::new();
+        let preferences = dir.0.join("interface.json");
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window((800, 600), 1.0).unwrap();
+        app.preferences_path = Some(preferences.clone());
+        app.menu.front = true;
+        app.open_menu(Page::Options);
+        app.menu.settings.volume[1] = 5;
+        app.write_preferences();
+        let before = std::fs::read(&preferences).unwrap();
+
+        app.pointer_moved(point(5));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(app.menu.slider_drag.map(|(field, _)| field), Some(slider));
+        let focus = app.menu.focus;
+        let physical = PhysicalKey::Code(code);
+        app.keyboard_input(physical, ElementState::Pressed, None, false, false);
+        app.keyboard_input(physical, ElementState::Pressed, None, true, false);
+        app.keyboard_input(physical, ElementState::Released, None, false, false);
+        assert_eq!(app.menu.focus, focus);
+        assert_eq!(app.menu.settings.volume[1], 5);
+        assert_eq!(std::fs::read(&preferences).unwrap(), before);
+        if code == KeyCode::Enter {
+            capture_recovery(&app, "options-activation-held");
+        }
+
+        app.pointer_moved(point(8));
+        if code == KeyCode::Enter {
+            capture_recovery(&app, "options-activation-after-motion");
+        }
+        assert_eq!(app.menu.settings.volume[1], 8);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        app.pointer_moved(point(3));
+        assert_eq!(app.menu.settings.volume[1], 8);
+        let mut reopened = new_app(String::new(), String::new(), 1);
+        reopened.read_preferences_file(preferences);
+        assert_eq!(reopened.menu.settings.volume[1], 8);
+        key(&mut app, KeyCode::ArrowRight);
+        assert_eq!(app.menu.settings.volume[1], 9);
+    }
+}
+
+#[test]
 fn options_focus_change_stops_held_adjustment() {
     use yr_app::menu::options::Slider;
 
@@ -571,6 +620,52 @@ fn skirmish_same_slider_drag_stops_held_adjustment() {
         key(&mut app, KeyCode::ArrowDown);
         assert_eq!(app.menu.setup.value(field), dragged - step);
         assert!(app.load_job.is_none() && app.pending.is_empty());
+    }
+}
+
+#[test]
+fn skirmish_slider_drag_survives_activation_keys() {
+    use yr_app::menu::setup::{Field, Setup};
+
+    for field in [Field::Credits, Field::Units] {
+        for code in [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space] {
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window((800, 600), 1.0).unwrap();
+            app.menu.front = true;
+            app.open_menu(Page::Skirmish);
+            let original = app.menu.setup.value(field);
+            let x = app.menu.setup.thumb_x(field) + 3;
+            let y = Setup::y(field) + 10;
+            app.pointer_moved(local(&app, x, y));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.menu.setup.focus, Some(field));
+            assert!(app.menu.setup.drag.is_some());
+
+            let physical = PhysicalKey::Code(code);
+            app.keyboard_input(physical, ElementState::Pressed, None, false, false);
+            app.keyboard_input(physical, ElementState::Pressed, None, true, false);
+            app.keyboard_input(physical, ElementState::Released, None, false, false);
+            assert_eq!(app.menu.page, Page::Skirmish);
+            assert_eq!(app.menu.setup.focus, Some(field));
+            assert_eq!(app.menu.setup.value(field), original);
+            if field == Field::Credits && code == KeyCode::Enter {
+                capture_recovery(&app, "skirmish-activation-held");
+            }
+
+            app.pointer_moved(local(&app, x - 33, y));
+            if field == Field::Credits && code == KeyCode::Enter {
+                capture_recovery(&app, "skirmish-activation-after-motion");
+            }
+            let dragged = app.menu.setup.value(field);
+            assert!(dragged < original, "{field:?} after {code:?}");
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            app.pointer_moved(local(&app, x, y));
+            assert_eq!(app.menu.setup.value(field), dragged);
+            let (_, _, step) = app.menu.setup.range(field);
+            key(&mut app, KeyCode::ArrowRight);
+            assert_eq!(app.menu.setup.value(field), dragged + step);
+            assert!(app.load_job.is_none() && app.pending.is_empty());
+        }
     }
 }
 

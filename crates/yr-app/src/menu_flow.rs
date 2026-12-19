@@ -341,6 +341,18 @@ impl App {
             self.suppressed_keys.insert(code);
             return;
         }
+        let enter = matches!(code, KeyCode::Enter | KeyCode::NumpadEnter);
+        let inert_drag_key = match self.menu.page {
+            Page::Options => self.menu.slider_drag.is_some() && enter,
+            Page::Skirmish if self.menu.front => {
+                self.menu.setup.drag.is_some() && (enter || code == KeyCode::Space)
+            }
+            _ => false,
+        };
+        if inert_drag_key {
+            self.reset_menu_clock();
+            return;
+        }
         self.menu.wheel_remainder = 0.0;
         self.menu.pressed = None;
         self.menu.setup.drag = None;

@@ -2725,6 +2725,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons
       (`docs/formats/front-menu.md`).
+- [x] Keep menu slider drags through activation keys (#1297, #96, #97).
+      Enter and keypad Enter leave a held Options or Skirmish thumb active.
+      Space also leaves Skirmish thumbs active. Mouse motion still adjusts the
+      focused value, and Options still save (`docs/formats/front-menu.md`,
+      `docs/formats/skirmish-setup.md`).
 
 ## M6: Fidelity pass
 
