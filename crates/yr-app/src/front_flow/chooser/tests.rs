@@ -290,6 +290,68 @@ fn chooser_thumb_drag_stops_held_navigation() {
 }
 
 #[test]
+fn chooser_row_click_stops_held_navigation() {
+    let root = Scratch::new();
+    let mut app = new_app(root.0.to_str().unwrap().into(), "MAP0.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    for (index, title) in ["Birch", "Cedar", "Oak", "Pine"].into_iter().enumerate() {
+        let asset = format!("MAP{index}.MAP");
+        std::fs::write(root.0.join(&asset), MAP).unwrap();
+        app.menu.maps.entries.push(MapChoice {
+            asset,
+            title: title.into(),
+        });
+    }
+
+    let down = PhysicalKey::Code(KeyCode::ArrowDown);
+    let press = ElementState::Pressed;
+    let release = ElementState::Released;
+    for (clicked, y) in [(1, 155.5), (2, 174.5)] {
+        app.open_map_chooser();
+        finish_preview(&mut app);
+        assert_eq!(app.menu.maps.ready, Some(0));
+        app.keyboard_input(down, press, None, false, false);
+        finish_preview(&mut app);
+        assert_eq!(app.menu.maps.ready, Some(1));
+        app.pointer_moved((360.5, y));
+        app.pointer_button(press, MouseButton::Left);
+        assert_eq!(app.menu.maps.selected, clicked);
+        app.keyboard_input(down, press, None, true, false);
+        if clicked == 1 {
+            capture(&app, "OPENYR_CHOOSER_ROW_PROOF", "clicked-map-held-repeat");
+        }
+        assert_eq!(app.menu.maps.selected, clicked);
+        if clicked == 1 {
+            assert_eq!(app.menu.maps.ready, Some(clicked));
+            assert!(app.chooser_job.is_none());
+        }
+        app.pointer_button(release, MouseButton::Left);
+        app.keyboard_input(down, press, None, true, false);
+        finish_preview(&mut app);
+        assert_eq!(app.menu.maps.ready, Some(clicked));
+        assert_eq!(app.map_name, "MAP0.MAP");
+
+        app.keyboard_input(down, release, None, false, false);
+        app.keyboard_input(down, press, None, false, false);
+        finish_preview(&mut app);
+        assert_eq!(app.menu.maps.ready, Some(clicked + 1));
+        app.keyboard_input(down, release, None, false, false);
+        if clicked == 1 {
+            capture(
+                &app,
+                "OPENYR_CHOOSER_ROW_PROOF",
+                "clicked-map-fresh-navigation",
+            );
+        }
+    }
+    app.keyboard_input(PhysicalKey::Code(KeyCode::Enter), press, None, false, false);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "MAP3.MAP");
+    assert!(app.session.is_none());
+}
+
+#[test]
 fn chooser_focus_change_stops_held_navigation() {
     let root = Scratch::new();
     let mut app = new_app(root.0.to_str().unwrap().into(), "CURRENT.MAP".into(), 1);
