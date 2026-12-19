@@ -200,6 +200,63 @@ fn saved_list_click_stops_held_navigation() {
 }
 
 #[test]
+fn saved_list_button_press_stops_held_navigation() {
+    let temp = Scratch::new();
+    let path = |index| temp.0.join(format!("Match {index:02}.oyrsave"));
+    for index in 0..3 {
+        std::fs::write(path(index), [index]).unwrap();
+    }
+    for front in [true, false] {
+        for (page, button, intent) in [
+            (Page::Load, Button::Load, Intent::Load(path(0))),
+            (Page::Delete, Button::Delete, Intent::Delete(path(0))),
+        ] {
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window((800, 600), 1.0).unwrap();
+            app.save_path = temp.0.join("active.oyrsave");
+            app.menu.front = front;
+            app.open_menu(page.clone());
+
+            let down = PhysicalKey::Code(KeyCode::ArrowDown);
+            app.keyboard_input(down, ElementState::Pressed, None, false, false);
+            assert_eq!(app.menu.selected, Some(0));
+            let layout = Layout::for_state(&app.menu, 800, 600);
+            let (x, y, _, _) = layout.button(0, button);
+            app.pointer_moved((
+                layout.origin.0 + f64::from(x + 8) * layout.scale,
+                layout.origin.1 + f64::from(y + 8) * layout.scale,
+            ));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.menu.pressed, Some(button));
+            app.keyboard_input(down, ElementState::Pressed, None, true, false);
+            if front && page == Page::Delete {
+                capture_recovery(&app, "held-delete-button");
+            }
+            assert_eq!(app.menu.selected, Some(0));
+            assert_eq!(app.menu.pressed, Some(button));
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(app.menu.page, Page::Confirm(intent));
+            if front && page == Page::Delete {
+                capture_recovery(&app, "held-delete-target");
+            }
+            key(&mut app, KeyCode::Escape);
+            assert_eq!(app.menu.page, page);
+            app.keyboard_input(down, ElementState::Released, None, false, false);
+
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            key(&mut app, KeyCode::ArrowDown);
+            assert_eq!(app.menu.selected, Some(1));
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert_eq!(app.menu.page, page);
+            assert!(app.load_job.is_none() && app.pending.is_empty());
+        }
+    }
+    for index in 0..3 {
+        assert_eq!(std::fs::read(path(index)).unwrap(), [index]);
+    }
+}
+
+#[test]
 fn saved_list_keys_handle_short_empty_and_unselected_lists() {
     for count in [0usize, 1, 7, 10, 11] {
         for page in [Page::Load, Page::Delete] {
