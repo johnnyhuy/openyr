@@ -167,6 +167,8 @@ ready preview or finishes loading it. A fresh arrow can select another map.
 Grabbing the scrollbar thumb stops held list navigation (#1277).
 The drag preserves the ready preview, and a fresh arrow press can select
 another map after the mouse releases the thumb.
+The scroll arrows and track clicks also stop held navigation (#1285).
+They preserve the new scroll position and the selected preview through repeats.
 The footer describes Cancel when that button has keyboard focus (#1195).
 Enter or Escape returns and keeps the current map.
 Scrollbar clicks clear the underline and keep the Cancel hint (#1234).
