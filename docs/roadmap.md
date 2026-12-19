@@ -2108,6 +2108,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show when a battle retry is waiting on a cancelled worker (#630,
       #96, #97). Fresh and saved battle retries restore the loading label when
       preparation starts (`docs/formats/loading-screen.md`).
+- [x] Keep Cancel active when a queued battle retry starts (#1283, #96, #97).
+      The held button and keyboard underline survive the worker handoff.
+      Cancel returns to the retry's originating page (`docs/formats/loading-screen.md`).
 - [x] Keep the specialty title readable without the selected country's
       loading art (#645, #96). The authored compositor checks the same glyph
       pixels on the dark fallback and an image-backed screen

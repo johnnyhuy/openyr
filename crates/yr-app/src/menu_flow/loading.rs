@@ -180,7 +180,12 @@ impl App {
         match spawned {
             Ok(_) => {
                 self.load_job = Some(job);
-                self.open_menu(Page::Loading);
+                if self.menu.page == Page::Loading {
+                    // A queued retry already owns the loading screen and its input.
+                    self.reset_menu_clock();
+                } else {
+                    self.open_menu(Page::Loading);
+                }
             }
             Err(error) => self.menu.message(error.to_string(), back),
         }
@@ -430,6 +435,88 @@ mod tests {
                 }
                 assert_eq!(app.menu.page, back);
                 assert!(app.session.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn queued_battle_retry_preserves_cancel_input() {
+        let size = (800, 600);
+        let key = |app: &mut App, code| {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+            }
+        };
+        for front in [true, false] {
+            for keyboard in [false, true] {
+                let mut app = new_app("missing-install".into(), "EB1.MMX".into(), 1);
+                app.resize_window(size, 1.0).unwrap();
+                app.menu.front = front;
+                let back = if front { Page::Skirmish } else { Page::Load };
+                let (job, sender, _) = LoadJob::channel(back.clone());
+                app.load_job = Some(job);
+                app.open_menu(Page::Loading);
+                app.apply_menu_effect(Effect::CancelLoad);
+                assert_eq!(app.menu.page, back);
+                if !front {
+                    app.open_menu(Page::Confirm(Intent::Load("Checkpoint.oyrsave".into())));
+                }
+                key(&mut app, KeyCode::Enter);
+                assert_eq!(app.menu.page, Page::Loading);
+                assert_eq!(app.menu.loading.stage, LoadStage::Waiting);
+
+                let capture = |app: &App, stage| {
+                    if front {
+                        if let Some(out) = std::env::var_os("OPENYR_RETRY_CANCEL_PROOF") {
+                            let out = PathBuf::from(out);
+                            std::fs::create_dir_all(&out).unwrap();
+                            let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
+                            app.compose(&mut frame, size.0, size.1);
+                            let input = if keyboard { "keyboard" } else { "mouse" };
+                            std::fs::write(
+                                out.join(format!("retry-{input}-{stage}.png")),
+                                yr_render::png::encode_rgba(size.0, size.1, &frame),
+                            )
+                            .unwrap();
+                        }
+                    }
+                };
+                if keyboard {
+                    key(&mut app, KeyCode::Tab);
+                } else {
+                    app.pointer_moved((24.0, 579.0));
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                }
+                let pressed = (!keyboard).then_some(yr_app::menu::Button::Back);
+                assert_eq!(app.menu.pressed, pressed);
+                assert_eq!(app.menu.keyboard_focus, keyboard);
+                capture(&app, "waiting");
+
+                app.view.dirty = false;
+                sender.send(Err("cancelled worker".into())).unwrap();
+                app.poll_menu_load();
+                capture(&app, "preparing");
+                assert_eq!(app.menu.page, Page::Loading);
+                assert_eq!(app.menu.loading.stage, LoadStage::Session);
+                assert!(app.view.dirty);
+                assert_eq!(app.menu.pressed, pressed);
+                assert_eq!(app.menu.keyboard_focus, keyboard);
+
+                if keyboard {
+                    key(&mut app, KeyCode::NumpadEnter);
+                } else {
+                    app.pointer_button(ElementState::Released, MouseButton::Left);
+                }
+                assert_eq!(app.menu.page, back);
+                assert!(app.load_job.as_ref().unwrap().cancelled);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while app.load_job.is_some() {
+                    app.poll_menu_load();
+                    assert!(Instant::now() < deadline, "cancelled retry did not finish");
+                    std::thread::yield_now();
+                }
+                assert_eq!(app.menu.page, back);
+                assert!(app.session.is_none() && app.pending.is_empty());
             }
         }
     }
