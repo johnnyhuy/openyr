@@ -84,11 +84,13 @@ recording. Keep every derived image/video outside git.
 
 ## Asynchronous movie-error recovery
 
-A front-menu decoder error enters its recovery dialog through the normal app
+A front-menu decoder error that opens a new dialog uses the normal app
 modal transition (#288, #96). This retains the existing return-to-Main route,
 cancels active load work and drops its queued replacement. Late preview/load
 results and progress cannot dismiss the error or restart Loading. Held keys,
 modifiers and pointer tracking are cleared before acknowledgement.
+If a diagnostic is already visible, the decoder error appends to it and
+preserves its Return control and reading position (#1289).
 
 Asset-independent tests run the actual Movie decoder on the existing 56-byte
 synthetic malformed BIKi container, then deliver controlled load-channel success,
