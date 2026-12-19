@@ -737,6 +737,9 @@ Johnny on 2026-10-31.
 - [x] Keep the system pointer visible for transparent cursor frames (#1291, #96, #97, #98).
       Authored sheets verify loading and match handoff through the shared
       frame selection (`docs/formats/cursors.md`).
+- [x] Keep the system pointer visible when cursor pixels are clipped (#1293, #96, #97, #98).
+      The visibility check and compositor clip the same pixels at the window
+      edge (`docs/formats/cursors.md`).
 - [x] Bounds-aware edge-scroll cursors (#98): retail green/slashed arrows
       use the same guarded direction as camera motion. Partially blocked
       corners show the remaining axis; fully blocked edges show a slash.

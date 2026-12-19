@@ -1,13 +1,13 @@
 use super::*;
 
-fn cursor_art(index: usize) -> yr_app::cursor::Art {
+fn cursor_art(index: usize, origin: (u16, u16)) -> yr_app::cursor::Art {
     // One authored 10x10 swatch at the selected cursor frame.
     let mut sheet = Vec::new();
     for value in [0u16, 55, 43, 450] {
         sheet.extend_from_slice(&value.to_le_bytes());
     }
     sheet.resize(8 + index * 24, 0);
-    for value in [0u16, 0, 10, 10] {
+    for value in [origin.0, origin.1, 10, 10] {
         sheet.extend_from_slice(&value.to_le_bytes());
     }
     sheet.extend_from_slice(&1u32.to_le_bytes());
@@ -37,11 +37,11 @@ fn battle_loading_pointer_uses_the_surface_cursor_cache() {
                 app.menu.front = front;
                 app.menu.loading.battle = true;
                 if loading_cursor {
-                    app.loading_art.cursor = cursor_art(0);
+                    app.loading_art.cursor = cursor_art(0, (0, 0));
                 } else if front {
-                    app.front_art.cursor = cursor_art(0);
+                    app.front_art.cursor = cursor_art(0, (0, 0));
                 } else {
-                    app.session.as_mut().unwrap().cursor_art = cursor_art(0);
+                    app.session.as_mut().unwrap().cursor_art = cursor_art(0, (0, 0));
                 }
                 app.open_menu(Page::Loading);
                 app.pointer_moved((42.0, 42.0));
@@ -122,9 +122,9 @@ fn transparent_cursor_frame_leaves_the_system_pointer_visible() {
                 Kind::Pointer.frame(tick)
             };
             if battle_loading {
-                app.loading_art.cursor = cursor_art(index);
+                app.loading_art.cursor = cursor_art(index, (0, 0));
             } else {
-                app.session.as_mut().unwrap().cursor_art = cursor_art(index);
+                app.session.as_mut().unwrap().cursor_art = cursor_art(index, (0, 0));
             }
             let mut frame = vec![0; idle.len()];
             app.compose_at(&mut frame, size.0, size.1, now);
@@ -155,5 +155,52 @@ fn transparent_cursor_frame_leaves_the_system_pointer_visible() {
             saved
         );
         assert!(app.pending.is_empty());
+    }
+}
+
+#[test]
+fn fully_clipped_cursor_leaves_the_system_pointer_visible() {
+    let size = (640, 480);
+    let now = Instant::now();
+    let proof = std::env::var_os("OPENYR_CURSOR_CLIP_PROOF").map(PathBuf::from);
+    let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+    app.resize_window(size, 1.0).unwrap();
+    app.menu.front = true;
+    app.menu.loading.battle = true;
+    app.open_menu(Page::Loading);
+    let mut idle = vec![0; (size.0 * size.1 * 4) as usize];
+    app.compose_at(&mut idle, size.0, size.1, now);
+    app.loading_art.cursor = cursor_art(0, (5, 4));
+
+    for (name, point, expected) in [
+        ("right-clipped", (635.5, 240.0), 0),
+        ("right-visible", (634.5, 240.0), 10),
+        ("bottom-clipped", (300.0, 476.5), 0),
+        ("bottom-visible", (300.0, 475.5), 10),
+        ("interior", (300.0, 240.0), 100),
+    ] {
+        app.pointer_moved(point);
+        assert!(app.pointer.active(size, app.cursor));
+        let mut frame = vec![0; idle.len()];
+        app.compose_at(&mut frame, size.0, size.1, now);
+        let hidden = app.custom_cursor(size).is_some();
+        let pixels = frame
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(idle.as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        println!("{name}: {pixels} software pixels, system pointer hidden request {hidden}");
+        if let Some(dir) = &proof {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(
+                dir.join(format!("{name}.png")),
+                yr_render::png::encode_rgba(size.0, size.1, &frame),
+            )
+            .unwrap();
+        }
+        assert_eq!(pixels, expected);
+        assert_eq!(hidden, expected != 0);
     }
 }

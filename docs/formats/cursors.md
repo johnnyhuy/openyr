@@ -15,6 +15,8 @@ sheet or palette retains the system pointer rather than hiding it.
 The window also retains the system pointer for fully transparent cursor frames (#1291).
 The compositor and window use the same frame selection, including the current
 match tick and game speed for contextual cursors.
+The same framebuffer clip keeps the system pointer visible for fully clipped cursor frames (#1293).
+If a visible fragment remains, the software cursor still draws those pixels.
 Match setup checks Cancel before reading the cursor art, between batches of
 16 frames and before handing off the finished cache (#913). Cancelling
 discards the partial cache. A retry produces the same RGBA canvases.
