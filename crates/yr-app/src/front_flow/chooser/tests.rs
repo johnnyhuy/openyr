@@ -290,6 +290,72 @@ fn chooser_thumb_drag_stops_held_navigation() {
 }
 
 #[test]
+fn chooser_scrollbar_click_stops_held_navigation() {
+    let root = Scratch::new();
+    let mut app = new_app(root.0.to_str().unwrap().into(), "MAP21.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.menu.front = true;
+    for index in 0..60 {
+        let asset = format!("MAP{index}.MAP");
+        if (21..=23).contains(&index) {
+            std::fs::write(root.0.join(&asset), MAP).unwrap();
+        }
+        app.menu.maps.entries.push(MapChoice {
+            asset,
+            title: format!("Map {index:02}"),
+        });
+    }
+    let down = PhysicalKey::Code(KeyCode::ArrowDown);
+    let press = ElementState::Pressed;
+    let release = ElementState::Released;
+    for (y, top) in [(430.5, 39), (460.5, 22), (135.5, 20), (155.5, 3)] {
+        app.open_map_chooser();
+        finish_preview(&mut app);
+        assert_eq!(app.menu.maps.ready, Some(21));
+        app.keyboard_input(down, press, None, false, false);
+        finish_preview(&mut app);
+        assert_eq!(app.menu.maps.ready, Some(22));
+        assert_eq!(app.menu.maps.top, 21);
+        let preview = app.chooser_preview.as_ref().unwrap().rgba.clone();
+
+        app.pointer_moved((525.5, y));
+        app.pointer_button(press, MouseButton::Left);
+        assert_eq!(app.menu.maps.top, top);
+        assert!(app.menu.maps.drag.is_none());
+        app.keyboard_input(down, press, None, true, false);
+        if top == 39 {
+            capture(
+                &app,
+                "OPENYR_SCROLLBAR_CLICK_PROOF",
+                "scrollbar-held-repeat",
+            );
+        }
+        assert_eq!((app.menu.maps.top, app.menu.maps.selected), (top, 22));
+        assert_eq!(app.menu.maps.ready, Some(22));
+        assert_eq!(app.chooser_preview.as_ref().unwrap().rgba, preview);
+        assert!(app.chooser_job.is_none());
+        app.pointer_button(release, MouseButton::Left);
+        app.keyboard_input(down, press, None, true, false);
+        assert_eq!((app.menu.maps.top, app.menu.maps.selected), (top, 22));
+
+        app.keyboard_input(down, release, None, false, false);
+        app.keyboard_input(down, press, None, false, false);
+        finish_preview(&mut app);
+        assert_eq!(app.menu.maps.ready, Some(23));
+        app.keyboard_input(down, release, None, false, false);
+        if top == 39 {
+            capture(
+                &app,
+                "OPENYR_SCROLLBAR_CLICK_PROOF",
+                "scrollbar-fresh-navigation",
+            );
+        }
+    }
+    assert_eq!(app.map_name, "MAP21.MAP");
+    assert!(app.session.is_none());
+}
+
+#[test]
 fn chooser_row_click_stops_held_navigation() {
     let root = Scratch::new();
     let mut app = new_app(root.0.to_str().unwrap().into(), "MAP0.MAP".into(), 1);

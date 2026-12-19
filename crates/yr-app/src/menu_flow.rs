@@ -284,6 +284,7 @@ impl App {
                                 self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
                             } else if (515..535).contains(&point.0) && (127..472).contains(&point.1)
                             {
+                                self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
                                 let (thumb_y, height) = self.menu.maps.thumb();
                                 if point.1 < 150 {
                                     self.menu.maps.scroll(-1);
