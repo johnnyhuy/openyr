@@ -1,6 +1,7 @@
 use super::*;
 use yr_app::menu::{Effect, Intent, Layout, Page};
 mod loading;
+use crate::keyboard_input::OPTIONS_ADJUSTMENT_KEYS;
 use crate::preferences_storage;
 pub(super) use loading::LoadKind;
 
@@ -324,12 +325,27 @@ impl App {
         self.reset_menu_clock();
     }
     pub(super) fn menu_key_code(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+        let shortcut = self.control || self.super_key;
+        let options_slider = if self.menu.page == Page::Options {
+            match self.menu.buttons().get(self.menu.focus) {
+                Some((yr_app::menu::Button::Slider(field), _)) => Some(*field),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if options_slider.is_some()
+            && (shortcut || self.alt_key)
+            && OPTIONS_ADJUSTMENT_KEYS.contains(&code)
+        {
+            self.suppressed_keys.insert(code);
+            return;
+        }
         self.menu.wheel_remainder = 0.0;
         self.menu.pressed = None;
         self.menu.setup.drag = None;
         self.menu.maps.drag = None;
         self.menu.slider_drag = None;
-        let shortcut = self.control || self.super_key;
         if self.menu.page == Page::Keyboard && self.menu.awaiting_key {
             if !repeat && !shortcut && !self.alt_key && !self.shift {
                 self.suppressed_keys.insert(code);
@@ -348,27 +364,19 @@ impl App {
             self.reset_menu_clock();
             return;
         }
-        if self.menu.page == Page::Options {
-            if let Some((yr_app::menu::Button::Slider(field), _)) =
-                self.menu.buttons().get(self.menu.focus).copied()
-            {
-                let current = *self.menu.settings.value_mut(field);
-                let value = match code {
-                    KeyCode::ArrowLeft => Some(current.saturating_sub(1)),
-                    KeyCode::ArrowRight => Some(current.saturating_add(1).min(field.max())),
-                    KeyCode::Home => Some(0),
-                    KeyCode::End => Some(field.max()),
-                    _ => None,
-                };
-                if let Some(value) = value {
-                    if shortcut || self.alt_key {
-                        self.suppressed_keys.insert(code);
-                    } else {
-                        self.menu.keyboard_focus = true;
-                        self.set_option_slider(field, value);
-                    }
-                    return;
-                }
+        if let Some(field) = options_slider {
+            let current = *self.menu.settings.value_mut(field);
+            let value = match code {
+                KeyCode::ArrowLeft => Some(current.saturating_sub(1)),
+                KeyCode::ArrowRight => Some(current.saturating_add(1).min(field.max())),
+                KeyCode::Home => Some(0),
+                KeyCode::End => Some(field.max()),
+                _ => None,
+            };
+            if let Some(value) = value {
+                self.menu.keyboard_focus = true;
+                self.set_option_slider(field, value);
+                return;
             }
         }
         if self.menu.page == Page::Save && shortcut && code == KeyCode::KeyA {

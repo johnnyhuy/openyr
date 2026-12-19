@@ -3,7 +3,7 @@ use super::*;
 use crate::menu_flow::LIST_NAVIGATION_KEYS;
 use yr_app::menu::{setup::Field, Page};
 
-const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
+pub(super) const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
     KeyCode::ArrowLeft,
     KeyCode::ArrowRight,
     KeyCode::Home,
