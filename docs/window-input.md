@@ -140,6 +140,10 @@ A recovery message or confirmation clamps fractions to its measured
 wrapped-text range in the active skin (#535).
 A trackpad gesture can reverse immediately after reaching the first or last
 row, including when its final outward movement was less than a row.
+Wheel motion that moves or carries a fractional row in Battle, Load or Delete
+stops held list navigation (#1287). A repeat preserves the selected item and
+the partial scroll. An outward packet at the list boundary leaves ordinary
+repeats active. A fresh key press can navigate after scrolling.
 A held map chooser scrollbar thumb owns scrolling until release or
 cancellation (#498). Wheel packets during the drag cannot move the list or
 carry fractional motion past release. Fresh wheel input then scrolls normally.

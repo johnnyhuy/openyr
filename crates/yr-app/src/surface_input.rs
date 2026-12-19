@@ -1,5 +1,6 @@
 //! Physical-window input must belong to the drawn framebuffer before routing.
 use super::*;
+use crate::menu_flow::LIST_NAVIGATION_KEYS;
 use yr_app::menu::{Layout, Page};
 
 impl App {
@@ -201,9 +202,15 @@ impl App {
                 self.menu.wheel_remainder = 0.0;
                 return;
             };
-            let sum = self.menu.wheel_remainder - y.clamp(-128.0, 128.0);
+            let remainder = self.menu.wheel_remainder;
+            let sum = remainder - y.clamp(-128.0, 128.0);
             // An outward fraction at either scroll boundary must not delay reversal.
             let sum = sum.clamp(-(before as f64), last as f64 - before as f64);
+            if sum != remainder
+                && matches!(self.menu.page, Page::ChooseMap | Page::Load | Page::Delete)
+            {
+                self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
+            }
             let whole = sum.trunc() as i32;
             self.menu.wheel_remainder = sum.fract();
             if whole != 0 {
