@@ -162,6 +162,8 @@ the click activates a button (#634). This lets Enter use the selected map
 after an abandoned click when the list has focus.
 Held navigation stops when focus moves between the list and buttons (#1193).
 Fresh arrows work on either side. Held arrows still repeat within the list.
+Clicking a map row stops held navigation (#1281). The clicked row keeps its
+ready preview or finishes loading it. A fresh arrow can select another map.
 Grabbing the scrollbar thumb stops held list navigation (#1277).
 The drag preserves the ready preview, and a fresh arrow press can select
 another map after the mouse releases the thumb.

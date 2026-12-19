@@ -2448,6 +2448,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep the Battle scrollbar drag through held navigation (#1277, #96, #97).
       Grabbing the thumb preserves the selected preview while an arrow key
       is held. A fresh arrow press resumes navigation (`docs/formats/front-menu.md`).
+- [x] Keep the clicked Battle map selected through held navigation (#1281, #96, #97).
+      A held repeat preserves the clicked row and its preview, including when
+      the mouse selects the same row (`docs/formats/front-menu.md`).
 - [x] Show the Battle chooser Enter hint for Cancel focus (#1195, #96, #97).
       The authored footer matches Enter dispatch and the list keeps its ready
       and retry hints (`docs/formats/front-menu.md`).

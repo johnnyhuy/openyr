@@ -281,6 +281,7 @@ impl App {
                                     self.menu.refresh_heading();
                                 }
                                 self.menu.maps.list_focus = true;
+                                self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
                             } else if (515..535).contains(&point.0) && (127..472).contains(&point.1)
                             {
                                 let (thumb_y, height) = self.menu.maps.thumb();
