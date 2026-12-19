@@ -395,6 +395,61 @@ fn options_same_slider_drag_stops_held_adjustment() {
 }
 
 #[test]
+fn options_slider_drag_survives_rejected_modifier_chords() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::options::Slider;
+
+    let slider = Slider::Sound;
+    let point = |value| (f64::from(slider.thumb(value) + 5), 480.0);
+    let right = PhysicalKey::Code(KeyCode::ArrowRight);
+    for modifier in [
+        ModifiersState::ALT,
+        ModifiersState::SUPER,
+        ModifiersState::CONTROL,
+    ] {
+        let dir = Scratch::new();
+        let preferences = dir.0.join("interface.json");
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window((800, 600), 1.0).unwrap();
+        app.preferences_path = Some(preferences.clone());
+        app.menu.front = true;
+        app.open_menu(Page::Options);
+        app.menu.settings.volume[1] = 5;
+        app.write_preferences();
+        let before = std::fs::read(&preferences).unwrap();
+
+        app.pointer_moved(point(5));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        let drag = app.menu.slider_drag;
+        assert_eq!(drag.map(|(field, _)| field), Some(slider));
+        app.modifiers_changed(modifier);
+        app.keyboard_input(right, ElementState::Pressed, None, false, false);
+        app.modifiers_changed(ModifiersState::empty());
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.settings.volume[1], 5);
+        assert_eq!(std::fs::read(&preferences).unwrap(), before);
+        if modifier == ModifiersState::ALT {
+            capture_recovery(&app, "options-modifier-held");
+        }
+        app.pointer_moved(point(8));
+        if modifier == ModifiersState::ALT {
+            capture_recovery(&app, "options-modifier-after-motion");
+        }
+        assert_eq!(app.menu.slider_drag, drag);
+        assert_eq!(app.menu.settings.volume[1], 8);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(app.menu.slider_drag.is_none());
+        app.keyboard_input(right, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.settings.volume[1], 8);
+        app.keyboard_input(right, ElementState::Released, None, false, false);
+        key(&mut app, KeyCode::ArrowRight);
+        let mut reopened = new_app(String::new(), String::new(), 1);
+        reopened.read_preferences_file(preferences);
+        assert_eq!(reopened.menu.settings.volume[1], 9);
+    }
+}
+
+#[test]
 fn options_focus_change_stops_held_adjustment() {
     use yr_app::menu::options::Slider;
 
