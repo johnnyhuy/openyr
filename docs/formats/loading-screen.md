@@ -109,7 +109,10 @@ The worker can report the resolved map before its preview is ready. The app
 discards cancelled progress and images. A queued retry captures its own setup. The old active map changes only when loading succeeds.
 A queued battle retry displays "Finishing the cancelled load..." until the
 previous worker stops (#630). The replacement worker restores the localized
-Loading label in the same position. Generated previews and match backgrounds
+Loading label in the same position. A held Cancel click or keyboard underline
+continues through the worker handoff (#1283). Releasing on Cancel or pressing
+Enter returns to the same page as cancelling while waiting.
+Generated previews and match backgrounds
 check Cancel while loading tile templates, painting the raster and resampling
 it (#718). Fresh starts, restarts and saved-match reconstruction also
 check Cancel between tile and overlay batches while building the simulation
