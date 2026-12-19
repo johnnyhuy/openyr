@@ -242,10 +242,22 @@ The redraw clock carries fractional ticks and processes at most 250 ms of
 elapsed time per redraw (#877). Excess time from a stall is discarded. Menus
 and match results clear the clock, so the next live tick starts from a fresh
 interval. Captured WAV duration and sidebar estimates use the selected rate.
-The window schedules updates at 60 Hz and requests a redraw for changed
-frames (#952). It skips missed redraw deadlines without moving the next
-deadline by the time spent drawing. It reuses terrain and the shroud mask
-only while the map, camera, frame size, cell shading and edges still match.
+Menus schedule updates at 60 Hz. A live match uses the monitor rate up
+to 240 Hz, falling back to 60 Hz for an absent rate or one below 48 Hz.
+Window creation, movement, scale changes and focus recovery sample the
+monitor. The camera, hull angle and unit position share the last due
+deadline. Missed redraws do not shift the next deadline (#952, #1305).
+
+In the [five-cell reversal](rules.md#vehicle-movement-885-to-888), a
+Very Fast match starts travelling at step 32 and arrives at step 96.
+With uneven wakes the 60, 120 and 144 Hz tests yield 65, 130 and 157
+changes in displayed position. All reach the same state after two seconds.
+These are scheduled samples. Actual frame delivery depends on the host.
+
+Only changed frames request a redraw. Scrolling can reuse the overlapping
+terrain and shroud when the map, size, zoom, shading and edges match.
+Both axes must sample the same map pixels throughout the overlap (#1304).
+
 [MCV Repacks](skirmish-setup.md#moving-a-yard-1020) starts checked.
 Click it or use Space on the focused checkbox to change it.
 Crates, Superweapons and Build Off Ally remain disabled.
