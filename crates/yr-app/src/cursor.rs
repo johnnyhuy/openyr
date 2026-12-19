@@ -259,6 +259,12 @@ impl Art {
         !self.frames.is_empty()
     }
 
+    pub fn has_visible_frame(&self, kind: Kind, tick: u64, speed: GameSpeed) -> bool {
+        self.frames
+            .get(kind.frame_at_speed(tick, speed))
+            .is_some_and(|rgba| rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0))
+    }
+
     /// UI pixels and hotspot coordinates never pass through the map zoom.
     pub fn draw(&self, frame: &mut [u8], size: (u32, u32), pos: (f64, f64), kind: Kind, tick: u64) {
         self.draw_at_speed(frame, size, pos, kind, tick, GameSpeed::default());

@@ -1,9 +1,13 @@
 use super::*;
 
-fn cursor_art() -> yr_app::cursor::Art {
-    // One authored 10x10 swatch on a pointer sheet of the expected size.
+fn cursor_art(index: usize) -> yr_app::cursor::Art {
+    // One authored 10x10 swatch at the selected cursor frame.
     let mut sheet = Vec::new();
-    for value in [0u16, 55, 43, 450, 0, 0, 10, 10] {
+    for value in [0u16, 55, 43, 450] {
+        sheet.extend_from_slice(&value.to_le_bytes());
+    }
+    sheet.resize(8 + index * 24, 0);
+    for value in [0u16, 0, 10, 10] {
         sheet.extend_from_slice(&value.to_le_bytes());
     }
     sheet.extend_from_slice(&1u32.to_le_bytes());
@@ -33,20 +37,20 @@ fn battle_loading_pointer_uses_the_surface_cursor_cache() {
                 app.menu.front = front;
                 app.menu.loading.battle = true;
                 if loading_cursor {
-                    app.loading_art.cursor = cursor_art();
+                    app.loading_art.cursor = cursor_art(0);
                 } else if front {
-                    app.front_art.cursor = cursor_art();
+                    app.front_art.cursor = cursor_art(0);
                 } else {
-                    app.session.as_mut().unwrap().cursor_art = cursor_art();
+                    app.session.as_mut().unwrap().cursor_art = cursor_art(0);
                 }
                 app.open_menu(Page::Loading);
                 app.pointer_moved((42.0, 42.0));
                 let (width, height) = size;
                 let mut frame = vec![0; (width * height * 4) as usize];
                 app.compose_at(&mut frame, width, height, now);
-                let custom = app.custom_cursor_art(size).is_some();
+                let custom = app.custom_cursor(size).is_some();
                 app.focus_changed(false);
-                assert!(app.custom_cursor_art(size).is_none());
+                assert!(app.custom_cursor(size).is_none());
                 let mut inactive = vec![0; frame.len()];
                 app.compose_at(&mut inactive, width, height, now);
                 let changed = frame
@@ -69,16 +73,87 @@ fn battle_loading_pointer_uses_the_surface_cursor_cache() {
                 assert_eq!(changed, if loading_cursor { 100 } else { 0 });
                 assert_eq!(custom, loading_cursor);
                 app.focus_changed(true);
-                assert!(app.custom_cursor_art(size).is_none());
+                assert!(app.custom_cursor(size).is_none());
                 app.pointer_moved((42.0, 42.0));
-                assert_eq!(app.custom_cursor_art(size).is_some(), loading_cursor);
+                assert_eq!(app.custom_cursor(size).is_some(), loading_cursor);
                 app.menu.loading.battle = false;
-                assert_eq!(app.custom_cursor_art(size).is_some(), !loading_cursor);
+                assert_eq!(app.custom_cursor(size).is_some(), !loading_cursor);
                 assert_eq!(
                     yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
                     saved
                 );
             }
         }
+    }
+}
+
+#[test]
+fn transparent_cursor_frame_leaves_the_system_pointer_visible() {
+    let size = (640, 480);
+    let now = Instant::now();
+    let proof = std::env::var_os("OPENYR_CURSOR_HANDOFF_PROOF").map(PathBuf::from);
+    for battle_loading in [true, false] {
+        let (mut app, _, enemy) = scene(size);
+        let kind = if battle_loading {
+            app.menu.front = true;
+            app.menu.loading.battle = true;
+            app.open_menu(Page::Loading);
+            app.pointer_moved((42.0, 42.0));
+            Kind::Pointer
+        } else {
+            let map = app.map.as_mut().unwrap();
+            map.rgba = [30, 40, 30, 255].repeat((map.width * map.height) as usize);
+            point_at(&mut app, enemy, size);
+            assert_eq!(app.cursor_kind(size), Kind::Attack);
+            Kind::Attack
+        };
+        let session = app.session.as_ref().unwrap();
+        let tick = session.sim.tick();
+        let saved = yr_app::snapshot::encode(session).unwrap();
+        let mut idle = vec![0; (size.0 * size.1 * 4) as usize];
+        app.compose_at(&mut idle, size.0, size.1, now);
+
+        for opaque in [false, true] {
+            let index = if opaque {
+                kind.frame(tick)
+            } else if battle_loading {
+                Kind::Attack.frame(tick)
+            } else {
+                Kind::Pointer.frame(tick)
+            };
+            if battle_loading {
+                app.loading_art.cursor = cursor_art(index);
+            } else {
+                app.session.as_mut().unwrap().cursor_art = cursor_art(index);
+            }
+            let mut frame = vec![0; idle.len()];
+            app.compose_at(&mut frame, size.0, size.1, now);
+            let hidden = app.custom_cursor(size).is_some();
+            let pixels = frame
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(idle.as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            let context = if battle_loading { "loading" } else { "match" };
+            let opacity = if opaque { "opaque" } else { "transparent" };
+            println!("{context} {kind:?} {opacity}: {pixels} software pixels, system pointer hidden request {hidden}");
+            if let Some(dir) = &proof {
+                std::fs::create_dir_all(dir).unwrap();
+                std::fs::write(
+                    dir.join(format!("{context}-{opacity}.png")),
+                    yr_render::png::encode_rgba(size.0, size.1, &frame),
+                )
+                .unwrap();
+            }
+            assert_eq!(pixels, if opaque { 100 } else { 0 });
+            assert_eq!(hidden, opaque);
+        }
+        assert_eq!(
+            yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+            saved
+        );
+        assert!(app.pending.is_empty());
     }
 }

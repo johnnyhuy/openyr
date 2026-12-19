@@ -734,6 +734,9 @@ Johnny on 2026-10-31.
       stale gestures. Elevated ground picking and box anchors match drawing
       (#104). Source canvases, route eligibility and native composition are
       checked (`docs/formats/cursors.md`). Hotspots and cadence are provisional.
+- [x] Keep the system pointer visible for transparent cursor frames (#1291, #96, #97, #98).
+      Authored sheets verify loading and match handoff through the shared
+      frame selection (`docs/formats/cursors.md`).
 - [x] Bounds-aware edge-scroll cursors (#98): retail green/slashed arrows
       use the same guarded direction as camera motion. Partially blocked
       corners show the remaining axis; fully blocked edges show a slash.
