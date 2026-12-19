@@ -232,6 +232,69 @@ fn default_loading_art_keeps_player_name_and_progress_visible() {
 }
 
 #[test]
+fn loading_font_keeps_glyphs_above_the_cancel_underline() {
+    use font8x8::{UnicodeFonts, BASIC_FONTS};
+
+    let font = |repeat: u32| {
+        let rows = 8 * repeat;
+        let mut data = b"fonT".to_vec();
+        for field in [8, 1, rows, rows + 1, 95, rows + 1] {
+            data.extend(field.to_le_bytes());
+        }
+        data.resize(28 + 2 * 65536, 0);
+        for (index, byte) in (b' '..=b'~').enumerate() {
+            let at = 28 + usize::from(byte) * 2;
+            data[at..at + 2].copy_from_slice(&(index as u16 + 1).to_le_bytes());
+            data.push(8);
+            for row in BASIC_FONTS.get(char::from(byte)).unwrap() {
+                data.extend(std::iter::repeat_n(row.reverse_bits(), repeat as usize));
+            }
+        }
+        Art::load(&AssetFs::from_files(vec![("GAME.FNT".into(), data)]))
+    };
+    let usable = font(2);
+    let tall = font(3);
+    let fallback = Art::load(&AssetFs::from_files(Vec::new()));
+    let mut state = state();
+    state.keyboard_focus = true;
+    assert_eq!(usable.font.as_ref().unwrap().lines, 16);
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |name, art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            let layout = Layout::for_state(&state, width, height);
+            let cursor = (
+                layout.origin.0 + 25.0 * layout.scale,
+                layout.origin.1 + 576.0 * layout.scale,
+            );
+            draw(&mut frame, width, height, art, &state, None, cursor);
+            if let Some(out) = std::env::var_os("OPENYR_LOADING_FONT_PROOF") {
+                let out = std::path::PathBuf::from(out);
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(
+                    out.join(format!("{width}x{height}-{name}.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            frame
+        };
+        let oversize = render("oversize-font", &tall);
+        let stock_height = render("stock-height-font", &usable);
+        let default = render("fallback-font", &fallback);
+        assert!(
+            oversize == default,
+            "{width}x{height} must use fallback glyphs"
+        );
+        assert!(
+            stock_height != default,
+            "{width}x{height} must use the fitting font"
+        );
+    }
+    assert!(tall.font.is_none());
+}
+
+#[test]
 fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
     let art = Art::default();
     let state = state();

@@ -76,7 +76,8 @@ impl Art {
             font: fs
                 .read("GAME.FNT")
                 .and_then(|bytes| UnicodeFont::parse(bytes).ok())
-                .filter(|font| font.stride <= 8 && font.lines <= 32 && font.line_height <= 40),
+                // The Cancel label has 16 bitmap rows before its focus underline.
+                .filter(|font| font.stride <= 8 && font.lines <= 16 && font.line_height <= 40),
             strings: fs.read("RA2MD.CSF").and_then(|b| CsfFile::parse(b).ok()),
         }
     }
