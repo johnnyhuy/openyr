@@ -111,3 +111,30 @@ table. Valid tables retain their centered first row, full-width midpoint,
 zero-width final row and exactly `width * height / 2` packed pixels. TS 48x24,
 RA2 60x30 and the existing 8x4 authored fixtures retain their layout. Invalid
 headers now fail cleanly; no simulation or save fields change.
+
+## Ground height during movement (#1308)
+
+The cell level supplies the base height. Let `u` and `v` be the fractions
+of a cell along increasing map x and y. Types 1 to 4 rise by `u`, `v`,
+`1-u` and `1-v` levels respectively. A full level lifts an object by
+15 pixels at native scale. The corners use two of these faces.
+
+| Faces | One high corner | One low corner |
+| --- | --- | --- |
+| 1 and 2 | 5 | 9 |
+| 3 and 2 | 6 | 10 |
+| 3 and 4 | 7 | 11 |
+| 1 and 4 | 8 | 12 |
+
+The lower face gives one high corner. The higher face gives one low
+corner. The shape inside a corner is an estimate. Cliffs and other
+ramp codes retain the cell level. Ground picking inverts the same faces
+from the frontmost possible cell. The simulation still uses the grid.
+
+The test `retail_slope_edges_meet_on_traversable_ground` checks both ends
+of each directed edge from a ramp to a neighbouring flat or supported
+incline on EB1.MMX and EB2.MMX. Both cells must admit tracked vehicles.
+The inferred corner heights agree on 16,808 of 16,836 edges in the local
+install. The remaining 28 and the exact surface within each corner
+need further measurement. The authored tests cover all 12 shapes at
+scales 1, 2 and 4, a continuous ascent and a camera following a vehicle.

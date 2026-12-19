@@ -1543,8 +1543,13 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       version-4 save metadata. Default/legacy save fingerprints stay compatible.
 - [x] Estimate a 60 Hz default from a recorded countdown and preserve
       measured travel, earlier saves and restart behaviour (#951).
-- [x] Schedule the window at 60 Hz, skip unchanged frames and reuse
-      the visible terrain and shroud until the view or sight changes (#952).
+- [x] Skip unchanged frames and reuse terrain and shroud during a pan
+      when the overlapping map samples and visibility match (#952, #1304).
+- [x] Sample camera movement, unit positions and turns at the same display
+      deadline. The monitor rate sets the redraw interval. The game speed
+      still sets the simulation rate (#1305, `docs/formats/front-menu.md`).
+- [x] Apply the slope of the ground to moving units, camera tracking and
+      picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
 - [x] Use the selected speed for redraw pacing, capture and estimates (#877).
       Authored checks cover exact 10/15/30/60 Hz pacing, bounded redraw stalls,
       pause and result handling, saved-speed WAV duration and sidebar tooltips

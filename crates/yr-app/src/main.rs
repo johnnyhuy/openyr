@@ -20,6 +20,7 @@ mod combat_depth_tests;
 mod control_groups;
 #[cfg(test)]
 mod death_tests;
+mod frame_clock;
 mod front_flow;
 mod hover_feedback;
 mod keyboard_input;
@@ -161,6 +162,7 @@ struct App {
     held_keys: std::collections::HashSet<KeyCode>,
     last_tick: Instant,
     next_frame: Instant,
+    display_period: Duration,
     terrain_frame: terrain_frame::TerrainFrame,
     object_hits: std::cell::RefCell<object_hits::ObjectHits>,
     // Elapsed duration scaled by the selected rate. Each whole second is one tick.
@@ -2055,35 +2057,6 @@ fn draw_diamond_outline(
     }
 }
 
-// Keep a fixed display phase across late wakes. The simulation clock
-// handles elapsed time separately, including its 250 ms stall limit.
-const FRAME_NS: u64 = 1_000_000_000u64.div_ceil(60);
-
-fn next_frame_deadline(deadline: Instant, now: Instant) -> Option<Instant> {
-    let late = now.checked_duration_since(deadline)?;
-    let phase = (late.as_nanos() % u128::from(FRAME_NS)) as u64;
-    Some(now + Duration::from_nanos(FRAME_NS - phase))
-}
-
-#[test]
-fn redraw_deadlines_keep_phase_and_skip_missed_frames() {
-    let start = Instant::now();
-    let period = Duration::from_nanos(16_666_667);
-    assert_eq!(next_frame_deadline(start, start), Some(start + period));
-    let mut deadline = start;
-    for frame in 0..600 {
-        let jitter = Duration::from_millis(if frame % 2 == 0 { 12 } else { 1 });
-        deadline = next_frame_deadline(deadline, start + frame * period + jitter).unwrap();
-        assert_eq!(deadline, start + (frame + 1) * period);
-    }
-    assert_eq!(next_frame_deadline(start + period, start), None);
-    let late = start + 8 * period + Duration::from_millis(3);
-    assert_eq!(
-        next_frame_deadline(start + period, late),
-        Some(start + 9 * period)
-    );
-}
-
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -2120,6 +2093,7 @@ impl ApplicationHandler for App {
             self.menu_art = yr_app::menu::Art::load(&fs);
             self.loading_art = yr_app::loading::Art::load(&fs);
         }
+        self.display_period = frame_clock::window_period(&window);
         self.pointer.focused = window.has_focus();
         if self.startup_menu {
             self.window = Some(window);
@@ -2184,22 +2158,14 @@ impl ApplicationHandler for App {
         if self.window.is_none() {
             return;
         }
-        if let Some(next) = next_frame_deadline(self.next_frame, Instant::now()) {
-            self.next_frame = next;
+        if let Some(sample) = self.frame_sample(Instant::now()) {
             self.repeat_sidebar_scroll(Instant::now());
             self.view.dirty |= self.order_feedback.expire(Instant::now());
             self.poll_front_presentation();
             self.poll_menu_load();
             self.poll_front_audio();
             self.poll_match_music();
-            // Sample the scheduled instant. A late wake followed by an
-            // on-time one should not produce two ticks then zero.
-            let sample = next - Duration::from_nanos(FRAME_NS);
-            self.advance_clock(sample.max(self.last_tick));
-            if let Some(session) = self.session.as_mut().filter(|_| !self.menu.visible()) {
-                self.view.dirty |= session.animations.present(self.accum.as_secs_f32());
-            }
-            self.update_camera(Instant::now(), self.camera_size());
+            self.present_match_frame(sample);
             if self.view.dirty {
                 if let Some(window) = &self.window {
                     window.request_redraw();
@@ -2210,6 +2176,16 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if matches!(
+            event,
+            WindowEvent::Moved(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Focused(true)
+        ) {
+            if let Some(window) = &self.window {
+                self.display_period = frame_clock::window_period(window);
+            }
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if self
@@ -2355,6 +2331,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         held_keys: std::collections::HashSet::new(),
         last_tick: Instant::now(),
         next_frame: Instant::now(),
+        display_period: frame_clock::display_period(None),
         terrain_frame: Default::default(),
         object_hits: Default::default(),
         accum: Duration::ZERO,

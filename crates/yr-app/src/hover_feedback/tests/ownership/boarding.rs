@@ -4,6 +4,7 @@ use yr_sim::{terrain::Loco, OWNER_PLAYER};
 
 mod appearance;
 mod entry_sounds;
+mod frame_pacing;
 mod group_walk;
 mod gunner;
 mod loss;

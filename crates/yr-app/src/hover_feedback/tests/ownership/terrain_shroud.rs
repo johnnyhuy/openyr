@@ -1467,3 +1467,56 @@ fn flat_shroud_keeps_the_sprite_mask_when_ground_across_the_edge_is_clear_or_hid
         yr_render::shade_toward_black(clear, 68)
     );
 }
+
+#[test]
+fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
+    let fixture = flat_shroud_fixture();
+    let map = yr_render::render_map_background(fixture.0.to_str().unwrap(), "FLAT.MAP", 1).unwrap();
+    let size = (83, 47);
+    let (mut app, _, _) = scene(size);
+    app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+        mask_sheet(10, &[(2, 28, 1, 68), (8, 28, 1, 68)]),
+        mask_sheet(10, &[]),
+    ));
+    let draw = |app: &App, terrain: &mut crate::terrain_frame::TerrainFrame| {
+        let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
+        let mask = terrain.draw(app, &map, &mut rgba, size).unwrap().to_vec();
+        let mut ids = vec![0; mask.len()];
+        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if i % 3 == 0 {
+                ids[i] = 12;
+                *pixel = [15, 63, 70, 200];
+            }
+        }
+        terrain.apply_shroud(&mut rgba, &mut ids);
+        (rgba, mask, ids)
+    };
+    let mut cache = crate::terrain_frame::TerrainFrame::default();
+    for cell in [(8, 5), (10, 5)] {
+        flat_scout(&mut app, cell);
+        for (x, y, zoom) in [
+            (0., 0., 1.),
+            (5., 0., 1.),
+            (-3., -4., 1.),
+            (0., 2., 1.),
+            (0., 0., 1.),
+            (0., 0., 2.),
+            (0.5, -0.5, 2.),
+            (0.75, 0.25, 2.),
+            (140., -1., 2.),
+            (0., 0., 1.),
+        ] {
+            app.view.cam_x = (90 - map.origin_x) as f32 + x;
+            app.view.cam_y = (210 - map.origin_y) as f32 + y;
+            app.view.zoom = zoom;
+            let current = draw(&app, &mut cache);
+            if x == 0. && y == 0. && zoom == 1. {
+                assert_eq!(current.1[28], 68);
+            }
+            assert!(
+                current == draw(&app, &mut Default::default()),
+                "cell {cell:?} offset {x},{y} zoom {zoom}"
+            );
+        }
+    }
+}

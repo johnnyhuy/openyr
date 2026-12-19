@@ -42,50 +42,8 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
     canvas.text((12, 12), &fitted, [255, 255, 0, 255], 80);
 }
 
-/// Project a world ground point with the terrain lift used by live art.
-/// Missing cells and callers without terrain retain the flat projection.
-pub fn ground_point(
-    map: &yr_render::RenderedMap,
-    grid: Option<&yr_sim::TerrainGrid>,
-    cell: (f32, f32),
-) -> (f32, f32) {
-    let (x, y) = map.cell_to_px(cell.0, cell.1);
-    let height = u16::try_from(cell.0.floor() as i32)
-        .ok()
-        .zip(u16::try_from(cell.1.floor() as i32).ok())
-        .and_then(|(x, y)| grid.and_then(|g| g.cell(x, y)))
-        .map_or(0, |c| c.height);
-    (x, y - f32::from(height) * 15.0 / map.scale.max(1) as f32)
-}
-
-/// Invert the same height lift used for live objects. Overlapping ground
-/// diamonds pick the frontmost matching cell, as in the draw order.
-pub fn cell_at(
-    map: &yr_render::RenderedMap,
-    grid: Option<&yr_sim::TerrainGrid>,
-    pos: (f32, f32),
-) -> (f32, f32) {
-    let flat = map.px_to_cell(pos.0, pos.1);
-    let Some(grid) = grid else {
-        return flat;
-    };
-    for level in (0..=u8::MAX).rev() {
-        let candidate = (
-            flat.0 + f32::from(level) * 0.5,
-            flat.1 + f32::from(level) * 0.5,
-        );
-        let cell = u16::try_from(candidate.0.floor() as i32)
-            .ok()
-            .zip(u16::try_from(candidate.1.floor() as i32).ok());
-        if cell
-            .and_then(|(x, y)| grid.cell(x, y))
-            .is_some_and(|c| c.height == level)
-        {
-            return candidate;
-        }
-    }
-    flat
-}
+mod projection;
+pub use projection::{cell_at, ground_point};
 
 pub struct Action {
     pub cursor: Kind,
@@ -887,44 +845,5 @@ mod tests {
             let _ = orders(&sim, &both, (3, 4), false, false);
         }
         assert_eq!(sim.state_hash(), before);
-    }
-}
-
-#[cfg(test)]
-mod projection_tests {
-    use super::*;
-    #[test]
-    fn lifted_ground_centres_hit_their_drawn_cell_at_every_supported_scale() {
-        for scale in [1, 2, 4] {
-            let map = yr_render::RenderedMap {
-                width: 100,
-                height: 100,
-                rgba: Vec::new(),
-                terrain_coverage: None,
-                lighting: None,
-                summary: String::new(),
-                origin_x: -200,
-                origin_y: -100,
-                scale,
-            };
-            let grid = yr_sim::TerrainGrid::from_tiles(
-                0,
-                0,
-                20,
-                20,
-                (0..20).flat_map(|y| {
-                    (0..20).map(move |x| (x, y, if (x, y) == (8, 9) { 4 } else { 0 }, 13, 0))
-                }),
-            );
-            let (x, mut y) = map.cell_to_px(8.5, 9.5);
-            y -= 4.0 * 15.0 / scale as f32;
-            assert_eq!(ground_point(&map, Some(&grid), (8.5, 9.5)), (x, y));
-            assert_eq!(
-                map.px_to_cell(x, y),
-                (6.5, 7.5),
-                "old flat inverse hits the wrong cell"
-            );
-            assert_eq!(cell_at(&map, Some(&grid), (x, y)), (8.5, 9.5));
-        }
     }
 }

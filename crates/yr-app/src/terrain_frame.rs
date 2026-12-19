@@ -38,10 +38,8 @@ pub(super) struct TerrainFrame {
     key: Option<Viewport>,
     pixels: Vec<u8>,
     shroud: Option<Vec<u8>>,
-    /// One background colour per partial mask sample, in screen order.
-    faded: Vec<[u8; 4]>,
-    /// Ground under a neighbouring shroud where the sprite mask is clear.
-    ground_only: Vec<(usize, [u8; 4])>,
+    /// Shaded ground at partial sprite edges and shared ground rows.
+    faded: Vec<(usize, [u8; 4])>,
 }
 
 #[derive(PartialEq)]
@@ -50,6 +48,60 @@ struct Viewport {
     camera: (f32, f32, f32),
     shades: Option<Vec<CellKnowledge>>,
     edges: Vec<Option<PreparedBoundary>>,
+}
+
+/// The old and new screen intervals that sample the same map pixels.
+struct Overlap {
+    old: std::ops::Range<usize>,
+    new: std::ops::Range<usize>,
+}
+
+fn sample(origin: f32, pixel: usize, zoom: f32) -> i32 {
+    let coord = origin + pixel as f32 / zoom;
+    if coord >= 0.0 {
+        coord as i32
+    } else {
+        -1
+    }
+}
+
+impl Overlap {
+    fn axis(before: f32, after: f32, zoom: f32, size: u32) -> Option<Self> {
+        let shift = ((after - before) * zoom).round() as i64;
+        let len = size.checked_sub(u32::try_from(shift.unsigned_abs()).ok()?)? as usize;
+        let old = shift.max(0) as usize;
+        let new = (-shift).max(0) as usize;
+        let overlap = Self {
+            old: old..old + len,
+            new: new..new + len,
+        };
+        // Fractional scroll and zoom can change the rounding within a row.
+        (len > 0
+            && overlap
+                .old
+                .clone()
+                .zip(overlap.new.clone())
+                .all(|(a, b)| sample(before, a, zoom) == sample(after, b, zoom)))
+        .then_some(overlap)
+    }
+}
+
+impl Viewport {
+    fn overlap(&self, previous: &Self) -> Option<(Overlap, Overlap)> {
+        let (x, y, zoom) = self.camera;
+        let (px, py, old_zoom) = previous.camera;
+        if self.size != previous.size
+            || zoom != old_zoom
+            || self.shades != previous.shades
+            || self.edges != previous.edges
+        {
+            return None;
+        }
+        Some((
+            Overlap::axis(px, x, zoom, self.size.0)?,
+            Overlap::axis(py, y, zoom, self.size.1)?,
+        ))
+    }
 }
 
 impl TerrainFrame {
@@ -119,24 +171,30 @@ impl TerrainFrame {
                         coverage.ground(),
                     )
                 });
-        self.faded.clear();
-        self.ground_only.clear();
+        let overlap = self.key.as_ref().and_then(|previous| key.overlap(previous));
+        let width = fw as usize;
+        if let Some((xs, ys)) = &overlap {
+            self.faded.retain_mut(|(at, _)| {
+                let (x, y) = (*at % width, *at / width);
+                if !xs.old.contains(&x) || !ys.old.contains(&y) {
+                    return false;
+                }
+                *at = (y - ys.old.start + ys.new.start) * width + x - xs.old.start + xs.new.start;
+                true
+            });
+        } else {
+            self.faded.clear();
+        }
         let boundary_edges = &key.edges;
         // The same edge covers the ground and overhanging sprites. Apply it
         // after drawing the world, before selection feedback and the sidebar.
         let mut shroud = terrain_shading
             .as_ref()
             .map(|_| vec![127u8; frame.len() / 4]);
-        let columns: Vec<_> = (0..fw)
-            .map(|x| {
-                let mx = app.view.cam_x + x as f32 / app.view.zoom;
-                if mx >= 0.0 {
-                    mx as i32
-                } else {
-                    -1
-                }
-            })
+        let columns: Vec<_> = (0..width)
+            .map(|x| sample(app.view.cam_x, x, app.view.zoom))
             .collect();
+        let previous = self.pixels.as_chunks::<4>().0;
         let colours = map.rgba.as_chunks::<4>().0;
         for (sy, row) in frame
             .as_chunks_mut::<4>()
@@ -144,8 +202,8 @@ impl TerrainFrame {
             .chunks_exact_mut(fw.max(1) as usize)
             .enumerate()
         {
-            let my = app.view.cam_y + sy as f32 / app.view.zoom;
-            if my < 0.0 || my as i32 >= mh {
+            let my = sample(app.view.cam_y, sy, app.view.zoom);
+            if !(0..mh).contains(&my) {
                 row.fill(BORDER);
                 if let Some(mask) = &mut shroud {
                     mask[sy * fw as usize..(sy + 1) * fw as usize].fill(OFF_MAP);
@@ -153,7 +211,22 @@ impl TerrainFrame {
                 continue;
             }
             let offset = my as usize * mw as usize;
-            for (sx, (out, &mx)) in row.iter_mut().zip(&columns).enumerate() {
+            let reused =
+                if let Some((xs, ys)) = overlap.as_ref().filter(|(_, ys)| ys.new.contains(&sy)) {
+                    let old = (sy - ys.new.start + ys.old.start) * width;
+                    let src = old + xs.old.start..old + xs.old.end;
+                    row[xs.new.clone()].copy_from_slice(&previous[src.clone()]);
+                    if let (Some(mask), Some(saved)) = (&mut shroud, &self.shroud) {
+                        mask[sy * width + xs.new.start..sy * width + xs.new.end]
+                            .copy_from_slice(&saved[src]);
+                    }
+                    xs.new.clone()
+                } else {
+                    0..0
+                };
+            for sx in (0..reused.start).chain(reused.end..width) {
+                let out = &mut row[sx];
+                let mx = columns[sx];
                 let dst = sy * fw as usize + sx;
                 if (0..mw).contains(&mx) {
                     let pixel = offset + mx as usize;
@@ -207,7 +280,7 @@ impl TerrainFrame {
                             map.scale,
                             prepared.cell,
                             prepared.level,
-                            (mx, my as i32),
+                            (mx, my),
                         );
                         let (lx, ly) = sample.owner;
                         let index = match prepared.edge {
@@ -242,10 +315,8 @@ impl TerrainFrame {
                                 .and_then(|c| c.shrouded_ground(pixel, *out, shade))
                                 .unwrap_or_else(|| yr_render::shade_toward_black(*out, shade))
                         };
-                        if (1..127).contains(&index) {
-                            self.faded.push(faded());
-                        } else if index == 127 && shade < 127 {
-                            self.ground_only.push((dst, faded()));
+                        if (1..127).contains(&index) || (index == 127 && shade < 127) {
+                            self.faded.push((dst, faded()));
                         }
                     }
                 } else {
@@ -268,37 +339,43 @@ impl TerrainFrame {
     pub(super) fn apply_shroud(&self, frame: &mut [u8], ids: &mut [u32]) {
         let Some(mask) = &self.shroud else { return };
         let background = self.pixels.as_chunks::<4>().0;
-        let mut faded = self.faded.iter();
-        for (at, ((pixel, &level), id)) in frame
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(mask)
-            .zip(ids.iter_mut())
-            .enumerate()
+        let pixels = frame.as_chunks_mut::<4>().0;
+        // Most blocks are either clear or wholly covered. Partial edge
+        // colours are sparse and carry their own translated screen offset.
+        for ((levels, block), hits) in mask
+            .chunks(32)
+            .zip(pixels.chunks_mut(32))
+            .zip(ids.chunks_mut(32))
         {
-            if matches!(level, 0 | OFF_MAP) {
-                *id = 0;
+            if levels == [127; 32] {
+                continue;
             }
-            match level {
-                OFF_MAP => *pixel = BORDER,
-                0 => pixel[..3].fill(0),
-                1..127 => {
-                    let ground = *faded.next().expect("partial mask has a cached shade");
-                    *pixel = if *id == 0 && *pixel == background[at] {
-                        ground
-                    } else {
-                        yr_render::shade_toward_black(*pixel, level)
-                    };
+            if levels == [0; 32] {
+                hits.fill(0);
+                for pixel in block {
+                    *pixel = [0, 0, 0, pixel[3]];
                 }
-                _ => {}
+                continue;
+            }
+            for ((&level, pixel), id) in levels.iter().zip(block).zip(hits) {
+                match level {
+                    OFF_MAP => {
+                        *id = 0;
+                        *pixel = BORDER;
+                    }
+                    0 => {
+                        *id = 0;
+                        pixel[..3].fill(0);
+                    }
+                    _ => {}
+                }
             }
         }
-        debug_assert!(faded.next().is_none());
-        let pixels = frame.as_chunks_mut::<4>().0;
-        for &(at, colour) in &self.ground_only {
+        for &(at, ground) in &self.faded {
             if ids[at] == 0 && pixels[at] == background[at] {
-                pixels[at] = colour;
+                pixels[at] = ground;
+            } else if mask[at] < 127 {
+                pixels[at] = yr_render::shade_toward_black(pixels[at], mask[at]);
             }
         }
     }
@@ -316,7 +393,7 @@ mod tests {
         let terrain = TerrainFrame {
             pixels: ground.repeat(6),
             shroud: Some(vec![68, 0, 68, OFF_MAP, 127, 68]),
-            faded: vec![partial; 3],
+            faded: vec![(0, partial), (2, partial), (5, partial)],
             ..Default::default()
         };
         for _ in 0..2 {
