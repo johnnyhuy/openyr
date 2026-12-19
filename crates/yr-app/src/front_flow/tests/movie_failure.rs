@@ -104,6 +104,69 @@ fn late_movie_failure_preserves_the_diagnostic_reading_position() {
 }
 
 #[test]
+fn late_movie_failure_preserves_diagnostic_return_input() {
+    let size = (640, 480);
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    let diagnostic = "Could not read the selected game data";
+    for (keyboard, release_outside) in [(true, false), (false, false), (false, true)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.menu.message(diagnostic.into(), Page::Controls);
+        let layout = Layout::for_state(&app.menu, size.0, size.1);
+        let (x, y, _, _) = layout.button(0, Button::Back);
+        let inside = (
+            layout.origin.0 + f64::from(x + 12) * layout.scale,
+            layout.origin.1 + f64::from(y + 12) * layout.scale,
+        );
+        if keyboard {
+            key(&mut app, KeyCode::Tab);
+            capture(&app, "return-focus-before", "56-byte authored BIKi");
+        } else {
+            app.pointer_moved(inside);
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        }
+        let pressed = (!keyboard).then_some(Button::Back);
+        assert_eq!(app.menu.pressed, pressed);
+        assert_eq!(app.menu.keyboard_focus, keyboard);
+
+        poll_movie_failure_after_message(&mut app, diagnostic);
+        let Page::Message { text, back } = &app.menu.page else {
+            panic!("the combined diagnostic should stay open");
+        };
+        assert_eq!(**back, Page::Controls);
+        assert!(text.starts_with(&format!("{diagnostic}\n\n")));
+        if keyboard {
+            capture(&app, "return-focus-appended", "56-byte authored BIKi");
+        }
+        assert_eq!(app.menu.keyboard_focus, keyboard);
+        assert_eq!(app.menu.pressed, pressed);
+        if keyboard {
+            key(&mut app, KeyCode::Enter);
+        } else {
+            if release_outside {
+                app.pointer_moved((20.0, 20.0));
+            }
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            if release_outside {
+                assert!(matches!(app.menu.page, Page::Message { .. }));
+                assert!(app.menu.pressed.is_none());
+                app.pointer_moved(inside);
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+            }
+        }
+        assert_eq!(app.menu.page, Page::Controls);
+        assert!(!app.menu.keyboard_focus && app.menu.pressed.is_none());
+        assert!(app.session.is_none() && app.pending.is_empty());
+    }
+}
+
+#[test]
 fn late_movie_failure_preserves_saved_match_diagnostic_and_return() {
     let scratch = crate::menu_flow::Scratch::new();
     let invalid_save = b"invalid save";

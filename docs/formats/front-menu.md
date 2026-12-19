@@ -306,6 +306,9 @@ dialog. Enter or Escape returns to Main Menu.
 A late movie failure preserves the saved-match diagnostic and return route (#1199).
 The combined dialog returns to the selected saved match at its previous scroll
 position.
+A movie error added to an open diagnostic preserves Return input (#1289).
+The keyboard underline and held click stay active. Enter or release on Return
+dismisses the combined message to its original destination.
 
 The first Tab on Main Menu selects Single Player, and the first Shift+Tab
 selects Exit. Further navigation skips disabled actions. Single Player uses
