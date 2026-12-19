@@ -290,6 +290,98 @@ fn chooser_thumb_drag_stops_held_navigation() {
 }
 
 #[test]
+fn list_wheel_stops_held_navigation() {
+    let root = Scratch::new();
+    let mut maps = Vec::new();
+    for index in 0..40 {
+        let asset = format!("MAP{index}.MAP");
+        if index < 4 {
+            std::fs::write(root.0.join(&asset), MAP).unwrap();
+        }
+        maps.push(MapChoice {
+            asset,
+            title: format!("Map {index:02}"),
+        });
+        std::fs::write(root.0.join(format!("Match {index:02}.oyrsave")), [index]).unwrap();
+    }
+    let down = PhysicalKey::Code(KeyCode::ArrowDown);
+    let press = ElementState::Pressed;
+    let release = ElementState::Released;
+    let half_row = MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, -25.0));
+    for (front, page) in [
+        (true, Page::ChooseMap),
+        (true, Page::Load),
+        (true, Page::Delete),
+        (false, Page::Load),
+        (false, Page::Delete),
+    ] {
+        let battle = page == Page::ChooseMap;
+        let position = |app: &App| {
+            if battle {
+                (app.menu.maps.top, Some(app.menu.maps.selected))
+            } else {
+                (app.menu.scroll, app.menu.selected)
+            }
+        };
+        for (wheel, top, remainder) in [
+            (MouseScrollDelta::LineDelta(0.0, -12.0), 12, 0.0),
+            (half_row, 0, 0.5),
+        ] {
+            let mut app = new_app(root.0.to_str().unwrap().into(), "MAP0.MAP".into(), 1);
+            app.resize_window((800, 600), 1.0).unwrap();
+            app.save_path = root.0.join("quicksave.oyrsave");
+            app.menu.front = front;
+            if battle {
+                app.menu.maps.entries = maps.clone();
+                app.open_map_chooser();
+            } else {
+                app.open_menu(page.clone());
+                app.menu.select_slot(0);
+            }
+            app.pointer_moved((400.5, 300.5));
+            app.keyboard_input(down, press, None, false, false);
+            assert_eq!(position(&app), (0, Some(1)));
+
+            app.pointer_wheel(MouseScrollDelta::LineDelta(0.0, 1.0));
+            app.keyboard_input(down, press, None, true, false);
+            assert_eq!(position(&app), (0, Some(2)), "outward wheel at top");
+            finish_preview(&mut app);
+            app.pointer_wheel(wheel);
+            assert_eq!(position(&app), (top, Some(2)));
+            app.keyboard_input(down, press, None, true, false);
+            if battle && top == 12 {
+                capture(&app, "OPENYR_WHEEL_NAVIGATION_PROOF", "wheel-held-repeat");
+            }
+            assert_eq!(position(&app), (top, Some(2)));
+            assert_eq!(app.menu.wheel_remainder, remainder);
+            if battle {
+                assert_eq!(app.menu.maps.ready, Some(2));
+                assert!(app.chooser_job.is_none());
+            }
+            if remainder != 0.0 {
+                app.pointer_wheel(half_row);
+                assert_eq!(position(&app), (1, Some(2)));
+                assert_eq!(app.menu.wheel_remainder, 0.0);
+            }
+
+            app.keyboard_input(down, release, None, false, false);
+            app.keyboard_input(down, press, None, false, false);
+            finish_preview(&mut app);
+            assert_eq!(position(&app).1, Some(3));
+            if battle && top == 12 {
+                assert_eq!(app.menu.maps.ready, Some(3));
+                capture(
+                    &app,
+                    "OPENYR_WHEEL_NAVIGATION_PROOF",
+                    "wheel-fresh-navigation",
+                );
+            }
+            assert!(app.session.is_none() && app.pending.is_empty());
+        }
+    }
+}
+
+#[test]
 fn chooser_scrollbar_click_stops_held_navigation() {
     let root = Scratch::new();
     let mut app = new_app(root.0.to_str().unwrap().into(), "MAP21.MAP".into(), 1);
