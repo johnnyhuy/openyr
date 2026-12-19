@@ -527,30 +527,53 @@ impl App {
             .map(|unit| unit.id)
     }
 
-    fn custom_cursor_art(&self, size: (u32, u32)) -> Option<&yr_app::cursor::Art> {
-        let art = if self.menu.page == yr_app::menu::Page::Loading && self.menu.loading.battle {
+    fn custom_cursor(
+        &self,
+        size: (u32, u32),
+    ) -> Option<(
+        &yr_app::cursor::Art,
+        yr_app::cursor::Kind,
+        u64,
+        yr_app::match_config::GameSpeed,
+    )> {
+        use yr_app::{cursor::Kind, match_config::GameSpeed, menu::Page};
+        let art = if self.menu.page == Page::Loading && self.menu.loading.battle {
             &self.loading_art.cursor
         } else if self.menu.front {
             &self.front_art.cursor
         } else {
             &self.session.as_ref()?.cursor_art
         };
-        self.pointer.custom(art, size, self.cursor).then_some(art)
+        if !self.pointer.custom(art, size, self.cursor) {
+            return None;
+        }
+        let (kind, tick, speed) = if self.menu.front || self.menu.visible() {
+            (Kind::Pointer, 0, GameSpeed::default())
+        } else {
+            let session = self.session.as_ref()?;
+            (
+                self.cursor_kind(size),
+                session.sim.tick(),
+                session.match_config.speed,
+            )
+        };
+        art.has_visible_frame(kind, tick, speed)
+            .then_some((art, kind, tick, speed))
     }
 
     fn update_pointer_visibility(&self) {
         if let Some(window) = &self.window {
             let custom = self.pixels.as_ref().is_some_and(|pixels| {
-                self.custom_cursor_art((pixels.texture().width(), pixels.texture().height()))
+                self.custom_cursor((pixels.texture().width(), pixels.texture().height()))
                     .is_some()
             });
             window.set_cursor_visible(!custom);
         }
     }
 
-    fn draw_menu_cursor(&self, frame: &mut [u8], size: (u32, u32)) {
-        if let Some(art) = self.custom_cursor_art(size) {
-            art.draw(frame, size, self.cursor, yr_app::cursor::Kind::Pointer, 0);
+    fn draw_cursor(&self, frame: &mut [u8], size: (u32, u32)) {
+        if let Some((art, kind, tick, speed)) = self.custom_cursor(size) {
+            art.draw_at_speed(frame, size, self.cursor, kind, tick, speed);
         }
     }
 
@@ -1094,7 +1117,7 @@ impl App {
                 preview,
                 self.cursor,
             );
-            self.draw_menu_cursor(frame, (fw, fh));
+            self.draw_cursor(frame, (fw, fh));
             return;
         }
         if self.menu.front {
@@ -1117,7 +1140,7 @@ impl App {
                     cursor: self.cursor,
                 },
             );
-            self.draw_menu_cursor(frame, (fw, fh));
+            self.draw_cursor(frame, (fw, fh));
             return;
         }
         if self.menu.visible() {
@@ -1130,7 +1153,7 @@ impl App {
                 self.cursor,
                 self.session.as_ref(),
             );
-            self.draw_menu_cursor(frame, (fw, fh));
+            self.draw_cursor(frame, (fw, fh));
             return;
         }
         let Some(map) = &self.map else {
@@ -1788,21 +1811,7 @@ impl App {
                 }
             }
         }
-        if let Some(art) = self.custom_cursor_art((fw, fh)) {
-            let speed = self
-                .session
-                .as_ref()
-                .map(|s| s.match_config.speed)
-                .unwrap_or_default();
-            art.draw_at_speed(
-                frame,
-                (fw, fh),
-                self.cursor,
-                self.cursor_kind((fw, fh)),
-                tick,
-                speed,
-            );
-        }
+        self.draw_cursor(frame, (fw, fh));
     }
 }
 

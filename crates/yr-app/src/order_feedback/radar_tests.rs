@@ -151,7 +151,7 @@ fn retail_radar_input_acknowledges_orders_with_unchanged_commands_and_save_bytes
     }
     app.focus_changed(false);
     app.pointer_moved(pos);
-    assert!(app.custom_cursor_art(size).is_none());
+    assert!(app.custom_cursor(size).is_none());
     click(&mut app, MouseButton::Left);
     assert!(app.pending.is_empty() && app.order_feedback.0.is_none());
     app.focus_changed(true);
