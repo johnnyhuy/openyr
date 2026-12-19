@@ -256,6 +256,9 @@ page, and the underline fits the label inside the existing hit target.
 The Cancel label has 16 bitmap rows before that underline, matching retail
 `GAME.FNT`. Taller bitmaps use the loading screen's fallback face (#1301).
 Authored 16- and 24-row fonts verify the text at 800x600 and 640x480.
+A bitmap that cannot fit the complete Cancel label in its 144-pixel inset
+uses the fallback face for that control (#1303). The underline measures the
+face used for the label. Other loading text still uses the chosen font.
 
 Battle loading uses its own cursor cache for both drawing the pointer and
 deciding whether to hide the system pointer (#504). When that cache is empty,

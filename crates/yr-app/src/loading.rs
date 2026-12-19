@@ -231,12 +231,14 @@ pub fn draw(
     let cancel_color = if hovered { WHITE } else { caption };
     let cancel_label = "Cancel (Esc/Enter)";
     let label_width = w - 16;
-    text(
-        &mut canvas,
+    if canvas.face.width(cancel_label) > label_width {
+        canvas.face = Typeface(None);
+    }
+    canvas.text(
         (x + 8, y + 5),
-        label_width,
         cancel_label,
         cancel_color,
+        cancel_label.len(),
     );
     if state.keyboard_focus {
         // A single row can be skipped when the loading canvas is scaled down.

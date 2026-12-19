@@ -2140,6 +2140,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep tall bitmap fonts clear of loading controls (#1301, #96).
       The battle loading compositor keeps the retail bitmap height and
       uses the fallback face for taller glyphs (`docs/formats/loading-screen.md`).
+- [x] Keep the full loading Cancel label visible with wide fonts (#1303, #96).
+      The label and underline use the fallback face if the bitmap text is
+      too wide. A fitting face keeps the same pixels at full size
+      (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.

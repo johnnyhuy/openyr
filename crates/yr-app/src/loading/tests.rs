@@ -232,10 +232,10 @@ fn default_loading_art_keeps_player_name_and_progress_visible() {
 }
 
 #[test]
-fn loading_font_keeps_glyphs_above_the_cancel_underline() {
+fn loading_fonts_fit_the_cancel_control() {
     use font8x8::{UnicodeFonts, BASIC_FONTS};
 
-    let font = |repeat: u32| {
+    let font = |repeat: u32, glyph_width| {
         let rows = 8 * repeat;
         let mut data = b"fonT".to_vec();
         for field in [8, 1, rows, rows + 1, 95, rows + 1] {
@@ -245,24 +245,40 @@ fn loading_font_keeps_glyphs_above_the_cancel_underline() {
         for (index, byte) in (b' '..=b'~').enumerate() {
             let at = 28 + usize::from(byte) * 2;
             data[at..at + 2].copy_from_slice(&(index as u16 + 1).to_le_bytes());
-            data.push(8);
+            data.push(glyph_width);
             for row in BASIC_FONTS.get(char::from(byte)).unwrap() {
                 data.extend(std::iter::repeat_n(row.reverse_bits(), repeat as usize));
             }
         }
         Art::load(&AssetFs::from_files(vec![("GAME.FNT".into(), data)]))
     };
-    let usable = font(2);
-    let tall = font(3);
+    let usable = font(2, 6);
+    let wide = font(2, 8);
+    let tall = font(3, 8);
     let fallback = Art::load(&AssetFs::from_files(Vec::new()));
     let mut state = state();
     state.keyboard_focus = true;
     assert_eq!(usable.font.as_ref().unwrap().lines, 16);
+    assert_eq!(wide.font.as_ref().unwrap().lines, 16);
 
     for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let (x, y, w, h) = layout.button(0, Button::Back);
+        let scale =
+            |origin: f64, edge: i32| (origin + f64::from(edge) * layout.scale).ceil() as usize;
+        let left = scale(layout.origin.0, x);
+        let right = scale(layout.origin.0, x + w);
+        let top = scale(layout.origin.1, y);
+        let bottom = scale(layout.origin.1, y + h);
+        let same_control = |a: &[u8], b: &[u8]| {
+            (top..bottom).all(|row| {
+                let start = row * width as usize;
+                let span = (start + left) * 4..(start + right) * 4;
+                a[span.clone()] == b[span]
+            })
+        };
         let render = |name, art: &Art| {
             let mut frame = vec![0; (width * height * 4) as usize];
-            let layout = Layout::for_state(&state, width, height);
             let cursor = (
                 layout.origin.0 + 25.0 * layout.scale,
                 layout.origin.1 + 576.0 * layout.scale,
@@ -281,14 +297,24 @@ fn loading_font_keeps_glyphs_above_the_cancel_underline() {
         };
         let oversize = render("oversize-font", &tall);
         let stock_height = render("stock-height-font", &usable);
+        let wide_face = render("wide-font", &wide);
         let default = render("fallback-font", &fallback);
         assert!(
             oversize == default,
             "{width}x{height} must use fallback glyphs"
         );
         assert!(
-            stock_height != default,
+            !same_control(&stock_height, &default),
             "{width}x{height} must use the fitting font"
+        );
+        assert!(
+            same_control(&wide_face, &default),
+            "{width}x{height} Cancel must use the full fallback label and underline"
+        );
+        let above_control = ..top * width as usize * 4;
+        assert!(
+            wide_face[above_control] != default[above_control],
+            "{width}x{height} must keep the wide font on other labels"
         );
     }
     assert!(tall.font.is_none());
