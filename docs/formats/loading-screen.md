@@ -253,6 +253,9 @@ Tab draws a two-pixel keyboard underline that stays visible at compact
 framebuffer sizes, including fractional scaling (#1161). The Cancel label
 names Escape and Enter (#1263). Enter and keypad Enter return to the previous
 page, and the underline fits the label inside the existing hit target.
+The Cancel label has 16 bitmap rows before that underline, matching retail
+`GAME.FNT`. Taller bitmaps use the loading screen's fallback face (#1301).
+Authored 16- and 24-row fonts verify the text at 800x600 and 640x480.
 
 Battle loading uses its own cursor cache for both drawing the pointer and
 deciding whether to hide the system pointer (#504). When that cache is empty,
