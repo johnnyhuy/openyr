@@ -2499,6 +2499,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep the clicked save selected through held navigation (#1279, #96, #97).
       Load and Delete confirmations keep the mouse-selected path through
       held repeats. A fresh key press navigates the list (`docs/formats/menus.md`).
+- [x] Keep list button presses through held navigation (#1299, #96, #97).
+      Mouse release accepts the ready Battle map or confirms the selected
+      save in Load and Delete. Fresh navigation still interrupts a press
+      (`docs/formats/front-menu.md`, `docs/formats/menus.md`).
 - [x] Preserve occupied paths when creating named saves (#551). Publish the
       complete snapshot only at a free path. Concurrent writes have one winner,
       dangling symlinks survive, and existing regular files require confirmation

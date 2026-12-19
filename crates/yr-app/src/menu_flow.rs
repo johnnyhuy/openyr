@@ -245,6 +245,11 @@ impl App {
                     self.menu.name_selected = false;
                     self.menu.keyboard_focus = false;
                     self.menu.press_button(layout.hit(&self.menu, self.cursor));
+                    if self.menu.pressed.is_some()
+                        && matches!(self.menu.page, Page::ChooseMap | Page::Load | Page::Delete)
+                    {
+                        self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
+                    }
                     if self.menu.page == Page::Options {
                         if let Some(index) = self
                             .menu

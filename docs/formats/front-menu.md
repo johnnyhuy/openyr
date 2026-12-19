@@ -160,6 +160,9 @@ selected map once its preview is ready.
 A press on Use Map or Cancel preserves the current keyboard target until
 the click activates a button (#634). This lets Enter use the selected map
 after an abandoned click when the list has focus.
+Pressing an enabled chooser button stops held list navigation (#1299).
+The ready map stays selected until release. A fresh arrow can still interrupt
+the press and select another map.
 Held navigation stops when focus moves between the list and buttons (#1193).
 Fresh arrows work on either side. Held arrows still repeat within the list.
 Clicking a map row stops held navigation (#1281). The clicked row keeps its

@@ -429,6 +429,11 @@ The clicked file stays selected through queued repeats, including when
 the click selects the same row. Enter confirms that path, and a fresh
 navigation press can select another file.
 
+Pressing an enabled Load or Delete list button also stops held navigation
+(#1299). The selection stays in place through mouse release, so Load and
+Delete confirm the original path. A fresh navigation key still interrupts
+the button press and moves the selection.
+
 The endpoint/page arithmetic saturates before clamping to the slot count.
 Native keyboard dispatch tests cover empty/short/long lists, focus/synthetic-key
 guards, front/pause flows at three sizes and exact temporary-file confirmation
