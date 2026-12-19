@@ -557,7 +557,7 @@ impl App {
                 session.match_config.speed,
             )
         };
-        art.has_visible_frame(kind, tick, speed)
+        art.has_visible_frame(size, self.cursor, kind, tick, speed)
             .then_some((art, kind, tick, speed))
     }
 

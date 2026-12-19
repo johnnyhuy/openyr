@@ -1,6 +1,7 @@
 //! Retail mouse canvases. Hotspots/cadence are documented in formats/cursors.md.
 
 use crate::match_config::GameSpeed;
+use std::ops::Range;
 use yr_assets::AssetFs;
 use yr_formats::{Palette, ShpFile};
 
@@ -177,6 +178,28 @@ pub struct Art {
     frames: Vec<Vec<u8>>,
 }
 
+struct CursorClip {
+    origin: (i64, i64),
+    columns: Range<usize>,
+    rows: Range<usize>,
+}
+
+impl CursorClip {
+    fn new((width, height): (u32, u32), (px, py): (f64, f64), kind: Kind) -> Option<Self> {
+        if !(0.0..f64::from(width)).contains(&px) || !(0.0..f64::from(height)).contains(&py) {
+            return None;
+        }
+        let (hotspot_x, hotspot_y) = kind.hotspot();
+        let x = px.floor() as i64 - i64::from(hotspot_x);
+        let y = py.floor() as i64 - i64::from(hotspot_y);
+        Some(Self {
+            origin: (x, y),
+            columns: (-x).max(0) as usize..(i64::from(width) - x).min(WIDTH as i64) as usize,
+            rows: (-y).max(0) as usize..(i64::from(height) - y).min(HEIGHT as i64) as usize,
+        })
+    }
+}
+
 enum DecodeError {
     Invalid,
     Cancelled,
@@ -259,10 +282,27 @@ impl Art {
         !self.frames.is_empty()
     }
 
-    pub fn has_visible_frame(&self, kind: Kind, tick: u64, speed: GameSpeed) -> bool {
-        self.frames
-            .get(kind.frame_at_speed(tick, speed))
-            .is_some_and(|rgba| rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0))
+    pub fn has_visible_frame(
+        &self,
+        size: (u32, u32),
+        pos: (f64, f64),
+        kind: Kind,
+        tick: u64,
+        speed: GameSpeed,
+    ) -> bool {
+        let Some(clip) = CursorClip::new(size, pos, kind) else {
+            return false;
+        };
+        let Some(image) = self.frames.get(kind.frame_at_speed(tick, speed)) else {
+            return false;
+        };
+        let pixels = image.as_chunks::<4>().0;
+        clip.rows.into_iter().any(|row| {
+            let offset = row * WIDTH;
+            pixels[offset + clip.columns.start..offset + clip.columns.end]
+                .iter()
+                .any(|pixel| pixel[3] != 0)
+        })
     }
 
     /// UI pixels and hotspot coordinates never pass through the map zoom.
@@ -286,36 +326,24 @@ impl Art {
         else {
             return;
         };
-        if bytes != frame.len()
-            || !pos.0.is_finite()
-            || !pos.1.is_finite()
-            || pos.0 < 0.0
-            || pos.1 < 0.0
-            || pos.0 >= f64::from(width)
-            || pos.1 >= f64::from(height)
-        {
+        if bytes != frame.len() {
             return;
         }
+        let Some(clip) = CursorClip::new(size, pos, kind) else {
+            return;
+        };
         let Some(image) = self.frames.get(kind.frame_at_speed(tick, speed)) else {
             return;
         };
-        let hotspot = kind.hotspot();
-        let (x, y) = (
-            pos.0.floor() as i64 - i64::from(hotspot.0),
-            pos.1.floor() as i64 - i64::from(hotspot.1),
-        );
-        for sy in 0..HEIGHT {
-            for sx in 0..WIDTH {
-                let (dx, dy) = (x + sx as i64, y + sy as i64);
-                let source = &image[(sy * WIDTH + sx) * 4..(sy * WIDTH + sx + 1) * 4];
-                if source[3] != 0
-                    && dx >= 0
-                    && dy >= 0
-                    && dx < i64::from(width)
-                    && dy < i64::from(height)
-                {
-                    let at = (dy as usize * width as usize + dx as usize) * 4;
-                    frame[at..at + 4].copy_from_slice(source);
+        let pixels = image.as_chunks::<4>().0;
+        let (x, y) = clip.origin;
+        for row in clip.rows {
+            let dest_row = (y + row as i64) as usize * width as usize;
+            for column in clip.columns.clone() {
+                let source = pixels[row * WIDTH + column];
+                if source[3] != 0 {
+                    let at = (dest_row + (x + column as i64) as usize) * 4;
+                    frame[at..at + 4].copy_from_slice(&source);
                 }
             }
         }
