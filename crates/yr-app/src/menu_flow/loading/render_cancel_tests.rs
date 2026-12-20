@@ -57,6 +57,104 @@ pub(super) fn install() -> Scratch {
 }
 
 #[test]
+fn finished_battle_load_waits_for_the_pending_cancel_click() {
+    use yr_app::menu::Button;
+
+    enum Release {
+        OnButton,
+        Outside,
+        AfterFocusLoss,
+    }
+
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let name = "FIXTURE.MAP";
+    let capture = |app: &App, image: &str| {
+        let Some(out) = std::env::var_os("OPENYR_CANCEL_RELEASE_PROOF") else {
+            return;
+        };
+        let out = PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        let mut frame = vec![0; 800 * 600 * 4];
+        app.compose(&mut frame, 800, 600);
+        std::fs::write(
+            out.join(format!("{image}.png")),
+            yr_render::png::encode_rgba(800, 600, &frame),
+        )
+        .unwrap();
+    };
+    let snapshot = |app: &App| {
+        app.session
+            .as_ref()
+            .map(|session| yr_app::snapshot::encode(session).unwrap())
+    };
+    for front in [true, false] {
+        for release in [Release::OnButton, Release::Outside, Release::AfterFocusLoss] {
+            let mut app = new_app(directory.into(), name.into(), 1);
+            app.resize_window((800, 600), 1.0).unwrap();
+            app.menu.front = front;
+            if !front {
+                app.session = Some(yr_app::session::load(directory, name, 41).unwrap());
+            }
+            let original = snapshot(&app);
+            let back = if front { Page::Skirmish } else { Page::Pause };
+            let (job, sender, _) = LoadJob::channel(back.clone());
+            app.load_job = Some(job);
+            app.menu.loading = LoadStatus {
+                name: "Fixture Battle".into(),
+                battle: true,
+                stage: LoadStage::Artwork,
+                ..Default::default()
+            };
+            app.open_menu(Page::Loading);
+
+            let layout = Layout::for_state(&app.menu, 800, 600);
+            let (x, y, _, _) = layout.button(0, Button::Back);
+            app.pointer_moved((f64::from(x + 8), f64::from(y + 8)));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.menu.pressed, Some(Button::Back));
+            sender
+                .send(Ok(Prepared::Match {
+                    session: Box::new(yr_app::session::load(directory, name, 42).unwrap()),
+                    map: yr_render::render_map(directory, name, 1).unwrap(),
+                    map_name: name.into(),
+                    save_path: None,
+                    sprites: None,
+                    audio: Ok(None),
+                }))
+                .unwrap();
+            app.poll_menu_load();
+            if front && matches!(release, Release::OnButton) {
+                capture(&app, "while-held");
+            }
+            assert_eq!(app.menu.page, Page::Loading);
+            assert_eq!(app.menu.pressed, Some(Button::Back));
+            assert!(app.load_job.is_some());
+            assert_eq!(snapshot(&app), original);
+
+            match release {
+                Release::Outside => app.pointer_moved((400.0, 300.0)),
+                Release::AfterFocusLoss => app.focus_changed(false),
+                Release::OnButton => {}
+            }
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            app.poll_menu_load();
+            assert!(app.load_job.is_none());
+            if matches!(release, Release::OnButton) {
+                assert_eq!(app.menu.page, back);
+                assert_eq!(snapshot(&app), original);
+                if front {
+                    capture(&app, "released-on-cancel");
+                }
+            } else {
+                assert_eq!(app.menu.page, Page::Closed);
+                assert_eq!(app.session.as_ref().unwrap().seed(), 42);
+            }
+        }
+    }
+}
+
+#[test]
 fn explored_fog_uses_merged_rules_and_map_flags_after_save_reload() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

@@ -2125,6 +2125,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Cancel active when a queued battle retry starts (#1283, #96, #97).
       The held button and keyboard underline survive the worker handoff.
       Cancel returns to the retry's originating page (`docs/formats/loading-screen.md`).
+- [x] Keep a loading Cancel click active through completion (#1321, #96, #97).
+      A prepared match waits for mouse-up. Release on Cancel preserves the
+      prior match and return page. Release outside or focus loss lets the
+      prepared result proceed (`docs/formats/loading-screen.md`).
 - [x] Keep the specialty title readable without the selected country's
       loading art (#645, #96). The authored compositor checks the same glyph
       pixels on the dark fallback and an image-backed screen

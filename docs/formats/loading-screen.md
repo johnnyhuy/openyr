@@ -112,6 +112,9 @@ previous worker stops (#630). The replacement worker restores the localized
 Loading label in the same position. A held Cancel click or keyboard underline
 continues through the worker handoff (#1283). Releasing on Cancel or pressing
 Enter returns to the same page as cancelling while waiting.
+A result that arrives during a held Cancel click waits for the click to resolve
+(#1321). Release on Cancel returns to the previous page without replacing the
+match. Release outside the button or loss of focus lets the result proceed.
 Generated previews and match backgrounds
 check Cancel while loading tile templates, painting the raster and resampling
 it (#718). Fresh starts, restarts and saved-match reconstruction also
