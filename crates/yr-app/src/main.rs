@@ -392,7 +392,6 @@ impl App {
         self.menu.wheel_remainder = 0.0;
         self.menu.maps.drag = None;
         self.menu.slider_drag = None;
-        self.menu.awaiting_key = false;
         self.menu.setup.drag = None;
         self.menu.setup.popup = None;
         self.menu.pressed = None;
@@ -428,6 +427,7 @@ impl App {
     fn focus_changed(&mut self, focused: bool) {
         self.pointer.focused = focused;
         if !focused {
+            self.menu.awaiting_key = false;
             self.menu.name_selected = false;
             self.menu.setup.name_selected = false;
             self.menu.refresh_heading();
