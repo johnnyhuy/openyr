@@ -2748,6 +2748,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep focus on Reset All after a keyboard reset (#1313, #96, #97).
       The default binding saves, the pending key clears and the focus cue
       stays on Reset All (`docs/formats/front-menu.md`).
+- [x] Keep keyboard focus visible at Controls zoom limits (#1315, #96, #97).
+      Both Controls pages focus the opposite zoom button at the limit.
+      Held Enter preserves the saved endpoint and a fresh press reverses
+      direction (`docs/camera-input.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons

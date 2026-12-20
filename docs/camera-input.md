@@ -17,6 +17,10 @@ toggle. It starts off and persists in the existing interface preferences file.
 Older preferences without the field still load with edge scrolling off. This
 setting belongs to the interface and is not part of a match save.
 
+When a keyboard zoom adjustment reaches 25% or 400%, focus moves to the
+opposite zoom control (#1315). Holding Enter keeps the endpoint, and a fresh
+Enter reverses direction. Interior adjustments keep the focused control.
+
 When enabled, edge scrolling uses the outer 12 framebuffer pixels of the world
 viewport. The right edge is immediately before the sidebar; the sidebar itself
 and any surface letterboxing do not scroll. Corners move diagonally. A viewport
