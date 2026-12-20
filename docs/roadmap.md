@@ -2161,6 +2161,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The caption retains the suffix of long map and checkpoint names.
       Authored full-frame checks cover 800x600 and 640x480
       (`docs/formats/loading-screen.md`).
+- [x] Keep loading player names distinguishable (#1327, #96, #97).
+      Names that exceed the field retain both brackets and the identifying
+      suffix at 800x600 and 640x480 (`docs/formats/loading-screen.md`).
 - [x] Wrap long words in loading briefings (#1325, #96).
       Localized text continues on the next line inside the existing column.
       The authored compositor checks all three rows of the fixture

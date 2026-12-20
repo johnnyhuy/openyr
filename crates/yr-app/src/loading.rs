@@ -360,7 +360,12 @@ fn client(
     if let Some(flag) = flag {
         canvas.image((117, 323), flag);
     }
-    text(canvas, (174, 326), 246, &format!("[{name}]"), color);
+    // Reserve the opening bracket and keep the closing bracket in the fitted tail.
+    let width = 246 - canvas.face.advance('[');
+    let name = format!("{name}]");
+    if let Some(label) = canvas.face.fit_suffix(&name, width) {
+        canvas.text((174, 326), &format!("[{label}"), color, 160);
+    }
     canvas.rect((21, 329), (86, 11), color);
     canvas.rect(
         (21 + border, 329 + border),

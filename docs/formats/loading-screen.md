@@ -192,6 +192,8 @@ One local progress row represents this process preparing the match for both
 participants. A computer opponent does not have an independent loading client.
 Completed stages advance the bar without a measured percentage, remote status
 or artificial delay. The row uses the selected human name, color and badge.
+The player name keeps both brackets and its identifying suffix when the full
+label exceeds the field (#1327). Names that fit are drawn in full.
 The lower-right map or checkpoint caption keeps the end of a long name
 and uses two leading dots to mark omitted text (#1323). Names that fit
 are drawn in full. The shared compositor checks that two checkpoint names
