@@ -855,6 +855,7 @@ impl App {
                     self.save_path = path;
                     self.menu.setup.options = session.start_options;
                     self.menu.setup.battle_teams = None;
+                    self.menu.setup.inactive_computer = None;
                 } else if fresh_front_match {
                     self.save_path = self.save_directory().join("quicksave.oyrsave");
                 }

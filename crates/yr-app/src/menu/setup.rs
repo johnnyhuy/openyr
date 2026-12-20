@@ -117,6 +117,7 @@ pub struct Setup {
     pub touched: [bool; 2],
     pub config: MatchConfig,
     pub battle_teams: Option<[u8; 2]>,
+    pub inactive_computer: Option<Participant>,
     pub popup: Option<Popup>,
     pub name_selected: bool,
     pub starts: [Option<(u16, u16)>; 8],
@@ -152,14 +153,19 @@ impl Setup {
 
     fn set_free_for_all(&mut self, enabled: bool) {
         if !enabled {
-            self.config.second_computer = None;
+            if let Some(computer) = self.config.second_computer.take() {
+                self.inactive_computer = Some(computer);
+            }
             if let Some(teams) = self.battle_teams.take() {
                 for (player, team) in self.config.players.iter_mut().zip(teams) {
                     player.team = team;
                 }
             }
         } else if self.config.second_computer.is_none() {
-            let mut computer = MatchConfig::free_for_all().second_computer.unwrap();
+            let mut computer = self
+                .inactive_computer
+                .take()
+                .unwrap_or_else(|| MatchConfig::free_for_all().second_computer.unwrap());
             if self
                 .config
                 .players
@@ -670,6 +676,43 @@ mod tests {
         setup.set_starts(&[None; 8], [false; 8]);
         assert!(setup.config.players.iter().all(|p| p.start.is_none()));
     }
+    #[test]
+    fn restoring_the_second_computer_rechecks_color_and_aliased_start() {
+        let mut setup = Setup::default();
+        setup.set_starts(
+            &[
+                Some((10, 10)),
+                Some((11, 10)),
+                Some((12, 10)),
+                Some((12, 10)),
+                None,
+                None,
+                None,
+                None,
+            ],
+            [true, true, true, true, false, false, false, false],
+        );
+        setup.set(Field::FreeForAll, 1);
+        setup.set(Field::Country(2), 1);
+        setup.set(Field::Start(2), 3);
+        let old = setup.participant(2).unwrap().clone();
+        assert_eq!(old.start, Some(2));
+
+        setup.set(Field::FreeForAll, 0);
+        setup.set(Field::FreeForAll, 0);
+        setup.set(Field::Color(0), 2);
+        setup.set(Field::Start(0), 4);
+        setup.set(Field::FreeForAll, 1);
+
+        let restored = setup.participant(2).unwrap();
+        assert_eq!(restored.name, old.name);
+        assert_eq!(restored.country, old.country);
+        assert_eq!(restored.color, 0);
+        assert_eq!(restored.start, None);
+        assert_eq!(setup.participant(0).unwrap().start, Some(3));
+        assert!(setup.config.validate().is_ok());
+    }
+
     #[test]
     fn rules_limits_dragging_and_overrides_remain_bounded() {
         let mut setup = Setup::default();

@@ -227,6 +227,29 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     field(&mut app, Field::Name(2));
     app.menu_key_code(KeyCode::KeyS, Some("Scout"), false);
     assert_eq!(app.menu.setup.participant(2).unwrap().name, "Scout");
+    let third = app.menu.setup.participant(2).unwrap().clone();
+
+    field(&mut app, Field::FreeForAll);
+    assert!(app.menu.setup.participant(2).is_none());
+    field(&mut app, Field::FreeForAll);
+    if let Some(out) = std::env::var_os("OPENYR_THIRD_OPPONENT_PROOF") {
+        let out = PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        let mut frame = vec![0; (WIN_W * WIN_H * 4) as usize];
+        app.compose(&mut frame, WIN_W, WIN_H);
+        std::fs::write(
+            out.join("after-toggle.png"),
+            yr_render::png::encode_rgba(WIN_W, WIN_H, &frame),
+        )
+        .unwrap();
+    }
+    assert_eq!(app.menu.setup.participant(2), Some(&third));
+
+    choose(&mut app, KeyCode::Home);
+    assert!(app.menu.setup.participant(2).is_none());
+    choose(&mut app, KeyCode::End);
+    field(&mut app, Field::FreeForAll);
+    assert_eq!(app.menu.setup.participant(2), Some(&third));
     let config = app.menu.setup.config.clone();
     button(&mut app, Button::Start);
     assert_eq!(app.menu.loading.config, config);
@@ -287,8 +310,11 @@ fn skirmish_selects_starts_reloads_and_finishes_three_player_free_for_all() {
     }
     let old_file = fixture.0.join("two.oyrsave");
     std::fs::write(&old_file, &old_save).unwrap();
+    app.menu.setup.set(Field::FreeForAll, 0);
+    assert!(app.menu.setup.inactive_computer.is_some());
     app.start_menu_load(Some(old_file));
     wait(&mut app);
+    assert!(app.menu.setup.inactive_computer.is_none());
     assert_eq!(
         yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
         old_save
