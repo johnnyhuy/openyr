@@ -2745,6 +2745,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Pointer invalidation and resize preserve the prompt while the window
       stays focused. Assign saves the proposed key. Focus loss and Escape
       cancel capture (`docs/formats/front-menu.md`, `docs/window-input.md`).
+- [x] Keep focus on Reset All after a keyboard reset (#1313, #96, #97).
+      The default binding saves, the pending key clears and the focus cue
+      stays on Reset All (`docs/formats/front-menu.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons
