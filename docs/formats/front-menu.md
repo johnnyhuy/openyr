@@ -127,7 +127,10 @@ retail map's authored preview and two participants. Names, nine Allied/Soviet
 countries in retail registry order, eight colors, authored start indices, opposing teams, Short Game,
 three native speeds, credits and unit count feed actual setup and saved metadata.
 Battle opens with two participants. Free For All opens a third slot on
-maps with three distinct passable starts. Explicit starts reserve their cells,
+maps with three distinct passable starts. When Free For All clears the team
+fields, the form keeps the Battle teams for a return through the mode control
+or through a map with only two usable starts (#1329). Loading a save uses the
+saved match's teams and clears the earlier form choices. Explicit starts reserve their cells,
 including waypoint aliases in Battle. Country menus include Yuri after the
 nine Allied and Soviet countries. Yuri uses YACNST,
 YAPOWR, YAREFN, YAWEAP and YABRCK, with PCV, SMIN, four LTNKs and four INITs
