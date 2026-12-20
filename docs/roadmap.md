@@ -1673,6 +1673,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Both the mode toggle and a map with two usable starts recover the
       chosen teams. Three-player save bytes retain their teamless settings
       (`docs/formats/front-menu.md`).
+- [x] Remember the second computer across Skirmish mode changes (#1332, #96).
+      Its settings survive a mode toggle and map round trip. Colors and starts
+      are rechecked, and loading a save uses that match's roster
+      (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri mind control (#964),
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
