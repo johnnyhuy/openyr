@@ -192,6 +192,10 @@ One local progress row represents this process preparing the match for both
 participants. A computer opponent does not have an independent loading client.
 Completed stages advance the bar without a measured percentage, remote status
 or artificial delay. The row uses the selected human name, color and badge.
+The lower-right map or checkpoint caption keeps the end of a long name
+and uses two leading dots to mark omitted text (#1323). Names that fit
+are drawn in full. The shared compositor checks that two checkpoint names
+with the same long prefix stay distinguishable at 800x600 and 640x480.
 An empty loading art cache uses neutral gray for the name, bar border and
 stage fill, matching the missing-rules player palette (#647). Loaded colors
 still come from the rules.

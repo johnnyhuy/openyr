@@ -11,6 +11,7 @@ use crate::{
 use yr_assets::AssetFs;
 use yr_formats::{CsfFile, Palette, PcxImage, ShpFile, UnicodeFont};
 
+const MAX_NAME_CHARS: usize = 160;
 const PREVIEW: (i32, i32, i32, i32) = (500, 380, 216, 166);
 const FALLBACK_CAPTION: [u8; 4] = [248, 232, 96, 255];
 const FALLBACK_PLAYER_COLOR: [u8; 3] = [170; 3];
@@ -212,7 +213,20 @@ pub fn draw(
             border,
         );
     }
-    text(&mut canvas, (480, 574), 270, &state.loading.name, WHITE);
+    let source = &state.loading.name;
+    let tail_start = source
+        .char_indices()
+        .rev()
+        .nth(MAX_NAME_CHARS - 1)
+        .map_or(0, |(i, _)| i);
+    let marker = if tail_start == 0 { "" } else { ".." };
+    let name: String = marker
+        .chars()
+        .chain(source[tail_start..].chars().filter(|ch| !ch.is_control()))
+        .collect();
+    if let Some(label) = canvas.face.fit_suffix(&name, 270) {
+        canvas.text((480, 574), &label, WHITE, MAX_NAME_CHARS + 2);
+    }
     canvas.rect(
         (PREVIEW.0, PREVIEW.1),
         (PREVIEW.2, PREVIEW.3),

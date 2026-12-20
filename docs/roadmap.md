@@ -2157,6 +2157,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The outline survives compact framebuffer sampling. The 800x600
       compositor frame and stage fill are verified
       (`docs/formats/loading-screen.md`).
+- [x] Keep long loading names distinguishable (#1323, #96, #97).
+      The caption retains the suffix of long map and checkpoint names.
+      Authored full-frame checks cover 800x600 and 640x480
+      (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.
