@@ -5,7 +5,7 @@ use crate::{
     cursor,
     frontend::Preview,
     match_config::{Country, Side, COLOR_NAMES},
-    menu::{Button, Layout, LoadStage, State},
+    menu::{message, Button, Layout, LoadStage, State},
     sidebar::{art::Image, text::Typeface, Canvas},
 };
 use yr_assets::AssetFs;
@@ -320,12 +320,11 @@ fn details(
         title_color,
     );
     for (line, text_value) in wrap(canvas.face, brief, 400).iter().enumerate() {
-        text(
-            canvas,
+        canvas.text(
             (20, 158 + line as i32 * 17),
-            400,
             text_value,
             caption,
+            usize::MAX,
         );
     }
     let width = canvas.face.width(country).min(280) + 1;
@@ -334,25 +333,20 @@ fn details(
 }
 
 fn wrap(face: Typeface<'_>, value: &str, width: i32) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    let bounded: String = value.chars().take(640).collect();
-    for word in bounded.split_whitespace().take(160) {
-        let current = lines.last_mut().unwrap();
-        let candidate = if current.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{current} {word}")
-        };
-        if !current.is_empty() && face.width(&candidate) > width {
-            if lines.len() == 4 {
-                break;
-            }
-            lines.push(word.chars().take(160).collect());
-        } else {
-            *current = candidate.chars().take(160).collect();
-        }
-    }
-    lines
+    let bounded: String = value
+        .chars()
+        .take(640)
+        .filter(|ch| !ch.is_control() || ch.is_whitespace())
+        .collect();
+    let normalized = bounded
+        .split_whitespace()
+        .take(160)
+        .collect::<Vec<_>>()
+        .join(" ");
+    message::lines(face, &normalized, width)
+        .take(4)
+        .map(str::to_owned)
+        .collect()
 }
 
 fn client(
