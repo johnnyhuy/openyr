@@ -655,6 +655,55 @@ fn retail_country_choices_preserve_each_source_map_and_selected_bar_color() {
 }
 
 #[test]
+fn long_loading_names_keep_the_distinguishing_suffix() {
+    let art = Art::default();
+    let mut state = state();
+    state.loading.map_name.clear();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(&mut frame, width, height, &art, state, None, (-1.0, -1.0));
+            frame
+        };
+        let mut previous = None;
+        for id in ['A', 'B'] {
+            state.loading.name = format!("Evening checkpoint for an Allied skirmish {id}");
+            let visible = render(&state);
+            if width == 800 {
+                if let Some(out) = std::env::var_os("OPENYR_LOADING_NAME_PROOF") {
+                    let out = std::path::PathBuf::from(out);
+                    std::fs::create_dir_all(&out).unwrap();
+                    std::fs::write(
+                        out.join(format!("checkpoint-{id}.png")),
+                        yr_render::png::encode_rgba(width, height, &visible),
+                    )
+                    .unwrap();
+                }
+            }
+            // At eight pixels per fallback glyph, the caption fits 33 glyphs.
+            state.loading.name = format!("..kpoint for an Allied skirmish {id}");
+            let expected = render(&state);
+            assert!(
+                visible == expected,
+                "{width}x{height} checkpoint {id} must show its suffix"
+            );
+            if let Some(previous) = previous {
+                assert!(visible != previous, "checkpoint labels must differ");
+            }
+            previous = Some(visible);
+        }
+
+        state.loading.name = format!("{}A", "X".repeat(10_000));
+        let oversized = render(&state);
+        state.loading.name = format!("..{}A", "X".repeat(30));
+        assert!(
+            oversized == render(&state),
+            "retain the end of an oversized name"
+        );
+    }
+}
+
+#[test]
 fn unresolved_saved_identity_does_not_show_the_previous_country_or_names() {
     let mut art = Art::default();
     art.backgrounds.push((
