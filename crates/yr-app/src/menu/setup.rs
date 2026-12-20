@@ -116,6 +116,7 @@ pub struct Setup {
     pub drag: Option<Drag>,
     pub touched: [bool; 2],
     pub config: MatchConfig,
+    pub battle_teams: Option<[u8; 2]>,
     pub popup: Option<Popup>,
     pub name_selected: bool,
     pub starts: [Option<(u16, u16)>; 8],
@@ -152,6 +153,11 @@ impl Setup {
     fn set_free_for_all(&mut self, enabled: bool) {
         if !enabled {
             self.config.second_computer = None;
+            if let Some(teams) = self.battle_teams.take() {
+                for (player, team) in self.config.players.iter_mut().zip(teams) {
+                    player.team = team;
+                }
+            }
         } else if self.config.second_computer.is_none() {
             let mut computer = MatchConfig::free_for_all().second_computer.unwrap();
             if self
@@ -164,6 +170,7 @@ impl Setup {
                     .find(|&color| self.config.players.iter().all(|p| p.color != color))
                     .expect("a third color is available");
             }
+            self.battle_teams = Some(self.config.players.each_ref().map(|player| player.team));
             for player in &mut self.config.players {
                 player.team = 0;
             }
@@ -432,7 +439,7 @@ impl Setup {
         self.starts = *starts;
         self.free_for_all_starts = free_for_all_starts;
         if !self.can_free_for_all() {
-            self.config.second_computer = None;
+            self.set_free_for_all(false);
         }
         self.reset_unavailable_starts();
     }

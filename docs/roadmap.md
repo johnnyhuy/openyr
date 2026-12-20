@@ -1669,6 +1669,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep long Skirmish name edits visible (#636, #96, #97). Measured suffix
       fitting keeps the last character in view. Native typing and backspace
       checks cover both player rows (`docs/formats/front-menu.md`).
+- [x] Restore Battle teams after leaving Free For All (#1329, #96).
+      Both the mode toggle and a map with two usable starts recover the
+      chosen teams. Three-player save bytes retain their teamless settings
+      (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri mind control (#964),
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
