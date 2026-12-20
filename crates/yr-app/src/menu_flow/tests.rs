@@ -1487,6 +1487,81 @@ fn name_shortcuts_replace_clear_bound_and_reset_in_save_and_both_player_fields()
 }
 
 #[test]
+fn name_select_all_does_not_type_after_modifier_release() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::setup::Field;
+
+    let scratch = Scratch::new();
+    let save = scratch.0.join("Original checkpoint.oyrsave");
+    let original_bytes = b"existing checkpoint";
+    std::fs::write(&save, original_bytes).unwrap();
+    let a = PhysicalKey::Code(KeyCode::KeyA);
+
+    for page in [Page::Save, Page::Skirmish] {
+        let front = page == Page::Skirmish;
+        for row in 0..=usize::from(front) {
+            for modifier in [ModifiersState::CONTROL, ModifiersState::SUPER] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.resize_window((800, 600), 1.0).unwrap();
+                app.save_path = scratch.0.join("quicksave.oyrsave");
+                app.menu.front = front;
+                app.open_menu(page.clone());
+
+                let layout = Layout::for_state(&app.menu, 800, 600);
+                let (x, y) = if front {
+                    let (x, y, _, _) = Field::Name(row).rect();
+                    (x + 8, y + 8)
+                } else {
+                    (48, 158)
+                };
+                app.pointer_moved((
+                    layout.origin.0 + f64::from(x) * layout.scale,
+                    layout.origin.1 + f64::from(y) * layout.scale,
+                ));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+
+                let name = |app: &App| {
+                    if front {
+                        app.menu.setup.config.players[row].name.clone()
+                    } else {
+                        app.menu.name.clone()
+                    }
+                };
+                let original = name(&app);
+                assert!(!original.is_empty());
+                if !front {
+                    assert_eq!(app.menu.selected_save_path(), Some(save.as_path()));
+                }
+                app.modifiers_changed(modifier);
+                app.keyboard_input(a, ElementState::Pressed, Some("a"), false, false);
+                app.modifiers_changed(ModifiersState::empty());
+                app.keyboard_input(a, ElementState::Pressed, Some("a"), true, false);
+                if row == 0 && modifier == ModifiersState::CONTROL {
+                    let editor = if front { "skirmish" } else { "save" };
+                    capture_recovery(&app, &format!("name-repeat-{editor}"));
+                }
+                assert_eq!(name(&app), original);
+                if front {
+                    assert!(app.menu.setup.name_selected);
+                } else {
+                    assert!(app.menu.name_selected);
+                    assert_eq!(app.menu.selected_save_path(), Some(save.as_path()));
+                }
+
+                app.keyboard_input(a, ElementState::Released, None, false, false);
+                app.keyboard_input(a, ElementState::Pressed, Some("a"), false, false);
+                assert_eq!(name(&app), "a", "fresh typing replaces the selection");
+                if !front {
+                    assert_eq!(app.menu.selected_save_path(), None);
+                }
+                assert_eq!(std::fs::read(&save).unwrap(), original_bytes);
+            }
+        }
+    }
+}
+
+#[test]
 fn retail_name_shortcut_save_preserves_complete_match_bytes() {
     let dir = retail_directory();
     if !dir.is_dir() {

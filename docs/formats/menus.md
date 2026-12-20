@@ -138,7 +138,9 @@ append/backspace/save handlers verify visibility and unchanged complete save byt
 
 Save and Skirmish player-name fields support Ctrl+A and Command+A to select the
 whole name (#248). Unmodified typing replaces that selection; Backspace clears
-it. The Save field uses the same blue selection fill as a selected Skirmish
+it. Releasing Ctrl or Command before A keeps the name selected in either
+editor (#1319). A repeat from the shortcut cannot replace the selected name.
+The Save field uses the same blue selection fill as a selected Skirmish
 name. Other Control/Command text shortcuts cannot insert their shortcut letters
 or erase the selection. Clipboard copy/cut/paste are not implemented here.
 Ordinary Unicode text, filename filtering and existing length limits remain.

@@ -2756,6 +2756,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       A held Enter or keypad Enter leaves the Back press active. Mouse-up
       returns to Options or Pause and preserves the saved zoom
       (`docs/formats/menus.md`).
+- [x] Keep menu names selected after releasing Ctrl or Command (#1319, #96, #97).
+      A select-all repeat keeps the Save name, its listed path and both
+      Skirmish player names intact. A fresh plain A press still replaces
+      selected text (`docs/formats/menus.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons

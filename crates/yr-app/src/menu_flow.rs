@@ -401,6 +401,7 @@ impl App {
         }
         if self.menu.page == Page::Save && shortcut && code == KeyCode::KeyA {
             self.menu.name_selected = true;
+            self.suppressed_keys.insert(code);
             self.reset_menu_clock();
             return;
         }
@@ -451,6 +452,7 @@ impl App {
                     }
                     if code == KeyCode::KeyA && shortcut {
                         self.menu.setup.name_selected = true;
+                        self.suppressed_keys.insert(code);
                         self.reset_menu_clock();
                         return;
                     }
