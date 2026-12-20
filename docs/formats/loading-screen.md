@@ -244,6 +244,11 @@ cancellation remain native additions. Actual original startup is still tracked
 by #148; this public reference unblocks static measurements without an
 unsandboxed original-game run.
 
+The progress bar keeps its 86x11 rectangle. At compact scales it uses a
+two-source-pixel outline so the framebuffer sampling retains each edge
+(#1307). The bar keeps its one-pixel outline at native size. Both use the
+same fill position and completed preparation stages.
+
 The native cancel control occupies `(16,568,160,25)`. Its painted text and
 mouse target use the same 800x600 transform as the background. The shared
 hit test supplies hover and pressed highlights on front and pause loading
