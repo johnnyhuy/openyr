@@ -330,6 +330,10 @@ impl App {
         self.reset_menu_clock();
     }
     pub(super) fn menu_key_code(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+        let enter = matches!(code, KeyCode::Enter | KeyCode::NumpadEnter);
+        if enter && repeat {
+            return;
+        }
         let shortcut = self.control || self.super_key;
         let options_slider = if self.menu.page == Page::Options {
             match self.menu.buttons().get(self.menu.focus) {
@@ -346,7 +350,6 @@ impl App {
             self.suppressed_keys.insert(code);
             return;
         }
-        let enter = matches!(code, KeyCode::Enter | KeyCode::NumpadEnter);
         let inert_drag_key = match self.menu.page {
             Page::Options => self.menu.slider_drag.is_some() && enter,
             Page::Skirmish if self.menu.front => {
@@ -441,7 +444,7 @@ impl App {
             }
             if let Some(field) = self.menu.setup.focus {
                 if matches!(field, Field::Name(_)) {
-                    if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) && !repeat {
+                    if enter {
                         self.menu.navigate(1);
                         self.reset_menu_clock();
                         return;
@@ -510,7 +513,7 @@ impl App {
                 self.poll_map_chooser();
             }
             KeyCode::Enter | KeyCode::NumpadEnter
-                if !repeat && self.menu.page == Page::ChooseMap && self.menu.maps.list_focus =>
+                if self.menu.page == Page::ChooseMap && self.menu.maps.list_focus =>
             {
                 if self.menu.maps.error.is_some() {
                     self.menu.maps.select(self.menu.maps.selected);
@@ -538,7 +541,7 @@ impl App {
             KeyCode::Tab => self.menu.navigate(if self.shift { -1 } else { 1 }),
             KeyCode::ArrowDown => self.menu.navigate(1),
             KeyCode::ArrowUp => self.menu.navigate(-1),
-            KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
+            KeyCode::Enter | KeyCode::NumpadEnter => {
                 if let Some((button, _)) = self.menu.buttons().get(self.menu.focus).copied() {
                     self.activate_menu_button(button);
                 }

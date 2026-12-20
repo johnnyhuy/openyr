@@ -2752,6 +2752,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Both Controls pages focus the opposite zoom button at the limit.
       Held Enter preserves the saved endpoint and a fresh press reverses
       direction (`docs/camera-input.md`).
+- [x] Preserve a Controls click while Enter repeats (#1317, #96, #97).
+      A held Enter or keypad Enter leaves the Back press active. Mouse-up
+      returns to Options or Pause and preserves the saved zoom
+      (`docs/formats/menus.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons
