@@ -71,6 +71,70 @@ fn a_held_reserved_hotkey_does_not_navigate_keyboard_controls() {
 }
 
 #[test]
+fn hotkey_capture_survives_pointer_invalidation_while_focused() {
+    use yr_app::menu::options::AttackKey;
+
+    let scratch = Scratch::new();
+    let path = scratch.0.join("interface.json");
+    let preferences = br#"{"muted":false,"zoom":100}"#;
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    let invalidations: [fn(&mut App); 3] = [
+        |app| app.pointer_moved((-1.0, 250.0)),
+        App::invalidate_pointer,
+        |app| app.resize_window((640, 480), 1.0).unwrap(),
+    ];
+    for invalidate in invalidations {
+        std::fs::write(&path, preferences).unwrap();
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window((800, 600), 1.0).unwrap();
+        app.read_preferences_file(path.clone());
+        app.menu.front = true;
+        app.open_menu(Page::Keyboard);
+        app.pointer_moved((300.0, 300.0));
+        key(&mut app, KeyCode::Tab);
+        key(&mut app, KeyCode::Enter);
+        assert!(app.menu.awaiting_key);
+
+        invalidate(&mut app);
+        assert!(app.pointer.focused && !app.pointer.inside);
+        if app.frame_size == (800, 600) {
+            capture_recovery(&app, "hotkey-waiting-outside");
+        }
+        assert!(app.menu.awaiting_key);
+        assert_eq!(std::fs::read(&path).unwrap(), preferences);
+
+        key(&mut app, KeyCode::KeyU);
+        assert_eq!(app.menu.proposed_key, Some(AttackKey::U));
+        assert_eq!(std::fs::read(&path).unwrap(), preferences);
+        if app.frame_size == (800, 600) {
+            capture_recovery(&app, "hotkey-ready-outside");
+        }
+        key(&mut app, KeyCode::Enter);
+        let committed = std::fs::read(&path).unwrap();
+        let mut reopened = new_app(String::new(), String::new(), 1);
+        reopened.read_preferences_file(path.clone());
+        assert_eq!(reopened.menu.settings.attack_key, AttackKey::U);
+
+        key(&mut app, KeyCode::Enter);
+        assert!(app.menu.awaiting_key);
+        app.focus_changed(false);
+        assert!(!app.menu.awaiting_key);
+        key(&mut app, KeyCode::KeyG);
+        app.focus_changed(true);
+        assert_eq!(app.menu.proposed_key, None);
+        assert_eq!(std::fs::read(&path).unwrap(), committed);
+        key(&mut app, KeyCode::Enter);
+        key(&mut app, KeyCode::Escape);
+        assert!(!app.menu.awaiting_key);
+        assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+    }
+}
+
+#[test]
 fn startup_diagnostics_keep_the_preferences_and_missing_movie_errors() {
     let dir = Scratch::new();
     let path = dir.0.join("interface.json");

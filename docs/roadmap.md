@@ -2741,6 +2741,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Keyboard focus after a hotkey assignment (#1271, #96, #97).
       Saving returns focus to the new-hotkey field. A fresh Enter can reopen
       capture while the saved binding stays active (`docs/formats/front-menu.md`).
+- [x] Keep hotkey capture when the pointer leaves the window (#1311, #96, #97).
+      Pointer invalidation and resize preserve the prompt while the window
+      stays focused. Assign saves the proposed key. Focus loss and Escape
+      cancel capture (`docs/formats/front-menu.md`, `docs/window-input.md`).
 - [x] Keep Enter on Options sliders silent (#1179, #96).
       Enter and keypad Enter preserve the focused value. An authored cue log
       verifies silence on sliders and click playback for ordinary buttons

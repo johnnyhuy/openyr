@@ -15,6 +15,8 @@ positions outside the half-open framebuffer bounds make the pointer inactive.
 Pointer buttons and wheel events require both focus and an active in-frame
 position. Empty or nonfinite menu wheel deltas have no effect. Keyboard menu
 navigation remains available independently of pointer presence.
+The Attack Move hotkey prompt also survives pointer invalidation in a
+focused window. Losing window focus cancels the pending capture (#1311).
 
 Window resize, scale-factor changes and cursor enter/leave invalidate the old
 pointer position. Focus loss does the same and retains the existing cleanup of
