@@ -232,6 +232,46 @@ fn default_loading_art_keeps_player_name_and_progress_visible() {
 }
 
 #[test]
+fn long_loading_player_names_keep_the_suffix_and_brackets() {
+    let mut state = state();
+    let art = Art::default();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(&mut frame, width, height, &art, state, None, (-1.0, -1.0));
+            frame
+        };
+        let mut previous = None;
+        for id in ['A', 'B'] {
+            state.loading.config.players[0].name = format!("Allied skirmish commander slot {id}");
+            assert!(state.loading.config.validate().is_ok());
+            let visible = render(&state);
+            if width == 800 {
+                if let Some(out) = std::env::var_os("OPENYR_LOADING_PLAYER_LABEL_PROOF") {
+                    let out = std::path::PathBuf::from(out);
+                    std::fs::create_dir_all(&out).unwrap();
+                    std::fs::write(
+                        out.join(format!("player-{id}.png")),
+                        yr_render::png::encode_rgba(width, height, &visible),
+                    )
+                    .unwrap();
+                }
+            }
+            // Reserve both delimiters in the 30-glyph fallback field.
+            state.loading.config.players[0].name = format!(".. skirmish commander slot {id}");
+            assert!(
+                visible == render(&state),
+                "{width}x{height} needs the name suffix and brackets"
+            );
+            if let Some(previous) = previous {
+                assert!(visible != previous, "the names must remain distinct");
+            }
+            previous = Some(visible);
+        }
+    }
+}
+
+#[test]
 fn progress_border_survives_compact_sampling() {
     let art = Art::default();
     let mut state = state();
