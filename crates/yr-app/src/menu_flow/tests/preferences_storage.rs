@@ -202,6 +202,58 @@ fn keyboard_reset_retains_focus_on_reset_all() {
 }
 
 #[test]
+fn keyboard_zoom_limits_keep_an_enabled_control_focused() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("interface.json");
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    for front in [true, false] {
+        for (start, limit, forward, reverse, steps) in [
+            (375, 400, Button::ZoomIn, Button::ZoomOut, 2),
+            (50, 25, Button::ZoomOut, Button::ZoomIn, 1),
+        ] {
+            std::fs::write(&path, format!(r#"{{"muted":false,"zoom":{start}}}"#)).unwrap();
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window((800, 600), 1.0).unwrap();
+            app.read_preferences_file(path.clone());
+            app.menu.front = front;
+            app.open_menu(Page::Controls);
+            for _ in 0..steps {
+                key(&mut app, KeyCode::Tab);
+            }
+            assert_eq!(app.menu.buttons()[app.menu.focus], (forward, true));
+            let enter = PhysicalKey::Code(KeyCode::Enter);
+            app.keyboard_input(enter, ElementState::Pressed, None, false, false);
+            assert_eq!(app.menu.zoom, limit);
+            assert!(!app.menu.buttons().contains(&(forward, true)));
+            if forward == Button::ZoomIn {
+                let image = if front { "front" } else { "pause" };
+                capture_recovery(&app, &format!("zoom-limit-{image}"));
+            }
+            assert!(app.menu.keyboard_focus);
+            assert_eq!(app.menu.buttons()[app.menu.focus], (reverse, true));
+            let saved = std::fs::read(&path).unwrap();
+            let mut reopened = new_app(String::new(), String::new(), 1);
+            reopened.read_preferences_file(path.clone());
+            assert_eq!(reopened.menu.zoom, limit);
+
+            app.keyboard_input(enter, ElementState::Pressed, None, true, false);
+            assert_eq!(app.menu.zoom, limit);
+            assert_eq!(std::fs::read(&path).unwrap(), saved);
+            app.keyboard_input(enter, ElementState::Released, None, false, false);
+            key(&mut app, KeyCode::NumpadEnter);
+            assert_eq!(app.menu.zoom, start);
+            assert_eq!(app.menu.buttons()[app.menu.focus], (reverse, true));
+            reopened.read_preferences_file(path.clone());
+            assert_eq!(reopened.menu.zoom, start);
+        }
+    }
+}
+
+#[test]
 fn startup_diagnostics_keep_the_preferences_and_missing_movie_errors() {
     let dir = Scratch::new();
     let path = dir.0.join("interface.json");

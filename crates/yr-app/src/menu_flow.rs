@@ -663,6 +663,16 @@ impl App {
             Effect::Zoom(delta) => {
                 self.menu.zoom =
                     (i32::from(self.menu.zoom) + i32::from(delta)).clamp(25, 400) as u16;
+                if self.menu.keyboard_focus
+                    && self
+                        .menu
+                        .buttons()
+                        .get(self.menu.focus)
+                        .is_some_and(|&(_, enabled)| !enabled)
+                {
+                    // The opposite zoom control is next to the disabled one.
+                    self.menu.navigate(if delta > 0 { -1 } else { 1 });
+                }
                 self.zoom_camera(f32::from(self.menu.zoom) / 100.0);
                 self.write_preferences();
             }
