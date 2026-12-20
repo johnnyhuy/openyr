@@ -612,8 +612,13 @@ impl State {
                 Effect::SaveSettings
             }
             (Page::Keyboard, ResetKeys) => {
+                let focus = self.keyboard_focus.then_some(self.focus);
                 self.settings.attack_key = Default::default();
                 self.set(Page::Keyboard);
+                if let Some(focus) = focus {
+                    self.focus = focus;
+                    self.keyboard_focus = true;
+                }
                 Effect::SaveSettings
             }
             (Page::Keyboard | Page::Controls, Back) if self.front => {

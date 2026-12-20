@@ -135,6 +135,73 @@ fn hotkey_capture_survives_pointer_invalidation_while_focused() {
 }
 
 #[test]
+fn keyboard_reset_retains_focus_on_reset_all() {
+    use yr_app::menu::options::AttackKey;
+
+    let scratch = Scratch::new();
+    let path = scratch.0.join("interface.json");
+    let preferences = br#"{"settings":{"attack_key":"U"},"muted":false,"zoom":100}"#;
+    std::fs::write(&path, preferences).unwrap();
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.read_preferences_file(path.clone());
+    app.menu.front = true;
+    app.open_menu(Page::Keyboard);
+    let send = |app: &mut App, code, state, repeat| {
+        app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
+    };
+    let key = |app: &mut App, code| {
+        send(app, code, ElementState::Pressed, false);
+        send(app, code, ElementState::Released, false);
+    };
+
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::KeyG);
+    assert_eq!(app.menu.proposed_key, Some(AttackKey::G));
+    assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+    key(&mut app, KeyCode::ArrowDown);
+    assert_eq!(
+        app.menu.buttons()[app.menu.focus],
+        (Button::ResetKeys, true)
+    );
+    capture_recovery(&app, "keyboard-reset-focused");
+
+    send(&mut app, KeyCode::Enter, ElementState::Pressed, false);
+    assert_eq!(app.menu.settings.attack_key, AttackKey::A);
+    assert_eq!(app.menu.proposed_key, None);
+    capture_recovery(&app, "keyboard-reset-committed");
+    assert!(app.menu.keyboard_focus);
+    assert_eq!(
+        app.menu.buttons()[app.menu.focus],
+        (Button::ResetKeys, true)
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let mut reopened = new_app(String::new(), String::new(), 1);
+    reopened.read_preferences_file(path.clone());
+    assert_eq!(reopened.menu.settings.attack_key, AttackKey::A);
+
+    send(&mut app, KeyCode::Enter, ElementState::Pressed, true);
+    send(&mut app, KeyCode::Enter, ElementState::Released, false);
+    key(&mut app, KeyCode::NumpadEnter);
+    assert!(!app.menu.awaiting_key);
+    assert!(app.menu.keyboard_focus);
+    assert_eq!(
+        app.menu.buttons()[app.menu.focus],
+        (Button::ResetKeys, true)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+
+    key(&mut app, KeyCode::ArrowUp);
+    assert_eq!(app.menu.buttons()[app.menu.focus], (Button::NewKey, true));
+    key(&mut app, KeyCode::Enter);
+    assert!(app.menu.awaiting_key);
+    key(&mut app, KeyCode::Escape);
+    assert!(!app.menu.awaiting_key);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
+#[test]
 fn startup_diagnostics_keep_the_preferences_and_missing_movie_errors() {
     let dir = Scratch::new();
     let path = dir.0.join("interface.json");
