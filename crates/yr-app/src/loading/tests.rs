@@ -232,6 +232,73 @@ fn default_loading_art_keeps_player_name_and_progress_visible() {
 }
 
 #[test]
+fn progress_border_survives_compact_sampling() {
+    let art = Art::default();
+    let mut state = state();
+    let border = [168, 168, 168, 255];
+    let black = [0, 0, 0, 255];
+    let fill = [120, 120, 120, 255];
+    let proof = std::env::var_os("OPENYR_PROGRESS_BORDER_PROOF").map(std::path::PathBuf::from);
+    for (width, height) in [(800, 600), (640, 480), (713, 507)] {
+        let layout = Layout::for_state(&state, width, height);
+        let project =
+            |origin: f64, edge: i32| (origin + f64::from(edge) * layout.scale).ceil() as usize;
+        let x = |edge| project(layout.origin.0, edge);
+        let y = |edge| project(layout.origin.1, edge);
+        for (stage, filled) in [
+            (LoadStage::Terrain, 27),
+            (LoadStage::Session, 0),
+            (LoadStage::Artwork, 54),
+        ] {
+            state.loading.stage = stage;
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                &state,
+                Some(&tiny_preview()),
+                (-1.0, -1.0),
+            );
+            if let Some(dir) = proof.as_ref().filter(|_| stage == LoadStage::Terrain) {
+                std::fs::create_dir_all(dir).unwrap();
+                std::fs::write(
+                    dir.join(format!("{width}x{height}-terrain.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            let pixel = |column, row| frame.as_chunks::<4>().0[row * width as usize + column];
+            for column in x(21)..x(107) {
+                assert_eq!(pixel(column, y(329)), border, "{width}x{height} top edge");
+                assert_eq!(
+                    pixel(column, y(340) - 1),
+                    border,
+                    "{width}x{height} bottom edge"
+                );
+            }
+            for row in y(329)..y(340) {
+                assert_eq!(pixel(x(21), row), border, "{width}x{height} left edge");
+                assert_eq!(
+                    pixel(x(107) - 1, row),
+                    border,
+                    "{width}x{height} right edge"
+                );
+            }
+            for column in x(23)..x(105) {
+                let expected = if column < x(23 + filled) { fill } else { black };
+                assert_eq!(
+                    pixel(column, y(331)),
+                    expected,
+                    "{width}x{height} {stage:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn loading_fonts_fit_the_cancel_control() {
     use font8x8::{UnicodeFonts, BASIC_FONTS};
 
@@ -664,6 +731,7 @@ fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
         "New Player",
         [58, 210, 41, 255],
         1,
+        1,
     );
     // Independent masks from CodeWeavers' 800x600 original-game PNG. Both
     // sides are normalized to RGB565 high bits; the source file stays external.
@@ -733,7 +801,7 @@ fn long_briefs_missing_flags_and_client_progress_remain_bounded() {
         height: 600,
         face,
     };
-    client(&mut canvas, None, "Player", [255, 0, 0, 255], i32::MAX);
+    client(&mut canvas, None, "Player", [255, 0, 0, 255], i32::MAX, 1);
     assert_eq!(
         &pixels[(331 * 800 + 104) * 4..(331 * 800 + 104) * 4 + 4],
         &[180, 0, 0, 255]

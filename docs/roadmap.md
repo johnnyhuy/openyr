@@ -2149,6 +2149,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The label and underline use the fallback face if the bitmap text is
       too wide. A fitting face keeps the same pixels at full size
       (`docs/formats/loading-screen.md`).
+- [x] Keep the battle loading progress border visible at compact sizes (#1307, #96).
+      The outline survives compact framebuffer sampling. The 800x600
+      compositor frame and stage fill are verified
+      (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.

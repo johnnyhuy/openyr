@@ -201,12 +201,15 @@ pub fn draw(
             LoadStage::Terrain => 1,
             LoadStage::Artwork | LoadStage::Audio => 2,
         };
+        // Compact sampling can skip a one-pixel edge.
+        let border = if layout.scale < 1.0 { 2 } else { 1 };
         client(
             &mut canvas,
             flag,
             &player.name,
             [rgb[0], rgb[1], rgb[2], 255],
             completed,
+            border,
         );
     }
     text(&mut canvas, (480, 574), 270, &state.loading.name, WHITE);
@@ -344,13 +347,18 @@ fn client(
     name: &str,
     color: [u8; 4],
     completed: i32,
+    border: i32,
 ) {
     if let Some(flag) = flag {
         canvas.image((117, 323), flag);
     }
     text(canvas, (174, 326), 246, &format!("[{name}]"), color);
     canvas.rect((21, 329), (86, 11), color);
-    canvas.rect((22, 330), (84, 9), [0, 0, 0, 255]);
+    canvas.rect(
+        (21 + border, 329 + border),
+        (86 - 2 * border, 11 - 2 * border),
+        [0, 0, 0, 255],
+    );
     let filled = 82 * completed.clamp(0, 3) / 3;
     for y in 0..7 {
         let level = if y < 3 { 180 } else { 112 };
