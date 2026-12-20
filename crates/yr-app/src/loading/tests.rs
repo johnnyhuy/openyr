@@ -833,8 +833,66 @@ fn retail_loading_glyph_masks_and_badge_match_public_original_capture() {
 }
 
 #[test]
+fn loading_briefing_wraps_an_unbroken_translation() {
+    let state = state();
+    let render = |brief: String| {
+        let art = Art {
+            strings: Some(CsfFile {
+                version: 3,
+                entries: vec![yr_formats::CsfEntry {
+                    label: "LoadBrief:USA".into(),
+                    value: Some(brief),
+                    sound: None,
+                }],
+            }),
+            ..Art::default()
+        };
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(&mut frame, 800, 600, &art, &state, None, (-1.0, -1.0));
+        frame
+    };
+    let first = "A".repeat(50);
+    let second = "B".repeat(50);
+    let tail = format!("{} Begin here", "C".repeat(30));
+    let visible = render(format!("{first}{second}{tail}"));
+    if let Some(out) = std::env::var_os("OPENYR_BRIEF_WRAP_PROOF") {
+        let out = std::path::PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(
+            out.join("briefing.png"),
+            yr_render::png::encode_rgba(800, 600, &visible),
+        )
+        .unwrap();
+    }
+    let mut expected = render(String::new());
+    let mut canvas = Canvas {
+        frame: &mut expected,
+        width: 800,
+        height: 600,
+        face: Typeface(None),
+    };
+    for (row, line) in [&first, &second, &tail].into_iter().enumerate() {
+        canvas.text(
+            (20, 158 + row as i32 * 17),
+            line,
+            FALLBACK_CAPTION,
+            line.len(),
+        );
+    }
+    assert!(
+        visible == expected,
+        "all three rows must reach the loading frame"
+    );
+}
+
+#[test]
 fn long_briefs_missing_flags_and_client_progress_remain_bounded() {
     let face = Typeface(None);
+    assert_eq!(wrap(face, "One  two\nthree", 64), ["One two", "three"]);
+    assert_eq!(
+        wrap(face, "\u{e9}\u{e9}\u{e9}\u{e9} Go", 24),
+        ["\u{e9}\u{e9}\u{e9}", "\u{e9}", "Go"]
+    );
     let lines = wrap(face, &"word ".repeat(10_000), 100);
     assert!(lines.len() <= 4 && lines.iter().all(|s| face.width(s) <= 100));
     assert!(decode_flag(PcxImage {

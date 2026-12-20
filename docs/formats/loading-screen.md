@@ -227,6 +227,11 @@ verified in the supplied archives and CSF.
 | Human name | `(174,326)` | bracketed; 306 foreground pixels |
 | Progress border | `(21,329)`, 86x11 | observed geometry; native stage fill/style |
 
+The briefing wraps at character boundaries when a localized word exceeds the
+400-pixel column (#1325). The word's remaining text continues on the next line.
+Four rows fit at the established pitch. An authored string-table entry verifies
+the full frame, and ordinary word breaks remain in use.
+
 Five complete foreground masks contain 16638 samples and 3569 foreground
 pixels. The regression reconstructs them with the shared detail/client helpers
 and compares exact independent FNV-1a receipts from the reference. Both sides

@@ -2161,6 +2161,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The caption retains the suffix of long map and checkpoint names.
       Authored full-frame checks cover 800x600 and 640x480
       (`docs/formats/loading-screen.md`).
+- [x] Wrap long words in loading briefings (#1325, #96).
+      Localized text continues on the next line inside the existing column.
+      The authored compositor checks all three rows of the fixture
+      (`docs/formats/loading-screen.md`).
 - [x] Use retail American country loading artwork and the selected map preview
       for initial match and saved-match loading (#199). Saved-map preview updates
       follow the active worker and cannot reuse a different map's thumbnail.
