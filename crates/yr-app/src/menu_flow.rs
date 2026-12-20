@@ -803,6 +803,13 @@ impl App {
                 self.view.dirty = true;
             }
         }
+        // Let mouse-up resolve Cancel before a completed load changes the page.
+        if !job.cancelled
+            && self.menu.page == Page::Loading
+            && self.menu.pressed == Some(yr_app::menu::Button::Back)
+        {
+            return;
+        }
         let result = match job.receiver.try_recv() {
             Ok(result) => result,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
