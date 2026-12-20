@@ -450,6 +450,9 @@ from keys already held. The same cleanup applies on focus loss, native folder
 selection and prepared-load completion. A release or fresh non-repeat press
 restores that key. Ordinary repeats within the same input surface remain
 available for name editing, list navigation, camera movement and zoom.
+Enter and keypad Enter activate a menu control on the initial press. Repeats
+leave a held Back click active (#1317). Mouse-up returns from Controls to
+Options or Pause and preserves the saved zoom.
 
 Clearing the world-key set alone was insufficient: the next OS repeat could
 insert a held letter into a new Save name, revive camera movement after Resume,

@@ -254,6 +254,57 @@ fn keyboard_zoom_limits_keep_an_enabled_control_focused() {
 }
 
 #[test]
+fn held_enter_keeps_a_controls_back_click() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("interface.json");
+    for (front, enter, back) in [
+        (true, KeyCode::Enter, Page::Options),
+        (false, KeyCode::NumpadEnter, Page::Pause),
+    ] {
+        std::fs::write(&path, br#"{"muted":false,"zoom":100}"#).unwrap();
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window((800, 600), 1.0).unwrap();
+        app.read_preferences_file(path.clone());
+        app.menu.front = front;
+        app.open_menu(Page::Controls);
+        for _ in 0..2 {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.keyboard_input(PhysicalKey::Code(KeyCode::Tab), state, None, false, false);
+            }
+        }
+        assert_eq!(app.menu.buttons()[app.menu.focus], (Button::ZoomIn, true));
+        let enter = PhysicalKey::Code(enter);
+        app.keyboard_input(enter, ElementState::Pressed, None, false, false);
+        assert_eq!(app.menu.zoom, 125);
+        let stored = std::fs::read(&path).unwrap();
+
+        let layout = Layout::for_state(&app.menu, 800, 600);
+        let index = app.menu.buttons().len() - 1;
+        let (x, y, _, _) = layout.button(index, Button::Back);
+        app.pointer_moved((
+            layout.origin.0 + f64::from(x + 8) * layout.scale,
+            layout.origin.1 + f64::from(y + 8) * layout.scale,
+        ));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(app.menu.pressed, Some(Button::Back));
+
+        app.keyboard_input(enter, ElementState::Pressed, None, true, false);
+        let skin = if front { "front" } else { "pause" };
+        capture_recovery(&app, &format!("held-enter-back-{skin}"));
+        assert_eq!(app.menu.page, Page::Controls);
+        assert_eq!(app.menu.pressed, Some(Button::Back));
+        assert_eq!(app.menu.zoom, 125);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert_eq!(app.menu.page, back);
+        capture_recovery(&app, &format!("held-enter-return-{skin}"));
+        app.keyboard_input(enter, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.page, back);
+        assert_eq!(std::fs::read(&path).unwrap(), stored);
+        app.keyboard_input(enter, ElementState::Released, None, false, false);
+    }
+}
+
+#[test]
 fn startup_diagnostics_keep_the_preferences_and_missing_movie_errors() {
     let dir = Scratch::new();
     let path = dir.0.join("interface.json");
