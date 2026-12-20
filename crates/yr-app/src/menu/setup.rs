@@ -120,6 +120,9 @@ pub struct Setup {
     pub name_selected: bool,
     pub starts: [Option<(u16, u16)>; 8],
     pub free_for_all_starts: [bool; 8],
+    /// Battle teams to restore when Free For All ends. Free For All stores
+    /// teamless participants, so these live only in the form.
+    pub free_for_all_teams: Option<[u8; 2]>,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
@@ -151,7 +154,7 @@ impl Setup {
 
     fn set_free_for_all(&mut self, enabled: bool) {
         if !enabled {
-            self.config.second_computer = None;
+            self.leave_free_for_all();
         } else if self.config.second_computer.is_none() {
             let mut computer = MatchConfig::free_for_all().second_computer.unwrap();
             if self
@@ -164,12 +167,32 @@ impl Setup {
                     .find(|&color| self.config.players.iter().all(|p| p.color != color))
                     .expect("a third color is available");
             }
+            self.free_for_all_teams = Some(self.config.players.each_ref().map(|p| p.team));
             for player in &mut self.config.players {
                 player.team = 0;
             }
             self.config.second_computer = Some(computer);
             self.reset_unavailable_starts();
         }
+    }
+
+    /// Drop the third computer and put back the Battle teams it displaced.
+    fn leave_free_for_all(&mut self) {
+        if self.config.second_computer.take().is_none() {
+            return;
+        }
+        if let Some(teams) = self.free_for_all_teams.take() {
+            for (player, team) in self.config.players.iter_mut().zip(teams) {
+                player.team = team;
+            }
+        }
+    }
+
+    /// Adopt a saved or authored match. Team choices from the previous form
+    /// do not carry into it.
+    pub fn load_config(&mut self, config: MatchConfig) {
+        self.config = config;
+        self.free_for_all_teams = None;
     }
 
     pub fn value(&self, field: Field) -> i64 {
@@ -432,7 +455,7 @@ impl Setup {
         self.starts = *starts;
         self.free_for_all_starts = free_for_all_starts;
         if !self.can_free_for_all() {
-            self.config.second_computer = None;
+            self.leave_free_for_all();
         }
         self.reset_unavailable_starts();
     }
@@ -663,6 +686,73 @@ mod tests {
         setup.set_starts(&[None; 8], [false; 8]);
         assert!(setup.config.players.iter().all(|p| p.start.is_none()));
     }
+    #[test]
+    fn battle_teams_return_after_free_for_all_and_reset_on_load() {
+        let three = [
+            Some((1, 1)),
+            Some((2, 2)),
+            Some((3, 3)),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ];
+        let passable = [true, true, true, false, false, false, false, false];
+        let two = [
+            Some((1, 1)),
+            Some((2, 2)),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ];
+        let mut setup = Setup::default();
+        setup.set_starts(&three, passable);
+        setup.set(Field::Team(0), 1);
+        setup.set(Field::Team(1), 2);
+
+        setup.set(Field::FreeForAll, 1);
+        assert!(setup.config.second_computer.is_some());
+        assert!(setup.config.players.iter().all(|p| p.team == 0));
+        setup.set(Field::FreeForAll, 0);
+        assert_eq!(
+            setup
+                .config
+                .players
+                .iter()
+                .map(|p| p.team)
+                .collect::<Vec<_>>(),
+            [1, 2],
+            "returning through the mode control restores Battle teams"
+        );
+
+        setup.set(Field::FreeForAll, 1);
+        setup.set_starts(&two, passable);
+        assert!(setup.config.second_computer.is_none());
+        assert_eq!(
+            setup
+                .config
+                .players
+                .iter()
+                .map(|p| p.team)
+                .collect::<Vec<_>>(),
+            [1, 2],
+            "a two-start map restores Battle teams"
+        );
+
+        setup.set_starts(&three, passable);
+        setup.set(Field::FreeForAll, 1);
+        setup.load_config(MatchConfig::free_for_all());
+        setup.set(Field::FreeForAll, 0);
+        assert!(
+            setup.config.players.iter().all(|p| p.team == 0),
+            "loading a save clears teams retained by the previous form"
+        );
+    }
+
     #[test]
     fn rules_limits_dragging_and_overrides_remain_bounded() {
         let mut setup = Setup::default();

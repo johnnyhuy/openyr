@@ -857,7 +857,7 @@ impl App {
                 } else if fresh_front_match {
                     self.save_path = self.save_directory().join("quicksave.oyrsave");
                 }
-                self.menu.setup.config = session.match_config.clone();
+                self.menu.setup.load_config(session.match_config.clone());
                 self.sidebar_view = Default::default();
                 self.terrain_frame = Default::default();
                 self.object_hits = Default::default();
