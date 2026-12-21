@@ -222,6 +222,9 @@ navigation. With a closed selector focused, Home and End choose the first and la
 value (#612). They skip missing waypoint indices and values reserved by the
 other player. Both closed country fields use the same list as the dropdown.
 End selects Yuri, and arrow keys step between Russia and Yuri (#735).
+The dropdown and closed country field use the same localized country name
+from the string table (#1336). Each falls back to its English name when the
+entry is missing.
 In an open dropdown, Home and End move the highlight to the
 first or last available item (#614). Enter accepts the highlighted value and
 Escape dismisses it. Arrow keys keep their existing wrapping in the popup.
