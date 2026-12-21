@@ -32,8 +32,11 @@ requires a fresh adjustment press. Mouse presses select a track value or
 begin a thumb drag. Grabbing either thumb retains its value and stops prior
 held adjustments (#1275). Enter, keypad Enter and Space leave held thumbs
 active on both sliders (#1297). The pointer can still drag, and a fresh arrow
-press can adjust the value. Focus loss, leaving a menu and mouse release clear
-drag state. Menu input does not reach the world.
+press can adjust the value. While a thumb is held, Control with an arrow,
+Home or End leaves the thumb and value intact (#1350). Releasing Control
+keeps repeats of the rejected adjustment suppressed. Focus loss, leaving
+a menu and mouse release clear drag state. Menu input does not reach the
+world.
 Full track clicks and thumb drags reach the map's exact credit limits when
 the interval has a partial increment (#618). Interior motion retains its
 existing increment rounding. Authored rules exercise aligned and unaligned
