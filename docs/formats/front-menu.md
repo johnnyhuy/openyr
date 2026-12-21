@@ -225,6 +225,10 @@ End selects Yuri, and arrow keys step between Russia and Yuri (#735).
 The dropdown and closed country field use the same localized country name
 from the string table (#1336). Each falls back to its English name when the
 entry is missing.
+Dropdown labels use fallback glyphs when the installed bitmap is taller
+than the 18 pixels available inside a row (#1345). A fitting bitmap keeps
+its existing placement, and the rest of the form still uses the installed
+font. The row bounds remain shared by drawing and pointer selection.
 In an open dropdown, Home and End move the highlight to the
 first or last available item (#614). Enter accepts the highlighted value and
 Escape dismisses it. Arrow keys keep their existing wrapping in the popup.

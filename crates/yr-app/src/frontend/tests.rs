@@ -158,6 +158,95 @@ fn skirmish_country_popup_uses_the_field_translation() {
 }
 
 #[test]
+fn skirmish_popup_keeps_tall_glyphs_inside_their_rows() {
+    use crate::menu::setup::Field;
+    use font8x8::{UnicodeFonts, BASIC_FONTS};
+    use yr_assets::AssetFs;
+
+    let font = |rows: u32| {
+        let mut data = b"fonT".to_vec();
+        for field in [8, 1, rows, rows + 1, 95, rows + 1] {
+            data.extend(field.to_le_bytes());
+        }
+        data.resize(28 + 2 * 65536, 0);
+        for (index, byte) in (b' '..=b'~').enumerate() {
+            let at = 28 + usize::from(byte) * 2;
+            data[at..at + 2].copy_from_slice(&(index as u16 + 1).to_le_bytes());
+            let bitmap = BASIC_FONTS.get(char::from(byte)).unwrap();
+            data.push(8);
+            data.extend(
+                (0..rows as usize).map(|row| bitmap[row * 8 / rows as usize].reverse_bits()),
+            );
+        }
+        Art::load(&AssetFs::from_files(vec![("GAME.FNT".into(), data)]))
+    };
+    let tall = font(24);
+    let fitting = font(18);
+    assert_eq!(tall.font.as_ref().unwrap().lines, 24);
+    assert_eq!(fitting.font.as_ref().unwrap().lines, 18);
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let field = Field::Country(0);
+    state.setup.press(field, field.rect().0);
+    state.setup.popup_move(2);
+    let (x, y, w, h) = state.setup.popup_rect().unwrap();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let same_popup = |a: &[u8], b: &[u8]| {
+            (edge(y)..edge(y + h)).all(|row| {
+                let start = row * width as usize;
+                let span = (start + edge(x)) * 4..(start + edge(x + w)) * 4;
+                a[span.clone()] == b[span]
+            })
+        };
+        let visible = render(&tall);
+        let fallback = render(&Art::default());
+        if let Some(out) = std::env::var_os("OPENYR_POPUP_FONT_PROOF") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(
+                out.join(format!("{width}x{height}.png")),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        assert!(
+            same_popup(&visible, &fallback),
+            "{width}x{height} tall popup"
+        );
+        assert!(
+            !same_popup(&render(&fitting), &fallback),
+            "{width}x{height} fitting popup"
+        );
+        let headings = ..edge(y - 25) * width as usize * 4;
+        assert_ne!(&visible[headings], &fallback[headings]);
+    }
+}
+
+#[test]
 fn preview_finishing_cancels_authored_color_conversion() {
     let mut rgb = [10, 20, 30].repeat(4096);
     rgb.extend([40, 50, 60]);

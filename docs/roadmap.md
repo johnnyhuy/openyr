@@ -1690,6 +1690,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The list uses the closed field's country translation and English
       fallback. The authored compositor checks the selected row and choice
       (`docs/formats/front-menu.md`).
+- [x] Keep tall Skirmish dropdown labels inside their rows (#1345, #96).
+      Use fallback glyphs in the popup when the installed bitmap exceeds
+      the row's text area. Verify nominal and compact compositor frames
+      (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri mind control (#964),
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
