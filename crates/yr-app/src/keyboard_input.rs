@@ -140,13 +140,26 @@ impl App {
                             || self.menu.setup.focus.is_some_and(|field| !field.slider()))));
             let desktop_chord = (self.alt_key || self.super_key)
                 && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_key);
-            let control_slider_input = self.menu.front
+            let slider_modifier_press = (self.menu.slider_drag.is_some()
+                || self.menu.setup.drag.is_some())
+                && matches!(
+                    code,
+                    KeyCode::AltLeft
+                        | KeyCode::AltRight
+                        | KeyCode::SuperLeft
+                        | KeyCode::SuperRight
+                        | KeyCode::ControlLeft
+                        | KeyCode::ControlRight
+                        | KeyCode::ShiftLeft
+                        | KeyCode::ShiftRight
+                );
+            let control_slider_chord = self.menu.front
                 && self.menu.page == Page::Skirmish
                 && self.menu.setup.drag.is_some()
-                && (matches!(code, KeyCode::ControlLeft | KeyCode::ControlRight)
-                    || (self.control && SKIRMISH_ADJUSTMENT_KEYS.contains(&code)));
-            // Leave a held thumb active when a shortcut rejects the adjustment.
-            if desktop_chord || control_slider_input {
+                && self.control
+                && SKIRMISH_ADJUSTMENT_KEYS.contains(&code);
+            // A modifier key event can arrive before the modifier-state update.
+            if desktop_chord || slider_modifier_press || control_slider_chord {
                 self.suppressed_keys.insert(code);
                 return;
             }

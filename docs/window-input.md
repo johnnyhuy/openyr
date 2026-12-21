@@ -444,6 +444,11 @@ that repeat suppressed.
 While dragging Credits or Unit Count, Control and its adjustment chords
 keep the thumb active (#1350). Menu values, dropdowns and name editors
 retain their usual keyboard routes outside the drag.
+Held Options and Skirmish thumbs also survive standalone Alt, Super,
+Control and Shift key events (#1352). The subsequent modifier-state update
+still controls chord rejection and repeat suppression. Authored input checks
+deliver both left and right modifier presses and exercise pointer motion and
+fresh keyboard adjustments at nominal and compact sizes.
 
 On the original handler, Alt+Left reduced credits from 10,000 to 9,900 and
 desktop arrows moved the country highlight in all 144 popup cases. Native
