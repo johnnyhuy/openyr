@@ -43,6 +43,65 @@ impl App {
     }
 }
 
+/// The simulation counter changes every tick, even during a single redraw.
+pub(super) struct MatchTitle {
+    updated: Instant,
+    tick: u64,
+    selected: usize,
+    mode: &'static str,
+    outcome: Outcome,
+}
+
+impl App {
+    fn title_mode(&self) -> &'static str {
+        if self.placing.is_some() {
+            " | PLACING"
+        } else if self.attack_move {
+            " | ATTACK-MOVE"
+        } else {
+            ""
+        }
+    }
+
+    pub(super) fn match_title_text(&self) -> String {
+        let session = self.session.as_ref().expect("match title needs a session");
+        let groups = session.sim.ai().map_or(0, |ai| ai.groups_sent());
+        format!(
+            "OpenYR: {} | ${} | tick {} | AI groups {groups} | {} selected{} | {:?}",
+            self.map_name,
+            session.sim.credits(),
+            session.sim.tick(),
+            self.selected.len(),
+            self.title_mode(),
+            session.outcome,
+        )
+    }
+
+    pub(super) fn next_match_title(&mut self, now: Instant) -> Option<String> {
+        let session = self.session.as_ref()?;
+        let title = MatchTitle {
+            updated: now,
+            tick: session.sim.tick(),
+            selected: self.selected.len(),
+            mode: self.title_mode(),
+            outcome: session.outcome,
+        };
+        // Selection, mode and results are immediate. Batch changing counters
+        // so macOS does not relayout the title bar on every simulation tick.
+        if self.last_title.as_ref().is_some_and(|old| {
+            old.selected == title.selected
+                && old.mode == title.mode
+                && old.outcome == title.outcome
+                && (old.tick == title.tick
+                    || now.saturating_duration_since(old.updated) < Duration::from_millis(250))
+        }) {
+            return None;
+        }
+        self.last_title = Some(title);
+        Some(self.match_title_text())
+    }
+}
+
 #[test]
 fn redraw_deadlines_keep_phase_and_skip_missed_frames() {
     let mut app = new_app(String::new(), String::new(), 1);

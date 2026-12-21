@@ -268,7 +268,15 @@ These are scheduled samples. Actual frame delivery depends on the host.
 
 Only changed frames request a redraw. Scrolling can reuse the overlapping
 terrain and shroud when the map, size, zoom, shading and edges match.
-Both axes must sample the same map pixels throughout the overlap (#1304).
+At fractional camera positions, each axis can skip or repeat map samples.
+Copy runs of matching samples and redraw only missing rows and columns.
+Repeated samples also carry their shroud and faded terrain colours (#1304,
+#1339).
+
+The window title updates after the frame is submitted. Selection count,
+placement, attack mode and match results update on the next redraw. During
+play the tick, credit and AI group counters refresh at most every 250 ms
+unless another title change is due (#1338).
 
 [MCV Repacks](skirmish-setup.md#moving-a-yard-1020) starts checked.
 Click it or use Space on the focused checkbox to change it.

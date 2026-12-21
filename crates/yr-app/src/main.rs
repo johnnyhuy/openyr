@@ -167,7 +167,7 @@ struct App {
     object_hits: std::cell::RefCell<object_hits::ObjectHits>,
     // Elapsed duration scaled by the selected rate. Each whole second is one tick.
     accum: Duration,
-    title: String,
+    last_title: Option<frame_clock::MatchTitle>,
     /// The match result has been printed once.
     announced: bool,
     /// Sidebar slot of the finished structure being placed.
@@ -202,6 +202,7 @@ impl App {
         self.effects = self.sprites.as_ref().map_or_else(Default::default, |bank| {
             yr_app::effects::EffectScene::resume(&session, &mut bank.borrow_mut())
         });
+        self.last_title = None;
         self.session = Some(session);
     }
 
@@ -952,32 +953,9 @@ impl App {
         if self.placing.is_some_and(|slot| !session.slot_ready(slot)) {
             self.placing = None;
         }
-        let groups = session.sim.ai().map_or(0, |ai| ai.groups_sent());
-        let enemy = format!("AI groups {groups}");
-        let title = format!(
-            "OpenYR: {} | ${} | tick {} | {enemy} | {} selected{} | {:?}",
-            self.map_name,
-            session.sim.credits(),
-            session.sim.tick(),
-            self.selected.len(),
-            if self.placing.is_some() {
-                " | PLACING"
-            } else if self.attack_move {
-                " | ATTACK-MOVE"
-            } else {
-                ""
-            },
-            session.outcome,
-        );
-        if title != self.title {
-            self.title = title.clone();
-            if session.outcome != Outcome::Ongoing && !self.announced {
-                self.announced = true;
-                println!("OpenYR: match {title}");
-            }
-            if let Some(w) = &self.window {
-                w.set_title(&title);
-            }
+        if session.outcome != Outcome::Ongoing && !self.announced {
+            self.announced = true;
+            println!("OpenYR: match {}", self.match_title_text());
         }
         self.view.dirty = true;
     }
@@ -2250,6 +2228,12 @@ impl ApplicationHandler for App {
                 if let Some(p) = &mut self.pixels {
                     let _ = p.render();
                 }
+                // Keep native title work out of the path to frame submission.
+                if let Some(title) = self.next_match_title(Instant::now()) {
+                    if let Some(window) = &self.window {
+                        window.set_title(&title);
+                    }
+                }
             }
             _ => {}
         }
@@ -2335,7 +2319,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         terrain_frame: Default::default(),
         object_hits: Default::default(),
         accum: Duration::ZERO,
-        title: String::new(),
+        last_title: None,
         announced: false,
         placing: None,
         sidebar_view: Default::default(),

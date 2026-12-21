@@ -1548,6 +1548,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Sample camera movement, unit positions and turns at the same display
       deadline. The monitor rate sets the redraw interval. The game speed
       still sets the simulation rate (#1305, `docs/formats/front-menu.md`).
+- [x] Reuse matching terrain and shroud samples when tracking a unit or
+      scrolling diagonally at fractional zoom (#1339).
+- [x] Measure frame delivery in a live match and move window title updates
+      after submission. Limit counter refreshes to four per second (#1338).
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
 - [x] Use the selected speed for redraw pacing, capture and estimates (#877).
