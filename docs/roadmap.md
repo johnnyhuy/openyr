@@ -1677,6 +1677,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Its settings survive a mode toggle and map round trip. Colors and starts
       are rechecked, and loading a save uses that match's roster
       (`docs/formats/front-menu.md`).
+- [x] Keep Skirmish headings within their columns (#1334, #96).
+      Measured localized labels stay apart at 800x600 and 640x480
+      (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri mind control (#964),
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part

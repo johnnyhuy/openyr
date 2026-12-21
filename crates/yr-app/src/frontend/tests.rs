@@ -3,6 +3,77 @@ use crate::menu::{Button, Effect, Layout, Page, State};
 use crate::retail_directory;
 
 #[test]
+fn skirmish_headings_stay_inside_their_columns() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let headings = [
+        ("GUI:Players", "Player participant or computer name", 28),
+        ("GUI:Side", "Country and faction selection", 16),
+        ("GUI:Color", "Player color", 7),
+        ("GUI:StartPosition", "Starting position", 6),
+        ("GUI:Team", "Selected team", 10),
+    ];
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |fit: bool| {
+            let art = Art {
+                strings: Some(CsfFile {
+                    version: 3,
+                    entries: headings
+                        .into_iter()
+                        .map(|(label, value, columns)| CsfEntry {
+                            label: label.into(),
+                            value: Some(if fit {
+                                value.chars().take(columns).collect()
+                            } else {
+                                value.into()
+                            }),
+                            sound: None,
+                        })
+                        .collect(),
+                }),
+                ..Art::default()
+            };
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let visible = render(false);
+        if width == 800 {
+            if let Some(out) = std::env::var_os("OPENYR_SETUP_HEADINGS_PROOF") {
+                let out = std::path::PathBuf::from(out);
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(
+                    out.join("skirmish.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        assert!(
+            visible == render(true),
+            "{width}x{height} headings must fit independently"
+        );
+    }
+}
+
+#[test]
 fn preview_finishing_cancels_authored_color_conversion() {
     let mut rgb = [10, 20, 30].repeat(4096);
     rgb.extend([40, 50, 60]);
