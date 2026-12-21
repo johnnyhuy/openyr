@@ -142,9 +142,11 @@ impl App {
                 && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_key);
             let loading_cancel_held =
                 self.menu.page == Page::Loading && self.menu.pressed == Some(Button::Back);
-            let pointer_modifier_press = (self.menu.slider_drag.is_some()
+            let hotkey_capture = self.menu.page == Page::Keyboard && self.menu.awaiting_key;
+            let guarded_modifier_press = (self.menu.slider_drag.is_some()
                 || self.menu.setup.drag.is_some()
-                || loading_cancel_held)
+                || loading_cancel_held
+                || hotkey_capture)
                 && matches!(
                     code,
                     KeyCode::AltLeft
@@ -162,7 +164,7 @@ impl App {
                 && self.control
                 && SKIRMISH_ADJUSTMENT_KEYS.contains(&code);
             // A modifier key event can arrive before the modifier-state update.
-            if desktop_chord || pointer_modifier_press || control_slider_chord {
+            if desktop_chord || guarded_modifier_press || control_slider_chord {
                 self.suppressed_keys.insert(code);
                 return;
             }

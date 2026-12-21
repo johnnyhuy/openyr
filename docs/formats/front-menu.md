@@ -434,6 +434,9 @@ After saving an assignment, focus returns to the new-hotkey field (#1271).
 A fresh Enter starts another capture.
 The capture stays active if the pointer leaves the framebuffer or a resize
 clears pointer tracking. Window focus loss and Escape cancel it (#1311).
+Standalone modifier presses leave the capture prompt active (#1356).
+Repeats from a rejected chord stay out of menu navigation after a plain
+key reaches Assign. A deliberate assignment still saves the binding.
 Activating Reset All with the keyboard keeps its underline and focus
 (#1313). The reset saves the default binding and clears the pending key.
 The display, campaign difficulty, target lines, hidden objects and network

@@ -2801,6 +2801,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Pointer invalidation and resize preserve the prompt while the window
       stays focused. Assign saves the proposed key. Focus loss and Escape
       cancel capture (`docs/formats/front-menu.md`, `docs/window-input.md`).
+- [x] Keep Keyboard hotkey capture through modifier presses (#1356, #96, #97).
+      A standalone modifier keeps the prompt active. A rejected key's repeats
+      preserve Assign focus after a plain proposal (`docs/formats/front-menu.md`).
 - [x] Keep focus on Reset All after a keyboard reset (#1313, #96, #97).
       The default binding saves, the pending key clears and the focus cue
       stays on Reset All (`docs/formats/front-menu.md`).

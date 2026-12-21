@@ -367,8 +367,8 @@ impl App {
         self.menu.maps.drag = None;
         self.menu.slider_drag = None;
         if self.menu.page == Page::Keyboard && self.menu.awaiting_key {
+            self.suppressed_keys.insert(code);
             if !repeat && !shortcut && !self.alt_key && !self.shift {
-                self.suppressed_keys.insert(code);
                 if code == KeyCode::Escape {
                     self.menu.awaiting_key = false;
                 } else {
