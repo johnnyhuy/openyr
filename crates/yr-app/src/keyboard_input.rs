@@ -1,7 +1,7 @@
 //! Keyboard event routing shared by the native window and input regressions.
 use super::*;
 use crate::menu_flow::LIST_NAVIGATION_KEYS;
-use yr_app::menu::{setup::Field, Page};
+use yr_app::menu::{setup::Field, Button, Page};
 
 pub(super) const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
     KeyCode::ArrowLeft,
@@ -140,8 +140,11 @@ impl App {
                             || self.menu.setup.focus.is_some_and(|field| !field.slider()))));
             let desktop_chord = (self.alt_key || self.super_key)
                 && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_key);
-            let slider_modifier_press = (self.menu.slider_drag.is_some()
-                || self.menu.setup.drag.is_some())
+            let loading_cancel_held =
+                self.menu.page == Page::Loading && self.menu.pressed == Some(Button::Back);
+            let pointer_modifier_press = (self.menu.slider_drag.is_some()
+                || self.menu.setup.drag.is_some()
+                || loading_cancel_held)
                 && matches!(
                     code,
                     KeyCode::AltLeft
@@ -159,7 +162,7 @@ impl App {
                 && self.control
                 && SKIRMISH_ADJUSTMENT_KEYS.contains(&code);
             // A modifier key event can arrive before the modifier-state update.
-            if desktop_chord || slider_modifier_press || control_slider_chord {
+            if desktop_chord || pointer_modifier_press || control_slider_chord {
                 self.suppressed_keys.insert(code);
                 return;
             }
