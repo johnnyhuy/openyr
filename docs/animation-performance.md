@@ -64,3 +64,19 @@ It compares independent queries with shared sampling and all marker lookups
 for 512, 2048 and 8192 idle buildings over eight redraws. Setup and simulation
 stepping are outside the measurement. Timings are machine-specific and do not
 measure complete rendering or establish original-game animation parity.
+
+## Camera pan frame sampling (#1342)
+
+The `battlefield_frame_pacing` benchmark in `frame_pacing.rs` steps the retail
+XMP29U2 skirmish through fixed, horizontal, follow, wheel, keyboard, zoom-out
+and diagonal camera stages, timing each `tick_session` and `draw_frame` call
+with `Instant`. Five release runs on the same machine recorded 4,800 samples
+between them. Every stage stayed under 17 ms except one first-frame draw per
+run, which took 26 to 28 ms and sits before any pan stage. Pan stage draws
+peaked at about 3 ms.
+
+The 159 ms and 131 ms outliers in #1341 did not reproduce in the benchmark.
+That points at conditions the harness does not reproduce: window presentation,
+host scheduling, or a live session rather than a scripted one. The benchmark
+reports wall time only. Separating it from per-thread CPU time needs a
+platform timer that the harness does not yet call, so the cause stays open.
