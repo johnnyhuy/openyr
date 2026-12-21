@@ -450,6 +450,92 @@ fn options_slider_drag_survives_rejected_modifier_chords() {
 }
 
 #[test]
+fn held_menu_sliders_survive_standalone_modifier_keys() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::{
+        options::Slider,
+        setup::{Field, Setup},
+    };
+
+    for size in [(800, 600), (640, 480)] {
+        for page in [Page::Options, Page::Skirmish] {
+            for (left, right, modifier) in [
+                (KeyCode::AltLeft, KeyCode::AltRight, ModifiersState::ALT),
+                (
+                    KeyCode::SuperLeft,
+                    KeyCode::SuperRight,
+                    ModifiersState::SUPER,
+                ),
+                (
+                    KeyCode::ControlLeft,
+                    KeyCode::ControlRight,
+                    ModifiersState::CONTROL,
+                ),
+                (
+                    KeyCode::ShiftLeft,
+                    KeyCode::ShiftRight,
+                    ModifiersState::SHIFT,
+                ),
+            ] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.resize_window(size, 1.0).unwrap();
+                app.menu.front = true;
+                app.open_menu(page.clone());
+                let slider = Slider::Sound;
+                let (x, y, destination, expected) = if page == Page::Options {
+                    app.menu.settings.volume[1] = 5;
+                    (slider.thumb(5) + 5, 480, slider.thumb(8) + 5, 8)
+                } else {
+                    let x = app.menu.setup.thumb_x(Field::Credits) + 3;
+                    (x, Setup::y(Field::Credits) + 10, x - 33, 7500)
+                };
+                let value = |app: &App| {
+                    if page == Page::Options {
+                        i64::from(app.menu.settings.volume[1])
+                    } else {
+                        app.menu.setup.value(Field::Credits)
+                    }
+                };
+                let held =
+                    |app: &App| app.menu.slider_drag.is_some() || app.menu.setup.drag.is_some();
+                let original = value(&app);
+                app.pointer_moved(local(&app, x, y));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                assert!(held(&app));
+                let adjustment = PhysicalKey::Code(KeyCode::ArrowLeft);
+                for modifier_key in [left, right].map(PhysicalKey::Code) {
+                    app.keyboard_input(modifier_key, ElementState::Pressed, None, false, false);
+                    app.modifiers_changed(modifier);
+                    if modifier != ModifiersState::SHIFT {
+                        app.keyboard_input(adjustment, ElementState::Pressed, None, false, false);
+                    }
+                    app.modifiers_changed(ModifiersState::empty());
+                    app.keyboard_input(modifier_key, ElementState::Released, None, false, false);
+                    if modifier != ModifiersState::SHIFT {
+                        app.keyboard_input(adjustment, ElementState::Pressed, None, true, false);
+                        app.keyboard_input(adjustment, ElementState::Released, None, false, false);
+                    }
+                    assert_eq!(value(&app), original);
+                }
+                app.pointer_moved(local(&app, destination, y));
+                let result = value(&app);
+                if size == (800, 600) && page == Page::Options && modifier == ModifiersState::ALT {
+                    capture_recovery(&app, "options-physical-modifier-after-motion");
+                }
+                println!("{size:?} {page:?} {modifier:?}: {original} to {result}");
+                assert!(held(&app), "{page:?} drag lost after {modifier:?}");
+                assert_eq!(result, expected);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+                assert!(!held(&app));
+                key(&mut app, KeyCode::ArrowLeft);
+                let step = if page == Page::Options { 1 } else { 100 };
+                assert_eq!(value(&app), expected - step);
+            }
+        }
+    }
+}
+
+#[test]
 fn options_slider_drag_survives_activation_keys() {
     use yr_app::menu::options::Slider;
 
