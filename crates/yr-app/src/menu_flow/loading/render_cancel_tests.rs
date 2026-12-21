@@ -64,6 +64,7 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
     enum Release {
         OnButton,
         AfterModifier(KeyCode, ModifiersState),
+        AfterUnboundKey(KeyCode, Option<&'static str>),
         Outside,
         AfterFocusLoss,
     }
@@ -97,6 +98,9 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
             Release::AfterModifier(KeyCode::AltRight, ModifiersState::ALT),
             Release::AfterModifier(KeyCode::SuperLeft, ModifiersState::SUPER),
             Release::AfterModifier(KeyCode::ShiftRight, ModifiersState::SHIFT),
+            Release::AfterUnboundKey(KeyCode::Space, Some(" ")),
+            Release::AfterUnboundKey(KeyCode::KeyM, Some("m")),
+            Release::AfterUnboundKey(KeyCode::Home, None),
             Release::Outside,
             Release::AfterFocusLoss,
         ] {
@@ -133,13 +137,20 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
                     audio: Ok(None),
                 }))
                 .unwrap();
-            if let Release::AfterModifier(code, state) = release {
+            let keypress = match release {
+                Release::AfterModifier(code, state) => Some((code, None, state)),
+                Release::AfterUnboundKey(code, text) => Some((code, text, ModifiersState::empty())),
+                _ => None,
+            };
+            if let Some((code, text, modifiers)) = keypress {
                 let key = PhysicalKey::Code(code);
-                app.keyboard_input(key, ElementState::Pressed, None, false, false);
-                app.modifiers_changed(state);
+                app.keyboard_input(key, ElementState::Pressed, text, false, false);
+                app.modifiers_changed(modifiers);
                 app.poll_menu_load();
                 if front && code == KeyCode::ControlLeft {
                     capture(&app, "modifier-while-held");
+                } else if front && code == KeyCode::Space {
+                    capture(&app, "unbound-while-held");
                 }
                 assert_eq!(app.menu.page, Page::Loading, "{code:?}");
                 assert_eq!(app.menu.pressed, Some(Button::Back));
@@ -159,12 +170,15 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
             match release {
                 Release::Outside => app.pointer_moved((400.0, 300.0)),
                 Release::AfterFocusLoss => app.focus_changed(false),
-                Release::OnButton | Release::AfterModifier(..) => {}
+                Release::OnButton | Release::AfterModifier(..) | Release::AfterUnboundKey(..) => {}
             }
             app.pointer_button(ElementState::Released, MouseButton::Left);
             app.poll_menu_load();
             assert!(app.load_job.is_none());
-            if matches!(release, Release::OnButton | Release::AfterModifier(..)) {
+            if matches!(
+                release,
+                Release::OnButton | Release::AfterModifier(..) | Release::AfterUnboundKey(..)
+            ) {
                 assert_eq!(app.menu.page, back);
                 assert_eq!(snapshot(&app), original);
                 if front && matches!(release, Release::OnButton) {
@@ -173,6 +187,8 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
                     && matches!(release, Release::AfterModifier(KeyCode::ControlLeft, _))
                 {
                     capture(&app, "modifier-released-on-cancel");
+                } else if front && matches!(release, Release::AfterUnboundKey(KeyCode::Space, _)) {
+                    capture(&app, "unbound-released-on-cancel");
                 }
             } else {
                 assert_eq!(app.menu.page, Page::Closed);

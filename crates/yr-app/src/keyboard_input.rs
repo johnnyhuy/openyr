@@ -1,7 +1,7 @@
 //! Keyboard event routing shared by the native window and input regressions.
 use super::*;
 use crate::menu_flow::LIST_NAVIGATION_KEYS;
-use yr_app::menu::{setup::Field, Button, Page};
+use yr_app::menu::{setup::Field, Page};
 
 pub(super) const OPTIONS_ADJUSTMENT_KEYS: &[KeyCode] = &[
     KeyCode::ArrowLeft,
@@ -140,12 +140,9 @@ impl App {
                             || self.menu.setup.focus.is_some_and(|field| !field.slider()))));
             let desktop_chord = (self.alt_key || self.super_key)
                 && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_key);
-            let loading_cancel_held =
-                self.menu.page == Page::Loading && self.menu.pressed == Some(Button::Back);
             let hotkey_capture = self.menu.page == Page::Keyboard && self.menu.awaiting_key;
             let guarded_modifier_press = (self.menu.slider_drag.is_some()
                 || self.menu.setup.drag.is_some()
-                || loading_cancel_held
                 || hotkey_capture)
                 && matches!(
                     code,
