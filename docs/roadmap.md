@@ -1694,6 +1694,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Use fallback glyphs in the popup when the installed bitmap exceeds
       the row's text area. Verify nominal and compact compositor frames
       (`docs/formats/front-menu.md`).
+- [x] Keep tall Skirmish participant labels inside their fields (#1347, #96).
+      Keep closed field borders, selector arrows and focus cues readable at
+      nominal and compact sizes (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri mind control (#964),
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
