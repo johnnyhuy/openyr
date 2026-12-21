@@ -1201,6 +1201,12 @@ impl App {
                 let (mx, my) = yr_app::interaction::ground_point(map, sim.terrain(), (cx, cy));
                 ((mx - self.view.cam_x) * zoom, (my - self.view.cam_y) * zoom)
             };
+            // Round before applying each sprite's canvas offset. Keep
+            // geometric centres precise until selection vertices are known.
+            let sprite_anchor = |cx, cy| {
+                let (x, y) = to_win(cx, cy);
+                (x.round(), y.round())
+            };
             // Remains sit under live objects and never enter the object hit map.
             if let Some(bank) = &self.sprites {
                 let mut bank = bank.borrow_mut();
@@ -1208,7 +1214,7 @@ impl App {
                     let Some(sprite) = bank.map_rubble(kind, cell) else {
                         continue;
                     };
-                    let (ax, ay) = to_win(f32::from(cell.0) + 0.5, f32::from(cell.1) + 0.5);
+                    let (ax, ay) = sprite_anchor(f32::from(cell.0) + 0.5, f32::from(cell.1) + 0.5);
                     blit_sprite(
                         frame,
                         fw,
@@ -1264,7 +1270,7 @@ impl App {
                 } else {
                     None
                 };
-                let (ax, ay) = to_win(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
+                let (ax, ay) = sprite_anchor(f32::from(b.cell.0) + 0.5, f32::from(b.cell.1) + 0.5);
                 let animation = if contact {
                     building_animations.get(b)
                 } else {
@@ -1331,7 +1337,7 @@ impl App {
                     continue;
                 }
                 let ((fx, fy), facing) = session.animations.pose(u);
-                let (wx, wy) = to_win(fx, fy);
+                let (wx, wy) = sprite_anchor(fx, fy);
                 if let Some(host) = u.rolling_out_of() {
                     // Only pair visible entities. A lost factory leaves
                     // the vehicle in ordinary world order.
@@ -1382,7 +1388,7 @@ impl App {
                     continue;
                 }
                 let (fx, fy) = (death.x.raw() as f32 / 256.0, death.y.raw() as f32 / 256.0);
-                let (wx, wy) = to_win(fx, fy);
+                let (wx, wy) = sprite_anchor(fx, fy);
                 markers.push(Marker {
                     object_id: 0,
                     footprint: yr_render::depth::Footprint {

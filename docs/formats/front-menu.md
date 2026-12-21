@@ -273,6 +273,11 @@ Copy runs of matching samples and redraw only missing rows and columns.
 Repeated samples also carry their shroud and faded terrain colours (#1304,
 #1339).
 
+At fractional scroll positions, project a terrain edge and a sprite anchor
+to the same nearest screen pixel. Round the anchor before applying the
+sprite canvas offset. A fixed object then stays on its ground mark when
+the camera moves in either direction (#1341).
+
 The window title updates after the frame is submitted. Selection count,
 placement, attack mode and match results update on the next redraw. During
 play the tick, credit and AI group counters refresh at most every 250 ms
