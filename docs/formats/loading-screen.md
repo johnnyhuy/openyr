@@ -119,6 +119,9 @@ Standalone Alt, Super, Control and Shift key presses keep the Cancel click
 active while a result is ready (#1354). The modifier-state update and release
 still run. Front and pause input checks verify that mouse-up on Cancel keeps
 the previous page and any active match.
+Keys with no loading action also leave the held click active (#1358).
+The same checks cover Space, a letter and Home. Tab and arrow navigation
+still move keyboard focus, and Enter or Escape can cancel directly.
 Generated previews and match backgrounds
 check Cancel while loading tile templates, painting the raster and resampling
 it (#718). Fresh starts, restarts and saved-match reconstruction also

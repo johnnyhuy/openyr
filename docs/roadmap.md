@@ -2163,6 +2163,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep a held loading Cancel click through modifier presses (#1354, #96, #97).
       Front and pause loading wait for mouse-up after Alt, Super, Control or
       Shift key events (`docs/formats/loading-screen.md`).
+- [x] Keep a held loading Cancel click through unused keys (#1358, #96, #97).
+      Space, letters and Home leave the ready result waiting for mouse-up in
+      both loading flows (`docs/formats/loading-screen.md`).
 - [x] Keep the specialty title readable without the selected country's
       loading art (#645, #96). The authored compositor checks the same glyph
       pixels on the dark fallback and an image-backed screen

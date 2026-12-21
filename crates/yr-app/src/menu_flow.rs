@@ -334,6 +334,16 @@ impl App {
         if enter && repeat {
             return;
         }
+        // Keep the click while an unused loading key is pressed.
+        if self.menu.page == Page::Loading
+            && self.menu.pressed == Some(yr_app::menu::Button::Back)
+            && !enter
+            && !matches!(code, KeyCode::Tab | KeyCode::ArrowUp | KeyCode::ArrowDown)
+            && (code != KeyCode::Escape || repeat)
+        {
+            self.suppressed_keys.insert(code);
+            return;
+        }
         let shortcut = self.control || self.super_key;
         let options_slider = if self.menu.page == Page::Options {
             match self.menu.buttons().get(self.menu.focus) {
