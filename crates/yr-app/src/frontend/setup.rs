@@ -19,14 +19,15 @@ pub(super) fn draw(
     let focus_height = 1 + focus_extra_row;
     let free_for_all = state.setup.config.second_computer.is_some();
     let free_for_all_label = art.label("GUI:FreeForAll", "Free For All");
-    for (x, key, label) in [
-        (59, "GUI:Players", "Players"),
-        (287, "GUI:Side", "Side"),
-        (425, "GUI:Color", "Color"),
-        (488, "GUI:StartPosition", "Start"),
-        (545, "GUI:Team", "Team"),
+    for (x, right, key, label) in [
+        (59, 287, "GUI:Players", "Players"),
+        (287, 425, "GUI:Side", "Side"),
+        (425, 488, "GUI:Color", "Color"),
+        (488, 545, "GUI:StartPosition", "Start"),
+        (545, 632, "GUI:Team", "Team"),
     ] {
-        c.text((x, 34), art.label(key, label), YELLOW, 40);
+        let label = super::draw::fit(c.face, art.label(key, label), right - x - 4);
+        c.text((x, 34), &label, YELLOW, 40);
     }
     let rows = preview.map_or(2, |p| {
         p.starts.iter().filter(|s| s.is_some()).count().clamp(2, 8)

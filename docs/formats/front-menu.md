@@ -214,6 +214,9 @@ when they are sparse. Auto chooses a different point from an explicit opponent.
 Changing maps clears positions absent from the accepted map. Narrow Start and
 Team fields use a compact arrow when the label needs more room (#677). This
 keeps Auto and the no-team value readable with fallback font metrics.
+The participant headings fit their translated text within each column (#1334).
+Short labels keep their existing positions. The compositor checks all five
+columns at the nominal and compact sizes.
 Drop-downs support mouse and arrow/Enter selection, Escape dismissal and Tab
 navigation. With a closed selector focused, Home and End choose the first and last available
 value (#612). They skip missing waypoint indices and values reserved by the
