@@ -1550,6 +1550,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       still sets the simulation rate (#1305, `docs/formats/front-menu.md`).
 - [x] Reuse matching terrain and shroud samples when tracking a unit or
       scrolling diagonally at fractional zoom (#1339).
+- [x] Keep stationary sprites and their clickable pixels aligned with
+      terrain during fractional camera movement at six zoom levels (#1341).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Apply the slope of the ground to moving units, camera tracking and

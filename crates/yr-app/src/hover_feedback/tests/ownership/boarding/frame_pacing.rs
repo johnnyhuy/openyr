@@ -284,3 +284,63 @@ fn window_title_batches_counters_but_shows_selection_mode_and_results_immediatel
     app.install_session(fixture("1"));
     assert!(app.next_match_title(now).unwrap().ends_with("Ongoing"));
 }
+
+#[test]
+fn stationary_vehicle_does_not_slip_against_the_ground_during_a_pan() {
+    let (mut app, id) = timed_route(120);
+    app.selected.clear();
+    app.pending.clear();
+    app.pointer.inside = false;
+    let map = app.map.as_mut().unwrap();
+    let (x, y) = map.cell_to_px(14.5, 19.5);
+    // A painted cross under the van gives a fixed reference for both axes.
+    const PAINT: [u8; 4] = [255, 221, 115, 255];
+    for row in y as usize - 110..y as usize + 110 {
+        for col in x as usize - 110..x as usize + 110 {
+            if (x as usize..x as usize + 4).contains(&col)
+                || (y as usize..y as usize + 4).contains(&row)
+            {
+                let at = (row * map.width as usize + col) * 4;
+                map.rgba[at..at + 4].copy_from_slice(&PAINT);
+            }
+        }
+    }
+    let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut drift = 0;
+    for zoom in [1., 1.1, 1.2, 1.5, 2., 1. / 1.2] {
+        app.view.zoom = zoom;
+        let mut reference = None;
+        for (step, offset) in [0., 0.25, 0.5, 0.75, 1., 2.34375, -0.25, -0.5, -0.75, 0.]
+            .into_iter()
+            .enumerate()
+        {
+            app.view.cam_x = x - (300. + offset) / zoom;
+            app.view.cam_y = y - (300. - offset) / zoom;
+            app.draw_frame(&mut frame, SIZE.0, SIZE.1, app.last_tick, &mut terrain);
+            let pixels = frame.as_chunks::<4>().0;
+            let col = (280..320)
+                .find(|&i| pixels[240 * SIZE.0 as usize + i] == PAINT)
+                .unwrap();
+            let row = (280..320)
+                .find(|&i| pixels[i * SIZE.0 as usize + 240] == PAINT)
+                .unwrap();
+            let hits = app.object_hits.borrow();
+            let (left, top) = (240..360)
+                .find_map(|py| {
+                    (240..360)
+                        .find(|&px| hits.at(&app, (px as f64, py as f64)) == Some(id))
+                        .map(|px| (px, py))
+                })
+                .unwrap();
+            let delta = (left - col as i32, top - row as i32);
+            drift += usize::from(*reference.get_or_insert(delta) != delta);
+            println!("ANCHOR {zoom} {step} {col} {row} {left} {top}");
+            if let Some(dir) = std::env::var_os("OPENYR_ANCHOR_PROOF") {
+                let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+                std::fs::write(PathBuf::from(dir).join(format!("{zoom}-{step}.png")), png).unwrap();
+            }
+        }
+    }
+    assert_eq!(drift, 0);
+}

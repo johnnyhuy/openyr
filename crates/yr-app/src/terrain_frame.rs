@@ -64,12 +64,12 @@ struct Overlap {
 }
 
 fn sample(origin: f32, pixel: usize, zoom: f32) -> i32 {
-    let coord = origin + pixel as f32 / zoom;
-    if coord >= 0.0 {
-        coord as i32
-    } else {
-        -1
-    }
+    // A ground edge at m starts at round((m - origin) * zoom), just
+    // like a sprite anchored there. Find the last edge before the
+    // pixel's right half-step. An exact tie starts the next pixel.
+    let end = pixel as f32 + 0.5;
+    let edge = (origin + end / zoom).round().max(0.);
+    edge as i32 - i32::from((edge - origin) * zoom >= end)
 }
 
 impl Overlap {
@@ -428,6 +428,20 @@ impl TerrainFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_edges_start_at_the_rounded_ground_anchor() {
+        for zoom in [0.25, 1. / 1.2, 1., 1.1, 1.2, 1.5, 2., 4.] {
+            for origin in [-1.5, -0.5, -0.25, 0., 0.5, 2.34375, 2444.25] {
+                for pixel in 0..320 {
+                    let map = sample(origin, pixel, zoom);
+                    let edge = |m: i32| ((m as f32 - origin) * zoom).round();
+                    assert!(map == -1 || edge(map) <= pixel as f32);
+                    assert!(edge(map + 1) > pixel as f32);
+                }
+            }
+        }
+    }
 
     #[test]
     fn fractional_pan_reuses_every_available_map_sample() {
