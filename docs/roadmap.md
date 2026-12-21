@@ -1554,6 +1554,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       terrain during fractional camera movement at six zoom levels (#1341).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
+- [x] Record paired wall and thread CPU times by pan stage and frame in
+      the headless benchmark (#1342, `docs/animation-performance.md`).
+      Retail sampling and the live outlier investigation remain open.
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
 - [x] Use the selected speed for redraw pacing, capture and estimates (#877).

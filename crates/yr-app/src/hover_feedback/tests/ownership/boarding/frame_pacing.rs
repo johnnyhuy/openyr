@@ -2,6 +2,83 @@ use super::*;
 use std::hash::{DefaultHasher, Hasher};
 use yr_app::match_config::GameSpeed;
 
+struct FrameTimestamp {
+    wall: Instant,
+    thread_cpu: Option<Duration>,
+}
+
+impl FrameTimestamp {
+    fn now() -> Self {
+        Self {
+            wall: Instant::now(),
+            thread_cpu: thread_cpu_time(),
+        }
+    }
+
+    fn elapsed_since(&self, start: &Self) -> FrameTiming {
+        FrameTiming {
+            wall: self.wall.duration_since(start.wall),
+            thread_cpu: self
+                .thread_cpu
+                .zip(start.thread_cpu)
+                .and_then(|(end, start)| end.checked_sub(start)),
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn thread_cpu_time() -> Option<Duration> {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: The clock writes only to this initialized timespec during the call.
+    let result = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    (result == 0).then(|| Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn thread_cpu_time() -> Option<Duration> {
+    None
+}
+
+struct FrameTiming {
+    wall: Duration,
+    thread_cpu: Option<Duration>,
+}
+
+fn time_battlefield_frame(
+    app: &mut App,
+    frame: &mut [u8],
+    size: (u32, u32),
+    now: Instant,
+    terrain: &mut crate::terrain_frame::TerrainFrame,
+) -> (FrameTiming, FrameTiming) {
+    let start = FrameTimestamp::now();
+    app.tick_session();
+    app.session.as_mut().unwrap().animations.present(0.);
+    let draw = FrameTimestamp::now();
+    app.draw_frame(frame, size.0, size.1, now, terrain);
+    let end = FrameTimestamp::now();
+    (draw.elapsed_since(&start), end.elapsed_since(&draw))
+}
+
+fn report_frame_timing(stage: &str, index: i32, simulation: &FrameTiming, draw: &FrameTiming) {
+    println!(
+        "PACING {stage} {index} {} {}",
+        simulation.wall.as_micros(),
+        draw.wall.as_micros()
+    );
+    let micros = |time: Option<Duration>| {
+        time.map_or_else(|| "unavailable".into(), |cpu| cpu.as_micros().to_string())
+    };
+    println!(
+        "PACING_CPU {stage} {index} {} {}",
+        micros(simulation.thread_cpu),
+        micros(draw.thread_cpu)
+    );
+}
+
 #[test]
 #[ignore = "manual CPU frame sampling with local game data"]
 fn battlefield_frame_pacing() {
@@ -66,28 +143,58 @@ fn battlefield_frame_pacing() {
             let sign = if (i / 40) % 2 == 0 { -1. } else { 1. };
             app.view.cam_x += sign * dx / zoom;
             app.view.cam_y += sign * dy / zoom;
-            let start = Instant::now();
-            app.tick_session();
-            let s = app.session.as_mut().unwrap();
-            s.animations.present(0.);
+            let now = epoch + Duration::from_nanos(i as u64 * 16_666_667);
+            let (simulation, draw) =
+                time_battlefield_frame(&mut app, &mut frame, size, now, &mut terrain);
+            let s = app.session.as_ref().unwrap();
             let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
             positions.insert((u.x.raw(), u.y.raw()));
             let pos = (u.x.raw(), u.y.raw(), u.facing);
-            let now = epoch + std::time::Duration::from_nanos(i as u64 * 16_666_667);
-            let draw = Instant::now();
-            app.draw_frame(&mut frame, size.0, size.1, now, &mut terrain);
-            let end = Instant::now();
             let mut hasher = DefaultHasher::new();
             hasher.write(&frame);
             println!("PIXEL {stage} {i} {} {pos:?}", hasher.finish());
-            println!(
-                "PACING {stage} {i} {} {}",
-                (draw - start).as_micros(),
-                (end - draw).as_micros()
-            );
+            report_frame_timing(stage, i, &simulation, &draw);
         }
         println!("positions {stage} {}", positions.len());
         assert!(positions.len() > 10);
+    }
+}
+
+#[test]
+fn frame_pacing_reports_wall_and_thread_cpu() {
+    let (mut app, _) = timed_route(120);
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let start = app.last_tick;
+    for (index, (stage, pan)) in [("authored-fixed", 0.), ("authored-diagonal", 3.5)]
+        .into_iter()
+        .enumerate()
+    {
+        app.view.cam_x += pan;
+        app.view.cam_y += pan;
+        let now = start + Duration::from_millis(16 * index as u64);
+        let (simulation, draw) =
+            time_battlefield_frame(&mut app, &mut frame, SIZE, now, &mut terrain);
+        report_frame_timing(stage, index as i32, &simulation, &draw);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            assert!(simulation.thread_cpu.is_some());
+            assert!(draw.thread_cpu.is_some());
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let start = FrameTimestamp::now();
+        std::thread::sleep(Duration::from_millis(25));
+        let delay = FrameTimestamp::now().elapsed_since(&start);
+        let cpu = delay.thread_cpu.unwrap();
+        println!(
+            "WAIT wall_us={} thread_cpu_us={}",
+            delay.wall.as_micros(),
+            cpu.as_micros()
+        );
+        assert!(delay.wall >= Duration::from_millis(25));
+        assert!(cpu < delay.wall);
     }
 }
 
