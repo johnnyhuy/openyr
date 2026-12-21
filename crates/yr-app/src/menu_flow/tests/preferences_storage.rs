@@ -135,6 +135,71 @@ fn hotkey_capture_survives_pointer_invalidation_while_focused() {
 }
 
 #[test]
+fn hotkey_capture_survives_modifier_keys_and_rejected_repeats() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::options::AttackKey;
+
+    let send = |app: &mut App, code, state, repeat| {
+        app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
+    };
+    let key = |app: &mut App, code| {
+        send(app, code, ElementState::Pressed, false);
+        send(app, code, ElementState::Released, false);
+    };
+    for size in [(800, 600), (640, 480)] {
+        for (modifier_key, modifiers) in [
+            (KeyCode::ControlLeft, ModifiersState::CONTROL),
+            (KeyCode::AltRight, ModifiersState::ALT),
+            (KeyCode::SuperLeft, ModifiersState::SUPER),
+            (KeyCode::ShiftRight, ModifiersState::SHIFT),
+        ] {
+            let scratch = Scratch::new();
+            let path = scratch.0.join("interface.json");
+            let preferences = br#"{"muted":false,"zoom":100}"#;
+            std::fs::write(&path, preferences).unwrap();
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.read_preferences_file(path.clone());
+            app.menu.front = true;
+            app.open_menu(Page::Keyboard);
+            key(&mut app, KeyCode::Tab);
+            key(&mut app, KeyCode::Enter);
+            assert!(app.menu.awaiting_key);
+
+            send(&mut app, modifier_key, ElementState::Pressed, false);
+            app.modifiers_changed(modifiers);
+            let proof = size == (800, 600) && modifier_key == KeyCode::ControlLeft;
+            if proof {
+                capture_recovery(&app, "hotkey-after-modifier");
+            }
+            assert!(app.menu.awaiting_key, "{size:?} {modifier_key:?}");
+            assert!(!app.menu.reserved_key && app.menu.proposed_key.is_none());
+
+            let arrow = KeyCode::ArrowDown;
+            send(&mut app, arrow, ElementState::Pressed, false);
+            assert!(app.menu.awaiting_key);
+            app.modifiers_changed(ModifiersState::empty());
+            send(&mut app, modifier_key, ElementState::Released, false);
+            key(&mut app, KeyCode::KeyU);
+            assert_eq!(app.menu.proposed_key, Some(AttackKey::U));
+            send(&mut app, arrow, ElementState::Pressed, true);
+            assert_eq!(app.menu.buttons()[app.menu.focus].0, Button::AssignKey);
+            assert_eq!(app.menu.settings.attack_key, AttackKey::A);
+            assert_eq!(std::fs::read(&path).unwrap(), preferences);
+            if proof {
+                capture_recovery(&app, "hotkey-ready-after-rejected-repeat");
+            }
+
+            send(&mut app, arrow, ElementState::Released, false);
+            key(&mut app, KeyCode::Enter);
+            let mut reopened = new_app(String::new(), String::new(), 1);
+            reopened.read_preferences_file(path);
+            assert_eq!(reopened.menu.settings.attack_key, AttackKey::U);
+        }
+    }
+}
+
+#[test]
 fn keyboard_reset_retains_focus_on_reset_all() {
     use yr_app::menu::options::AttackKey;
 
