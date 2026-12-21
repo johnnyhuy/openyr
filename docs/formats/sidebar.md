@@ -386,8 +386,10 @@ Each category retains its own first row. Changing categories discards partial
 wheel input; focus/menu cleanup does the same. The effective offset is clamped
 against current category length and framebuffer height for every draw and hit
 test. A view with no complete rows shows no cameos or scroll actions. A larger
-view returns to the top when all entries fit. Replacing a match through the
-menu resets sidebar presentation state; save files contain no scroll state.
+view shows the top when all entries fit. Wheel input that leaves the visible
+row in place preserves the category's remembered row across resizes (#1360).
+Scrolling to a different row saves that position. Replacing a match through the
+menu resets sidebar presentation state. Save files contain no scroll state.
 
 Overflow adds two native up/down controls inside the bottom cap, aligned
 with the cameo columns, at y=height-24, each 60x20 pixels. Gold arrows are

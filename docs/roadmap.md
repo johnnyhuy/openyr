@@ -674,6 +674,11 @@ Johnny on 2026-10-31.
       held and READY queues retain their actions. Wheel input over the panel
       leaves map zoom unchanged. Original arrow styling and timing remain open
       (`docs/formats/sidebar.md`).
+- [x] Preserve sidebar scroll position when wheel input cannot scroll (#1360, #86, #97).
+      Native resize and wheel checks cover fully visible and hidden lists,
+      clamped bounds and fractional motion. Cameo hits follow the restored row,
+      and actual scrolling updates that row. Match bytes and queued orders
+      remain intact (`docs/formats/sidebar.md`).
 - [x] Add classic Q/W/E/R sidebar category shortcuts (#323, #86, #97):
       deliberate match input shares mouse-tab category/row state, preserves
       selection, READY work, pending orders, camera and Session bytes, and
