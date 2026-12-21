@@ -2773,6 +2773,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Options slider drags through rejected modifier chords (#1295, #96, #97).
       Alt/Option, Command/Super and Control adjustments leave the held thumb
       active. Further mouse motion still saves (`docs/formats/front-menu.md`).
+- [x] Keep Skirmish slider drags through Control adjustments (#1350, #96, #97).
+      Both sliders retain the held thumb through Control chords and stale
+      repeats. Pointer motion and fresh plain adjustments still work
+      (`docs/formats/skirmish-setup.md`).
 - [x] Stop held Skirmish adjustments when focus changes (#1191, #96, #97).
       Tab and mouse focus changes preserve the Unit Count default during a
       stale Credits repeat. A fresh press records a deliberate override

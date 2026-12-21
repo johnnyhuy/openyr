@@ -624,6 +624,62 @@ fn skirmish_same_slider_drag_stops_held_adjustment() {
 }
 
 #[test]
+fn skirmish_slider_drag_survives_control_adjustments() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::setup::{Field, Setup};
+
+    for size in [(800, 600), (640, 480)] {
+        for field in [Field::Credits, Field::Units] {
+            for code in [KeyCode::ArrowLeft, KeyCode::Home] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.resize_window(size, 1.0).unwrap();
+                app.menu.front = true;
+                app.open_menu(Page::Skirmish);
+                let original = app.menu.setup.value(field);
+                let x = app.menu.setup.thumb_x(field) + 3;
+                let y = Setup::y(field) + 10;
+                app.pointer_moved(local(&app, x, y));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                assert_eq!(app.menu.setup.focus, Some(field));
+                assert!(app.menu.setup.drag.is_some());
+
+                let physical = PhysicalKey::Code(code);
+                let control = PhysicalKey::Code(match field {
+                    Field::Credits => KeyCode::ControlLeft,
+                    _ => KeyCode::ControlRight,
+                });
+                app.keyboard_input(control, ElementState::Pressed, None, false, false);
+                app.modifiers_changed(ModifiersState::CONTROL);
+                app.keyboard_input(physical, ElementState::Pressed, None, false, false);
+                app.modifiers_changed(ModifiersState::empty());
+                app.keyboard_input(control, ElementState::Released, None, false, false);
+                app.keyboard_input(physical, ElementState::Pressed, None, true, false);
+                let chord_value = app.menu.setup.value(field);
+                let held = app.menu.setup.drag.is_some();
+                app.pointer_moved(local(&app, x - 33, y));
+                let dragged = app.menu.setup.value(field);
+                if size == (800, 600) && field == Field::Credits && code == KeyCode::ArrowLeft {
+                    capture_recovery(&app, "skirmish-control-after-motion");
+                }
+                println!("{size:?} {field:?} {code:?}: {original}, {chord_value}, {dragged}");
+                assert_eq!(chord_value, original, "{field:?} after Ctrl+{code:?}");
+                assert!(held);
+                assert!(dragged < original);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+                assert!(app.menu.setup.drag.is_none());
+                app.keyboard_input(physical, ElementState::Pressed, None, true, false);
+                assert_eq!(app.menu.setup.value(field), dragged);
+                app.keyboard_input(physical, ElementState::Released, None, false, false);
+                let (_, _, step) = app.menu.setup.range(field);
+                key(&mut app, KeyCode::ArrowRight);
+                assert_eq!(app.menu.setup.value(field), dragged + step);
+                assert!(app.load_job.is_none() && app.pending.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn skirmish_slider_drag_survives_activation_keys() {
     use yr_app::menu::setup::{Field, Setup};
 
