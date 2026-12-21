@@ -51,9 +51,16 @@ struct Viewport {
 }
 
 /// The old and new screen intervals that sample the same map pixels.
-struct Overlap {
+struct Span {
     old: std::ops::Range<usize>,
     new: std::ops::Range<usize>,
+}
+
+/// Fractional scrolling can leave holes anywhere in the overlap.
+struct Overlap {
+    spans: Vec<Span>,
+    destination: Vec<std::ops::Range<usize>>,
+    missing: Vec<usize>,
 }
 
 fn sample(origin: f32, pixel: usize, zoom: f32) -> i32 {
@@ -67,22 +74,56 @@ fn sample(origin: f32, pixel: usize, zoom: f32) -> i32 {
 
 impl Overlap {
     fn axis(before: f32, after: f32, zoom: f32, size: u32) -> Option<Self> {
-        let shift = ((after - before) * zoom).round() as i64;
-        let len = size.checked_sub(u32::try_from(shift.unsigned_abs()).ok()?)? as usize;
-        let old = shift.max(0) as usize;
-        let new = (-shift).max(0) as usize;
-        let overlap = Self {
-            old: old..old + len,
-            new: new..new + len,
-        };
-        // Fractional scroll and zoom can change the rounding within a row.
-        (len > 0
-            && overlap
-                .old
-                .clone()
-                .zip(overlap.new.clone())
-                .all(|(a, b)| sample(before, a, zoom) == sample(after, b, zoom)))
-        .then_some(overlap)
+        // Both sample sequences are ordered. Zoom can project a single
+        // map pixel to a different number of screen pixels after a pan.
+        let size = size as usize;
+        let mut spans: Vec<Span> = Vec::new();
+        let mut destination = vec![0..0; size];
+        let mut missing = Vec::new();
+        let mut old = 0;
+        for new in 0..size {
+            let map = sample(after, new, zoom);
+            while old < size && sample(before, old, zoom) < map {
+                old += 1;
+            }
+            if old == size || sample(before, old, zoom) != map {
+                if old == 0 || sample(before, old - 1, zoom) != map {
+                    missing.push(new);
+                    continue;
+                }
+                old -= 1;
+            }
+            if destination[old].is_empty() {
+                destination[old].start = new;
+            }
+            destination[old].end = new + 1;
+            if let Some(last) = spans
+                .last_mut()
+                .filter(|s| s.old.end == old && s.new.end == new)
+            {
+                last.old.end += 1;
+                last.new.end += 1;
+            } else {
+                spans.push(Span {
+                    old: old..old + 1,
+                    new: new..new + 1,
+                });
+            }
+            old += 1;
+        }
+        (!spans.is_empty()).then_some(Self {
+            spans,
+            destination,
+            missing,
+        })
+    }
+
+    fn source(&self, new: usize) -> Option<usize> {
+        let index = self.spans.partition_point(|span| span.new.end <= new);
+        let span = self.spans.get(index)?;
+        span.new
+            .contains(&new)
+            .then(|| span.old.start + (new - span.new.start))
     }
 }
 
@@ -174,14 +215,13 @@ impl TerrainFrame {
         let overlap = self.key.as_ref().and_then(|previous| key.overlap(previous));
         let width = fw as usize;
         if let Some((xs, ys)) = &overlap {
-            self.faded.retain_mut(|(at, _)| {
-                let (x, y) = (*at % width, *at / width);
-                if !xs.old.contains(&x) || !ys.old.contains(&y) {
-                    return false;
+            for (at, colour) in std::mem::take(&mut self.faded) {
+                for row in ys.destination[at / width].clone() {
+                    for column in xs.destination[at % width].clone() {
+                        self.faded.push((row * width + column, colour));
+                    }
                 }
-                *at = (y - ys.old.start + ys.new.start) * width + x - xs.old.start + xs.new.start;
-                true
-            });
+            }
         } else {
             self.faded.clear();
         }
@@ -194,6 +234,7 @@ impl TerrainFrame {
         let columns: Vec<_> = (0..width)
             .map(|x| sample(app.view.cam_x, x, app.view.zoom))
             .collect();
+        let all: Vec<_> = (0..width).collect();
         let previous = self.pixels.as_chunks::<4>().0;
         let colours = map.rgba.as_chunks::<4>().0;
         for (sy, row) in frame
@@ -211,20 +252,23 @@ impl TerrainFrame {
                 continue;
             }
             let offset = my as usize * mw as usize;
-            let reused =
-                if let Some((xs, ys)) = overlap.as_ref().filter(|(_, ys)| ys.new.contains(&sy)) {
-                    let old = (sy - ys.new.start + ys.old.start) * width;
-                    let src = old + xs.old.start..old + xs.old.end;
-                    row[xs.new.clone()].copy_from_slice(&previous[src.clone()]);
+            let cached = overlap
+                .as_ref()
+                .and_then(|(xs, ys)| ys.source(sy).map(|old_y| (xs, old_y * width)));
+            let redraw = if let Some((xs, old)) = cached {
+                for span in &xs.spans {
+                    let src = old + span.old.start..old + span.old.end;
+                    row[span.new.clone()].copy_from_slice(&previous[src.clone()]);
                     if let (Some(mask), Some(saved)) = (&mut shroud, &self.shroud) {
-                        mask[sy * width + xs.new.start..sy * width + xs.new.end]
+                        mask[sy * width + span.new.start..sy * width + span.new.end]
                             .copy_from_slice(&saved[src]);
                     }
-                    xs.new.clone()
-                } else {
-                    0..0
-                };
-            for sx in (0..reused.start).chain(reused.end..width) {
+                }
+                &xs.missing
+            } else {
+                &all
+            };
+            for &sx in redraw {
                 let out = &mut row[sx];
                 let mx = columns[sx];
                 let dst = sy * fw as usize + sx;
@@ -384,6 +428,47 @@ impl TerrainFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fractional_pan_reuses_every_available_map_sample() {
+        let mut repeated = false;
+        let mut holes = false;
+        for zoom in [0.25, 1. / 1.2, 1., 1.1, 1.2, 1.5, 2., 4.] {
+            for (before, after) in [(10., 12.34375), (6.7, 3.5), (-2., 0.5), (0.25, -3.5)] {
+                let size = 83;
+                let Some(axis) = Overlap::axis(before, after, zoom, size as u32) else {
+                    // When zoomed out the new samples can fall entirely
+                    // between the old ones even after a short pan.
+                    assert!((0..size).all(|new| (0..size)
+                        .all(|old| sample(before, old, zoom) != sample(after, new, zoom))));
+                    continue;
+                };
+                let mut written = vec![0; size];
+                for (old, range) in axis.destination.iter().enumerate() {
+                    repeated |= range.len() > 1;
+                    for new in range.clone() {
+                        assert_eq!(axis.source(new), Some(old));
+                        assert_eq!(sample(before, old, zoom), sample(after, new, zoom));
+                        written[new] += 1;
+                    }
+                }
+                for &new in &axis.missing {
+                    holes |= new > 0
+                        && new + 1 < size
+                        && axis.source(new - 1).is_some()
+                        && axis.source(new + 1).is_some();
+                    assert!(
+                        !(0..size).any(|old| sample(before, old, zoom) == sample(after, new, zoom))
+                    );
+                    assert_eq!(axis.source(new), None);
+                    written[new] += 1;
+                }
+                assert_eq!(written, vec![1; size]);
+            }
+        }
+        assert!(repeated && holes);
+        assert!(Overlap::axis(0., 100., 1., 20).is_none());
+    }
 
     #[test]
     fn partial_shroud_respects_foreground_pixels_and_clears_covered_hits() {

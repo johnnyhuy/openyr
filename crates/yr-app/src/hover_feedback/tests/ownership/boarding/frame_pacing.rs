@@ -35,9 +35,24 @@ fn battlefield_frame_pacing() {
     app.selected = [id].into();
     let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
     let mut terrain = crate::terrain_frame::TerrainFrame::default();
-    let initial = app.view.cam_x;
+    let initial = (app.view.cam_x, app.view.cam_y);
     let epoch = Instant::now();
-    for (stage, pan) in [("warmup", false), ("fixed", false), ("pan", true)] {
+    // A 120 Hz camera pans by five screen pixels per frame. Tracking and
+    // diagonal scrolling also exercise fractions of a map pixel.
+    let diagonal = 5.0 / 2f32.sqrt();
+    for (stage, zoom, dx, dy) in [
+        ("warmup", 1., 0., 0.),
+        ("fixed", 1., 0., 0.),
+        ("pan", 1., 5., 0.),
+        ("follow", 1., 2.34375, 0.),
+        ("wheel", 1.1, 5., 0.),
+        ("keyboard", 1.2, 5., 0.),
+        ("zoom-out", 1. / 1.2, 5., 0.),
+        ("diagonal", 1.1, diagonal, diagonal),
+    ] {
+        app.view.zoom = zoom;
+        app.view.cam_x = initial.0 + 20. * dx / zoom;
+        app.view.cam_y = initial.1 + 20. * dy / zoom;
         let mut positions = std::collections::BTreeSet::new();
         for i in 0i32..120 {
             if i % 60 == 0 {
@@ -48,9 +63,9 @@ fn battlefield_frame_pacing() {
                     y: y + delta,
                 });
             }
-            if pan {
-                app.view.cam_x = initial + ((i % 80 - 40).abs() - 20) as f32 * 5.;
-            }
+            let sign = if (i / 40) % 2 == 0 { -1. } else { 1. };
+            app.view.cam_x += sign * dx / zoom;
+            app.view.cam_y += sign * dy / zoom;
             let start = Instant::now();
             app.tick_session();
             let s = app.session.as_mut().unwrap();
@@ -237,4 +252,35 @@ fn tracking_a_vehicle_up_a_ramp_keeps_the_camera_on_its_drawn_body() {
         last = app.view.cam_y;
     }
     assert_eq!(initial - last, 15.);
+}
+
+#[test]
+fn window_title_batches_counters_but_shows_selection_mode_and_results_immediately() {
+    let (mut app, _) = timed_route(120);
+    let start = app.last_tick;
+    let initial = app.session.as_ref().unwrap().sim.tick();
+    let mut titles = Vec::new();
+    for i in 0..=120 {
+        let now = start + app.display_period * i;
+        let sample = app.frame_sample(now).unwrap();
+        app.present_match_frame(sample);
+        if let Some(text) = app.next_match_title(now) {
+            let tick = app.session.as_ref().unwrap().sim.tick();
+            assert!(text.contains(&format!("tick {tick} |")));
+            titles.push(tick - initial);
+        }
+    }
+    assert_eq!(titles, [0, 15, 30, 45, 60]);
+    let now = app.last_tick;
+    app.selected.clear();
+    assert!(app.next_match_title(now).unwrap().contains("0 selected"));
+    app.attack_move = true;
+    assert!(app.next_match_title(now).unwrap().contains("ATTACK-MOVE"));
+    app.placing = Some(0);
+    assert!(app.next_match_title(now).unwrap().contains("PLACING"));
+    app.session.as_mut().unwrap().outcome = Outcome::Won;
+    assert!(app.next_match_title(now).unwrap().ends_with("Won"));
+    assert!(app.next_match_title(now + Duration::from_secs(1)).is_none());
+    app.install_session(fixture("1"));
+    assert!(app.next_match_title(now).unwrap().ends_with("Ongoing"));
 }
