@@ -181,8 +181,12 @@ impl View {
         let next = first
             .saturating_add_signed(rows as isize)
             .min(self.max_row(session, height));
+        // A temporary viewport clamp does not replace the remembered row.
+        if first == next {
+            return false;
+        }
         self.rows[self.index()] = next;
-        first != next
+        true
     }
 
     /// Accumulate high-resolution wheel input in rows, positive downward.
