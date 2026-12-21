@@ -37,6 +37,9 @@ pub(super) fn draw(
     let rows = preview.map_or(2, |p| {
         p.starts.iter().filter(|s| s.is_some()).count().clamp(2, 8)
     });
+    // Arrows start on row 4 and the compact color focus cue starts on row 21.
+    let form_face = c.face;
+    c.face.0 = form_face.0.filter(|font| font.lines <= 17);
     for row in 0..rows {
         let y = 59 + row as i32 * 26;
         let player = state.setup.participant(row);
@@ -123,6 +126,7 @@ pub(super) fn draw(
             c.rect((425, y + 22 - focus_extra_row), (41, focus_height), YELLOW);
         }
     }
+    c.face = form_face;
     for (x, y, key, label, field) in [
         (
             71,
@@ -243,7 +247,6 @@ pub(super) fn draw(
     if let (Some(popup), Some((x, y, w, h))) = (state.setup.popup, state.setup.popup_rect()) {
         const LABEL_TOP: i32 = 3;
         const LABEL_HEIGHT: u32 = (POPUP_ROW_HEIGHT - LABEL_TOP - 1) as u32;
-        let form_face = c.face;
         c.face.0 = form_face.0.filter(|font| font.lines <= LABEL_HEIGHT);
         c.rect((x, y), (w, h), [16, 16, 16, 255]);
         for (index, label) in state.setup.choices(popup.field).iter().enumerate() {
