@@ -5,6 +5,7 @@ use crate::session::StartOptions;
 use yr_formats::IniFile;
 
 pub(crate) const THUMB_WIDTH: i32 = 12;
+pub(crate) const POPUP_ROW_HEIGHT: i32 = 22;
 
 // The selector puts Cyan before Purple. MatchConfig stores the existing
 // colour IDs so an older save still shows its original team's colour.
@@ -552,13 +553,14 @@ impl Setup {
             Field::Color(_) => 126,
             _ => 90,
         };
-        Some((x, y + h, w, self.choices(popup.field).len() as i32 * 22))
+        let rows = self.choices(popup.field).len() as i32;
+        Some((x, y + h, w, rows * POPUP_ROW_HEIGHT))
     }
     pub fn popup_hit(&mut self, point: Option<(i32, i32)>) {
         let Some(popup) = self.popup else { return };
         if let (Some((x, y)), Some((left, top, w, h))) = (point, self.popup_rect()) {
             if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
-                let index = ((y - top) / 22) as usize;
+                let index = ((y - top) / POPUP_ROW_HEIGHT) as usize;
                 if !self.available(popup.field, index) {
                     return;
                 }

@@ -2,7 +2,7 @@ use super::{Art, Preview};
 use crate::{
     match_config::Country,
     menu::{
-        setup::{Field, Setup, COLOR_ORDER},
+        setup::{Field, Setup, COLOR_ORDER, POPUP_ROW_HEIGHT},
         State,
     },
     sidebar::Canvas,
@@ -241,6 +241,10 @@ pub(super) fn draw(
         c.text((650 + (136 - width.min(136)) / 2, y), &text, YELLOW, 28);
     }
     if let (Some(popup), Some((x, y, w, h))) = (state.setup.popup, state.setup.popup_rect()) {
+        const LABEL_TOP: i32 = 3;
+        const LABEL_HEIGHT: u32 = (POPUP_ROW_HEIGHT - LABEL_TOP - 1) as u32;
+        let form_face = c.face;
+        c.face.0 = form_face.0.filter(|font| font.lines <= LABEL_HEIGHT);
         c.rect((x, y), (w, h), [16, 16, 16, 255]);
         for (index, label) in state.setup.choices(popup.field).iter().enumerate() {
             let label = if matches!(popup.field, Field::Country(_)) {
@@ -249,9 +253,13 @@ pub(super) fn draw(
                 label
             };
             let enabled = state.setup.available(popup.field, index);
-            let at = y + index as i32 * 22;
+            let at = y + index as i32 * POPUP_ROW_HEIGHT;
             if popup.selected == index {
-                c.rect((x + 1, at + 1), (w - 2, 20), [64, 24, 16, 255]);
+                c.rect(
+                    (x + 1, at + 1),
+                    (w - 2, POPUP_ROW_HEIGHT - 2),
+                    [64, 24, 16, 255],
+                );
             }
             let inset = if matches!(popup.field, Field::Color(_)) {
                 let [r, g, b] = art.colors[usize::from(COLOR_ORDER[index])];
@@ -264,7 +272,7 @@ pub(super) fn draw(
                 4
             };
             c.text(
-                (x + inset, at + 3),
+                (x + inset, at + LABEL_TOP),
                 &super::draw::fit(c.face, label, w - inset - 4),
                 if enabled { YELLOW } else { GRAY },
                 32,
@@ -274,6 +282,7 @@ pub(super) fn draw(
         c.rect((x, y), (1, h), [160, 188, 192, 255]);
         c.rect((x + w - 1, y), (1, h), [104, 120, 128, 255]);
         c.rect((x, y + h - 1), (w, 1), [104, 120, 128, 255]);
+        c.face = form_face;
     }
 }
 pub(super) fn bevel(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, h: i32) {
