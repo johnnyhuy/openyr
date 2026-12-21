@@ -115,6 +115,10 @@ Enter returns to the same page as cancelling while waiting.
 A result that arrives during a held Cancel click waits for the click to resolve
 (#1321). Release on Cancel returns to the previous page without replacing the
 match. Release outside the button or loss of focus lets the result proceed.
+Standalone Alt, Super, Control and Shift key presses keep the Cancel click
+active while a result is ready (#1354). The modifier-state update and release
+still run. Front and pause input checks verify that mouse-up on Cancel keeps
+the previous page and any active match.
 Generated previews and match backgrounds
 check Cancel while loading tile templates, painting the raster and resampling
 it (#718). Fresh starts, restarts and saved-match reconstruction also
