@@ -1,5 +1,6 @@
 use super::{Art, Preview};
 use crate::{
+    match_config::Country,
     menu::{
         setup::{Field, Setup, COLOR_ORDER},
         State,
@@ -8,6 +9,10 @@ use crate::{
 };
 const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const GRAY: [u8; 4] = [128, 128, 128, 255];
+
+fn country_label(art: &Art, country: Country) -> &str {
+    art.label(&format!("Name:{}", country.id()), country.name())
+}
 
 pub(super) fn draw(
     c: &mut Canvas<'_>,
@@ -35,12 +40,8 @@ pub(super) fn draw(
     for row in 0..rows {
         let y = 59 + row as i32 * 26;
         let player = state.setup.participant(row);
-        let country = player.map(|p| p.country);
-        let country_key = country.map(|c| format!("Name:{}", c.id()));
         let name = player.map_or("Closed", |p| p.name.as_str());
-        let country_name = country.map_or("---", |c| {
-            art.label(country_key.as_deref().unwrap(), c.name())
-        });
+        let country_name = player.map_or("---", |p| country_label(art, p.country));
         let start = player.and_then(|p| p.start).map_or_else(
             || {
                 if player.is_some() {
@@ -242,6 +243,11 @@ pub(super) fn draw(
     if let (Some(popup), Some((x, y, w, h))) = (state.setup.popup, state.setup.popup_rect()) {
         c.rect((x, y), (w, h), [16, 16, 16, 255]);
         for (index, label) in state.setup.choices(popup.field).iter().enumerate() {
+            let label = if matches!(popup.field, Field::Country(_)) {
+                country_label(art, Country::ALL[index])
+            } else {
+                label
+            };
             let enabled = state.setup.available(popup.field, index);
             let at = y + index as i32 * 22;
             if popup.selected == index {

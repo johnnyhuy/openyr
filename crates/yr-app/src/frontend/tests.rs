@@ -74,6 +74,90 @@ fn skirmish_headings_stay_inside_their_columns() {
 }
 
 #[test]
+fn skirmish_country_popup_uses_the_field_translation() {
+    use crate::{
+        match_config::Country,
+        menu::setup::Field,
+        sidebar::{text::Typeface, Canvas},
+    };
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let field = Field::Country(0);
+    state.setup.press(field, field.rect().0);
+    state.setup.popup_move(2);
+    assert_eq!(
+        Country::ALL[state.setup.popup.unwrap().selected],
+        Country::France
+    );
+    let art = Art {
+        strings: Some(CsfFile {
+            version: 3,
+            entries: vec![CsfEntry {
+                label: "Name:French".into(),
+                value: Some("FRANCAIS".into()),
+                sound: None,
+            }],
+        }),
+        ..Art::default()
+    };
+    let render = |state: &State, art: &Art| {
+        let mut frame = vec![0; 800 * 600 * 4];
+        draw(
+            &mut frame,
+            800,
+            600,
+            art,
+            Scene {
+                state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        frame
+    };
+    let visible = render(&state, &art);
+    if let Some(out) = std::env::var_os("OPENYR_COUNTRY_LABEL_PROOF") {
+        let out = std::path::PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(
+            out.join("country-popup.png"),
+            yr_render::png::encode_rgba(800, 600, &visible),
+        )
+        .unwrap();
+    }
+
+    let mut expected = render(&state, &Art::default());
+    let mut canvas = Canvas {
+        frame: &mut expected,
+        width: 800,
+        height: 600,
+        face: Typeface(None),
+    };
+    canvas.rect((291, 131), (64, 8), [64, 24, 16, 255]);
+    canvas.text((291, 131), "FRANCAIS", [248, 252, 0, 255], 8);
+    assert!(
+        visible == expected,
+        "only the translated country row should change"
+    );
+
+    state.setup.popup_accept();
+    assert_eq!(state.setup.participant(0).unwrap().country, Country::France);
+    let closed = render(&state, &art);
+    let fallback = render(&state, &Art::default());
+    assert!(
+        closed != fallback,
+        "the closed field uses the same translation"
+    );
+}
+
+#[test]
 fn preview_finishing_cancels_authored_color_conversion() {
     let mut rgb = [10, 20, 30].repeat(4096);
     rgb.extend([40, 50, 60]);

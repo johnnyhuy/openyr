@@ -1680,6 +1680,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Skirmish headings within their columns (#1334, #96).
       Measured localized labels stay apart at 800x600 and 640x480
       (`docs/formats/front-menu.md`).
+- [x] Translate country names in the Skirmish dropdown (#1336, #96).
+      The list uses the closed field's country translation and English
+      fallback. The authored compositor checks the selected row and choice
+      (`docs/formats/front-menu.md`).
 - [ ] Complete broader Skirmish modes, Yuri mind control (#964),
       country special abilities and remaining game rules. Original
       starting-force composition, speed and timing calibration remain part
