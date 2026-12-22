@@ -462,6 +462,8 @@ from keys already held. The same cleanup applies on focus loss, native folder
 selection and prepared-load completion. A release or fresh non-repeat press
 restores that key. Ordinary repeats within the same input surface remain
 available for name editing, list navigation, camera movement and zoom.
+Pointer invalidation that closes a Skirmish dropdown also suppresses held-key
+repeats (#1374, `docs/window-input.md`).
 Enter and keypad Enter activate a menu control on the initial press. Repeats
 leave a held Back click active (#1317). Mouse-up returns from Controls to
 Options or Pause and preserves the saved zoom.

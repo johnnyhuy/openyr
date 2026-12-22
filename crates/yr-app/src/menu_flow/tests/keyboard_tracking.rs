@@ -172,6 +172,67 @@ fn menu_keyboard_tracking_preserves_popup_navigation_and_synthetic_key_guards() 
 }
 
 #[test]
+fn skirmish_popup_repeats_stop_when_pointer_tracking_is_invalidated() {
+    use yr_app::menu::setup::Field;
+
+    let field = Field::Country(0);
+    let up = PhysicalKey::Code(KeyCode::ArrowUp);
+    let mut leaked = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for resize in [false, true] {
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.menu.set(Page::Skirmish);
+
+            let (x, y, _, _) = field.rect();
+            app.pointer_moved(local(&app, x + 10, y + 10));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            let initial = app.menu.setup.config.clone();
+            app.keyboard_input(up, ElementState::Pressed, None, false, false);
+            app.keyboard_input(up, ElementState::Pressed, None, true, false);
+            assert_eq!(app.menu.setup.popup.unwrap().selected, 8);
+            assert_eq!(app.menu.setup.config, initial);
+            if size == (800, 600) && !resize {
+                capture_recovery(&app, "popup-held-arrow");
+            }
+
+            if resize {
+                app.resize_window((size.0 - 32, size.1 - 16), 1.0).unwrap();
+            } else {
+                app.pointer_moved((-1.0, 40.0));
+            }
+            assert!(app.pointer.focused);
+            assert!(app.menu.setup.popup.is_none());
+            assert_eq!(app.menu.setup.focus, Some(field));
+            app.keyboard_input(up, ElementState::Pressed, None, true, false);
+            app.pointer_moved(local(&app, x + 10, y + 10));
+            app.keyboard_input(up, ElementState::Pressed, None, true, false);
+            if size == (800, 600) && !resize {
+                capture_recovery(&app, "popup-after-stale-repeat");
+            }
+            if app.menu.setup.config != initial {
+                leaked.push((size, resize, app.menu.setup.value(field)));
+            }
+            let before_fresh = app.menu.setup.value(field);
+            if !resize {
+                app.keyboard_input(up, ElementState::Released, None, false, false);
+            }
+            key(&mut app, KeyCode::ArrowUp);
+            assert_eq!(app.menu.setup.value(field), before_fresh + 1);
+            assert_eq!(app.menu.page, Page::Skirmish);
+            assert!(app.pending.is_empty());
+        }
+    }
+    assert!(
+        leaked.is_empty(),
+        "an old arrow edited a closed field {leaked:?}"
+    );
+    println!("Pointer exit and resize close the country popup at three sizes. Stale repeats preserve both participants. Release and fresh presses restore normal adjustment.");
+}
+
+#[test]
 fn modified_options_slider_keys_do_not_leak_after_modifier_release() {
     use winit::keyboard::ModifiersState;
     use yr_app::menu::options::Slider;

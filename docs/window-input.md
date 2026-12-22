@@ -21,9 +21,11 @@ focused window. Losing window focus cancels the pending capture (#1311).
 Window resize, scale-factor changes and cursor enter/leave invalidate the old
 pointer position. Focus loss does the same and retains the existing cleanup of
 held keys and command modes. Invalidation clears button presses, selection and
-pan gestures, radar dragging, menu sliders/popups and map-list dragging. A
-release after invalidation cannot become an order or activate a control, even
-if a later valid movement lands on the old target. A new press is required.
+pan gestures, radar dragging, menu sliders/popups and map-list dragging. If
+invalidation closes a Skirmish dropdown, it also suppresses repeats from keys
+already held so they cannot edit the closed field (#1374). A release after
+invalidation cannot become an order or activate a control, even if a later
+valid movement lands on the old target. A new press is required.
 Selection, queued valid commands and the current match are preserved.
 
 Fresh valid motion restores pointer ownership. The same `Presence::active`
