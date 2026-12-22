@@ -267,6 +267,69 @@ fn primary_yard_uses_fixed_text_and_clips_at_the_sidebar() {
 }
 
 #[test]
+fn primary_label_stays_whole_at_the_viewport_edges() {
+    let mut app = pair();
+    let session = app.session.as_ref().unwrap();
+    let before = snapshot::encode(session).unwrap();
+    app.selected = [session.sim.buildings()[0].id].into();
+    let badge = |frame: &[u8]| {
+        let mut top = SIZE.1;
+        let mut bottom = 0;
+        let mut count = 0;
+        for (index, pixel) in frame.as_chunks::<4>().0.iter().enumerate() {
+            let index = index as u32;
+            if index % SIZE.0 < SIZE.0 - SIDEBAR_W && *pixel == YELLOW {
+                let y = index / SIZE.0;
+                top = top.min(y);
+                bottom = bottom.max(y);
+                count += 1;
+            }
+        }
+        (top, bottom, count)
+    };
+    let mut clipped = Vec::new();
+    for zoom in [1.0, 2.0] {
+        app.view.zoom = zoom;
+        app.center_world_at((14.5, 14.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+        let initial_y = app.view.cam_y;
+        let (top, bottom, count) = badge(&show(&app, &format!("edge-{zoom}-center"), true));
+        let height = bottom - top + 1;
+        assert_eq!(height, 16);
+        let anchor = (top + bottom).div_ceil(2);
+        for (edge, at, expected_top) in [("top", 3, 0), ("bottom", SIZE.1 - 4, SIZE.1 - height)] {
+            app.view.cam_y = initial_y + (anchor as f32 - at as f32) / zoom;
+            let camera_y = app.view.cam_y;
+            app.bound_camera(SIZE);
+            assert_eq!(app.view.cam_y, camera_y, "the edge is reachable at {zoom}x");
+            let frame = show(&app, &format!("edge-{zoom}-{edge}"), true);
+            let expected = (expected_top, expected_top + height - 1, count);
+            let actual = badge(&frame);
+            if actual != expected {
+                clipped.push((zoom, edge, actual, expected));
+            }
+        }
+    }
+    let session = app.session.as_ref().unwrap();
+    let mut one_row = vec![0; SIZE.0 as usize * 4];
+    session.draw_building_status(
+        &mut one_row,
+        (SIZE.0, 1),
+        &session.sim.buildings()[0],
+        (100., 52.),
+        1.0,
+        true,
+    );
+    assert_eq!(snapshot::encode(session).unwrap(), before);
+    assert_eq!(app.selected, [session.sim.buildings()[0].id].into());
+    assert!(app.pending.is_empty());
+    assert!(
+        clipped.is_empty() && badge(&one_row).2 == 0,
+        "clipped badges {clipped:?}, one-row label pixels {}",
+        badge(&one_row).2,
+    );
+}
+
+#[test]
 fn primary_yard_change_preserves_payment_and_keeps_both_cranes_idle() {
     for factory in [Factory::Building, Factory::Defence] {
         let mut app = pair();
