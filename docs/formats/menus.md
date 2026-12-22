@@ -141,6 +141,11 @@ row width or 48 characters. Two leading dots mark an omitted prefix. The Save
 editor keeps its bounded text and uses the exact listed path for confirmation
 when that text is unedited.
 
+Both menu skins share the 24-pixel saved-match rows and use the fallback face
+when a bitmap glyph canvas exceeds the 22 pixels available inside the row
+(#1366). A fitting bitmap font still draws the labels. The same row geometry
+determines which file a pointer selects when the list is scrolled.
+
 Save and Skirmish player-name fields support Ctrl+A and Command+A to select the
 whole name (#248). Unmodified typing replaces that selection; Backspace clears
 it. Releasing Ctrl or Command before A keeps the name selected in either

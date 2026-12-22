@@ -10,6 +10,7 @@ pub mod options;
 pub mod setup;
 use crate::sidebar::text::Typeface;
 pub use art::Art;
+pub(crate) use draw::draw_saved_list;
 pub use draw::{draw, draw_for_session};
 pub use message::{dialog_scroll_bounds, scroll_message};
 use std::{borrow::Cow, ffi::OsStr, path::PathBuf};
@@ -141,6 +142,10 @@ pub enum Effect {
     UseMap,
     CancelMap,
 }
+
+const SAVED_LIST_TOP: i32 = 150;
+const SAVED_ROW_HEIGHT: i32 = 24;
+const SAVED_LIST_ROWS: usize = 10;
 
 #[derive(Debug, Clone)]
 pub struct Slot {
@@ -823,12 +828,12 @@ impl State {
         if index < self.scroll {
             self.scroll = index;
         }
-        if index >= self.scroll + 10 {
-            self.scroll = index - 9;
+        if index >= self.scroll + SAVED_LIST_ROWS {
+            self.scroll = index + 1 - SAVED_LIST_ROWS;
         }
     }
     pub fn last_saved_list_top(&self) -> usize {
-        self.slots.len().saturating_sub(10)
+        self.slots.len().saturating_sub(SAVED_LIST_ROWS)
     }
     pub fn scroll_by(&mut self, delta: i32) {
         if self.page == Page::ChooseMap {
@@ -1005,10 +1010,11 @@ impl Layout {
             return None;
         }
         let (x, y) = self.local(pos)?;
-        if x < 40 || x >= self.width as i32 - 208 || !(150..390).contains(&y) {
+        let bottom = SAVED_LIST_TOP + SAVED_LIST_ROWS as i32 * SAVED_ROW_HEIGHT;
+        if x < 40 || x >= self.width as i32 - 208 || !(SAVED_LIST_TOP..bottom).contains(&y) {
             return None;
         }
-        let index = state.scroll + ((y - 150) / 24) as usize;
+        let index = state.scroll + ((y - SAVED_LIST_TOP) / SAVED_ROW_HEIGHT) as usize;
         (index < state.slots.len()).then_some(index)
     }
 }

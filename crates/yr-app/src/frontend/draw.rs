@@ -115,17 +115,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         chooser(&mut c, art, s);
     }
     if matches!(s.page, Page::Load | Page::Delete) {
-        c.rect((38, 142), (556, 250), [0, 0, 0, 255]);
-        if s.slots.is_empty() {
-            c.text((48, 154), "No saved matches", WHITE, 48);
-        }
-        for (index, slot) in s.slots.iter().enumerate().skip(s.scroll).take(10) {
-            let y = 150 + (index - s.scroll) as i32 * 24;
-            if s.selected == Some(index) {
-                c.rect((40, y), (552, 23), [80, 24, 16, 255]);
-            }
-            c.text((48, y + 1), &slot.list_label(c.face, 526), WHITE, 48);
-        }
+        crate::menu::draw_saved_list(&mut c, s, 556, 526, [80, 24, 16, 255]);
     }
     match &s.page {
         Page::Options => super::options::draw(&mut c, art, s),

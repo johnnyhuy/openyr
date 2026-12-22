@@ -2393,6 +2393,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Front and pause rows distinguish external saves that share a prefix.
       Callback and compositor checks at three sizes preserve the exact
       selected confirmation path (`docs/formats/menus.md`).
+- [x] Keep tall fonts inside saved-match rows (#1366, #96).
+      Both skins use a fitting face within the shared click geometry.
+      Authored font and scrolled-list checks cover Save, Load and Delete at
+      640x480 and 800x600 (`docs/formats/menus.md`).
 - [x] Identify target files in Save/Load/Delete confirmations (#253, #96, #97).
       Quoted basenames retain long suffixes, escaped controls and spaces within
       measured, scrollable text regions in both skins. Button defaults and
