@@ -2215,6 +2215,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The caption retains the suffix of long map and checkpoint names.
       Authored full-frame checks cover 800x600 and 640x480
       (`docs/formats/loading-screen.md`).
+- [x] Keep long map titles distinguishable during preview loading (#1378, #96, #97).
+      The shell uses the measured suffix so maps with the same prefix stay
+      distinguishable at 800x600 and 640x480 (`docs/formats/front-menu.md`).
 - [x] Keep loading player names distinguishable (#1327, #96, #97).
       Names that exceed the field retain both brackets and the identifying
       suffix at 800x600 and 640x480 (`docs/formats/loading-screen.md`).
