@@ -1428,6 +1428,7 @@ fn preview_loading_keeps_distinguishing_map_title_suffixes() {
     let sizes = [(800, 600), (640, 480)];
     let mut captions = Vec::new();
     let mut matches_expected = true;
+    let mut setup_matches = Vec::new();
     for (asset, title) in [("NORTH.MAP", north), ("SOUTH.MAP", south)] {
         let mut app = new_app(scratch.0.to_string_lossy().into(), asset.into(), 1);
         app.enter_front();
@@ -1463,6 +1464,30 @@ fn preview_loading_keeps_distinguishing_map_title_suffixes() {
         assert_eq!(app.menu.page, Page::Skirmish);
         assert!(app.front_preview.as_ref().unwrap().authored);
         assert_eq!(app.map_name, asset);
+        let index = app
+            .menu
+            .maps
+            .entries
+            .iter()
+            .position(|entry| entry.asset == asset)
+            .unwrap();
+        for (width, height) in sizes {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            app.compose(&mut frame, width, height);
+            if let Some(out) = output.as_ref() {
+                std::fs::write(
+                    out.join(format!("{width}x{height}-setup-{asset}.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            // The 136-pixel well fits 17 fallback glyphs, including two dots.
+            app.menu.maps.entries[index].title = format!("..{}", &title[title.len() - 15..]);
+            let mut expected = vec![0; frame.len()];
+            app.compose(&mut expected, width, height);
+            app.menu.maps.entries[index].title.clone_from(&title);
+            setup_matches.push((asset, width, height, frame == expected));
+        }
     }
     for (index, (width, height)) in sizes.into_iter().enumerate() {
         assert!(
@@ -1473,6 +1498,10 @@ fn preview_loading_keeps_distinguishing_map_title_suffixes() {
     assert!(
         matches_expected,
         "preview captions must show the measured suffix"
+    );
+    assert!(
+        setup_matches.iter().all(|&(_, _, _, matches)| matches),
+        "Skirmish captions must show the measured suffix: {setup_matches:?}"
     );
 }
 

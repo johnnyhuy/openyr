@@ -143,6 +143,10 @@ miner is not itself a dock harvester. Mind control remains a later faction
 mechanic.
 Team Alliance, difficulty and random maps remain unavailable.
 Its form layout is provisional. A valid authored thumbnail takes priority.
+The map title beneath that thumbnail preserves the distinguishing suffix
+within its centered 136-pixel caption (#1384). Fitting titles display in
+full. The authored Skirmish flow verifies both title endings and map
+references at 800x600 and 640x480.
 Skirmish and the Battle chooser use the shared terrain renderer when the
 thumbnail is absent or invalid (#628). The chooser reports both errors when
 the thumbnail and terrain fail.
