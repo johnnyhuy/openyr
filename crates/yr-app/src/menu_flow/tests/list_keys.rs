@@ -200,6 +200,89 @@ fn saved_list_click_stops_held_navigation() {
 }
 
 #[test]
+fn saved_list_labels_show_the_distinct_ends_of_long_names() {
+    let scratch = Scratch::new();
+    let prefix = "Long checkpoint name ".repeat(5);
+    let north = scratch.0.join(format!("{prefix}- North.oyrsave"));
+    let south = scratch.0.join(format!("{prefix}- South.oyrsave"));
+    std::fs::write(&north, b"north").unwrap();
+    std::fs::write(&south, b"south").unwrap();
+    std::fs::write(scratch.0.join("Quick save.oyrsave"), b"quick").unwrap();
+
+    let mut indistinguishable = Vec::new();
+    for front in [false, true] {
+        for size in [(640, 480), (800, 600), (1280, 800)] {
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.save_path = scratch.0.join("active.oyrsave");
+            app.menu.front = front;
+            let mut pages = vec![
+                (Page::Load, Intent::Load as fn(PathBuf) -> Intent),
+                (Page::Delete, Intent::Delete),
+            ];
+            if !front {
+                pages.push((Page::Save, Intent::Save));
+            }
+            for (page, intent) in pages {
+                app.open_menu(page.clone());
+                assert_eq!(app.menu.slots[0].path, north);
+                assert_eq!(app.menu.slots[1].path, south);
+                assert_eq!(app.menu.slots[0].name, app.menu.slots[1].name);
+
+                let render = |app: &App| {
+                    let mut pixels = vec![0; (size.0 * size.1 * 4) as usize];
+                    app.compose(&mut pixels, size.0, size.1);
+                    pixels
+                };
+                let first = render(&app);
+                if size == (800, 600) && page == Page::Load {
+                    if let Some(out) = std::env::var_os("OPENYR_SAVED_LABEL_PROOF") {
+                        let out = PathBuf::from(out);
+                        let skin = if front { "front" } else { "pause" };
+                        std::fs::create_dir_all(&out).unwrap();
+                        std::fs::write(
+                            out.join(format!("{skin}.png")),
+                            yr_render::png::encode_rgba(size.0, size.1, &first),
+                        )
+                        .unwrap();
+                    }
+                }
+                app.menu.slots.swap(0, 1);
+                if first == render(&app) {
+                    indistinguishable.push(format!("{page:?} front={front} {size:?}"));
+                }
+                app.menu.slots.swap(0, 1);
+
+                let layout = Layout::for_state(&app.menu, size.0, size.1);
+                app.pointer_moved((
+                    layout.origin.0 + 80.0 * layout.scale,
+                    layout.origin.1 + 184.0 * layout.scale,
+                ));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+                assert_eq!(app.menu.selected, Some(1));
+                if page == Page::Save {
+                    assert_eq!(app.menu.name.chars().count(), 48);
+                    assert_eq!(app.menu.selected_save_path(), Some(south.as_path()));
+                }
+                key(&mut app, KeyCode::Enter);
+                assert_eq!(app.menu.page, Page::Confirm(intent(south.clone())));
+                key(&mut app, KeyCode::Escape);
+                assert_eq!(app.menu.page, page);
+                assert!(app.load_job.is_none() && app.pending.is_empty());
+            }
+        }
+    }
+    assert_eq!(std::fs::read(&north).unwrap(), b"north");
+    assert_eq!(std::fs::read(&south).unwrap(), b"south");
+    assert!(
+        indistinguishable.is_empty(),
+        "identical visible names in {indistinguishable:?}"
+    );
+    println!("Both list skins distinguish long external saves at three sizes. The Save editor retains its 48-character name. Each confirmation uses the exact selected path.");
+}
+
+#[test]
 fn saved_list_button_press_stops_held_navigation() {
     let temp = Scratch::new();
     let path = |index| temp.0.join(format!("Match {index:02}.oyrsave"));
