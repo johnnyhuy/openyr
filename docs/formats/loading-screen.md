@@ -122,6 +122,9 @@ the previous page and any active match.
 Keys with no loading action also leave the held click active (#1358).
 The same checks cover Space, a letter and Home. Tab and arrow navigation
 still move keyboard focus, and Enter or Escape can cancel directly.
+Pressing Cancel also suppresses repeats from navigation keys that were
+already held (#1380). The ready result waits for mouse-up in front and pause
+loading. Fresh navigation can still move focus to the keyboard.
 Generated previews and match backgrounds
 check Cancel while loading tile templates, painting the raster and resampling
 it (#718). Fresh starts, restarts and saved-match reconstruction also
