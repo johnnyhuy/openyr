@@ -238,11 +238,21 @@ pub(super) fn draw(
     } else {
         art.label("GUI:Battle", "Battle")
     };
+    let mode = super::draw::fit(c.face, mode, 136);
+    c.text(
+        (650 + (136 - c.face.width(&mode)) / 2, 167),
+        &mode,
+        YELLOW,
+        28,
+    );
     let title = state.maps.display_title(&state.map_name);
-    for (text, y) in [(mode, 167), (title, 189)] {
-        let text = super::draw::fit(c.face, text, 136);
-        let width = c.face.width(&text);
-        c.text((650 + (136 - width.min(136)) / 2, y), &text, YELLOW, 28);
+    if let Some(title) = c.face.fit_suffix(title, 136) {
+        c.text(
+            (650 + (136 - c.face.width(&title)) / 2, 189),
+            &title,
+            YELLOW,
+            usize::MAX,
+        );
     }
     if let (Some(popup), Some((x, y, w, h))) = (state.setup.popup, state.setup.popup_rect()) {
         const LABEL_TOP: i32 = 3;

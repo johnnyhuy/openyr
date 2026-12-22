@@ -1121,6 +1121,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show the active mode below the Skirmish map preview (#760, #96).
       Free For All and Battle switch with the third slot. Authored window
       captures check that the map title and preview retain their pixels.
+- [x] Keep long map titles distinguishable on Skirmish setup (#1384, #96, #97).
+      The caption below the map preview retains its measured suffix at
+      800x600 and 640x480 (`docs/formats/front-menu.md`).
 
 - [x] Track each skirmish participant's explored and currently visible cells
       (#694). Integer sight updates after simulation movement and combat.
