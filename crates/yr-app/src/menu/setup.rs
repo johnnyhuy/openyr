@@ -112,6 +112,7 @@ impl Profile {
 #[derive(Debug, Clone, Default)]
 pub struct Setup {
     pub profile: Profile,
+    /// Explicit slider choices before applying the active map's limits.
     pub options: StartOptions,
     pub focus: Option<Field>,
     pub drag: Option<Drag>,
@@ -188,8 +189,17 @@ impl Setup {
 
     pub fn value(&self, field: Field) -> i64 {
         match field {
-            Field::Credits => self.options.credits.unwrap_or(self.profile.credits),
-            Field::Units => i64::from(self.options.units.unwrap_or(self.profile.units)),
+            Field::Credits => self
+                .options
+                .credits
+                .unwrap_or(self.profile.credits)
+                .clamp(self.profile.min_credits, self.profile.max_credits),
+            Field::Units => i64::from(
+                self.options
+                    .units
+                    .unwrap_or(self.profile.units)
+                    .clamp(self.profile.min_units, self.profile.max_units),
+            ),
             Field::Name(_) => 0,
             Field::Country(row) => self
                 .participant(row)
@@ -281,15 +291,6 @@ impl Setup {
     pub fn update_profile(&mut self, profile: Profile) {
         self.profile = profile;
         self.config.mobile_start = profile.mobile_start;
-        // A matching default on this map must not clear a previous choice.
-        self.options.credits = self
-            .options
-            .credits
-            .map(|credits| credits.clamp(profile.min_credits, profile.max_credits));
-        self.options.units = self
-            .options
-            .units
-            .map(|units| units.clamp(profile.min_units, profile.max_units));
         self.options.shared_forces |=
             self.options.credits.is_some() || self.options.units.is_some();
     }
@@ -745,13 +746,19 @@ mod tests {
             (hostile.min_units, hostile.max_units, hostile.units),
             (4096, 4096, 4096)
         );
+        setup.set(Field::Units, 2);
         setup.update_profile(Profile {
             min_credits: 6000,
             max_credits: 8000,
             credits: 7000,
+            min_units: 3,
+            units: 5,
             ..Profile::default()
         });
-        assert_eq!(setup.options.credits, Some(8000));
+        assert_eq!(setup.options.credits, Some(9900));
+        assert_eq!(setup.options.units, Some(2));
+        assert_eq!(setup.value(Field::Credits), 8000);
+        assert_eq!(setup.value(Field::Units), 3);
         assert_eq!(setup.hit((404, 314)), Some(Field::Credits));
         assert_eq!(setup.hit((484, 314)), None);
     }

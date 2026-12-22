@@ -1680,6 +1680,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       A key at the Credits limit and a Unit Count thumb drag with no value
       change retain both choices through the Battle chooser round trip
       (`docs/formats/skirmish-setup.md`).
+- [x] Preserve Skirmish slider choices across tighter map limits (#1370, #96).
+      The authored chooser clamps Credits and Unit Count for the limited
+      match and restores the original choices on a compatible map. Restart
+      preserves the exact starting snapshot (`docs/formats/skirmish-setup.md`).
 - [x] Keep untouched Skirmish sliders on map defaults after a match (#1183,
       #96). The next map supplies its own Unit Count while retaining custom
       Credits. Restart reproduces the first session's exact save bytes
