@@ -28,6 +28,10 @@ invalidation cannot become an order or activate a control, even if a later
 valid movement lands on the old target. A new press is required.
 Selection, queued valid commands and the current match are preserved.
 
+Pressing an enabled button in a recovery or saved-match confirmation dialog
+suppresses repeats from keys already held (#1376). The click remains active
+until release, cancellation or fresh keyboard input.
+
 Fresh valid motion restores pointer ownership. The same `Presence::active`
 gate governs input and custom cursor eligibility; the system pointer remains
 visible in margins or while inactive. Menu motion also updates the last valid
