@@ -157,7 +157,7 @@ fn skirmish_country_popup_uses_the_field_translation() {
     );
 }
 
-fn authored_skirmish_font(rows: u32) -> Art {
+fn authored_menu_font(rows: u32) -> Art {
     use font8x8::{UnicodeFonts, BASIC_FONTS};
     use yr_assets::AssetFs;
 
@@ -180,8 +180,8 @@ fn authored_skirmish_font(rows: u32) -> Art {
 fn skirmish_popup_keeps_tall_glyphs_inside_their_rows() {
     use crate::menu::setup::Field;
 
-    let tall = authored_skirmish_font(24);
-    let fitting = authored_skirmish_font(18);
+    let tall = authored_menu_font(24);
+    let fitting = authored_menu_font(18);
     assert_eq!(tall.font.as_ref().unwrap().lines, 24);
     assert_eq!(fitting.font.as_ref().unwrap().lines, 18);
 
@@ -251,8 +251,8 @@ fn skirmish_participant_rows_fit_labels_and_keep_focus_visible() {
     use crate::menu::setup::Field;
     use yr_assets::AssetFs;
 
-    let tall = authored_skirmish_font(24);
-    let fitting = authored_skirmish_font(17);
+    let tall = authored_menu_font(24);
+    let fitting = authored_menu_font(17);
     let fallback = Art::load(&AssetFs::from_files(Vec::new()));
     assert_eq!(tall.font.as_ref().unwrap().lines, 24);
     assert_eq!(fitting.font.as_ref().unwrap().lines, 17);
@@ -313,6 +313,104 @@ fn skirmish_participant_rows_fit_labels_and_keep_focus_visible() {
         );
         let headings = ..edge(59) * width as usize * 4;
         assert_ne!(&visible[headings], &plain[headings]);
+    }
+}
+
+#[test]
+fn chooser_labels_stay_inside_their_rows_and_columns() {
+    use crate::menu::maps::{MapChoice, VISIBLE};
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let labels = [
+        ("GUI:Battle", "Battle Tournament Qualifier Matches"),
+        ("GUI:FreeForAll", "Free For All Tournament Qualifier"),
+        ("GUI:TeamGame", "Team Alliance Tournament Qualifier"),
+    ];
+    let with_labels = |mut art: Art, columns: usize| {
+        art.strings = Some(CsfFile {
+            version: 3,
+            entries: labels
+                .into_iter()
+                .map(|(label, value)| CsfEntry {
+                    label: label.into(),
+                    value: Some(value.chars().take(columns).collect()),
+                    sound: None,
+                })
+                .collect(),
+        });
+        art
+    };
+    let tall = with_labels(authored_menu_font(24), usize::MAX);
+    let fitting = with_labels(authored_menu_font(19), usize::MAX);
+    let fitting_short = with_labels(authored_menu_font(19), 21);
+    let fallback = with_labels(Art::default(), 23);
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.entries = (1..=VISIBLE)
+        .map(|i| MapChoice {
+            asset: format!("M{i}.MAP"),
+            title: format!("Practice Ground {i:02}"),
+        })
+        .collect();
+    state.maps.selected = VISIBLE - 1;
+    state.maps.ready = Some(VISIBLE - 1);
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let same_lists = |a: &[u8], b: &[u8]| {
+            (edge(128)..edge(480)).all(|row| {
+                let start = row * width as usize;
+                let span = (start + edge(117)) * 4..(start + edge(515)) * 4;
+                a[span.clone()] == b[span]
+            })
+        };
+        let tall_frame = render(&tall);
+        let fitting_frame = render(&fitting);
+        let fallback_frame = render(&fallback);
+        if let Some(out) = std::env::var_os("OPENYR_CHOOSER_LABEL_PROOF") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            for (name, frame) in [("tall", &tall_frame), ("fitting", &fitting_frame)] {
+                std::fs::write(
+                    out.join(format!("{name}-{width}x{height}.png")),
+                    yr_render::png::encode_rgba(width, height, frame),
+                )
+                .unwrap();
+            }
+        }
+        assert!(
+            same_lists(&tall_frame, &fallback_frame),
+            "{width}x{height} tall glyphs stay in both lists"
+        );
+        assert!(
+            same_lists(&fitting_frame, &render(&fitting_short)),
+            "{width}x{height} mode labels fit their column"
+        );
+        assert!(
+            !same_lists(&fitting_frame, &fallback_frame),
+            "{width}x{height} fitting glyphs keep the bitmap font"
+        );
     }
 }
 

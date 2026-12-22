@@ -416,6 +416,8 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     }
 }
 fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
+    use crate::menu::maps::{ROW_HEIGHT, VISIBLE};
+
     control_label(
         c,
         120,
@@ -466,7 +468,9 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         }
     }
     c.rect((514, 127), (1, 345), edge);
-    c.rect((117, 128), (195, 19), [255, 0, 0, 255]);
+    c.rect((117, 128), (195, ROW_HEIGHT), [255, 0, 0, 255]);
+    let list_face = c.face;
+    c.face.0 = list_face.0.filter(|font| font.lines <= ROW_HEIGHT as u32);
     for (row, (key, label)) in [
         ("GUI:Battle", "Battle"),
         ("GUI:FreeForAll", "Free For All"),
@@ -476,8 +480,8 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     .enumerate()
     {
         c.text(
-            (119, 128 + row as i32 * 19),
-            art.label(key, label),
+            (119, 128 + row as i32 * ROW_HEIGHT),
+            &fit(c.face, art.label(key, label), 191),
             if row == 0 {
                 YELLOW
             } else {
@@ -492,14 +496,15 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         .iter()
         .enumerate()
         .skip(state.maps.top)
-        .take(crate::menu::maps::VISIBLE)
+        .take(VISIBLE)
     {
-        let y = 128 + (index - state.maps.top) as i32 * 19;
+        let y = 128 + (index - state.maps.top) as i32 * ROW_HEIGHT;
         if index == state.maps.selected {
-            c.rect((339, y), (175, 19), [255, 0, 0, 255]);
+            c.rect((339, y), (175, ROW_HEIGHT), [255, 0, 0, 255]);
         }
         c.text((341, y), &fit(c.face, &entry.title, 171), YELLOW, 128);
     }
+    c.face = list_face;
     // The stock track uses the page backdrop inside this border.
     c.rect((515, 127), (1, 345), shadow);
     c.rect((534, 127), (1, 345), edge);

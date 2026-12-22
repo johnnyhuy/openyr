@@ -2,6 +2,7 @@ use yr_assets::AssetFs;
 use yr_formats::{CsfFile, IniFile};
 
 pub const VISIBLE: usize = 18;
+pub(crate) const ROW_HEIGHT: i32 = 19;
 const THUMB_TRAVEL: i64 = 258;
 const MAX_PACKET_BYTES: usize = 4 * 1024 * 1024;
 
@@ -132,7 +133,7 @@ impl MapList {
         if !(338..515).contains(&x) || !(128..470).contains(&y) {
             return None;
         }
-        let index = self.top + ((y - 128) / 19) as usize;
+        let index = self.top + ((y - 128) / ROW_HEIGHT) as usize;
         (index < self.entries.len()).then_some(index)
     }
     pub fn thumb(&self) -> (i32, i32) {
