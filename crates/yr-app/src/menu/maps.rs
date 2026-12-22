@@ -5,6 +5,7 @@ pub const VISIBLE: usize = 18;
 pub(crate) const ROW_HEIGHT: i32 = 19;
 const THUMB_TRAVEL: i64 = 258;
 const MAX_PACKET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_TITLE_CHARS: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapChoice {
@@ -51,10 +52,13 @@ fn from_packet(packet: &IniFile, strings: Option<&CsfFile>) -> Vec<MapChoice> {
             }
             let key = section.get("Description").unwrap_or(name);
             let title = strings.and_then(|s| s.get(key)).unwrap_or(key);
-            Some(MapChoice {
-                asset,
-                title: title.chars().take(128).collect(),
-            })
+            let title = if title.chars().nth(MAX_TITLE_CHARS).is_some() {
+                let (start, _) = title.char_indices().rev().nth(MAX_TITLE_CHARS - 3)?;
+                format!("..{}", &title[start..])
+            } else {
+                title.to_owned()
+            };
+            Some(MapChoice { asset, title })
         })
         .collect()
 }

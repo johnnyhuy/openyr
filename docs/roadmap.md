@@ -2550,6 +2550,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Long mode labels fit their column. Oversized fonts use the fallback face
       in both lists, including the last visible map row. Authored compositor
       checks cover 800x600 and 640x480 (`docs/formats/front-menu.md`).
+- [x] Keep long Battle map titles distinguishable in the chooser (#1382, #96, #97).
+      Rows preserve the title suffix through both the catalog and display
+      limits and still select the original map (`docs/formats/front-menu.md`).
 - [x] Show the Battle chooser's button underline only while a button owns
       keyboard focus (#625, #96, #97). Native Tab and Enter checks cover
       pending and ready previews (`docs/formats/front-menu.md`).

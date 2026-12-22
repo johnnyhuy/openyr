@@ -498,7 +498,9 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         if index == state.maps.selected {
             c.rect((339, y), (175, ROW_HEIGHT), [255, 0, 0, 255]);
         }
-        c.text((341, y), &fit(c.face, &entry.title, 171), YELLOW, 128);
+        if let Some(title) = c.face.fit_suffix(&entry.title, 171) {
+            c.text((341, y), &title, YELLOW, usize::MAX);
+        }
     }
     c.face = list_face;
     // The stock track uses the page backdrop inside this border.
