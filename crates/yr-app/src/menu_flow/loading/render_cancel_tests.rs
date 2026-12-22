@@ -2036,6 +2036,128 @@ fn skirmish_defaults_still_follow_the_map_after_start_and_restart() {
 }
 
 #[test]
+fn skirmish_map_limits_preserve_the_prior_slider_choices() {
+    use yr_app::{
+        menu::{setup::Field, Effect},
+        session::StartOptions,
+    };
+
+    let fixture = install();
+    let directory = fixture.0.to_str().unwrap();
+    let map = std::fs::read_to_string(fixture.0.join("FIXTURE.MAP")).unwrap();
+    std::fs::write(
+        fixture.0.join("LIMITED.MAP"),
+        format!("{map}\n[MultiplayerDialogSettings]\nMinMoney=6000\nMaxMoney=7000\nMoney=6500\nMaxUnitCount=0\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.0.join("MISSIONSMD.PKT"),
+        "[MultiMaps]\n0=FIXTURE\n1=LIMITED\n[FIXTURE]\nGameMode=standard\nDescription=Open limits\n[LIMITED]\nGameMode=standard\nDescription=Limited resources\n",
+    )
+    .unwrap();
+    let finish = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while app.load_job.is_some() {
+            app.poll_menu_load();
+            assert!(Instant::now() < deadline, "loader did not settle");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let choose = |app: &mut App, key, expected| {
+        app.apply_menu_effect(Effect::OpenMapChooser);
+        assert_eq!(app.menu.page, Page::ChooseMap);
+        app.menu_key_code(key, None, false);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while app.menu.maps.ready != Some(app.menu.maps.selected) {
+            app.poll_map_chooser();
+            assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+            assert!(Instant::now() < deadline, "chooser did not settle");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.apply_menu_effect(Effect::UseMap);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert_eq!(app.map_name, expected);
+    };
+    let capture = |app: &App, name: &str| {
+        let Some(out) = std::env::var_os("OPENYR_SKIRMISH_LIMITS_PROOF") else {
+            return;
+        };
+        let out = PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        let (w, h) = app.frame_size;
+        let mut frame = vec![0; (w * h * 4) as usize];
+        app.compose(&mut frame, w, h);
+        std::fs::write(
+            out.join(format!("{name}.png")),
+            yr_render::png::encode_rgba(w, h, &frame),
+        )
+        .unwrap();
+    };
+    let values = |app: &App| {
+        (
+            app.menu.setup.value(Field::Credits),
+            app.menu.setup.value(Field::Units),
+        )
+    };
+    let mut app = new_app(directory.into(), "FIXTURE.MAP".into(), 1);
+    app.resize_window((800, 600), 1.0).unwrap();
+    app.enter_front();
+    app.menu_key_code(KeyCode::Enter, None, false);
+    app.start_front_preview();
+    finish(&mut app);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    app.menu.setup.set(Field::Credits, 9000);
+    app.menu.setup.set(Field::Units, 5);
+    assert_eq!(values(&app), (9000, 5));
+    capture(&app, "open");
+    choose(&mut app, KeyCode::End, "LIMITED.MAP");
+    assert_eq!(values(&app), (7000, 0));
+    for field in [Field::Credits, Field::Units] {
+        app.menu.setup.focus = Some(field);
+        app.menu_key_code(KeyCode::End, None, false);
+        assert_eq!(values(&app), (7000, 0));
+    }
+    capture(&app, "limited");
+    app.apply_menu_effect(Effect::StartMatch);
+    finish(&mut app);
+    assert_eq!(app.menu.page, Page::Closed);
+    let session = app.session.as_ref().unwrap();
+    assert_eq!(
+        session.start_options,
+        StartOptions {
+            credits: Some(7000),
+            units: Some(0),
+            ..StartOptions::default()
+        },
+    );
+    let saved = yr_app::snapshot::encode(session).unwrap();
+    app.open_menu(Page::Abort);
+    app.apply_menu_effect(Effect::Restart);
+    finish(&mut app);
+    assert_eq!(
+        yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+        saved
+    );
+
+    app.open_menu(Page::Abort);
+    app.apply_menu_effect(Effect::MainMenu);
+    app.menu_key_code(KeyCode::Enter, None, false);
+    app.start_front_preview();
+    finish(&mut app);
+    assert_eq!(values(&app), (7000, 0));
+    choose(&mut app, KeyCode::Home, "FIXTURE.MAP");
+    capture(&app, "restored");
+    assert_eq!(values(&app), (9000, 5));
+    choose(&mut app, KeyCode::End, "LIMITED.MAP");
+    app.menu.setup.focus = Some(Field::Credits);
+    app.menu_key_code(KeyCode::ArrowLeft, None, false);
+    assert_eq!(values(&app), (6900, 0));
+    choose(&mut app, KeyCode::Home, "FIXTURE.MAP");
+    assert_eq!(values(&app), (6900, 5));
+    println!("The narrow map started and restarted at 7000 credits and 0 units. Returning to the wider map restored 9000 and 5. A deliberate Credits edit carried back independently.");
+}
+
+#[test]
 fn menu_worker_cancels_map_text_decoding_and_retries() {
     let fixture = install();
     let directory = fixture.0.to_str().unwrap();

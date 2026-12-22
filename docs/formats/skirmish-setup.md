@@ -16,11 +16,12 @@ MaxUnitCount from MultiplayerDialogSettings. This install gives credits
 The app bounds malformed limits and values before starting any allocation.
 Starting a match captures the displayed values, including clamped defaults.
 Switching maps keeps explicit slider choices even when they match the new
-map's defaults (#652). The new ranges still clamp those values. Sliders
-without an active override use each map's own defaults. An endpoint key
-or thumb movement that leaves the displayed value unchanged also keeps
-an existing choice (#1175). Changing a value back to the current map's
-default clears its override.
+map's defaults (#652). Tighter ranges clamp the displayed values and the
+values used to start a match. The explicit choices return on a compatible map
+(#1370). Sliders without an active override use each map's defaults. An endpoint
+key or thumb movement that leaves the displayed value unchanged preserves an
+existing choice (#1175). A deliberate value change replaces the override, and
+changing a value back to the current map's default clears it.
 Starting or restarting a match keeps the form's optional overrides separate
 from the session's resolved values (#1183). On return to Skirmish, an
 untouched slider still follows the selected map's default.
