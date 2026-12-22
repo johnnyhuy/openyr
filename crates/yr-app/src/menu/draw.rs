@@ -202,7 +202,7 @@ pub fn draw_for_session(
             }
             c.text(
                 (48, y + 1),
-                &fit(c.face, &slot.name, world - 110),
+                &slot.list_label(c.face, world - 110),
                 WHITE,
                 48,
             );

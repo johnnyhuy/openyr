@@ -124,7 +124,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             if s.selected == Some(index) {
                 c.rect((40, y), (552, 23), [80, 24, 16, 255]);
             }
-            c.text((48, y + 1), &fit(c.face, &slot.name, 526), WHITE, 48);
+            c.text((48, y + 1), &slot.list_label(c.face, 526), WHITE, 48);
         }
     }
     match &s.page {

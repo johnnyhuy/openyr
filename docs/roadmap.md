@@ -2389,6 +2389,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Unicode/input bounds, retail/fallback editor pixels and complete saved
       match bytes are checked. Clipboard and physical Mac input remain outside
       this native editing slice (`docs/formats/menus.md`).
+- [x] Show the ends of long filenames in saved-match lists (#1364, #96).
+      Front and pause rows distinguish external saves that share a prefix.
+      Callback and compositor checks at three sizes preserve the exact
+      selected confirmation path (`docs/formats/menus.md`).
 - [x] Identify target files in Save/Load/Delete confirmations (#253, #96, #97).
       Quoted basenames retain long suffixes, escaped controls and spaces within
       measured, scrollable text regions in both skins. Button defaults and

@@ -131,10 +131,15 @@ When the complete name fits the measured field width, its display is unchanged.
 Otherwise a two-dot prefix marks hidden leading characters and the visible suffix
 ends with the existing caret. The display window moves at Unicode character
 boundaries and does not alter the stored name, input limit or output filename.
-Read-only save-slot labels retain their existing prefix fitting. This is native
-editing behavior; original caret styling/timing and physical Mac/Retina input
-remain uncalibrated. Fallback/retail compositor checks at three sizes and actual
-append/backspace/save handlers verify visibility and unchanged complete save bytes.
+Fallback and retail compositor checks at three sizes and actual
+append/backspace/save handlers verify visibility and exact save bytes.
+Original caret styling and physical Mac/Retina input still need calibration.
+
+Read-only Save, Load and Delete slot labels use the listed filename stem
+(#1364). They preserve the final characters when the name exceeds the measured
+row width or 48 characters. Two leading dots mark an omitted prefix. The Save
+editor keeps its bounded text and uses the exact listed path for confirmation
+when that text is unedited.
 
 Save and Skirmish player-name fields support Ctrl+A and Command+A to select the
 whole name (#248). Unmodified typing replaces that selection; Backspace clears
