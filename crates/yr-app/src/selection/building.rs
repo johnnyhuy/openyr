@@ -210,11 +210,18 @@ impl Session {
         let text = &self.building_ui.primary;
         let (w, h) = (face.width(text) + 9, face.line_height() + 4);
         let world = width.saturating_sub(WIDTH) as i32;
-        if text.is_empty() || w > world || cx < 0 || cx >= world || cy < 0 || cy >= height as i32 {
+        if text.is_empty()
+            || w > world
+            || h > height as i32
+            || cx < 0
+            || cx >= world
+            || cy < 0
+            || cy >= height as i32
+        {
             return;
         }
         let x = (cx - w / 2).clamp(0, world - w);
-        let y = cy - h / 2;
+        let y = (cy - h / 2).clamp(0, height as i32 - h);
         let yellow = [240, 248, 64, 255];
         let mut canvas = Canvas {
             frame,

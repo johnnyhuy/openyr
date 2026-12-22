@@ -379,8 +379,11 @@ first tile's top vertex. Measuring the [strip itself](shp.md#building-health-str
 put the white top corner 60 pixels above that vertex for Allied and Yuri
 yards and 90 pixels above it for the taller Soviet yard.
 
-OpenYR scales the anchor and keeps the text at native size. It applies
-the sale rule to packing, destruction and capture. It lets the first
+OpenYR scales the anchor and keeps the text at native size. If the anchor is
+visible near a viewport edge, the entire badge stays inside the world area
+(#1368). The authored yard checks both vertical edges at 1x and 2x and a
+viewport shorter than the badge.
+OpenYR applies the sale rule to packing, destruction and capture. It lets the first
 surviving building host production while the label is vacant. These
 choices and the transfer of paid work to a different exit have coverage
 in the native tests. The offline comparison covered the label changes.

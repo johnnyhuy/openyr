@@ -1052,6 +1052,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       the localised Primary label (#1004). Click the selected yard,
       barracks or war factory to change the host without losing paid work.
       See [the offline observations](formats/skirmish-setup.md#primary-production-buildings-1004).
+- [x] Keep the Primary badge inside the world viewport (#1368, #97).
+      The selected factory retains its complete label near the top or bottom.
+      Shared battlefield captures at 1x and 2x verify the existing label size,
+      selection and exact saved match bytes (`docs/formats/skirmish-setup.md`).
 - [x] Set a [ground rally point](formats/cursors.md#ground-rally-points-1228)
       on each barracks or war factory. Keep the destination through selection
       changes and reloads, and let a direct order override it (#1228).
