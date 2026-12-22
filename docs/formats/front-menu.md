@@ -154,6 +154,12 @@ preview if the old worker was cancelled. Its late result or error cannot
 enable Use Map or replace the current preview. An ongoing asset read or
 decode may finish before the renderer notices cancellation.
 
+The Battle chooser measures mode labels and map titles against their list
+columns (#1362). Both lists use the fallback face when the bitmap glyphs
+exceed the 19-pixel row height. The 18 map rows retain their existing
+selection and pointer geometry. Authored 19- and 24-pixel fonts and long
+translations exercise the shared compositor at 800x600 and 640x480.
+
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
 When the stock scrollbar images are unavailable, the chooser draws a dark
 track, directional arrows and a contrasting thumb in the same positions

@@ -2520,6 +2520,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       #97). The fallback arrows and thumb align with existing hit targets.
       Authored compositor and drag checks preserve the selected preview
       (`docs/formats/front-menu.md`).
+- [x] Keep Battle chooser labels inside their list rows (#1362, #96).
+      Long mode labels fit their column. Oversized fonts use the fallback face
+      in both lists, including the last visible map row. Authored compositor
+      checks cover 800x600 and 640x480 (`docs/formats/front-menu.md`).
 - [x] Show the Battle chooser's button underline only while a button owns
       keyboard focus (#625, #96, #97). Native Tab and Enter checks cover
       pending and ready previews (`docs/formats/front-menu.md`).
