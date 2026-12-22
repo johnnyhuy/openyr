@@ -36,15 +36,24 @@ impl<'a> Typeface<'a> {
             .map_or(12, |f| (f.line_height as i32).max(FALLBACK_GLYPH_SIZE))
     }
 
-    /// Fit a bounded editor string, keeping its last characters visible.
+    /// Fit a bounded label, keeping its last characters visible.
     pub fn fit_suffix(self, text: &str, width: i32) -> Option<String> {
         if self.width(text) <= width {
             return Some(text.to_owned());
         }
-        text.char_indices()
-            .skip(1)
-            .map(|(start, _)| format!("..{}", &text[start..]))
-            .find(|shown| self.width(shown) <= width)
+        let mut suffix = text.char_indices().rev().peekable();
+        let trailing = suffix
+            .peek()
+            .map_or(0, |&(_, ch)| i32::from(self.glyph(ch).is_some()));
+        let mut measured = 2 * self.advance('.') - trailing;
+        let (start, _) = suffix
+            .take(MAX_CHARS - 2)
+            .take_while(|&(start, ch)| {
+                measured += self.advance(ch);
+                start != 0 && measured <= width
+            })
+            .last()?;
+        Some(format!("..{}", &text[start..]))
     }
 
     /// Keep word boundaries, split long words, and bound work for arbitrary

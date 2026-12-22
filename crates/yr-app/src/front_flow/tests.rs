@@ -1477,6 +1477,95 @@ fn preview_loading_keeps_distinguishing_map_title_suffixes() {
 }
 
 #[test]
+fn battle_chooser_keeps_distinguishing_map_title_suffixes() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let prefix = "Tournament ".repeat(8);
+    let long_prefix = "Tournament ".repeat(16);
+    let maps = [
+        ("NORTH", format!("{prefix}North Pass")),
+        ("SOUTH", format!("{prefix}South Pass")),
+        ("EAST", format!("{long_prefix}East Pass")),
+        ("WEST", format!("{long_prefix}West Pass")),
+        ("SHORT", "Short Route".into()),
+    ];
+    let mut packet = String::from("[MultiMaps]\n0=NORTH\n1=SOUTH\n2=EAST\n3=WEST\n4=SHORT\n");
+    for (asset, title) in &maps {
+        packet.push_str(&format!(
+            "[{asset}]\nGameMode=standard\nDescription={title}\n"
+        ));
+        std::fs::write(scratch.0.join(format!("{asset}.MAP")), BATTLE_PREVIEW_MAP).unwrap();
+    }
+    std::fs::write(scratch.0.join("MISSIONSMD.PKT"), packet).unwrap();
+    let mut app = new_app(scratch.0.to_string_lossy().into(), "NORTH.MAP".into(), 1);
+    app.enter_front();
+    click(&mut app, Button::Back);
+    click(&mut app, Button::SinglePlayer);
+    click(&mut app, Button::Skirmish);
+    wait(&mut app);
+    click(&mut app, Button::ChooseMap);
+    assert_eq!(app.menu.page, Page::ChooseMap);
+    assert_eq!(app.menu.maps.entries.len(), maps.len());
+
+    let entries = app.menu.maps.entries.clone();
+    let output = std::env::var_os("OPENYR_CHOOSER_TITLE_PROOF").map(PathBuf::from);
+    let mut matching_frames = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut visible = vec![0; (width * height * 4) as usize];
+        app.compose(&mut visible, width, height);
+        if let Some(out) = output.as_ref() {
+            std::fs::create_dir_all(out).unwrap();
+            std::fs::write(
+                out.join(format!("{width}x{height}-chooser.png")),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        // The 171-pixel row fits 21 fallback glyphs, including two dots.
+        for (entry, (_, title)) in app.menu.maps.entries.iter_mut().zip(&maps) {
+            entry.title = if title.len() > 21 {
+                format!("..{}", &title[title.len() - 19..])
+            } else {
+                title.clone()
+            };
+        }
+        let mut expected = vec![0; visible.len()];
+        app.compose(&mut expected, width, height);
+        matching_frames.push(visible == expected);
+        app.menu.maps.entries.clone_from(&entries);
+    }
+    let layout = Layout::for_state(&app.menu, WIN_W, WIN_H);
+    app.pointer_moved((
+        layout.origin.0 + 350.0 * layout.scale,
+        layout.origin.1 + 193.0 * layout.scale,
+    ));
+    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+    app.pointer_button(ElementState::Released, MouseButton::Left);
+    assert_eq!(app.menu.maps.selected, 3);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.menu.maps.ready != Some(3) {
+        app.poll_front_presentation();
+        assert!(app.menu.maps.error.is_none(), "{:?}", app.menu.maps.error);
+        assert!(Instant::now() < deadline, "map preview did not settle");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    click(&mut app, Button::UseMap);
+    assert_eq!(app.menu.page, Page::Skirmish);
+    assert_eq!(app.map_name, "WEST.MAP");
+    assert!(app.front_preview.as_ref().unwrap().authored);
+
+    assert_eq!(
+        matching_frames,
+        [true, true],
+        "each row should show its measured suffix"
+    );
+    assert_eq!(entries[0].title, maps[0].1);
+    assert_eq!(entries[4].title, maps[4].1);
+    for (entry, (_, title)) in entries[2..4].iter().zip(&maps[2..4]) {
+        assert_eq!(entry.title, format!("..{}", &title[title.len() - 126..]));
+    }
+}
+
+#[test]
 fn skirmish_previews_the_external_map_after_returning_to_main() {
     use crate::menu_flow::Scratch;
     use yr_app::menu::setup::Field;

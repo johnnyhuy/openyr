@@ -159,6 +159,11 @@ columns (#1362). Both lists use the fallback face when the bitmap glyphs
 exceed the 19-pixel row height. The 18 map rows retain their existing
 selection and pointer geometry. Authored 19- and 24-pixel fonts and long
 translations exercise the shared compositor at 800x600 and 640x480.
+Long Battle map titles keep their distinguishing suffix in the 171-pixel
+text column (#1382). The catalog retains at most 128 characters, including
+two dots when it drops a prefix. The row fits the stored suffix to its font
+width. Authored catalog checks cover both caps, full short labels, and
+selecting the original map through its row.
 
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
 When the stock scrollbar images are unavailable, the chooser draws a dark
