@@ -394,7 +394,9 @@ impl App {
         self.menu.maps.drag = None;
         self.menu.slider_drag = None;
         self.menu.setup.drag = None;
-        self.menu.setup.popup = None;
+        if self.menu.setup.popup.take().is_some() {
+            self.suppress_held_keys();
+        }
         self.menu.pressed = None;
         self.menu.activation = None;
     }

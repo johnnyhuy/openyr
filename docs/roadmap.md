@@ -2634,6 +2634,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       command and Session/save policies. Same-editor repeats remain available;
       retail reconstruction and physical Mac/Retina checks remain unverified
       (`docs/formats/menus.md`).
+- [x] Stop held arrows when pointer invalidation closes a Skirmish dropdown (#1374, #96, #97).
+      Window input tests cover cursor exit and resize at three layouts. Held
+      repeats preserve the selected country until a fresh press
+      (`docs/window-input.md`).
 - [x] Add visible-unit type expansion on T (#316, #97): use the shared drawn
       ground bounds to add living owned matching kinds while retaining owned
       seeds, excluding sidebar-hidden candidates and pruning invalid IDs.
