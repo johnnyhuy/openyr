@@ -213,18 +213,7 @@ pub fn draw(
             border,
         );
     }
-    let source = &state.loading.name;
-    let tail_start = source
-        .char_indices()
-        .rev()
-        .nth(MAX_NAME_CHARS - 1)
-        .map_or(0, |(i, _)| i);
-    let marker = if tail_start == 0 { "" } else { ".." };
-    let name: String = marker
-        .chars()
-        .chain(source[tail_start..].chars().filter(|ch| !ch.is_control()))
-        .collect();
-    if let Some(label) = canvas.face.fit_suffix(&name, 270) {
+    if let Some(label) = name_label(canvas.face, &state.loading.name, 270) {
         canvas.text((480, 574), &label, WHITE, MAX_NAME_CHARS + 2);
     }
     canvas.rect(
@@ -280,6 +269,20 @@ pub fn draw(
             frame[at..at + 4].copy_from_slice(&color);
         }
     }
+}
+
+pub(crate) fn name_label(face: Typeface<'_>, source: &str, width: i32) -> Option<String> {
+    let tail_start = source
+        .char_indices()
+        .rev()
+        .nth(MAX_NAME_CHARS - 1)
+        .map_or(0, |(i, _)| i);
+    let marker = if tail_start == 0 { "" } else { ".." };
+    let name: String = marker
+        .chars()
+        .chain(source[tail_start..].chars().filter(|ch| !ch.is_control()))
+        .collect();
+    face.fit_suffix(&name, width)
 }
 
 fn decode_flag(image: PcxImage) -> Option<Image> {

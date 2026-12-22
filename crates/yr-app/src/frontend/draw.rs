@@ -150,8 +150,14 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         Page::Exit => centered(&mut c, 0, 380, 632, "Exit OpenYR?", YELLOW),
         Page::Loading => {
             centered(&mut c, 0, 80, 632, "Loading", YELLOW);
-            let name = fit(c.face, &s.loading.name, 568);
-            centered(&mut c, 0, 124, 632, &name, WHITE);
+            if let Some(name) = crate::loading::name_label(c.face, &s.loading.name, 568) {
+                c.text(
+                    (316 - c.face.width(&name) / 2, 124),
+                    &name,
+                    WHITE,
+                    usize::MAX,
+                );
+            }
             centered(&mut c, 0, 168, 632, s.loading.stage.label(), YELLOW);
             // Indeterminate activity, not a fabricated percentage of work.
             let x = 64 + (scene.phase % 46) as i32 * 10;

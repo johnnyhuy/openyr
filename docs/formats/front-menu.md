@@ -315,7 +315,11 @@ One loader handles preview and replacement-match jobs. It keeps the current
 page's return route, shows loading, retains the old match until successful
 replacement, and ignores cancelled results. Its worker prepares the session,
 terrain and sprite bank before committing the replacement. Preview loading
-shows the selected map and current stage. Match loading uses the retail
+shows the selected map and current stage. Long preview titles keep their
+identifying suffix inside the 568-pixel caption (#1378). The shell shares the
+bounded name fitting used by the battle loader. Two authored catalog titles
+with the same prefix stay distinct at 800x600 and 640x480 and still resolve
+through their original map references. Match loading uses the retail
 selected country screen, the selected map thumbnail and preparation bars;
 see [loading-screen.md](loading-screen.md) for asset evidence and calibration
 limits. The bars represent completed stages, not elapsed time or network peers.

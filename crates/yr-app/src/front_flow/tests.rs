@@ -1412,6 +1412,71 @@ fn skirmish_and_loading_name_the_map_without_changing_lookup() {
 }
 
 #[test]
+fn preview_loading_keeps_distinguishing_map_title_suffixes() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let prefix = "Community Skirmish ".repeat(5);
+    let north = format!("{prefix}North Pass");
+    let south = format!("{prefix}South Pass");
+    let catalog = format!(
+        "[MultiMaps]\n0=NORTH\n1=SOUTH\n[NORTH]\nGameMode=standard\nDescription={north}\n[SOUTH]\nGameMode=standard\nDescription={south}\n"
+    );
+    std::fs::write(scratch.0.join("MISSIONSMD.PKT"), catalog).unwrap();
+    for asset in ["NORTH.MAP", "SOUTH.MAP"] {
+        std::fs::write(scratch.0.join(asset), BATTLE_PREVIEW_MAP).unwrap();
+    }
+    let output = std::env::var_os("OPENYR_PREVIEW_NAME_PROOF").map(PathBuf::from);
+    let sizes = [(800, 600), (640, 480)];
+    let mut captions = Vec::new();
+    let mut matches_expected = true;
+    for (asset, title) in [("NORTH.MAP", north), ("SOUTH.MAP", south)] {
+        let mut app = new_app(scratch.0.to_string_lossy().into(), asset.into(), 1);
+        app.enter_front();
+        click(&mut app, Button::Back);
+        click(&mut app, Button::SinglePlayer);
+        click(&mut app, Button::Skirmish);
+        assert_eq!(app.menu.page, Page::Loading);
+        assert!(!app.menu.loading.battle);
+        assert_eq!(app.menu.loading.name, title);
+        assert_eq!(app.menu.loading.map_name, asset);
+        let mut frames = Vec::new();
+        for (width, height) in sizes {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            app.compose(&mut frame, width, height);
+            if let Some(out) = output.as_ref() {
+                std::fs::create_dir_all(out).unwrap();
+                std::fs::write(
+                    out.join(format!("{width}x{height}-{asset}.png")),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            // The 568-pixel field fits 71 fallback glyphs, including two dots.
+            app.menu.loading.name = format!("..{}", &title[title.len() - 69..]);
+            let mut expected = vec![0; frame.len()];
+            app.compose(&mut expected, width, height);
+            app.menu.loading.name.clone_from(&title);
+            matches_expected &= frame == expected;
+            frames.push(frame);
+        }
+        captions.push(frames);
+        wait(&mut app);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert!(app.front_preview.as_ref().unwrap().authored);
+        assert_eq!(app.map_name, asset);
+    }
+    for (index, (width, height)) in sizes.into_iter().enumerate() {
+        assert!(
+            captions[0][index] != captions[1][index],
+            "preview captions must distinguish the two maps at {width}x{height}"
+        );
+    }
+    assert!(
+        matches_expected,
+        "preview captions must show the measured suffix"
+    );
+}
+
+#[test]
 fn skirmish_previews_the_external_map_after_returning_to_main() {
     use crate::menu_flow::Scratch;
     use yr_app::menu::setup::Field;
