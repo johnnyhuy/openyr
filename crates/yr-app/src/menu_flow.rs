@@ -250,7 +250,9 @@ impl App {
                             Page::ChooseMap | Page::Load | Page::Delete => {
                                 self.suppress_held_menu_keys(LIST_NAVIGATION_KEYS);
                             }
-                            Page::Confirm(_) | Page::Message { .. } => self.suppress_held_keys(),
+                            Page::Loading | Page::Confirm(_) | Page::Message { .. } => {
+                                self.suppress_held_keys();
+                            }
                             _ => {}
                         }
                     }

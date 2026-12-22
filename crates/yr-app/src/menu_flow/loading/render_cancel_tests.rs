@@ -65,6 +65,7 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
         OnButton,
         AfterModifier(KeyCode, ModifiersState),
         AfterUnboundKey(KeyCode, Option<&'static str>),
+        AfterNavigation { code: KeyCode, held: bool },
         Outside,
         AfterFocusLoss,
     }
@@ -101,6 +102,22 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
             Release::AfterUnboundKey(KeyCode::Space, Some(" ")),
             Release::AfterUnboundKey(KeyCode::KeyM, Some("m")),
             Release::AfterUnboundKey(KeyCode::Home, None),
+            Release::AfterNavigation {
+                code: KeyCode::ArrowDown,
+                held: true,
+            },
+            Release::AfterNavigation {
+                code: KeyCode::ArrowUp,
+                held: true,
+            },
+            Release::AfterNavigation {
+                code: KeyCode::Tab,
+                held: true,
+            },
+            Release::AfterNavigation {
+                code: KeyCode::Tab,
+                held: false,
+            },
             Release::Outside,
             Release::AfterFocusLoss,
         ] {
@@ -122,6 +139,16 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
             };
             app.open_menu(Page::Loading);
 
+            if let Release::AfterNavigation { code, held: true } = release {
+                app.keyboard_input(
+                    PhysicalKey::Code(code),
+                    ElementState::Pressed,
+                    None,
+                    false,
+                    false,
+                );
+                assert!(app.menu.keyboard_focus);
+            }
             let layout = Layout::for_state(&app.menu, 800, 600);
             let (x, y, _, _) = layout.button(0, Button::Back);
             app.pointer_moved((f64::from(x + 8), f64::from(y + 8)));
@@ -158,6 +185,32 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
                 app.modifiers_changed(ModifiersState::empty());
                 app.keyboard_input(key, ElementState::Released, None, false, false);
             }
+            if let Release::AfterNavigation { code, held } = release {
+                let key = PhysicalKey::Code(code);
+                app.keyboard_input(key, ElementState::Pressed, None, held, false);
+                if !held {
+                    assert!(app.menu.keyboard_focus);
+                    assert!(app.menu.pressed.is_none());
+                    app.poll_menu_load();
+                    assert_eq!(app.menu.page, Page::Closed);
+                    assert_eq!(app.session.as_ref().unwrap().seed(), 42);
+                    continue;
+                }
+                app.poll_menu_load();
+                if code == KeyCode::ArrowDown {
+                    capture(
+                        &app,
+                        if front {
+                            "front-after-repeat"
+                        } else {
+                            "pause-after-repeat"
+                        },
+                    );
+                }
+                assert_eq!(app.menu.page, Page::Loading, "{code:?}");
+                assert!(!app.menu.keyboard_focus);
+                app.keyboard_input(key, ElementState::Released, None, false, false);
+            }
             app.poll_menu_load();
             if front && matches!(release, Release::OnButton) {
                 capture(&app, "while-held");
@@ -170,15 +223,12 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
             match release {
                 Release::Outside => app.pointer_moved((400.0, 300.0)),
                 Release::AfterFocusLoss => app.focus_changed(false),
-                Release::OnButton | Release::AfterModifier(..) | Release::AfterUnboundKey(..) => {}
+                _ => {}
             }
             app.pointer_button(ElementState::Released, MouseButton::Left);
             app.poll_menu_load();
             assert!(app.load_job.is_none());
-            if matches!(
-                release,
-                Release::OnButton | Release::AfterModifier(..) | Release::AfterUnboundKey(..)
-            ) {
+            if !matches!(release, Release::Outside | Release::AfterFocusLoss) {
                 assert_eq!(app.menu.page, back);
                 assert_eq!(snapshot(&app), original);
                 if front && matches!(release, Release::OnButton) {
@@ -189,6 +239,16 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
                     capture(&app, "modifier-released-on-cancel");
                 } else if front && matches!(release, Release::AfterUnboundKey(KeyCode::Space, _)) {
                     capture(&app, "unbound-released-on-cancel");
+                } else if !front
+                    && matches!(
+                        release,
+                        Release::AfterNavigation {
+                            code: KeyCode::ArrowDown,
+                            held: true,
+                        }
+                    )
+                {
+                    capture(&app, "pause-after-cancel");
                 }
             } else {
                 assert_eq!(app.menu.page, Page::Closed);
