@@ -87,6 +87,11 @@ at (436,314) and the unit thumb at (438,340). Values use GAME.FNT at the
 observed baseline and center. Bevels and track backing use the measured RGB565
 composition already verified for the chooser.
 
+The Credits well expands when a value needs more than the stock 48 pixels
+(#1372). The complete number remains readable through the supported
+1,000,000,000-credit limit. Tall or exceptionally wide digits use the
+fallback font. The track and thumb keep their measured positions and hit area.
+
 When the thumb PCX is missing or invalid, the compositor draws a gray beveled
 thumb at the same position and size used to start a drag (#653). A valid
 thumb uses its own embedded palette even when other widget art is missing.

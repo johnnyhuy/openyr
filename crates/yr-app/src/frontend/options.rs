@@ -1,11 +1,15 @@
 use super::{setup::bevel, Art};
 use crate::{
     menu::{options::Slider, setup::THUMB_WIDTH, State},
-    sidebar::Canvas,
+    sidebar::{text::Typeface, Canvas},
 };
 
 const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const DISABLED: [u8; 4] = [140, 140, 140, 255];
+const VALUE_WELL_WIDTH: i32 = 48;
+const SLIDER_HEIGHT: i32 = 22;
+// Ten fallback digits cover the largest bounded Skirmish credit value.
+const MAX_VALUE_LABEL_WIDTH: i32 = 80;
 
 // The track darkens the background by one RGB565 quantum.
 pub(super) fn slider(
@@ -15,14 +19,22 @@ pub(super) fn slider(
     thumb: i32,
     value: Option<i64>,
 ) {
-    bevel(
-        c,
-        x - 2,
-        y - 2,
-        width + 4 + if value.is_some() { 50 } else { 0 },
-        26,
-    );
-    for py in y..y + 22 {
+    let label = value.map(|value| value.to_string());
+    let label_face = if label.as_ref().is_some_and(|label| {
+        c.face.width(label) > MAX_VALUE_LABEL_WIDTH
+            || c.face
+                .0
+                .is_some_and(|font| font.lines > (SLIDER_HEIGHT - 2) as u32)
+    }) {
+        Typeface(None)
+    } else {
+        c.face
+    };
+    let label_width = label.as_ref().map_or(0, |label| label_face.width(label));
+    let well_width = VALUE_WELL_WIDTH.max(label_width + 2);
+    let well_extent = if label.is_some() { well_width + 2 } else { 0 };
+    bevel(c, x - 2, y - 2, width + 4 + well_extent, SLIDER_HEIGHT + 4);
+    for py in y..y + SLIDER_HEIGHT {
         for px in x..x + width {
             let at = ((py as u32 * c.width + px as u32) * 4) as usize;
             for (channel, (mask, step)) in [(248, 8), (252, 4), (248, 8)].into_iter().enumerate() {
@@ -33,25 +45,33 @@ pub(super) fn slider(
     if let Some(im) = &art.setup_thumb {
         c.image((thumb, y), im);
     } else {
-        c.rect((thumb, y), (THUMB_WIDTH, 22), [128, 128, 128, 255]);
-        bevel(c, thumb, y, THUMB_WIDTH, 22);
+        c.rect(
+            (thumb, y),
+            (THUMB_WIDTH, SLIDER_HEIGHT),
+            [128, 128, 128, 255],
+        );
+        bevel(c, thumb, y, THUMB_WIDTH, SLIDER_HEIGHT);
     }
-    if let Some(value) = value {
+    if let Some(label) = label {
         let end = x + width;
         c.rect((end, y - 1), (1, 24), [160, 188, 192, 255]);
         c.rect((end + 1, y - 1), (1, 24), [104, 120, 128, 255]);
         c.pixel(end + 1, y + 22, [128, 156, 160, 255]);
         c.pixel(end, y + 23, [128, 156, 160, 255]);
-        if let Some(im) = &art.setup_well {
+        if well_width > VALUE_WELL_WIDTH {
+            c.rect((end + 2, y), (well_width, SLIDER_HEIGHT), [16, 16, 16, 255]);
+        } else if let Some(im) = &art.setup_well {
             c.image((end + 2, y), im);
         }
-        let label = value.to_string();
+        let face = c.face;
+        c.face = label_face;
         c.text(
-            (end + 1 + (48 - c.face.width(&label)) / 2, y + 2),
+            (end + 1 + (well_width - label_width) / 2, y + 2),
             &label,
             YELLOW,
             16,
         );
+        c.face = face;
     }
 }
 

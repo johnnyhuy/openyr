@@ -540,6 +540,91 @@ fn saved_list_fonts_stay_inside_their_clickable_rows() {
 }
 
 #[test]
+fn skirmish_credit_well_shows_all_digits_of_the_largest_allowed_value() {
+    use crate::menu::setup::{Field, Profile};
+    use font8x8::{UnicodeFonts, BASIC_FONTS};
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..State::default()
+    };
+    state
+        .setup
+        .update_profile(Profile::from_ini(&yr_formats::IniFile::parse(
+            "[MultiplayerDialogSettings]\nMaxMoney=1000000000\nMoney=1000000000",
+        )));
+    assert_eq!(state.setup.value(Field::Credits), 1_000_000_000);
+    assert_eq!(state.setup.hit((482, 325)), Some(Field::Credits));
+    assert_eq!(state.setup.hit((485, 325)), None);
+
+    let glyphs: Vec<_> = "1000000000"
+        .chars()
+        .map(|digit| BASIC_FONTS.get(digit).unwrap())
+        .collect();
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut frame = vec![0; (width * height * 4) as usize];
+        draw(
+            &mut frame,
+            width,
+            height,
+            &Art::default(),
+            Scene {
+                state: &state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor: (-1.0, -1.0),
+            },
+        );
+        if let Some(out) = std::env::var_os("OPENYR_WIDE_CREDITS_PROOF") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(
+                out.join(format!("{width}x{height}.png")),
+                yr_render::png::encode_rgba(width, height, &frame),
+            )
+            .unwrap();
+        }
+        let layout = Layout::for_state(&state, width, height);
+        let mut different = 0;
+        let mut visible = 0;
+        for (index, pixel) in frame.as_chunks::<4>().0.iter().enumerate() {
+            let point = (
+                (index % width as usize) as f64,
+                (index / width as usize) as f64,
+            );
+            let Some((x, y)) = layout.local(point) else {
+                continue;
+            };
+            if !(404..565).contains(&x) || !(316..324).contains(&y) {
+                continue;
+            }
+            let expected = if x >= 485 {
+                let dx = (x - 485) as usize;
+                glyphs[dx / 8][(y - 316) as usize] & (1 << (dx % 8)) != 0
+            } else {
+                false
+            };
+            visible += usize::from(expected);
+            if (*pixel == [248, 252, 0, 255]) != expected {
+                different += 1;
+            }
+        }
+        assert!(visible > 100, "all ten digits must be sampled");
+        if different != 0 {
+            mismatches.push((width, height, different));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "credits ink outside its intended well {mismatches:?}"
+    );
+    println!("The widened well displays all ten digits at 800x600 and 640x480. Oversized glyphs use the fallback face in the standard well, and the track hit area is unchanged.");
+}
+
+#[test]
 fn preview_finishing_cancels_authored_color_conversion() {
     let mut rgb = [10, 20, 30].repeat(4096);
     rgb.extend([40, 50, 60]);

@@ -1684,6 +1684,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The authored chooser clamps Credits and Unit Count for the limited
       match and restores the original choices on a compatible map. Restart
       preserves the exact starting snapshot (`docs/formats/skirmish-setup.md`).
+- [x] Keep large credit totals inside the Skirmish value well (#1372, #96).
+      The authored profile shows all ten digits at 800x600 and 640x480.
+      A bounded fallback keeps oversized bitmap glyphs readable
+      (`docs/formats/skirmish-setup.md`).
 - [x] Keep untouched Skirmish sliders on map defaults after a match (#1183,
       #96). The next map supplies its own Unit Count while retaining custom
       Credits. Restart reproduces the first session's exact save bytes
