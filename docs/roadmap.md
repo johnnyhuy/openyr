@@ -2638,6 +2638,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Window input tests cover cursor exit and resize at three layouts. Held
       repeats preserve the selected country until a fresh press
       (`docs/window-input.md`).
+- [x] Keep dialog clicks through held navigation (#1376, #96, #97).
+      Back in recovery messages and No in saved-match confirmations remain
+      pressed through stale repeats in both skins at three layouts
+      (`docs/formats/menus.md`).
 - [x] Add visible-unit type expansion on T (#316, #97): use the shared drawn
       ground bounds to add living owned matching kinds while retaining owned
       seeds, excluding sidebar-hidden candidates and pruning invalid IDs.

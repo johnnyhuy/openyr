@@ -287,6 +287,9 @@ Input and drawing use the same active pause-canvas dimensions and font metrics;
 resize clamps the visible offset. The footer reports the visible line range.
 Both menu skins discard fractional wheel motion outside the wrapped-text
 range in recovery messages and confirmations (#535).
+An enabled button press in either dialog stops held-key repeats (#1376).
+Back and No clicks finish normally even when a scroll or focus key was held
+before mouse-down. A fresh navigation key can still interrupt the click.
 Back/Escape keep the existing recovery destination and menus keep the match
 paused. Named-save targets, simulation snapshots and save formats are unchanged.
 `OPENYR_RECOVERY_PROOF=<directory>` exports first/last pages at three sizes from

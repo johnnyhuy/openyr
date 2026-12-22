@@ -68,6 +68,71 @@ fn menu_keyboard_tracking_interrupt_prevents_stale_confirmation_delete() {
     }
 }
 
+#[test]
+fn held_dialog_navigation_preserves_pointer_clicks() {
+    let temp = Scratch::new();
+    let path = temp.0.join("keep.oyrsave");
+    std::fs::write(&path, b"protected fixture bytes").unwrap();
+    let mut failures = Vec::new();
+    for front in [false, true] {
+        for size in [(640, 480), (800, 600), (1280, 800)] {
+            for (button, navigation, destination) in [
+                (Button::Back, KeyCode::ArrowDown, Page::Load),
+                (Button::Decline, KeyCode::Tab, Page::Delete),
+            ] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.resize_window(size, 1.0).unwrap();
+                app.save_path = temp.0.join("active.oyrsave");
+                app.menu.front = front;
+                if button == Button::Back {
+                    let diagnostic = (1..=80)
+                        .map(|line| format!("Detail {line:02}. The saved match remains available."))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    app.menu.message(diagnostic, destination.clone());
+                } else {
+                    app.open_menu(Page::Delete);
+                    app.menu.select_slot(0);
+                    app.apply_menu_effect(Effect::RequestDelete);
+                    assert_eq!(app.menu.page, Page::Confirm(Intent::Delete(path.clone())));
+                }
+
+                let navigation = PhysicalKey::Code(navigation);
+                app.keyboard_input(navigation, ElementState::Pressed, None, false, false);
+                let (scroll, focus) = (app.menu.message_scroll, app.menu.focus);
+                if button == Button::Back {
+                    assert_eq!(scroll, 1);
+                }
+                app.pointer_moved(button_position(&app, button));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                assert_eq!(app.menu.pressed, Some(button));
+                app.keyboard_input(navigation, ElementState::Pressed, None, true, false);
+                if front && size == (800, 600) {
+                    let name = if button == Button::Back {
+                        "message-after-stale-repeat"
+                    } else {
+                        "confirm-after-stale-repeat"
+                    };
+                    capture_recovery(&app, name);
+                }
+                let retained = app.menu.pressed == Some(button)
+                    && (app.menu.message_scroll, app.menu.focus) == (scroll, focus)
+                    && !app.menu.keyboard_focus;
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+                if !retained || app.menu.page != destination {
+                    failures.push((front, size, button));
+                }
+                assert_eq!(std::fs::read(&path).unwrap(), b"protected fixture bytes");
+                assert!(app.pending.is_empty());
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "held navigation lost clicks {failures:?}"
+    );
+}
+
 fn local(app: &App, x: i32, y: i32) -> (f64, f64) {
     let l = Layout::for_state(&app.menu, app.frame_size.0, app.frame_size.1);
     (
