@@ -158,8 +158,11 @@ fn skirmish_country_popup_uses_the_field_translation() {
 }
 
 fn authored_menu_font(rows: u32) -> Art {
+    Art::load(&authored_font_assets(rows))
+}
+
+fn authored_font_assets(rows: u32) -> yr_assets::AssetFs {
     use font8x8::{UnicodeFonts, BASIC_FONTS};
-    use yr_assets::AssetFs;
 
     let mut data = b"fonT".to_vec();
     for field in [8, 1, rows, rows + 1, 95, rows + 1] {
@@ -173,7 +176,7 @@ fn authored_menu_font(rows: u32) -> Art {
         data.push(8);
         data.extend((0..rows as usize).map(|row| bitmap[row * 8 / rows as usize].reverse_bits()));
     }
-    Art::load(&AssetFs::from_files(vec![("GAME.FNT".into(), data)]))
+    yr_assets::AssetFs::from_files(vec![("GAME.FNT".into(), data)])
 }
 
 #[test]
@@ -412,6 +415,128 @@ fn chooser_labels_stay_inside_their_rows_and_columns() {
             "{width}x{height} fitting glyphs keep the bitmap font"
         );
     }
+}
+
+#[test]
+fn saved_list_fonts_stay_inside_their_clickable_rows() {
+    use crate::menu::Slot;
+
+    let tall = authored_font_assets(32);
+    let fitting = authored_font_assets(22);
+    let front_art = [Art::default(), Art::load(&tall), Art::load(&fitting)];
+    let pause_art = [
+        crate::menu::Art::default(),
+        crate::menu::Art::load(&tall),
+        crate::menu::Art::load(&fitting),
+    ];
+    let mut state = State {
+        slots: (1..=12)
+            .map(|index| Slot {
+                name: format!("Campaign {index:02}"),
+                path: format!("Campaign {index:02}.oyrsave").into(),
+            })
+            .collect(),
+        scroll: 2,
+        selected: Some(11),
+        ..State::default()
+    };
+    let mut overflowing = Vec::new();
+    for front in [true, false] {
+        state.front = front;
+        for page in [Page::Load, Page::Delete, Page::Save] {
+            if front && page == Page::Save {
+                continue;
+            }
+            state.page = page;
+            for (width, height) in [(800, 600), (640, 480)] {
+                let render = |font: usize| {
+                    let mut frame = vec![0; (width * height * 4) as usize];
+                    let cursor = (-1.0, -1.0);
+                    if front {
+                        draw(
+                            &mut frame,
+                            width,
+                            height,
+                            &front_art[font],
+                            Scene {
+                                state: &state,
+                                movie: None,
+                                preview: None,
+                                phase: 0,
+                                cursor,
+                            },
+                        );
+                    } else {
+                        crate::menu::draw(
+                            &mut frame,
+                            width,
+                            height,
+                            &pause_art[font],
+                            &state,
+                            cursor,
+                        );
+                    }
+                    frame
+                };
+                let layout = Layout::for_state(&state, width, height);
+                let edge =
+                    |at: i32, origin: f64| (origin + f64::from(at) * layout.scale).ceil() as usize;
+                let same_list = |a: &[u8], b: &[u8]| {
+                    let left = edge(38, layout.origin.0);
+                    let right = edge(layout.width as i32 - 206, layout.origin.0);
+                    (edge(142, layout.origin.1)..edge(400, layout.origin.1)).all(|row| {
+                        let row = row * width as usize;
+                        let span = (row + left) * 4..(row + right) * 4;
+                        a[span.clone()] == b[span]
+                    })
+                };
+                let compact = render(0);
+                let oversized = render(1);
+                let fitted = render(2);
+                if !same_list(&oversized, &compact) {
+                    overflowing.push((front, state.page.clone(), width, height));
+                }
+                assert!(
+                    !same_list(&fitted, &compact),
+                    "fitting bitmap face is visible"
+                );
+                for (local_y, index) in [
+                    (149.0, None),
+                    (150.5, Some(2)),
+                    (389.0, Some(11)),
+                    (391.0, None),
+                ] {
+                    assert_eq!(
+                        layout.slot(
+                            &state,
+                            (
+                                layout.origin.0 + 50.0 * layout.scale,
+                                layout.origin.1 + local_y * layout.scale,
+                            )
+                        ),
+                        index,
+                    );
+                }
+                if width == 800 && state.page == Page::Load {
+                    if let Some(out) = std::env::var_os("OPENYR_SAVED_FONT_PROOF") {
+                        let out = std::path::PathBuf::from(out);
+                        let skin = if front { "front" } else { "pause" };
+                        std::fs::create_dir_all(&out).unwrap();
+                        std::fs::write(
+                            out.join(format!("{skin}.png")),
+                            yr_render::png::encode_rgba(width, height, &oversized),
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        overflowing.is_empty(),
+        "oversized labels in {overflowing:?}"
+    );
+    println!("Both saved-match list skins bound 32-pixel glyphs to the 24-pixel rows. A fitting 22-pixel font stays visible and first/last row hits match their labels.");
 }
 
 #[test]

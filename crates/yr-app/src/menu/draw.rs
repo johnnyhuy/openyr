@@ -1,4 +1,7 @@
-use super::{art::RADAR_Y, confirmation, message, Art, Button, Layout, Page, State};
+use super::{
+    art::RADAR_Y, confirmation, message, Art, Button, Layout, Page, State, SAVED_LIST_ROWS,
+    SAVED_LIST_TOP, SAVED_ROW_HEIGHT,
+};
 use crate::{
     match_config::Side,
     session::Session,
@@ -194,22 +197,7 @@ pub fn draw_for_session(
         }
     }
     if matches!(state.page, Page::Save | Page::Load | Page::Delete) {
-        c.rect((38, 142), (world - 76, 250), [0, 0, 0, 255]);
-        for (row, slot) in state.slots.iter().enumerate().skip(state.scroll).take(10) {
-            let y = 150 + (row - state.scroll) as i32 * 24;
-            if state.selected == Some(row) {
-                c.rect((40, y), (world - 80, 23), [28, 62, 108, 255]);
-            }
-            c.text(
-                (48, y + 1),
-                &slot.list_label(c.face, world - 110),
-                WHITE,
-                48,
-            );
-        }
-        if state.slots.is_empty() {
-            c.text((48, 154), "No saved matches", WHITE, 40);
-        }
+        draw_saved_list(&mut c, state, world - 76, world - 110, [28, 62, 108, 255]);
         if state.page == Page::Save {
             c.rect(
                 (38, 414),
@@ -370,6 +358,43 @@ pub fn draw_for_session(
             }
         }
     }
+}
+
+pub(crate) fn draw_saved_list(
+    canvas: &mut Canvas<'_>,
+    state: &State,
+    width: i32,
+    label_width: i32,
+    highlight: [u8; 4],
+) {
+    canvas.rect((38, 142), (width, 250), [0, 0, 0, 255]);
+    let original_face = canvas.face;
+    // Labels start one pixel down and stop above the gap between selections.
+    canvas.face.0 = original_face
+        .0
+        .filter(|font| font.lines <= (SAVED_ROW_HEIGHT - 2) as u32);
+    for (row, slot) in state
+        .slots
+        .iter()
+        .skip(state.scroll)
+        .take(SAVED_LIST_ROWS)
+        .enumerate()
+    {
+        let y = SAVED_LIST_TOP + row as i32 * SAVED_ROW_HEIGHT;
+        if state.selected == Some(state.scroll + row) {
+            canvas.rect((40, y), (width - 4, SAVED_ROW_HEIGHT - 1), highlight);
+        }
+        canvas.text(
+            (48, y + 1),
+            &slot.list_label(canvas.face, label_width),
+            WHITE,
+            48,
+        );
+    }
+    if state.slots.is_empty() {
+        canvas.text((48, 154), "No saved matches", WHITE, 40);
+    }
+    canvas.face = original_face;
 }
 
 fn fit(face: Typeface<'_>, text: &str, width: i32) -> String {
