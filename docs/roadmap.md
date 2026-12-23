@@ -624,6 +624,9 @@ Johnny on 2026-10-31.
 - [x] Pitch spawned voxel missiles through lift and descent (#1423).
       Bring the model nose to the visible endpoint (#1424). Check the
       four launcher profiles, simultaneous shots, sight and reload.
+- [x] Keep the last observed destination while a projectile remains
+      in view (#1426). Check loss of the spotter, unseen turns, volleys,
+      elevated targets and reload for missiles, shells and line trails.
 - [ ] Calibrate launch spacing, regeneration, interception, acceleration
       units, pitch and elite damage against runtime observations.
 - [x] Enforce minimum launch distance on acquisition, approach and each

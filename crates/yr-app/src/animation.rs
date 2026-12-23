@@ -206,7 +206,8 @@ impl crate::session::Session {
         if !sight.point(p.x, p.y) {
             return None;
         }
-        let motion = self.sim.projectile_motion(p);
+        let target = self.flight_target(p.target_id());
+        let motion = target.map(|to| self.sim.projectile_motion_towards(p, to));
         let from = (p.x, p.y);
         let mut position = from;
         if let (Some(phase), Some((dx, dy))) = (self.animations.phase, motion) {
@@ -236,12 +237,12 @@ impl crate::session::Session {
         if let Some(launch) = p.launch {
             self.place_missile(
                 launch,
-                p.target_id(),
+                target,
                 self.animations.phase.unwrap_or(0.),
                 &mut shot,
             )?;
         } else {
-            self.place_shell(p, &mut shot);
+            self.place_shell(p, target, &mut shot);
         }
         Some(shot)
     }

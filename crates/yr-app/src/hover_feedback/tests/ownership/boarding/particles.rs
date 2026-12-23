@@ -1,5 +1,6 @@
 use super::*;
 
+mod fog;
 mod height;
 mod pitch;
 

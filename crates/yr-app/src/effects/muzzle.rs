@@ -202,14 +202,49 @@ impl Path {
     }
 }
 
+fn bearing(facing: u8) -> (i32, i32) {
+    let angle = f32::from(facing) * std::f32::consts::TAU / 256.;
+    (
+        (angle.sin() * 256.).round() as i32,
+        (-angle.cos() * 256.).round() as i32,
+    )
+}
+
 impl Session {
-    pub(crate) fn place_shell(&self, p: &yr_sim::Projectile, shot: &mut ProjectileFrame) {
-        let Some(mut path) = self.effect_history.shells.launch(p).and_then(|launch| {
-            Path::from_launch(launch, &self.particle_sources.muzzles, shot.source)
-        }) else {
+    pub(crate) fn place_shell(
+        &self,
+        p: &yr_sim::Projectile,
+        target: Option<Position>,
+        shot: &mut ProjectileFrame,
+    ) {
+        let launch = self.effect_history.shells.launch(p);
+        let Some(to) = target else {
+            // A directional sheet still needs a heading. Use the firing
+            // bearing or one unambiguous visible leg, never an unseen turn.
+            shot.motion = launch.map(|l| bearing(l.1)).or_else(|| {
+                let shooter = p.origin?.shooter;
+                let mut legs = self
+                    .particles
+                    .trails
+                    .iter()
+                    .rev()
+                    .take_while(|t| t.born == self.sim.tick())
+                    .filter(|t| {
+                        t.source == shot.source
+                            && t.shooter == Some(shooter)
+                            && t.to == (p.x, p.y)
+                            && self.sight().point(t.from.0, t.from.1)
+                    });
+                let last = legs.next()?;
+                legs.next()
+                    .is_none()
+                    .then(|| ((p.x - last.from.0).raw(), (p.y - last.from.1).raw()))
+            });
             return;
         };
-        let Some(to) = self.sight().target_position(p.target_id()) else {
+        let Some(mut path) = launch.and_then(|launch| {
+            Path::from_launch(launch, &self.particle_sources.muzzles, shot.source)
+        }) else {
             return;
         };
         let from = (p.x, p.y);
@@ -227,7 +262,7 @@ impl Session {
     pub(crate) fn place_missile(
         &self,
         launch: yr_sim::Launch,
-        target_id: u32,
+        target: Option<Position>,
         phase: f32,
         shot: &mut ProjectileFrame,
     ) -> Option<()> {
@@ -246,7 +281,6 @@ impl Session {
             })
             .find(|(weapon, _)| *weapon == shot.source)
             .map_or((0., 0.), |(_, p)| p);
-        let target = self.sight().target_position(target_id);
         // Early steps can round to zero on one or both axes. Aim along the
         // remaining path when visible so rounding cannot flick the body.
         if launch.has_motor() && launch.remaining == 0 {
@@ -260,12 +294,11 @@ impl Session {
                 }
             }
         }
-        if launch.remaining > 0 || (launch.has_motor() && shot.motion == Some((0, 0))) {
-            let angle = f32::from(launch.facing) * std::f32::consts::TAU / 256.;
-            shot.motion = Some((
-                (angle.sin() * 256.).round() as i32,
-                (-angle.cos() * 256.).round() as i32,
-            ));
+        if launch.remaining > 0
+            || shot.motion.is_none()
+            || (launch.has_motor() && shot.motion == Some((0, 0)))
+        {
+            shot.motion = Some(bearing(launch.facing));
         }
         let lift = if rise == 0 {
             1.
@@ -355,7 +388,7 @@ impl Session {
             if let Some((id, target)) = ends
                 .remove(&key)
                 .flatten()
-                .and_then(|id| Some((id, self.sight().target_position(p.target_id())?)))
+                .and_then(|id| Some((id, self.flight_target(p.target_id())?)))
             {
                 let path = &mut paths[id];
                 let start = path.length;

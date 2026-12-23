@@ -692,7 +692,7 @@ and 4/8/12/16 leptons respectively.
 The display hides the body during the pause and eases it from the firing
 point to the configured altitude during the tilt interval. A quadratic
 descent uses travelled and remaining visible distance. Sight and depth
-use the ground point. A hidden target cannot supply a projected endpoint.
+use the ground point. Projection uses only observed destinations.
 After lift, accelerated shots point along the visible path even when
 the next step rounds to zero. The speed and acceleration conversions,
 trajectory and delay still need runtime measurements. Interception,
@@ -717,8 +717,26 @@ pair leaves the previous pose and anchor intact. Lift uses the same
 easing as altitude. Over the first altitude of horizontal travel, capped
 at half the visible path, the pitch blends into the tangent of the
 quadratic descent. This estimate uses the flight curve relative to the
-ground. It does not include the terrain gradient. A hidden destination
-supplies neither the descent angle nor the distance to contact.
+ground. It does not include the terrain gradient.
+
+When a target disappears, the display keeps its last observed position
+while at least one incoming shot remains in view (#1426). Shots towards
+the same target share the observation. The effect history can save up
+to 64 such positions. Seeing the target again replaces the estimate.
+Losing sight of the last inbound shot discards it. Older saves without
+observations still load.
+
+The display predicts motion towards that position and holds at the
+current step if the next point would be outside sight. The simulation
+continues to track the actual target. A turn behind fog can therefore
+change the next observed step, but cannot steer an intermediate frame.
+Without an observed destination the display can still use the launch
+bearing or an unambiguous visible trail segment for direction.
+
+In an authored test the spotter disappears at step 28. Previously the
+missile jumped from -23 to +90 degrees. It now continues to -25 degrees
+and reaches -43 degrees on step 43. All 42 sampled poses agree with
+the visible-target control and damage still arrives on step 44.
 
 The renderer rotates each limb and its translation before lighting
 and camera projection. The pose cache includes pitch in whole degrees.
@@ -832,9 +850,9 @@ visible step, match the shooter, weapon and start position. Carry the
 launch slot, facing and cumulative distance to the surviving body at
 the endpoint. Discard the record on a sight gap or ambiguous join.
 The current display sample adds only the distance travelled since the
-last tick. A visible target supplies the remaining distance. A hidden
-target contributes no offset. Separate spawned missiles still use
-their lift and descent profile.
+last tick. The current or last observed destination supplies the
+remaining distance. Without either, the offset is zero. Separate
+spawned missiles still use their lift and descent profile.
 
 The installed test resolves the primary weapons of MTNK, HTNK, APOC,
 TNKD, LTNK, ROBO, HTK, HYD, DEST, CDEST and HOWI. It checks projectile

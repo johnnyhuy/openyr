@@ -2,7 +2,7 @@ use super::*;
 use map_unit_lifetime::voxel_part;
 
 // An asymmetric dart. The nose and tail use distinct colours.
-fn launcher(rules: &str) -> App {
+pub(super) fn launcher(rules: &str) -> App {
     let mut app = rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=0,0,80\n", rules);
     let body = voxel_part([32, 9, 9], [0., -4.5, -4.5], |x, y, z| {
         let (y, z) = (y.abs_diff(4), z.abs_diff(4));
