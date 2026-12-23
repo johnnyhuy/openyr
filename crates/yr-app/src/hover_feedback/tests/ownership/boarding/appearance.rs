@@ -95,7 +95,7 @@ pub(super) fn van_bank_with(
         [MTNK]\nImage=VAN\nGunner=yes\nTurretCount=3\n\
         BoxTurretWeapon=7\nBoxTurretIndex=1\nBagTurretWeapon=3\nBagTurretIndex=2\n\
         [E1]\nIFVMode=7\n[RUNNER]\nIFVMode=3\n";
-    let art = b"[VAN]\nVoxel=yes\n[E1]\nSequence=Courier\n[RUNNER]\nSequence=Courier\n\
+    let art = b"[BRIG]\nVoxel=yes\n[VAN]\nVoxel=yes\n[E1]\nSequence=Courier\n[RUNNER]\nSequence=Courier\n\
         [Courier]\nReady=0,1,0\nWalk=1,1,0\n";
     files.extend([
         ("UNITTEM.PAL".into(), pal.clone()),

@@ -173,6 +173,8 @@ pub struct TechnoType {
     pub firing_stance: Option<(u8, u8)>,
     pub elite_primary: Option<String>,
     pub elite_secondary: Option<String>,
+    /// An aimed mounting. Continuously spinning tops have their own motion.
+    pub aimed_turret: bool,
     pub gunner: bool,
     /// Zero-based passenger mode, independent of the turret art index.
     pub ifv_mode: Option<u8>,
@@ -1055,6 +1057,8 @@ fn load_techno(
         secondary: reference(sec, "Secondary"),
         elite_primary: reference(sec, "ElitePrimary"),
         elite_secondary: reference(sec, "EliteSecondary"),
+        aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)
+            && sec.and_then(|s| s.get_bool("TurretSpins")) != Some(true),
         gunner: sec.and_then(|s| s.get_bool("Gunner")) == Some(true),
         ifv_mode: int(sec, "IFVMode").and_then(|n| n.try_into().ok()),
         weapons,

@@ -334,6 +334,7 @@ enum SpriteFrame {
     Voxel {
         heading: u8,
         tilt: [i8; 2],
+        turret: Option<u8>,
         variant: u8,
         poses: Vec<usize>,
     },
@@ -355,6 +356,8 @@ pub struct UnitAppearance<'a> {
     pub passenger: Option<&'a str>,
     /// Horizontal tilt vector in map axes, in units of 1/256 radian.
     pub tilt: [i8; 2],
+    /// Absolute bearing for separate turret and barrel parts.
+    pub turret: Option<u8>,
 }
 
 /// Lazily decoded sprites for one map's theater.
@@ -1046,6 +1049,7 @@ impl SpriteBank {
                 kind: id,
                 passenger: None,
                 tilt: [0; 2],
+                turret: None,
             },
             facing,
             remap,
@@ -1070,7 +1074,13 @@ impl SpriteBank {
         let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
         if techno.is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
             let variant = self.passenger_art.variant(&id, unit.passenger);
-            return self.voxel_sprite((id, variant), (facing, unit.tilt), remap, tick, level);
+            return self.voxel_sprite(
+                (id, variant),
+                (facing, unit.tilt, unit.turret),
+                remap,
+                tick,
+                level,
+            );
         }
         let frame = if techno.is_some_and(|t| t.kind == TechnoKind::Building) {
             0
@@ -1087,7 +1097,7 @@ impl SpriteBank {
     fn voxel_sprite(
         &mut self,
         model_key: model_cache::ModelKey,
-        (heading, tilt): (u8, [i8; 2]),
+        (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
         remap: [u8; 3],
         tick: u64,
         level: Option<u16>,
@@ -1115,12 +1125,14 @@ impl SpriteBank {
             }
             return None;
         };
+        let turret = turret.filter(|&aim| aim != heading && model.has_attachments());
         let poses = model.frames_at(tick);
         let key = (
             id.clone(),
             SpriteFrame::Voxel {
                 heading,
                 tilt,
+                turret,
                 variant,
                 poses: poses.clone(),
             },
@@ -1131,7 +1143,7 @@ impl SpriteBank {
             let sprite = self.render_voxel(
                 model,
                 self.rules.techno(id)?,
-                (heading, tilt),
+                (heading, tilt, turret),
                 &poses,
                 remap,
                 level,
@@ -1148,7 +1160,7 @@ impl SpriteBank {
         &self,
         model: &crate::voxels::VoxelModel,
         techno: &yr_rules::TechnoType,
-        (heading, tilt): (u8, [i8; 2]),
+        (heading, tilt, turret): (u8, [i8; 2], Option<u8>),
         poses: &[usize],
         remap: [u8; 3],
         level: Option<u16>,
@@ -1161,6 +1173,7 @@ impl SpriteBank {
                 &self.houses,
             );
         paint.tilt = tilt;
+        paint.turret = turret.map(crate::voxels::unit_rotation);
         crate::voxels::animated_sprite(model, crate::voxels::unit_rotation(heading), poses, paint)
     }
 

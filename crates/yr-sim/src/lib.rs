@@ -518,6 +518,8 @@ pub struct Unit {
     pub loco: terrain::Loco,
     /// Zero is cell -y, clockwise in 256ths.
     pub facing: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turret_aim: Option<u8>,
     /// A started steering step can outlive the route that requested it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     drive_turn: Option<u8>,
@@ -569,6 +571,16 @@ pub struct Unit {
 }
 
 impl Unit {
+    /// Heading of the weapon in world space, independent of steering.
+    pub fn weapon_facing(&self) -> u8 {
+        self.turret_aim.unwrap_or(self.facing)
+    }
+
+    fn aim_turret(&mut self, dx: Fix, dy: Fix) {
+        let bearing = native::facing(dx.raw(), dy.raw());
+        self.turret_aim = (bearing != self.facing).then_some(bearing);
+    }
+
     /// Occupancy and planning use the reserved destination. Sight and
     /// presentation always use the current position.
     fn held_cell(&self) -> (i32, i32) {
@@ -874,6 +886,7 @@ impl Sim {
                         stance: None,
                         pending_yard: None,
                         drive_turn: None,
+                        turret_aim: None,
                         landing: None,
                         exit_from: None,
                         rollout: None,
@@ -922,6 +935,7 @@ impl Sim {
                     if let Some(unit) = self.units.iter_mut().find(|u| u.id == id) {
                         unit.drive_turn = None;
                         unit.facing = facing;
+                        unit.turret_aim = None;
                     }
                 }
                 Command::SetMapUnitHealth { id, health } => {
@@ -1154,15 +1168,20 @@ impl Sim {
             let (ex, ey) = (e.0, e.1);
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
             if self.targeting(&self.units[i], mode, w.range)(e).in_range {
+                let turret = self.has_turret(&self.units[i]);
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
                 u.drive_turn = None;
-                u.facing = if legacy {
-                    native::legacy_facing(dx, dy)
+                if turret {
+                    u.aim_turret(dx, dy);
                 } else {
-                    native::facing(dx.raw(), dy.raw())
-                };
+                    u.facing = if legacy {
+                        native::legacy_facing(dx, dy)
+                    } else {
+                        native::facing(dx.raw(), dy.raw())
+                    };
+                }
             } else if self.units[i].stance.is_some() {
                 self.units[i].attack = None;
             } else {
@@ -1185,6 +1204,9 @@ impl Sim {
             // A replacement route can travel on that heading this tick,
             // but must wait for the next tick to turn again.
             let turned = self.units[i].steering();
+            if turned || self.units[i].target.is_some() {
+                self.units[i].turret_aim = None;
+            }
             if let Some(goal) = self.units[i].drive_turn {
                 let (rate, _) = self.drive_step(i);
                 if !self.units[i].turn_towards(goal, rate) {
@@ -1692,6 +1714,13 @@ impl Sim {
             {
                 continue;
             }
+            // Both units may have moved since acquisition, including on
+            // the step that first brings the target into range.
+            if self.has_turret(u) {
+                let delta = (ex - u.x, ey - u.y);
+                self.units[i].aim_turret(delta.0, delta.1);
+            }
+            let u = &self.units[i];
             let w = launcher.map_or(w, |l| l.weapon);
             self.events.push(Event::Fired {
                 follow_up: second,
@@ -2174,6 +2203,7 @@ impl Sim {
             stance: None,
             pending_yard: None,
             drive_turn: None,
+            turret_aim: None,
             landing: None,
             exit_from: None,
             rollout: None,

@@ -61,9 +61,10 @@ impl Shells {
                 continue;
             };
             let u = &units[i];
-            let Some((weapon, offset)) = sources
-                .muzzles
-                .point(u.kind, u.facing, mode, secondary, follow_up)
+            let Some((weapon, offset)) =
+                sources
+                    .muzzles
+                    .point(u.kind, u.weapon_facing(), mode, secondary, follow_up)
             else {
                 continue;
             };
@@ -74,7 +75,7 @@ impl Shells {
                 continue;
             }
             let key = Key(shooter, weapon, (u.x, u.y));
-            let launch = TrailLaunch(u.kind, u.facing, mode, secondary, follow_up, 0.);
+            let launch = TrailLaunch(u.kind, u.weapon_facing(), mode, secondary, follow_up, 0.);
             // A returning round and a new one may occupy the same point.
             if previous.insert(key, launch).is_some() {
                 previous.remove(&key);

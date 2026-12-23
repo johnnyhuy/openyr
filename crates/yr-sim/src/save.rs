@@ -89,6 +89,7 @@ impl Sim {
             unit.exit_from = None;
             unit.rollout = None;
             unit.drive_turn = None;
+            unit.turret_aim = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
             }
@@ -243,6 +244,12 @@ impl Sim {
                 !self.uses_legacy_kernels() && rates.len() <= usize::from(u16::MAX) + 1,
                 "invalid vehicle turn rates",
             )?;
+            require(
+                self.turret_kinds()
+                    .and_then(|kinds| kinds.last())
+                    .is_none_or(|&k| usize::from(k) < rates.len()),
+                "invalid turret kind",
+            )?;
         }
         if let Some(g) = &self.terrain {
             g.validate_save()?;
@@ -264,6 +271,11 @@ impl Sim {
         )?;
         for u in self.units.iter().chain(self.contained_units()) {
             self.launchers.validate_rack(u, self.next_id)?;
+            require(
+                u.turret_aim
+                    .is_none_or(|aim| self.has_turret(u) && u.facing != aim),
+                "invalid turret heading",
+            )?;
             require(
                 u.id > 0 && u.id < self.next_id && ids.insert(u.id),
                 "unit ids not ordered or next id stale",

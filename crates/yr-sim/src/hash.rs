@@ -112,6 +112,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
     h.write_i64(i64::from(u.speed.raw()));
     h.write_u64(u.loco as u64);
     h.write_u64(u64::from(u.facing));
+    if let Some(heading) = u.turret_aim {
+        h.write_u64(u64::from_be_bytes(*b"AIMANGLE"));
+        h.write_u64(u64::from(heading));
+    }
     if let Some(heading) = u.drive_turn {
         h.write_u64(u64::from_be_bytes(*b"DRIVETRN"));
         h.write_u64(u64::from(heading));
@@ -356,6 +360,13 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(rates.len() as u64);
         for &rate in rates {
             h.write_u64(u64::from(rate));
+        }
+    }
+    if let Some(kinds) = sim.turret_kinds() {
+        h.write_u64(u64::from_be_bytes(*b"TURRETS1"));
+        h.write_u64(kinds.len() as u64);
+        for &kind in kinds {
+            h.write_u64(u64::from(kind));
         }
     }
     h.finish()

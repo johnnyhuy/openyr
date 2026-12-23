@@ -169,14 +169,12 @@ fn particles_resume_on_the_same_pixels_and_expire_without_redraws() {
     assert_ne!(&snapshot::encode(end).unwrap()[8..12], &13u32.to_le_bytes());
 }
 
-const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+pub(super) const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
 fn rocket_scene(line: bool) -> App {
     rocket_with_art(line, "", ROCKET)
 }
 
-fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
-    let (mut app, _, _) = scene(SIZE);
-    prepare_scene(&mut app);
+pub(super) fn rocket_files() -> Vec<(String, Vec<u8>)> {
     let mut files = steam();
     let mut dart = Vec::new();
     for n in [0u16, 9, 3, 1, 0, 0, 9, 3] {
@@ -189,6 +187,13 @@ fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
         4, 0, 0, 0, 0, 0, 6, 0, 0, 6, 4, 4, 14, 14, 14, 14, 6, 6, 4, 0, 0, 0, 0, 0, 6, 0, 0,
     ]);
     files.push(("DART.SHP".into(), dart));
+    files
+}
+
+fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    let files = rocket_files();
     let mut assets = files.clone();
     if line {
         assets.push((

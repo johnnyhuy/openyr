@@ -465,3 +465,46 @@ fn field_stop_keeps_the_waypoint_heading_and_validates_saved_steering() {
     sim.step(&[drive(4, 4), Command::Stop { id: 1 }]);
     assert_eq!(pose(&sim), (64, 0, 0));
 }
+
+#[test]
+fn turret_profile_and_bearing_are_validated_and_follow_the_save() {
+    let rules = yr_rules::Rules::load(
+        &yr_formats::IniFile::parse(
+            "[VehicleTypes]\n0=MOUNT\n1=SPINNER\n[InfantryTypes]\n0=WALKER\n\
+         [MOUNT]\nTurret=yes\n[SPINNER]\nTurret=yes\nTurretSpins=yes\n[WALKER]\nTurret=yes\n",
+        ),
+        &Default::default(),
+    );
+    let mut sim = setup(false, 0, 120);
+    sim.set_field_timing(vec![5; 3]);
+    let plain = sim.save_bytes().unwrap();
+    let old = Sim::from_save_bytes(&plain).unwrap();
+    assert_eq!(old.save_bytes().unwrap(), plain);
+    assert!(!old.has_turret(&old.units[0]));
+    sim.configure_turrets(&["SPINNER".into(), "MOUNT".into(), "WALKER".into()], &rules);
+    assert_eq!(sim.turret_kinds(), Some(&BTreeSet::from([1])));
+    assert_ne!(old.state_hash(), sim.state_hash());
+    assert_eq!(
+        old.setup_fingerprint_bytes().unwrap(),
+        sim.setup_fingerprint_bytes().unwrap()
+    );
+    let idle = sim.state_hash();
+    sim.units[0].aim_turret(Fix::ONE, Fix::ZERO);
+    assert_ne!(sim.state_hash(), idle);
+    let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    assert_eq!(copy.state_hash(), sim.state_hash());
+    assert_eq!(copy.units[0].weapon_facing(), 64);
+    copy.step(&[drive(3, 2)]);
+    assert_eq!(copy.units[0].weapon_facing(), 0);
+    assert!(copy.units[0].y < centre(5));
+    sim.units[0].loco = Loco::Foot;
+    assert!(sim.save_bytes().is_err());
+    sim.units[0].loco = Loco::Track;
+    sim.units[0].turret_aim = Some(0);
+    assert!(sim.save_bytes().is_err());
+    sim.units[0].turret_aim = None;
+    if let Some(VehicleTiming::Field { turret_kinds, .. }) = &mut sim.vehicle_turn_rates {
+        turret_kinds.insert(3);
+    }
+    assert!(sim.save_bytes().is_err());
+}
