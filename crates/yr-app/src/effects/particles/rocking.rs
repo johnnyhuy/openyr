@@ -117,12 +117,13 @@ impl Particles {
         // Sum quantised impulses before applying the limit. Opposite
         // blasts cancel regardless of which projectile was processed last.
         let mut hits = BTreeMap::new();
-        for (i, event) in events.iter().enumerate() {
+        for event in events {
             let Event::Impact {
                 target,
                 x,
                 y,
                 origin: Some(origin),
+                flight_from,
             } = *event
             else {
                 continue;
@@ -137,25 +138,12 @@ impl Particles {
             if origin.damage <= 0 || !visible(sight, centre) {
                 continue;
             }
-            // Prefer the final flight segment even when the launcher has died.
-            let incoming = events[..i]
-                .iter()
-                .rev()
-                .find_map(|event| match event {
-                    Event::ProjectileMoved {
-                        from,
-                        to,
-                        origin: Some(shot),
-                    } if *shot == origin
-                        && *to == centre
-                        && from != to
-                        && visible(sight, *from) =>
-                    {
-                        Some(*from)
-                    }
-                    _ => None,
-                })
-                .or_else(|| sight.target_position(origin.shooter));
+            // Shots from one launcher can land together from different sides.
+            // Never infer a hidden approach from another visible flight.
+            let incoming = match flight_from {
+                Some(from) if from != centre => visible(sight, from).then_some(from),
+                _ => sight.target_position(origin.shooter),
+            };
             for u in sight.sim.units() {
                 if u.loco != Loco::Track || u.hp <= 0 {
                     continue;

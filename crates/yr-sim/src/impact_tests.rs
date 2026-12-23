@@ -14,13 +14,13 @@ fn fatal_hit_keeps_the_first_lethal_source_and_ignores_later_arrivals() {
         weapon: Some(12),
         damage: 500,
     });
-    sim.apply_impact(2, 0, later);
+    sim.apply_impact(2, 0, later, None);
     assert!(!sim
         .drain_events()
         .iter()
         .any(|e| matches!(e, Event::FatalHit { .. })));
-    sim.apply_impact(2, 500, first);
-    sim.apply_impact(2, 500, later);
+    sim.apply_impact(2, 500, first, None);
+    sim.apply_impact(2, 500, later, None);
     sim.reap_dead();
     let events = sim.drain_events();
     let fatal: Vec<_> = events
@@ -85,6 +85,7 @@ fn instant_impact_records_delivered_damage_even_when_armour_blocks_the_hit() {
     let events = sim.drain_events();
     assert!(events.contains(&Event::Impact {
         target: 2,
+        flight_from: None,
         x: Fix::from_int(8),
         y: Fix::ONE,
         origin: Some(ShotOrigin {
@@ -96,6 +97,56 @@ fn instant_impact_records_delivered_damage_even_when_armour_blocks_the_hit() {
     assert!(!events.iter().any(|e| matches!(e, Event::Hit { .. })));
     assert_eq!(sim.units()[1].hp, 200);
     assert!(sim.projectiles.is_empty());
+}
+
+#[test]
+fn simultaneous_arrivals_keep_their_individual_last_steps_in_order() {
+    for order in [[7, 9], [9, 7], [7, 7]] {
+        let mut sim = duel(Fix::ONE, yr_rules::Decimal::ONE);
+        sim.drain_events();
+        let shot = sim.projectiles[0];
+        sim.projectiles = order
+            .map(|x| Projectile {
+                x: Fix::from_int(x),
+                ..shot
+            })
+            .to_vec();
+        sim.step(&[Command::Destroy { id: 1 }]);
+        let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        let events = sim.drain_events();
+        assert_eq!(events, copy.drain_events());
+        assert_eq!(sim.units()[0].hp, 70);
+        let impacts: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Impact {
+                    target: 2,
+                    flight_from,
+                    origin,
+                    ..
+                } => {
+                    assert_eq!(*origin, shot.origin);
+                    Some(*flight_from)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(impacts, order.map(|x| Some((Fix::from_int(x), Fix::ONE))));
+    }
+}
+
+#[test]
+fn old_impact_events_load_without_an_approach() {
+    let bytes = br#"{"Impact":{"target":2,"x":2048,"y":256,"origin":null}}"#;
+    let event = serde_json::from_slice::<Event>(bytes).unwrap();
+    assert!(matches!(
+        event,
+        Event::Impact {
+            flight_from: None,
+            ..
+        }
+    ));
+    assert_eq!(serde_json::to_vec(&event).unwrap(), bytes);
 }
 
 #[test]
@@ -119,7 +170,11 @@ fn in_flight_provenance_survives_shooter_death_target_movement_and_save_load() {
     let bytes = sim.save_bytes().unwrap();
     let mut restored = Sim::from_save_bytes(&bytes).unwrap();
     let mut impacts = Vec::new();
+    let mut approach = None;
     for _ in 0..30 {
+        if let Some(p) = sim.projectiles.first() {
+            approach = Some((p.x, p.y));
+        }
         sim.step(&[]);
         restored.step(&[]);
         assert_eq!(sim.state_hash(), restored.state_hash());
@@ -135,6 +190,7 @@ fn in_flight_provenance_survives_shooter_death_target_movement_and_save_load() {
         impacts,
         [Event::Impact {
             target: 2,
+            flight_from: approach,
             x: Fix::from_int(9),
             y: Fix::from_int(2),
             origin: Some(ShotOrigin {
@@ -286,10 +342,10 @@ fn lethal_structure_hits_retain_the_owner_after_removal() {
             owner,
             role: Role::Refinery,
         }]);
-        sim.apply_impact(target, 0, None);
-        sim.apply_impact(target, 4, None);
-        sim.apply_impact(target, 6, None);
-        sim.apply_impact(target, 1, None);
+        sim.apply_impact(target, 0, None, None);
+        sim.apply_impact(target, 4, None, None);
+        sim.apply_impact(target, 6, None, None);
+        sim.apply_impact(target, 1, None, None);
         sim.reap_dead();
         assert!(sim.target_pos(target).is_none());
         let hits: Vec<_> = sim
@@ -326,7 +382,7 @@ fn building_damage_records_each_surviving_hit_before_the_next_impact() {
             role: Role::Refinery,
         }]);
         for damage in [max_hp - 6, 0, -1, 1, 1, 2, 1, 1, 1] {
-            sim.apply_impact(id, damage, None);
+            sim.apply_impact(id, damage, None, None);
         }
         let hits: Vec<_> = sim
             .drain_events()
@@ -364,7 +420,7 @@ fn harvester_damage_records_the_owner_at_impact_even_for_lethal_hits() {
             Command::AssignRole { id, role },
             Command::AssignOwner { id, owner },
         ]);
-        sim.apply_impact(id, damage, None);
+        sim.apply_impact(id, damage, None, None);
         sim.reap_dead();
         let owners: Vec<_> = sim
             .drain_events()

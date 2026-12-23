@@ -205,6 +205,7 @@ impl Cue {
                 x,
                 y,
                 origin: Some(origin),
+                ..
             } if origin.damage > 0 => (
                 x,
                 y,

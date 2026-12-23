@@ -217,6 +217,10 @@ fn launch_rocket(app: &mut App) -> u32 {
 }
 
 fn fire(app: &mut App, weapon_rules: &str) -> u32 {
+    fire_between(app, weapon_rules, (15, 19), (18, 16))
+}
+
+fn fire_between(app: &mut App, weapon_rules: &str, from: (i32, i32), to: (i32, i32)) -> u32 {
     let s = app.session.as_ref().unwrap();
     let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
     let source = s.sim.next_id_peek();
@@ -237,12 +241,12 @@ fn fire(app: &mut App, weapon_rules: &str) -> u32 {
         weapon,
     };
     app.pending.extend([
-        spawn(15, 19, Some(weapon)),
+        spawn(from.0, from.1, Some(weapon)),
         Command::AssignOwner {
             id: source,
             owner: OWNER_PLAYER,
         },
-        spawn(18, 16, None),
+        spawn(to.0, to.1, None),
         Command::AssignOwner {
             id: target,
             owner: OWNER_PLAYER,
@@ -254,6 +258,107 @@ fn fire(app: &mut App, weapon_rules: &str) -> u32 {
         Command::Attack { id: source, target },
     ]);
     target
+}
+
+#[test]
+fn same_launcher_arrivals_use_each_final_approach() {
+    let rules = ROCKET
+        .replace("Speed=18", "Speed=4")
+        .replace("ROF=240", "ROF=64");
+    let scene = || rocket_with_art(true, "", &rules);
+    let launch = || {
+        let mut app = scene();
+        let target = fire_between(&mut app, &rules, (11, 17), (17, 17));
+        (app, target)
+    };
+    let (mut pair, target) = launch();
+    let source = target - 1;
+    let mut loaded = scene();
+    let mut single = launch().0;
+    let proof = std::env::var_os("OPENYR_ARRIVAL_PROOF");
+    // At 16 leptons per tick the six-cell shot and the two-cell
+    // shot released 64 ticks later both arrive on tick 97.
+    let mut hits = Vec::new();
+    let mut hp = 400;
+    for index in 0..116 {
+        for app in [&mut pair, &mut single] {
+            if index == 1 {
+                app.pending.push(Command::Move {
+                    id: source,
+                    x: Fix::from_int(19),
+                    y: Fix::from_int(17),
+                });
+            }
+            if index == 65 {
+                app.pending.push(Command::Destroy { id: source });
+            }
+        }
+        if index == 64 {
+            pair.pending.push(Command::Attack { id: source, target });
+        }
+        pair.tick_session();
+        single.tick_session();
+        let s = pair.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        let u = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        assert_eq!((u.x, u.y), (Fix::from_int(17), Fix::from_int(17)));
+        if u.hp != hp {
+            hits.push((tick, hp - u.hp));
+            hp = u.hp;
+        }
+        let lean = s.vehicle_tilt(target);
+        let control = single.session.as_ref().unwrap().vehicle_tilt(target);
+        assert_eq!(lean, [0; 2], "opposing hits on tick {tick}");
+        if tick == 99 {
+            assert_eq!(control, [44, 0]);
+        }
+        if tick == 96 {
+            assert!(s.sim.units().iter().all(|u| u.id != source));
+            let shots = s.sim.projectiles();
+            assert_eq!(shots.len(), 2);
+            assert_eq!(shots[0].origin, shots[1].origin);
+            for (p, dx) in shots.iter().zip([-16, 16]) {
+                assert_eq!((p.x, p.y), (u.x + Fix::from_raw(dx), u.y));
+            }
+        }
+        if let Some(dir) = &proof {
+            if tick >= 72 {
+                for (name, app) in [("", &pair), ("single-", &single)] {
+                    let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &appearance::paint(app));
+                    std::fs::write(
+                        PathBuf::from(dir).join(format!("{name}{:02}.png", tick - 72)),
+                        png,
+                    )
+                    .unwrap();
+                }
+            }
+            println!(
+                "ARRIVAL {index} {tick} {hp} {} {} {} {} {:016x}",
+                lean[0],
+                lean[1],
+                control[0],
+                control[1],
+                s.sim.state_hash()
+            );
+        }
+        if tick >= 96 {
+            if tick == 96 {
+                let mut other = loaded.session.take().unwrap();
+                snapshot::restore(&mut other, &snapshot::encode(s).unwrap()).unwrap();
+                loaded.install_session(other);
+            } else {
+                loaded.tick_session();
+            }
+            let other = loaded.session.as_ref().unwrap();
+            assert_eq!(other.sim.state_hash(), s.sim.state_hash());
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+            assert!(
+                appearance::paint(&pair) == appearance::paint(&loaded),
+                "tick {tick}"
+            );
+        }
+    }
+    assert_eq!(hits, [(97, 160)]);
 }
 
 #[test]

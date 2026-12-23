@@ -135,6 +135,7 @@ fn visible_cues_evict_the_oldest_before_writing_a_save() {
     let target = s.sim.units()[0].id;
     for i in 0..=MAX_EFFECTS {
         let event = Event::Impact {
+            flight_from: None,
             target,
             x: Fix::ONE,
             y: Fix::ONE,

@@ -374,6 +374,12 @@ queued-product, AI-build-profile and FreeUnit weapon metadata. This preserves
 existing setup fingerprints while normal snapshots retain all new provenance. Visual metadata
 does not enter the gameplay state hash.
 
+An undrained projectile `Impact` event can also carry `flight_from`, the
+raw fixed-point coordinates at the start of the final step (#1415).
+The field is absent on instant hits and defaults to absent on older
+events. This keeps the approach on the matching hit even when movements
+for several shots precede the damage events.
+
 Restored version-1 games use current corrected combat behavior: an already-fired
 shell now survives shooter death (#119). A continuation involving that bug can
 therefore differ from the older engine. The version-2 save marks the updated
