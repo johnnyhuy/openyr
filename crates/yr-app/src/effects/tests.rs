@@ -799,6 +799,31 @@ fn retail_power_plant_blasts_are_staggered_and_follow_the_foundation() {
     assert!(scene.active.is_empty());
 }
 
+// Keep the same live shot, target and clock. Only the terrain underneath
+// the missile changes, so neither motor timing nor launch art can mask a jump.
+fn check_missile_height(
+    display: &mut Session,
+    flight: &yr_sim::Sim,
+    shot: &yr_sim::Projectile,
+) -> bool {
+    let x = shot.x.to_int_floor();
+    if !(5..8).contains(&x) {
+        return false;
+    }
+    display.sim = flight.clone();
+    let flat = display.projectile_frame(shot).unwrap();
+    let mut grid = display.sim.terrain().unwrap().clone();
+    for cell in 5..8 {
+        grid.cell_mut(cell, 2).unwrap().height = 2;
+    }
+    display.sim.set_terrain(grid);
+    let raised = display.projectile_frame(shot).unwrap();
+    assert_eq!(raised.position, flat.position);
+    assert_eq!(raised.offset.0, flat.offset.0);
+    assert!((raised.offset.1 - 30. - flat.offset.1).abs() < 0.001);
+    true
+}
+
 #[test]
 fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
     let dir = retail_directory();
@@ -812,6 +837,7 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
     let rules = yr_rules::Rules::load(&ini, &art);
     let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
     let mut checked = 0;
+    let mut display = crate::session::load(dir.to_str().unwrap(), "EB1.MMX", 3).unwrap();
     for unit in rules.technos() {
         let Some(spawn) = ini.value(&unit.id, "Spawns") else {
             continue;
@@ -985,9 +1011,14 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
             1000 - spec.damage_against(4) * fired.len() as i64
         );
         sim.step(&[Command::Destroy { id: 1 }]);
+        display.particle_sources = sources;
+        let mut crossings = 0;
         let mut steps = Vec::new();
         for _ in 0..250 {
             let p = &sim.projectiles()[0];
+            if check_missile_height(&mut display, &sim, p) {
+                crossings += 1;
+            }
             if p.launch.unwrap().remaining == 0 {
                 let (dx, dy) = sim.projectile_motion(p).unwrap();
                 assert_eq!(dy, Fix::ZERO);
@@ -995,12 +1026,18 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
             }
             sim.step(&[]);
             let events = sim.drain_events();
-            particles.update(&sources, crate::visibility::Sight::new(&sim, true), &events);
+            particles.update(
+                &display.particle_sources,
+                crate::visibility::Sight::new(&sim, true),
+                &events,
+            );
             if sim.projectiles().is_empty() {
                 break;
             }
         }
         assert!(sim.projectiles().is_empty());
+        assert!(crossings > 0, "{}", unit.id);
+        println!("GRADE {} {crossings}", unit.id);
         assert_eq!(steps[..4], first);
         assert_eq!(steps.iter().max(), Some(&spec.projectile_speed.raw()));
         assert_eq!(steps.iter().sum::<i32>(), 9 * Fix::ONE.raw());

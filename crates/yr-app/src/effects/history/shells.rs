@@ -34,7 +34,7 @@ impl Shells {
             sight.point(*x, *y)
                 && !sources.trails.contains_key(source)
                 && !sources.flights.contains_key(source)
-                && launch.offset(&sources.muzzles, *source).is_some()
+                && launch.matches(&sources.muzzles, *source)
         });
     }
 
@@ -61,21 +61,23 @@ impl Shells {
                 continue;
             };
             let u = &units[i];
-            let Some((weapon, offset)) =
-                sources
-                    .muzzles
-                    .point(u.kind, u.weapon_facing(), mode, secondary, follow_up)
-            else {
+            let Some(weapon) = sources.muzzles.source(u.kind, mode, secondary) else {
                 continue;
             };
-            if offset == (0., 0.)
-                || sources.trails.contains_key(&weapon)
-                || sources.flights.contains_key(&weapon)
-            {
+            if sources.trails.contains_key(&weapon) || sources.flights.contains_key(&weapon) {
                 continue;
             }
             let key = Key(shooter, weapon, (u.x, u.y));
-            let launch = TrailLaunch(u.kind, u.weapon_facing(), mode, secondary, follow_up, 0.);
+            let launch = TrailLaunch(
+                u.kind,
+                u.weapon_facing(),
+                mode,
+                secondary,
+                follow_up,
+                0.,
+                None,
+            )
+            .at(sim.terrain(), (u.x, u.y));
             // A returning round and a new one may occupy the same point.
             if previous.insert(key, launch).is_some() {
                 previous.remove(&key);
@@ -101,7 +103,7 @@ impl Shells {
             if !sight.point(from.0, from.1) || !sight.point(to.0, to.1) {
                 continue;
             }
-            let TrailLaunch(_, _, _, _, _, travelled) = &mut launch;
+            let TrailLaunch(_, _, _, _, _, travelled, _) = &mut launch;
             *travelled += distance(from, to);
             moved
                 .entry(Key(shot.shooter, source, to))
@@ -152,8 +154,9 @@ impl Shells {
                 .get(i as usize)
                 .and_then(Key::body)
                 .ok_or(INVALID)?;
-            let TrailLaunch(kind, _, mode, secondary, follow_up, travelled) = launch;
-            if last.is_some_and(|j| i <= j)
+            let TrailLaunch(kind, _, mode, secondary, follow_up, travelled, _) = launch;
+            if !launch.valid_height()
+                || last.is_some_and(|j| i <= j)
                 || usize::from(kind) >= kinds
                 || mode.is_some_and(|m| m >= 64 || secondary)
                 || follow_up
@@ -206,7 +209,7 @@ mod tests {
             Command::Attack { id: 1, target: 2 },
         ]);
         assert_eq!(sim.projectiles().len(), 1);
-        let good = TrailLaunch(0, 64, None, false, false, 256.);
+        let good = TrailLaunch(0, 64, None, false, false, 256., None);
         let restored = Shells::restore(&sim, 1, vec![(0, good)]).unwrap();
         assert_eq!(restored.save(&sim).len(), 1);
         for bad in [
@@ -214,13 +217,14 @@ mod tests {
             vec![(1, good)],
             vec![(0, good); 2],
             vec![(0, good); MAX_SHELLS + 1],
-            vec![(0, TrailLaunch(1, 64, None, false, false, 256.))],
-            vec![(0, TrailLaunch(0, 64, Some(64), false, false, 256.))],
-            vec![(0, TrailLaunch(0, 64, Some(1), true, false, 256.))],
-            vec![(0, TrailLaunch(0, 64, None, false, true, 256.))],
-            vec![(0, TrailLaunch(0, 64, None, false, false, f32::NAN))],
-            vec![(0, TrailLaunch(0, 64, None, false, false, 0.))],
-            vec![(0, TrailLaunch(0, 64, None, false, false, f32::MAX))],
+            vec![(0, TrailLaunch(1, 64, None, false, false, 256., None))],
+            vec![(0, TrailLaunch(0, 64, Some(64), false, false, 256., None))],
+            vec![(0, TrailLaunch(0, 64, Some(1), true, false, 256., None))],
+            vec![(0, TrailLaunch(0, 64, None, false, true, 256., None))],
+            vec![(0, TrailLaunch(0, 64, None, false, false, 256., Some(65537)))],
+            vec![(0, TrailLaunch(0, 64, None, false, false, f32::NAN, None))],
+            vec![(0, TrailLaunch(0, 64, None, false, false, 0., None))],
+            vec![(0, TrailLaunch(0, 64, None, false, false, f32::MAX, None))],
         ] {
             assert!(Shells::restore(&sim, 1, bad).is_err());
         }

@@ -543,8 +543,8 @@ impl History {
                 if (cue.x, cue.y) != trail.from {
                     return None;
                 }
-                let launch = super::TrailLaunch(kind, facing, mode, secondary, follow_up, 0.);
-                launch.offset(muzzles, trail.source).map(|_| launch)
+                let launch = super::TrailLaunch(kind, facing, mode, secondary, follow_up, 0., None);
+                launch.matches(muzzles, trail.source).then_some(launch)
             });
         let launch = matches.next()?;
         matches.next().is_none().then_some(launch)

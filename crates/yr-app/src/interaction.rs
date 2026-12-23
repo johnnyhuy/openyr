@@ -43,6 +43,7 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
 }
 
 mod projection;
+pub(crate) use projection::ground_height;
 pub use projection::{cell_at, ground_point};
 
 pub struct Action {

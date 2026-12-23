@@ -540,9 +540,12 @@ fn restore_with_cancel(
     session.particles = particles;
     // Older saves have no launch records. A visible firing cue can still
     // identify the start if the first segment has not faded.
-    session
-        .particles
-        .remember_launches(&session.effect_history, &session.particle_sources, 0);
+    session.particles.remember_launches(
+        &session.effect_history,
+        &session.particle_sources,
+        session.sim.terrain(),
+        0,
+    );
     session.powered_loops = powered_loops;
     session.radar.reset(&session.sim, &session.kinds);
     session.outcome = h.outcome;
