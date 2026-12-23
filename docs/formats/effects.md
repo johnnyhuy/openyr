@@ -748,6 +748,22 @@ change the next observed step, but cannot steer an intermediate frame.
 Without an observed destination the display can still use the launch
 bearing or an unambiguous visible trail segment for direction.
 
+If a visible step passes the last observed destination, another step
+towards it would reverse at least one axis (#1430). The renderer repeats
+the last observed displacement for fractional frames. It uses only
+unambiguous movement events with both endpoints visible and matches
+each step by launcher, weapon and endpoint. A second shot in the same
+volley can still be approaching. The effect history can save up to 32
+such legs by projectile index and previous position. Older saves have
+no legs. A new observation or a sight gap ends the estimate.
+
+In the retreat test the missile passes the old position on step 43 and
+the target reappears on step 58. The old prediction moved backwards by
+up to 27 leptons along X. All 320 samples of the two missile profiles,
+trailed rocket and shell now hold or move forward. The earlier position
+still supplies a range estimate for the arc. The height changes by 3.43
+native pixels when the target returns in this test (#1431).
+
 In an authored test the spotter disappears at step 28. Previously the
 missile snapped upright. With the two-level rise included it continues
 from -13 to -15 degrees and reaches -36 degrees on step 43. All 42
