@@ -187,9 +187,32 @@ fn retail_stance_cursor_weapon_sound_and_reload() {
         assert_eq!(app.selected, [id].into());
         point_at(&mut app, id, SIZE);
         app.pointer_moved((600., 270.));
-        for _ in 0..rof {
+        if name == "GGI" {
+            // The target is beyond the infantry's sight. Use the second
+            // session to track the same launch with the whole path lit.
+            restored
+                .sim
+                .enable_exploration(vec![12; restored.kinds.len()]);
+            for _ in 0..16 {
+                restored.step(&[]);
+            }
+            let (shots, lines) = restored.flight_layer();
+            assert_eq!(lines.len(), 16);
+            assert_eq!(shots.len(), 1);
+            assert_eq!(shots[0].offset, lines.last().unwrap().offsets[1]);
+            assert_ne!(shots[0].offset, (0., 0.));
+            println!("GGI at step 17 {:?}", shots[0].offset);
+        }
+        for elapsed in 1..=rof {
             app.tick_session();
             capture(&app);
+            if name == "GGI" && elapsed == 16 {
+                let live = app.session.as_ref().unwrap();
+                assert_eq!(live.sim.projectiles().len(), 1);
+                let (shots, lines) = live.flight_layer();
+                assert!(shots.is_empty());
+                assert!(lines.iter().all(|l| live.sight().point(l.to.0, l.to.1)));
+            }
         }
         let s = app.session.as_ref().unwrap();
         assert_eq!(unit(s, id).shots, 2);

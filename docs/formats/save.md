@@ -795,6 +795,15 @@ own. Versions 1 through 12 load with empty particle lists.
 | Puffs | `[born, emitter_id, unit_kind, [x, y]]` | 128 |
 | Segments | `[born, weapon_key, [from_x, from_y], [to_x, to_y]]` | 512 |
 
+A segment at the start of a visible line can have a fifth field
+`[kind, facing, mode, secondary, follow_up, travelled]` (#1411). The
+distance is the length in leptons of the path already removed. At most
+128 segments carry this field. This keeps all three particle lists
+within the u16 byte limit even at their caps. The reader checks the
+kind, slot combination and distance, then resolves the firing point
+from the current art. Earlier four-field segments can still use a
+matching firing cue. Earlier readers may reject the longer record.
+
 Coordinates are raw fixed-point values. Birth ticks must be positive,
 in order and no later than the saved tick. Puff IDs increase within a
 tick. A destroyed emitter can still have smoke, so its ID must have

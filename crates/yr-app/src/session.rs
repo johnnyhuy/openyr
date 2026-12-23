@@ -2766,6 +2766,11 @@ impl Session {
             sight,
             &self.sim.events()[first_event..],
         );
+        self.particles.remember_launches(
+            &self.effect_history,
+            &self.particle_sources,
+            self.sim.tick(),
+        );
         self.sample_units();
         self.radar.update(&self.sim, &self.kinds);
         if self.outcome != Outcome::Ongoing {

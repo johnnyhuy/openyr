@@ -29,6 +29,61 @@ fn flight(to: Point) -> Event {
 }
 
 #[test]
+fn a_fading_line_only_passes_the_launch_to_one_visible_continuation() {
+    let mut rules = sources();
+    rules.trails.get_mut(&99).unwrap().decrement = 255;
+    let a = (Fix::ONE, Fix::ONE);
+    let b = (Fix::from_int(4), Fix::from_int(5));
+    let c = (Fix::from_int(5), Fix::from_int(5));
+    let mut first = rules.trail(99, a, b, 1).unwrap();
+    first.launch = Some(TrailLaunch(0, 32, Some(16), false, true, 100.));
+    let next = rules.trail(99, b, c, 2).unwrap();
+    let mut sim = Sim::new(0);
+    sim.step(&[]);
+    sim.step(&[]);
+    let mut particles = Particles {
+        trails: vec![first],
+        ..Default::default()
+    };
+    let movement = Event::ProjectileMoved {
+        from: b,
+        to: c,
+        origin: Some(ShotOrigin {
+            shooter: 1,
+            weapon: Some(99),
+            damage: 5,
+        }),
+    };
+    particles.update(&rules, Sight::new(&sim, false), &[movement]);
+    assert_eq!(particles.trails.len(), 1);
+    assert!(matches!(
+        particles.trails[0].launch,
+        Some(TrailLaunch(0, 32, Some(16), false, true, 1380.))
+    ));
+    for (incoming, outgoing) in [(1, 2), (2, 1)] {
+        let mut faded = Faded::default();
+        for _ in 0..incoming {
+            faded.advance(&first);
+        }
+        let mut lines = vec![next; outgoing];
+        faded.attach(&mut lines);
+        assert!(lines.iter().all(|t| t.launch.is_none()));
+    }
+    let mut faded = Faded::default();
+    faded.advance(&first);
+    let mut lines = [
+        Trail { born: 3, ..next },
+        Trail {
+            source: 100,
+            ..next
+        },
+        Trail { from: a, ..next },
+    ];
+    faded.attach(&mut lines);
+    assert!(lines.iter().all(|t| t.launch.is_none()));
+}
+
+#[test]
 fn particles_require_sight_at_both_ends_and_do_not_return_from_fog() {
     let mut sim = Sim::new(42);
     sim.set_terrain(TerrainGrid::new(0, 0, 15, 15));
@@ -114,6 +169,20 @@ fn particles_reject_bad_blocks_before_replacing_the_live_session() {
         replace(b"[[],[[2,99,[0,0],[256,0]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,0]]]]"),
         replace(b"[[],[[1,99,[-1,0],[0,1]]]]"),
+        replace(b"[[],[[1,99,[0,0],[0,1],[65535,0,null,false,false,0]]]]"),
+        replace(b"[[],[[1,99,[0,0],[0,1],[0,0,1,true,false,0]]]]"),
+        replace(b"[[],[[1,99,[0,0],[0,1],[0,0,null,false,false,-1]]]]"),
+        replace(b"[[],[[1,99,[0,0],[0,1],[0,0,null,false,false,1]]]]"),
+        replace(
+            &serde_json::to_vec(&serde_json::json!([
+                [],
+                vec![
+                    (1, 99, [0, 0], [0, 1], (0, 0, None::<u8>, false, false, 0));
+                    MAX_LAUNCHES + 1
+                ]
+            ]))
+            .unwrap(),
+        ),
         replace(
             &serde_json::to_vec(&serde_json::json!([
                 [],
@@ -146,7 +215,22 @@ fn particles_at_all_caps_fit_in_the_history_length() {
         .map(|_| Puff(u64::MAX, u32::MAX, u16::MAX, end))
         .collect();
     let trails = (0..MAX_TRAILS)
-        .map(|_| Segment(u64::MAX, u64::MAX, end, end))
+        .map(|i| {
+            Segment(
+                u64::MAX,
+                u64::MAX,
+                end,
+                end,
+                (i < MAX_LAUNCHES).then_some(TrailLaunch(
+                    u16::MAX,
+                    u8::MAX,
+                    Some(255),
+                    false,
+                    false,
+                    12345678.,
+                )),
+            )
+        })
         .collect();
     let rocks = vec![
         Rock {
