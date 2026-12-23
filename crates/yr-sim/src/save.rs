@@ -86,6 +86,7 @@ impl Sim {
         setup.minimum_ranges = Default::default();
         setup.bursts = Default::default();
         setup.blasts = Default::default();
+        setup.target_rules = Default::default();
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -509,6 +510,7 @@ impl Sim {
         self.minimum_ranges.validate()?;
         self.bursts.validate()?;
         self.blasts.validate()?;
+        self.target_rules.validate()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

@@ -11,9 +11,23 @@ use yr_rules::{Armor, Decimal, Rules};
 // Numbered gunner slots use indices 0..64.
 pub(crate) const PRIMARY: u8 = 64;
 pub(crate) const SECONDARY: u8 = 65;
+pub(crate) const OCCUPANT: u8 = 66;
 
 pub(crate) fn slot(mode: Option<u8>, secondary: bool) -> u8 {
     mode.unwrap_or(if secondary { SECONDARY } else { PRIMARY })
+}
+
+/// Ordinary firing slots, independent of rank and garrison overrides.
+pub(crate) fn slots(t: &yr_rules::TechnoType) -> impl Iterator<Item = (u8, &str)> {
+    [(PRIMARY, &t.primary), (SECONDARY, &t.secondary)]
+        .into_iter()
+        .filter_map(|(index, id)| Some((index, id.as_deref()?)))
+        .chain(
+            t.weapons
+                .iter()
+                .filter(|(n, _)| **n < PRIMARY)
+                .map(|(&n, id)| (n, id.as_str())),
+        )
 }
 
 /// Armour classes are indexed by `yr_rules::Armor::ALL` order.

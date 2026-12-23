@@ -648,6 +648,7 @@ fn window_rules(sim: &mut Sim, enabled: &str, extra: &str) {
     sim.configure_garrison_fire(&kinds, &rules);
     sim.configure_minimum_ranges(&kinds, &rules);
     sim.configure_blasts(&kinds, &rules);
+    sim.configure_target_rules(&kinds, &rules);
 }
 
 #[test]
@@ -1137,4 +1138,25 @@ fn occupant_minimum_is_measured_from_the_nearest_wall() {
     assert!(sim.can_order_garrison_attack(1, far));
     assert_eq!(sim.ground_unit(near).unwrap().hp, 40);
     assert_eq!(sim.ground_unit(far).unwrap().hp, 28);
+}
+
+#[test]
+fn occupant_uses_the_inside_projectile_to_skip_a_closer_ground_unit() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    window_rules(
+        &mut sim,
+        "yes",
+        "[Inside]\nProjectile=AirOnly\n[AirOnly]\nAA=yes\nAG=no\nInviso=yes",
+    );
+    let id = spawn(&mut sim, (7, 9), 1, OWNER_PLAYER);
+    let ground = spawn(&mut sim, (10, 8), 2, OWNER_ENEMY);
+    let plane = spawn(&mut sim, (12, 8), 2, OWNER_ENEMY);
+    sim.units.iter_mut().find(|u| u.id == plane).unwrap().loco = Loco::Fly;
+    sim.enable_exploration(vec![0, 6, 0]);
+    step_across_save(&mut sim, &[enter(id)]);
+    assert!(!sim.can_order_garrison_attack(1, ground));
+    assert!(sim.can_order_garrison_attack(1, plane));
+    step_across_save(&mut sim, &[]);
+    assert_eq!(sim.ground_unit(plane).unwrap().hp, 28);
+    assert_eq!(sim.ground_unit(ground).unwrap().hp, 40);
 }

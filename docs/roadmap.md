@@ -976,6 +976,9 @@ Johnny on 2026-10-31.
       Two retail EB1 deliveries earn 1000 credits; a mid-unload snapshot
       follows the uninterrupted sim hash through the next delivery.
 - [x] Resolve direct damage from the weapon, warhead and target armour.
+- [x] Honour projectile air and ground permissions during orders, defence,
+      pursuit and bursts. Use the dedicated air weapon for its own range,
+      firing points, reports and cooldown (#1443).
 - [x] Apply travelling projectile blast damage once per nearby ground unit
       or building, including spawned payloads and occupied firing slots (#1441).
 - [ ] Measure the distance curve, rounding and building footprint rules (#19).

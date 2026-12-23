@@ -21,6 +21,7 @@ fn setup(patch: &str) -> Sim {
     s.configure_transports(&kinds, &rules);
     s.configure_minimum_ranges(&kinds, &rules);
     s.configure_bursts(&kinds, &rules);
+    s.configure_target_rules(&kinds, &rules);
     spawn(&mut s, 0, (10, 10));
     s.units[0].weapon = WeaponSpec::from_rules(&rules, "Launcher");
     s
@@ -289,4 +290,24 @@ fn a_projectile_burst_cannot_transfer_between_passenger_and_base_slots() {
         }
         resume(&s);
     }
+}
+
+#[test]
+fn boarding_with_a_ground_only_weapon_cancels_an_aircraft_order() {
+    let mut s = setup(
+        "[Launcher]\nProjectile=Both\n[Both]\nAA=yes\nAG=yes\nInviso=yes\n\
+        [Riveter]\nProjectile=Ground\n[Ground]\nAA=no\nInviso=yes",
+    );
+    let courier = spawn(&mut s, 1, (9, 10));
+    let target = spawn(&mut s, 0, (12, 10));
+    s.units.iter_mut().find(|u| u.id == target).unwrap().loco = Loco::Fly;
+    assert!(s.can_attack_target(&s.units[0], target));
+    s.step(&[Command::Attack { id: 1, target }]);
+    assert_eq!(s.units[0].attack, Some(target));
+    s.step(&[board(courier)]);
+    assert_eq!(s.passengers(1).len(), 1);
+    assert!(!s.can_attack_target(&s.units[0], target));
+    s.step(&[]);
+    assert_eq!(s.units[0].attack, None);
+    assert_eq!(s.units[0].shots, 1);
 }

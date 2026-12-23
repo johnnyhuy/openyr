@@ -298,12 +298,12 @@ impl SkirmishAi {
             .buildings
             .iter()
             .filter(|b| is_rival(sim.visible_controller(b, self.owner)))
-            .map(|b| (b.id, b.centre()))
+            .map(|b| (b.id, b.centre(), false))
             .chain(
                 sim.units
                     .iter()
                     .filter(|u| is_rival(u.owner))
-                    .map(|u| (u.id, (u.x, u.y))),
+                    .map(|u| (u.id, (u.x, u.y), u.loco == crate::terrain::Loco::Fly)),
             )
             .collect();
         if targets.is_empty() {
@@ -388,18 +388,21 @@ impl SkirmishAi {
             if u.target.is_some() || u.attack.is_some() || u.guard.is_some() {
                 continue;
             }
-            let reach = sim
-                .armament(u)
-                .map(|(mode, w)| sim.targeting(u, mode, w.range));
+            let armament = sim.armament(u);
+            let reach = armament
+                .as_ref()
+                .map(|(mode, w)| sim.targeting(u, *mode, w));
             let nearest = targets
                 .iter()
-                .filter(|(_, pos)| !reach.as_ref().is_some_and(|check| check(*pos).too_close))
-                .min_by_key(|(target, (x, y))| {
+                .filter(|(_, pos, air)| {
+                    reach.is_none_or(|check| check(*pos, *air).is_some_and(|r| !r.too_close))
+                })
+                .min_by_key(|(target, (x, y), _)| {
                     let dx = i64::from(x.raw()) - i64::from(u.x.raw());
                     let dy = i64::from(y.raw()) - i64::from(u.y.raw());
                     (dx * dx + dy * dy, *target)
                 });
-            if let Some(&(_, (x, y))) = nearest {
+            if let Some(&(_, (x, y), _)) = nearest {
                 // Attack-move preserves self-defence along the route. An
                 // idle unit near a building directly targets it to finish it.
                 let close = (i64::from(x.raw()) - i64::from(u.x.raw()))
@@ -408,7 +411,7 @@ impl SkirmishAi {
                     <= 6 * 256;
                 let u = sim.units.iter_mut().find(|u| u.id == id).unwrap();
                 if close {
-                    u.attack = nearest.map(|(id, _)| *id);
+                    u.attack = nearest.map(|(id, ..)| *id);
                 } else {
                     u.guard = Some((x, y));
                     u.target = Some((x, y));
@@ -1294,22 +1297,43 @@ fn attack_quarry(
     }) else {
         return false;
     };
-    let Some(target) = nearest_quarry(sim, origin, argument, defense_kinds, is_rival) else {
-        return true;
-    };
+    let mut engaged = false;
     for id in ids {
-        let Some(unit) = sim.units.iter_mut().find(|unit| unit.id == *id) else {
+        let Ok(index) = sim.units.binary_search_by_key(id, |u| u.id) else {
             continue;
         };
+        // Keep the team's common origin and tie break. Different weapons
+        // may need different targets within the same objective.
+        let shooter = &sim.units[index];
+        let armament = sim
+            .target_rules
+            .get(shooter.kind)
+            .and_then(|_| sim.armament(shooter));
+        let reach = armament
+            .as_ref()
+            .map(|(mode, w)| sim.targeting(shooter, *mode, w));
+        let Some(target) = nearest_quarry(
+            sim,
+            origin,
+            argument,
+            defense_kinds,
+            &is_rival,
+            |pos, air| reach.is_none_or(|check| check(pos, air).is_some_and(|r| !r.too_close)),
+        ) else {
+            continue;
+        };
+        engaged = true;
+        let unit = &mut sim.units[index];
         if unit.attack == Some(target) {
             continue;
         }
+        unit.burst = None;
         unit.attack = Some(target);
         unit.guard = None;
         unit.target = None;
         unit.path.clear();
     }
-    false
+    !engaged
 }
 
 fn nearest_quarry(
@@ -1318,12 +1342,13 @@ fn nearest_quarry(
     argument: i64,
     defense_kinds: &[u16],
     is_rival: impl Fn(u8) -> bool,
+    accepts: impl Fn((crate::Fix, crate::Fix), bool) -> bool,
 ) -> Option<u32> {
     let mut best: Option<(i32, u32)> = None;
-    let consider = |best: &mut Option<(i32, u32)>, id: u32, x: i32, y: i32| {
+    let mut consider = |id: u32, x: i32, y: i32, aim, air| {
         let dist = (origin.0 - x).abs().max((origin.1 - y).abs());
-        if best.is_none_or(|(kept_dist, kept_id)| (dist, id) < (kept_dist, kept_id)) {
-            *best = Some((dist, id));
+        if best.is_none_or(|kept| (dist, id) < kept) && accepts(aim, air) {
+            best = Some((dist, id));
         }
     };
     for building in &sim.buildings {
@@ -1337,10 +1362,11 @@ fn nearest_quarry(
         };
         if matches {
             consider(
-                &mut best,
                 building.id,
                 i32::from(building.cell.0),
                 i32::from(building.cell.1),
+                building.centre(),
+                false,
             );
         }
     }
@@ -1350,10 +1376,11 @@ fn nearest_quarry(
                 continue;
             }
             consider(
-                &mut best,
                 unit.id,
                 unit.x.to_int_floor(),
                 unit.y.to_int_floor(),
+                (unit.x, unit.y),
+                unit.loco == crate::terrain::Loco::Fly,
             );
         }
     }
@@ -1367,6 +1394,59 @@ mod tests {
         terrain::Loco, BuildingSpec, Command, Fix, TerrainGrid, UnitSpec, WeaponSpec,
         OWNER_ENEMY as E, OWNER_PLAYER as P,
     };
+
+    #[test]
+    fn a_mixed_attack_team_chooses_an_eligible_target_for_each_member() {
+        use crate::{Command, WeaponSpec};
+        use yr_formats::IniFile;
+        let rules = yr_rules::Rules::load(
+            &IniFile::parse(
+                "[VehicleTypes]\n0=Guard\n1=Gun\n\
+        [Guard]\nPrimary=Sky\n[Gun]\nPrimary=Land\n\
+        [Sky]\nRange=2\nDamage=1\nROF=10\nWarhead=Hit\nProjectile=Seeker\n\
+        [Land]\nRange=2\nDamage=1\nROF=10\nWarhead=Hit\nProjectile=Slug\n\
+        [Hit]\n[Seeker]\nAA=yes\nAG=no\n[Slug]\nAA=no\nAG=yes",
+            ),
+            &IniFile::default(),
+        );
+        let mut sim = Sim::new(2);
+        sim.configure_target_rules(&["Guard".into(), "Gun".into()], &rules);
+        for (kind, x, loco, weapon) in [
+            (0, 0, Loco::Track, Some("Sky")),
+            (1, 1, Loco::Track, Some("Land")),
+            (1, 4, Loco::Foot, None),
+            (1, 6, Loco::Fly, None),
+        ] {
+            let id = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind,
+                    x: Fix::from_int(x),
+                    y: Fix::ONE,
+                    loco,
+                    speed: Fix::ZERO,
+                    hp: 100,
+                    armor: 0,
+                    weapon: weapon.and_then(|w| WeaponSpec::trigger(&rules, w)),
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: if id <= 2 { E } else { P },
+                },
+            ]);
+        }
+        assert!(!attack_quarry(&mut sim, &[1, 2], 1, &[], |owner| owner == P));
+        assert_eq!(sim.units[0].attack, Some(4));
+        assert_eq!(sim.units[1].attack, Some(3));
+        for unit in &mut sim.units {
+            unit.attack = None;
+        }
+        let mut ai = SkirmishAi::new(E, P, Vec::new());
+        sim.tick = 30;
+        ai.step(&mut sim, None);
+        assert_eq!(sim.units[0].attack, Some(4));
+        assert_eq!(sim.units[1].attack, Some(3));
+    }
 
     fn soldier(loco: Loco) -> UnitSpec {
         UnitSpec {

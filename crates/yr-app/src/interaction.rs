@@ -790,6 +790,64 @@ mod tests {
     }
 
     #[test]
+    fn mixed_attack_cursor_and_command_list_respect_projectile_targets() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=Gun\n1=Missile\n[Gun]\nPrimary=Shell\n[Missile]\nPrimary=Dart\n\
+                 [Shell]\nProjectile=Round\nRange=6\nROF=90\nDamage=1\nWarhead=Hit\n\
+                 [Dart]\nProjectile=Seeker\nRange=6\nROF=90\nDamage=1\nWarhead=Hit\n\
+                 [Round]\nAA=no\n[Seeker]\nAA=yes\nAG=no\n[Hit]",
+            ),
+            &yr_formats::IniFile::default(),
+        );
+        for (loco, eligible, blocked) in [(Loco::Fly, 2, 1), (Loco::Ship, 1, 2), (Loco::Foot, 1, 2)]
+        {
+            let mut sim = Sim::new(1);
+            sim.set_terrain(TerrainGrid::new(0, 0, 8, 6));
+            sim.configure_target_rules(&["Gun".into(), "Missile".into()], &rules);
+            for (kind, x, loco, name) in [
+                (0, 1, Loco::Track, Some("Shell")),
+                (1, 2, Loco::Track, Some("Dart")),
+                (0, 6, loco, None),
+            ] {
+                let id = sim.next_id_peek();
+                sim.step(&[
+                    Command::Spawn {
+                        kind,
+                        x: Fix::from_int(x),
+                        y: Fix::from_int(2),
+                        loco,
+                        speed: Fix::ZERO,
+                        hp: 200,
+                        armor: 0,
+                        weapon: name.and_then(|n| yr_sim::WeaponSpec::trigger(&rules, n)),
+                    },
+                    Command::AssignOwner {
+                        id,
+                        owner: if id == 3 {
+                            yr_sim::OWNER_ENEMY
+                        } else {
+                            OWNER_PLAYER
+                        },
+                    },
+                ]);
+            }
+            let single = orders(&sim, &[blocked].into(), (6, 2), false, false);
+            assert_eq!(single.cursor, Kind::Blocked);
+            assert!(single.commands.is_empty());
+            let both = orders(&sim, &[1, 2].into(), (6, 2), false, false);
+            assert_eq!(both.cursor, Kind::Attack);
+            assert_eq!(
+                both.commands,
+                [Command::Attack {
+                    id: eligible,
+                    target: 3
+                }]
+            );
+        }
+    }
+
+    #[test]
     fn attack_cursor_and_mixed_selection_exclude_launchers_inside_the_minimum() {
         let rules = yr_rules::Rules::load(
             &yr_formats::IniFile::parse(

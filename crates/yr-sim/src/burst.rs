@@ -49,29 +49,18 @@ impl Sim {
                 continue;
             };
             let mut slots = BTreeMap::new();
-            let mut add = |slot, name: &str| {
+            for (slot, name) in crate::combat::slots(t) {
                 let Some(w) = rules.weapons.get(name) else {
-                    return;
+                    continue;
                 };
                 let Some(count) = w.burst.and_then(|n| u8::try_from(n).ok()) else {
-                    return;
+                    continue;
                 };
                 if count >= 2
                     && w.missile.is_none()
                     && WeaponSpec::trigger(rules, name).is_some_and(travelling)
                 {
                     slots.insert(slot, count);
-                }
-            };
-            if let Some(name) = &t.primary {
-                add(PRIMARY, name);
-            }
-            if let Some(name) = &t.secondary {
-                add(SECONDARY, name);
-            }
-            for (&mode, id) in &t.weapons {
-                if mode < PRIMARY {
-                    add(mode, id);
                 }
             }
             if !slots.is_empty() {
@@ -92,8 +81,20 @@ impl Sim {
         let Some(next) = u.burst else { return Ok(()) };
         require(
             self.armament(u).is_some_and(|(mode, w)| {
-                let selected = slot(mode, u.stance.is_some());
-                travelling(w)
+                let air = self
+                    .ground_unit(next.target)
+                    .is_some_and(|t| t.loco == crate::terrain::Loco::Fly);
+                let Some((w, secondary)) = crate::targets::Profile::select(
+                    self.target_rules.get(u.kind),
+                    mode,
+                    u.stance.is_some(),
+                    &w,
+                    air,
+                ) else {
+                    return false;
+                };
+                let selected = slot(mode, secondary);
+                travelling(*w)
                     && u.cooldown == w.rof_ticks
                     && u.attack == Some(next.target)
                     && next.target != u.id
@@ -153,11 +154,10 @@ impl Bursts {
     pub(crate) fn round(
         &self,
         u: &Unit,
-        mode: Option<u8>,
+        slot: u8,
         target: u32,
         pending: Option<Pending>,
     ) -> Option<(bool, Option<Pending>)> {
-        let slot = slot(mode, u.stance.is_some());
         let count = self.count(u.kind, slot);
         let fired = match pending {
             Some(p) if p.matches(target, slot) && p.fired < count => p.fired + 1,

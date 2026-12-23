@@ -418,3 +418,102 @@ fn retail_blast_edges_follow_the_fired_payload_after_shooter_loss() {
         assert_eq!(losses, [direct, nearby, 0], "{id} crew={crew}");
     }
 }
+
+#[test]
+fn retail_air_selection_uses_only_dedicated_secondary_weapons() {
+    use yr_sim::terrain::Loco;
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    assert_eq!(kinds.len(), 559);
+    let mut base = Sim::new(1);
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_launchers(&kinds, &rules);
+    let mut switched = Vec::new();
+    let mut tested = 0;
+    for (i, id) in kinds.iter().enumerate() {
+        let tech = rules.techno(id).unwrap();
+        let Some(primary) = tech
+            .primary
+            .as_deref()
+            .and_then(|name| WeaponSpec::trigger(&rules, name))
+            .filter(|p| p.damage > 0)
+        else {
+            continue;
+        };
+        let mut sim = base.clone();
+        let spawn = |x, loco, weapon| Command::Spawn {
+            kind: i as u16,
+            x: Fix::from_int(x),
+            y: Fix::ONE,
+            loco,
+            speed: Fix::ZERO,
+            hp: 2000,
+            armor: 4,
+            weapon,
+        };
+        sim.step(&[
+            spawn(1, Loco::Track, Some(primary)),
+            spawn(4, Loco::Fly, None),
+            spawn(4, Loco::Track, None),
+        ]);
+        let shooter = &sim.units()[0];
+        let air = sim.can_attack_target(shooter, 2);
+        let ground = sim.can_attack_target(shooter, 3);
+        tested += 1;
+        match id.as_str() {
+            "GGI" | "MTNK" | "HTNK" | "V3" | "DRED" | "VLAD" | "BSUB" | "BEAG" | "ORCA"
+            | "BPLN" => assert_eq!((air, ground), (false, true), "{id}"),
+            "NASAM" | "NAFLAK" | "AEGIS" => assert_eq!((air, ground), (true, false), "{id}"),
+            "FV" | "JUMPJET" | "CAOUTP" => assert!(air && ground, "{id}"),
+            _ => {}
+        }
+        sim.step(&[Command::Attack { id: 1, target: 2 }]);
+        let secondary = sim.drain_events().iter().any(|e| {
+            matches!(
+                e,
+                Event::Fired {
+                    shooter: 1,
+                    secondary: true,
+                    ..
+                }
+            )
+        });
+        if !air {
+            assert_eq!(sim.units()[0].attack, None, "{id}");
+            assert_eq!(sim.units()[0].shots, 0, "{id}");
+        }
+        if secondary {
+            let name = tech.secondary.as_deref().unwrap();
+            let spec = WeaponSpec::from_rules(&rules, name).unwrap();
+            assert_eq!(sim.units()[0].cooldown, spec.rof_ticks);
+            if spec.projectile_speed > Fix::ZERO {
+                assert_eq!(sim.projectiles()[0].origin.unwrap().weapon, spec.source);
+            }
+            switched.push((id.as_str(), name));
+        }
+    }
+    switched.sort();
+    println!(
+        "TARGET types={} armed={tested} secondary={switched:?}",
+        kinds.len()
+    );
+    assert_eq!(
+        switched,
+        [
+            ("APOC", "MammothTusk"),
+            ("FLAKT", "FlakGuyAAGun"),
+            ("HTK", "FlakTrackAAGun"),
+            ("HYD", "FlakWeapon"),
+            ("YTNK", "AAGattling")
+        ]
+    );
+}

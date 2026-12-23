@@ -144,10 +144,9 @@ impl Sim {
         let Some((mode, w)) = self.armament(u).filter(|(_, w)| w.damage > 0) else {
             return false;
         };
-        self.target_pos(target).is_some_and(|to| {
-            let reach = self.targeting(u, mode, w.range)(to);
-            !reach.too_close && (u.stance.is_none() || reach.in_range)
-        })
+        self.target_info(target)
+            .and_then(|t| self.targeting(u, mode, &w)(t.pos, t.air))
+            .is_some_and(|r| !r.too_close && (u.stance.is_none() || r.in_range))
     }
 
     pub(super) fn set_stance(&mut self, id: u32, stance: Option<FiringStance>) {

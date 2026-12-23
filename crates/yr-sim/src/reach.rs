@@ -6,7 +6,7 @@ use crate::{
     hash::Hasher,
     launcher::Launcher,
     save::{require, SaveError},
-    weapon_reaches, Fix, Sim, Unit,
+    weapon_reaches, Fix, Sim, Unit, WeaponSpec,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -106,6 +106,8 @@ impl MinimumRanges {
 
 pub(crate) struct Reach<'a> {
     pub launcher: Option<&'a Launcher>,
+    pub weapon: &'a WeaponSpec,
+    pub secondary: bool,
     pub too_close: bool,
     pub in_range: bool,
 }
@@ -135,42 +137,52 @@ impl Sim {
         &'a self,
         u: &'a Unit,
         mode: Option<u8>,
-        range: Fix,
-    ) -> impl Fn((Fix, Fix)) -> Reach<'a> + Copy + 'a {
+        weapon: &'a WeaponSpec,
+    ) -> impl Fn((Fix, Fix), bool) -> Option<Reach<'a>> + Copy + 'a {
         let launchers = self.launchers.get(u, mode);
         let limits = self.minimum_ranges.0.get(&u.kind);
-        move |to| {
+        let profile = self.target_rules.get(u.kind);
+        move |to, air| {
             let launcher = launchers.filter(|l| l.targets(self, to));
             let secondary = u.stance.is_some() || launcher.is_some_and(|l| l.secondary);
+            let (weapon, secondary) = crate::targets::Profile::select(
+                profile,
+                mode,
+                secondary,
+                launcher.map_or(weapon, |l| &l.weapon),
+                air,
+            )?;
             let minimum = limits.map_or(0, |l| l.minimum(mode, secondary));
-            let maximum = launcher.map_or(range, |l| l.weapon.range);
             let (dx, dy) = (to.0 - u.x, to.1 - u.y);
             // The boundary is inclusive, even at a fractional cell.
             let too_close = minimum > 0
                 && dx.raw().unsigned_abs() < minimum as u32
                 && dy.raw().unsigned_abs() < minimum as u32
                 && crate::dist2(dx, dy) < i64::from(minimum).pow(2);
-            Reach {
-                launcher,
+            Some(Reach {
+                launcher: launcher.filter(|l| l.secondary == secondary),
+                weapon,
+                secondary,
                 too_close,
-                in_range: !too_close && weapon_reaches(dx, dy, maximum, self.rng.is_legacy()),
-            }
+                in_range: !too_close && weapon_reaches(dx, dy, weapon.range, self.rng.is_legacy()),
+            })
         }
     }
 
-    pub(crate) fn too_close(&self, u: &Unit, target: u32) -> bool {
-        self.minimum_ranges.0.contains_key(&u.kind)
+    pub(crate) fn rejects_target(&self, u: &Unit, target: u32) -> bool {
+        (self.minimum_ranges.0.contains_key(&u.kind) || self.target_rules.get(u.kind).is_some())
             && self.armament(u).is_some_and(|(mode, w)| {
-                self.target_pos(target)
-                    .is_some_and(|pos| self.targeting(u, mode, w.range)(pos).too_close)
+                self.target_info(target).is_some_and(|t| {
+                    self.targeting(u, mode, &w)(t.pos, t.air).is_none_or(|r| r.too_close)
+                })
             })
     }
 
     /// Release a stale attack before acquisition so a guard can resume
     /// its route or choose another hostile in the same tick.
-    pub(crate) fn clear_close_target(&mut self, index: usize) {
+    pub(crate) fn clear_invalid_target(&mut self, index: usize) {
         let u = &self.units[index];
-        if u.attack.is_some_and(|id| self.too_close(u, id)) {
+        if u.attack.is_some_and(|id| self.rejects_target(u, id)) {
             let u = &mut self.units[index];
             u.attack = None;
             u.target = None;

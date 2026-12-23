@@ -38,6 +38,7 @@ pub mod production;
 mod reach;
 mod rng;
 mod routes;
+mod targets;
 pub use routes::Routes;
 pub mod save;
 pub mod service;
@@ -278,6 +279,12 @@ pub enum Command {
 struct Shots {
     spawned: Vec<Projectile>,
     instant: Vec<(ShotOrigin, u32, i64)>,
+}
+
+struct TargetInfo {
+    pos: (Fix, Fix),
+    armor: u8,
+    air: bool,
 }
 
 impl Shots {
@@ -672,6 +679,8 @@ pub struct Sim {
     bursts: burst::Bursts,
     #[serde(default, skip_serializing_if = "blast::Blasts::empty")]
     blasts: blast::Blasts,
+    #[serde(default, skip_serializing_if = "targets::TargetRules::empty")]
+    target_rules: targets::TargetRules,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -757,6 +766,7 @@ impl Sim {
             minimum_ranges: Default::default(),
             bursts: Default::default(),
             blasts: Default::default(),
+            target_rules: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1027,7 +1037,7 @@ impl Sim {
                             if u.stance.is_some() {
                                 !self.can_attack_target(u, target)
                             } else {
-                                self.too_close(u, target)
+                                self.rejects_target(u, target)
                             }
                         })
                     {
@@ -1118,7 +1128,7 @@ impl Sim {
         // order of any kind) engages the nearest hostile in weapon range.
         // Pursuit then follows the normal attack rules below.
         for i in 0..self.units.len() {
-            self.clear_close_target(i);
+            self.clear_invalid_target(i);
             let u = &self.units[i];
             if u.role != Role::Combat
                 || u.deploying()
@@ -1181,12 +1191,14 @@ impl Sim {
                 self.end_repair(i);
                 continue;
             }
-            let Some(e) = self.target_pos(enemy) else {
+            let Some(target) = self.target_info(enemy) else {
                 continue;
             };
-            let (ex, ey) = (e.0, e.1);
+            let (ex, ey) = target.pos;
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            if self.targeting(&self.units[i], mode, w.range)(e).in_range {
+            if self.targeting(&self.units[i], mode, &w)(target.pos, target.air)
+                .is_some_and(|r| r.in_range)
+            {
                 let turret = self.has_turret(&self.units[i]);
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
@@ -1279,14 +1291,14 @@ impl Sim {
         }
         let (mode, w) = self.armament(me).filter(|(_, w)| w.damage > 0)?;
         let legacy = self.rng.is_legacy();
-        let reach = self.targeting(me, mode, w.range);
+        let reach = self.targeting(me, mode, &w);
         let mut best: Option<(i64, u32)> = None;
-        let mut consider = |id: u32, owner: u8, x: Fix, y: Fix| {
+        let mut consider = |id: u32, owner: u8, x: Fix, y: Fix, air: bool| {
             if owner == me.owner || owner == OWNER_NEUTRAL {
                 return;
             }
             let (dx, dy) = (x - me.x, y - me.y);
-            if !reach((x, y)).in_range {
+            if !reach((x, y), air).is_some_and(|r| r.in_range) {
                 return;
             }
             let d = if legacy {
@@ -1300,12 +1312,12 @@ impl Sim {
         };
         for o in &self.units {
             if o.id != me.id {
-                consider(o.id, o.owner, o.x, o.y);
+                consider(o.id, o.owner, o.x, o.y, o.loco == terrain::Loco::Fly);
             }
         }
         for b in &self.buildings {
             let (bx, by) = b.centre();
-            consider(b.id, self.visible_controller(b, me.owner), bx, by);
+            consider(b.id, self.visible_controller(b, me.owner), bx, by, false);
         }
         best.map(|(_, id)| id)
     }
@@ -1717,19 +1729,28 @@ impl Sim {
                 self.end_repair(i);
                 continue;
             }
-            let Some(((ex, ey), earmor)) =
-                self.target_pos(enemy_id).zip(self.target_armor(enemy_id))
+            let Some(TargetInfo {
+                pos: (ex, ey),
+                armor: earmor,
+                air,
+            }) = self.target_info(enemy_id)
             else {
                 continue;
             };
-            let reach = self.targeting(u, mode, w.range)((ex, ey));
+            let Some(reach) = self.targeting(u, mode, &w)((ex, ey), air) else {
+                continue;
+            };
             if !reach.in_range {
                 continue;
             }
             let launcher = reach.launcher.copied();
+            let (w, secondary) = (*reach.weapon, reach.secondary);
             let second = matches!(release, Some(launcher::Release::FollowUp));
             let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
-                let Some(round) = self.bursts.round(u, mode, enemy_id, pending) else {
+                let Some(round) =
+                    self.bursts
+                        .round(u, combat::slot(mode, secondary), enemy_id, pending)
+                else {
                     continue;
                 };
                 round
@@ -1754,8 +1775,6 @@ impl Sim {
                 self.units[i].aim_turret(delta.0, delta.1);
             }
             let u = &self.units[i];
-            let w = launcher.map_or(w, |l| l.weapon);
-            let secondary = u.stance.is_some() || launcher.is_some_and(|l| l.secondary);
             self.events.push(Event::Fired {
                 follow_up: alternate,
                 secondary,
@@ -1957,20 +1976,25 @@ impl Sim {
 
     /// Aim point (leptons) for a unit or building id.
     pub fn target_pos(&self, id: u32) -> Option<(Fix, Fix)> {
-        if let Some(u) = self.units.iter().find(|u| u.id == id) {
-            return Some((u.x, u.y));
+        self.target_info(id).map(|t| t.pos)
+    }
+
+    fn target_info(&self, id: u32) -> Option<TargetInfo> {
+        if let Some(u) = self.ground_unit(id) {
+            return Some(TargetInfo {
+                pos: (u.x, u.y),
+                armor: u.armor,
+                air: u.loco == terrain::Loco::Fly,
+            });
         }
         self.buildings
             .iter()
             .find(|b| b.id == id)
-            .map(Building::centre)
-    }
-
-    fn target_armor(&self, id: u32) -> Option<u8> {
-        if let Some(u) = self.units.iter().find(|u| u.id == id) {
-            return Some(u.armor);
-        }
-        self.buildings.iter().find(|b| b.id == id).map(|b| b.armor)
+            .map(|b| TargetInfo {
+                pos: b.centre(),
+                armor: b.armor,
+                air: false,
+            })
     }
 
     pub fn buildings(&self) -> &[Building] {

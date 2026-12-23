@@ -245,8 +245,9 @@ impl Sim {
     ) -> Option<(u32, u8)> {
         let owner = shooter.owner;
         let minimum = self.minimum_ranges.occupant(shooter.kind);
-        let candidate = |id, side, x: Fix, y: Fix, armor| {
-            if side == owner
+        let candidate = |id, side, x: Fix, y: Fix, armor, air| {
+            if !self.target_rules.occupant(shooter.kind, air)
+                || side == owner
                 || side == OWNER_NEUTRAL
                 || order.is_some_and(|t| t != id)
                 || w.damage_against(armor) <= 0
@@ -279,14 +280,21 @@ impl Sim {
             if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {
                 let target = &self.buildings[i];
                 let (x, y) = target.centre();
-                return candidate(id, self.building_controller(target), x, y, target.armor)
-                    .map(|(_, id, armor)| (id, armor));
+                return candidate(
+                    id,
+                    self.building_controller(target),
+                    x,
+                    y,
+                    target.armor,
+                    false,
+                )
+                .map(|(_, id, armor)| (id, armor));
             }
         }
         self.units
             .iter()
-            .filter(|u| u.hp > 0 && u.loco != Loco::Fly)
-            .filter_map(|u| candidate(u.id, u.owner, u.x, u.y, u.armor))
+            .filter(|u| u.hp > 0)
+            .filter_map(|u| candidate(u.id, u.owner, u.x, u.y, u.armor, u.loco == Loco::Fly))
             .min()
             .map(|(_, id, armor)| (id, armor))
     }
