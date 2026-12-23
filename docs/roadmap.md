@@ -611,6 +611,9 @@ Johnny on 2026-10-31.
       without snapping to intermediate terrain (#1421). Check elevated
       launchers, a fading trail, visibility, reload and all four spawned
       missile launchers. Obstacle collisions and arc calibration remain open.
+- [x] Share travel across the last two intervals of a long pursuit
+      (#1474). Check repeated corrections, crossing targets, expiry
+      of the firing cue and the damage step.
 - [x] Keep a cruising rocket steady through a short step into a cell
       centre (#1473). Check a retreating target at two weapon speeds,
       the trail tip, repeated redraws and damage timing.
