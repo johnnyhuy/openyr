@@ -175,7 +175,7 @@ impl EffectScene {
                     b.kind,
                     x,
                     y,
-                    0,
+                    session.sim.defence_facing(b.id).unwrap_or(0),
                     b.owner,
                     Some(Foundation {
                         cell: b.cell,

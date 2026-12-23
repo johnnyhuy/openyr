@@ -130,6 +130,12 @@ impl TargetRules {
         self.0.get(&kind)
     }
 
+    pub(crate) fn primary(&self, kind: u16, air: bool) -> bool {
+        self.get(kind)
+            .and_then(|p| p.slots.get(&PRIMARY))
+            .is_some_and(|t| t.allows(air))
+    }
+
     pub(crate) fn occupant(&self, kind: u16, air: bool) -> bool {
         self.get(kind)
             .and_then(|p| p.slots.get(&OCCUPANT))

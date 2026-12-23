@@ -243,10 +243,27 @@ impl Sim {
         w: &WeaponSpec,
         order: Option<u32>,
     ) -> Option<(u32, u8)> {
-        let owner = shooter.owner;
-        let minimum = self.minimum_ranges.occupant(shooter.kind);
+        self.site_target(
+            b,
+            shooter.owner,
+            w,
+            self.minimum_ranges.occupant(shooter.kind),
+            order,
+            |air| self.target_rules.occupant(shooter.kind, air),
+        )
+    }
+
+    pub(crate) fn site_target(
+        &self,
+        b: &Building,
+        owner: u8,
+        w: &WeaponSpec,
+        minimum: i64,
+        order: Option<u32>,
+        permits: impl Fn(bool) -> bool,
+    ) -> Option<(u32, u8)> {
         let candidate = |id, side, x: Fix, y: Fix, armor, air| {
-            if !self.target_rules.occupant(shooter.kind, air)
+            if !permits(air)
                 || side == owner
                 || side == OWNER_NEUTRAL
                 || order.is_some_and(|t| t != id)

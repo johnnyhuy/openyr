@@ -820,6 +820,7 @@ impl AudioScene {
                     {
                         let balance = match *event {
                             Event::GarrisonFired { slot, .. } => pan(shooter, Some(slot)),
+                            _ if entity.is_building => pan(shooter, None),
                             _ => 0.0,
                         };
                         for name in report.split(',').map(str::trim) {

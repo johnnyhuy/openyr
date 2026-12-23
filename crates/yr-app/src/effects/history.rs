@@ -99,6 +99,8 @@ enum Source {
         kind: u16,
         facing: u8,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<u8>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         secondary: bool,
@@ -128,6 +130,17 @@ enum Source {
 fn building(sim: &Sim, id: u32) -> Option<&Building> {
     let buildings = sim.buildings();
     Some(&buildings[buildings.binary_search_by_key(&id, |b| b.id).ok()?])
+}
+
+/// The muzzle, trail and untrailed body share one firing pose.
+fn firing_pose(sim: &Sim, id: u32) -> Option<(u16, u8, (Fix, Fix))> {
+    let units = sim.units();
+    if let Ok(i) = units.binary_search_by_key(&id, |u| u.id) {
+        let u = &units[i];
+        return Some((u.kind, u.weapon_facing(), (u.x, u.y)));
+    }
+    let b = building(sim, id)?;
+    Some((b.kind, sim.defence_facing(id)?, b.centre()))
 }
 
 fn foundation(b: &Building) -> Foundation {
@@ -178,14 +191,14 @@ impl Cue {
                 follow_up,
                 ..
             } => {
-                let units = sim.units();
-                let unit = &units[units.binary_search_by_key(&shooter, |u| u.id).ok()?];
+                let (kind, facing, (x, y)) = firing_pose(sim, shooter)?;
                 (
-                    unit.x,
-                    unit.y,
+                    x,
+                    y,
                     Source::Unit {
-                        kind: unit.kind,
-                        facing: unit.weapon_facing(),
+                        kind,
+                        facing,
+                        site: sim.defence_facing(shooter).map(|_| shooter),
                         mode,
                         secondary,
                         follow_up,
@@ -271,12 +284,22 @@ impl Cue {
                 }
                 Source::Unit {
                     kind,
+                    site,
                     mode,
                     secondary,
                     follow_up,
                     ..
                 } => {
                     usize::from(kind) < kinds
+                        && site.is_none_or(|id| {
+                            valid_id(id)
+                                && mode.is_none()
+                                && !secondary
+                                && (!follow_up || sim.has_projectile_burst(kind, None, false))
+                                && building(sim, id).is_none_or(|b| {
+                                    b.kind == kind && b.centre() == (self.x, self.y)
+                                })
+                        })
                         && mode.is_none_or(|m| {
                             !secondary
                                 && m < 64
@@ -331,6 +354,7 @@ impl Cue {
             Source::Unit {
                 kind,
                 facing,
+                site,
                 mode,
                 secondary,
                 follow_up,
@@ -343,7 +367,7 @@ impl Cue {
                 (
                     bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode, secondary)?,
                     None,
-                    None,
+                    site.and_then(host).map(|s| s.foundation),
                 )
             }
             Source::VehicleDestroyed { kind } => {
@@ -566,6 +590,7 @@ impl History {
                     mode,
                     secondary,
                     follow_up,
+                    ..
                 } = cue.source
                 else {
                     return None;

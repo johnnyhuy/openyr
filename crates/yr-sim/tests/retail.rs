@@ -517,3 +517,81 @@ fn retail_air_selection_uses_only_dedicated_secondary_weapons() {
         ]
     );
 }
+
+#[test]
+fn retail_travelling_defences_fire_from_real_buildings() {
+    use yr_sim::{terrain::Loco, Role, TerrainGrid, OWNER_ENEMY, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let mut base = Sim::new(42);
+    base.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+    base.configure_target_rules(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    base.configure_defences(&kinds, &rules);
+    let index = |id: &str| kinds.iter().position(|s| s == id).unwrap() as u16;
+    let site = |kind, x, power| Command::PlaceBuilding {
+        kind,
+        x,
+        y: 8,
+        w: 2,
+        h: 2,
+        hp: 500,
+        armor: 0,
+        power,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    };
+    for (name, weapon, air, land, shots) in [
+        ("NASAM", "RedEye2", true, false, 1),
+        ("CAOUTP", "HoverMissile", true, true, 2),
+        ("GTGCAN", "GrandCannonWeapon", false, true, 1),
+    ] {
+        let power = rules.techno(name).unwrap().power.unwrap_or(0);
+        let w = WeaponSpec::from_rules(&rules, weapon).unwrap();
+        for (loco, allowed) in [(Loco::Fly, air), (Loco::Track, land)] {
+            let mut sim = base.clone();
+            sim.step(&[site(index(name), 8, power), site(index("GAPOWR"), 2, 200)]);
+            sim.step(&[
+                Command::Spawn {
+                    kind: index("MTNK"),
+                    x: Fix::from_int(14),
+                    y: Fix::from_int(9),
+                    loco,
+                    speed: Fix::ZERO,
+                    hp: 1000,
+                    armor: 4,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id: 3,
+                    owner: OWNER_ENEMY,
+                },
+            ]);
+            let n = sim.projectiles().len();
+            assert_eq!(n, usize::from(allowed), "{name} {loco:?}");
+            if !allowed {
+                continue;
+            }
+            assert_eq!(sim.projectiles()[0].origin.unwrap().weapon, w.source);
+            let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+            for s in [&mut sim, &mut copy] {
+                s.step(&[]);
+            }
+            assert_eq!(sim.projectiles().len(), shots);
+            assert_eq!(sim.save_bytes().unwrap(), copy.save_bytes().unwrap());
+            println!(
+                "DEFENCE {name} {weapon} {loco:?} rounds={shots} reload={}",
+                w.rof_ticks
+            );
+        }
+    }
+}

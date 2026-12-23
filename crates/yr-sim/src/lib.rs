@@ -14,6 +14,7 @@
 pub mod ai;
 pub mod building;
 pub mod combat;
+mod defence;
 mod deployment;
 mod engineer;
 pub mod exploration;
@@ -681,6 +682,8 @@ pub struct Sim {
     blasts: blast::Blasts,
     #[serde(default, skip_serializing_if = "targets::TargetRules::empty")]
     target_rules: targets::TargetRules,
+    #[serde(default, skip_serializing_if = "defence::Defences::empty")]
+    defences: defence::Defences,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -767,6 +770,7 @@ impl Sim {
             bursts: Default::default(),
             blasts: Default::default(),
             target_rules: Default::default(),
+            defences: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1049,6 +1053,8 @@ impl Sim {
                         }
                         u.attack = Some(target);
                         u.guard = None;
+                    } else if self.can_order_defence_attack(id, target) {
+                        self.defences.order(id, target);
                     } else if self.can_order_garrison_attack(id, target) {
                         self.garrisons.volleys.entry(id).or_default().target = Some(target);
                     }
@@ -1070,6 +1076,7 @@ impl Sim {
                         continue;
                     }
                     self.stop_garrison_attack(id);
+                    self.stop_defence_attack(id);
                     self.set_rally(id, None);
                     if let Some(u) = self.interrupt_route(id) {
                         u.cancel_salvo();
@@ -1747,10 +1754,12 @@ impl Sim {
             let (w, secondary) = (*reach.weapon, reach.secondary);
             let second = matches!(release, Some(launcher::Release::FollowUp));
             let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
-                let Some(round) =
-                    self.bursts
-                        .round(u, combat::slot(mode, secondary), enemy_id, pending)
-                else {
+                let Some(round) = self.bursts.round(
+                    (u.kind, u.id),
+                    combat::slot(mode, secondary),
+                    enemy_id,
+                    pending,
+                ) else {
                     continue;
                 };
                 round
@@ -1809,6 +1818,7 @@ impl Sim {
                 spec.release(u, enemy_id, second);
             }
         }
+        self.defence_fire_phase(&mut shots);
         self.garrison_fire_phase(&mut shots);
         self.projectiles.extend(shots.spawned);
         for (origin, target, damage) in shots.instant {

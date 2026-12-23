@@ -964,6 +964,40 @@ MammothTusk against the flying target and 120mmx against the ground
 target. The authored test changes only the target's movement class.
 It compares both simulations and frames after reloading between shots.
 
+## Travelling weapons on buildings (#1449)
+
+The installed rules have 15 buildings with a primary weapon. Three
+resolve to ordinary travelling shots. These sites use the same slot
+permissions, bursts, damage and impact effects as mobile shooters.
+The owner must supply enough power when the building has `Powered=yes`.
+A drain alone does not establish that requirement.
+
+| Site | Primary | Permitted targets | Rounds | Reload ticks | Needs power |
+| --- | --- | --- | --- | --- | --- |
+| NASAM | RedEye2 | Air | 1 | 55 | Yes |
+| CAOUTP | HoverMissile | Air and ground | 2 | 50 | No |
+| GTGCAN | GrandCannonWeapon | Ground | 1 | 120 | Yes |
+
+An owned site guards against visible hostile units. Distance is measured
+from the footprint, with ties resolved by ID. An explicit order can also
+target a hostile building. A burst keeps its target and checks eligibility
+again before each shot. The second shot uses the alternate firing point.
+Damage is resolved from the projectile even after the site is gone.
+
+A save keeps the resolved weapons, remaining reload, bearing, manual
+target and any pending burst. A match without the table continues with
+the old behaviour. Rebuilding the effect history restores the firing
+point without playing the launch sound again.
+
+Run `cargo test -p yr-sim --test retail -- retail_travelling_defences`
+to check both target classes on all three sites. Run
+`cargo test -p yr-app --bin openyr -- particles::defence` for the
+installed anti-air shot on XMP29U2 and authored burst, power and reload
+scenes. The tests place real building entities on controlled terrain.
+They do not measure original acquisition priority, turret rotation,
+shell arcs or burst timing. Instant weapons, spawned launchers on
+buildings and special tower abilities are outside this path.
+
 ## Rocket and missile sources in the installed rules
 
 The base rules list 65 infantry, 80 vehicles, 12 aircraft and 402 distinct

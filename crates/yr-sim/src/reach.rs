@@ -99,6 +99,10 @@ impl MinimumRanges {
         }
     }
 
+    pub fn primary(&self, kind: u16) -> i64 {
+        self.0.get(&kind).map_or(0, |entry| entry.primary.into())
+    }
+
     pub fn occupant(&self, kind: u16) -> i64 {
         self.0.get(&kind).map_or(0, |entry| entry.occupant.into())
     }

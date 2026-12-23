@@ -8,6 +8,7 @@ fn unit(tick: u64) -> Cue {
         x: Fix::ONE,
         y: Fix::ONE,
         source: Source::Unit {
+            site: None,
             follow_up: false,
             secondary: false,
             kind: 0,
