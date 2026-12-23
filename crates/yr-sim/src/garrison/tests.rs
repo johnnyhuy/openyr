@@ -231,6 +231,7 @@ fn garrison_ordered_exit_uses_the_opening_or_loses_every_occupant() {
 fn next_hit(sim: &mut Sim, damage: i64) {
     let (x, y) = sim.buildings[0].centre();
     sim.projectiles.push(crate::Projectile {
+        blast: None,
         launch: None,
         x,
         y,
@@ -646,6 +647,31 @@ fn window_rules(sim: &mut Sim, enabled: &str, extra: &str) {
     let rules = yr_rules::Rules::load(&data, &IniFile::default());
     sim.configure_garrison_fire(&kinds, &rules);
     sim.configure_minimum_ranges(&kinds, &rules);
+    sim.configure_blasts(&kinds, &rules);
+}
+
+#[test]
+fn garrison_blast_uses_the_scaled_inside_weapon_across_a_save() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    window_rules(
+        &mut sim,
+        "yes",
+        "[Inside]\nProjectile=Tip\nSpeed=64\n[Tip]\nImage=Shot\n[Test]\nCellSpread=1\nPercentAtMax=50%\n",
+    );
+    let id = spawn(&mut sim, (7, 9), 1, OWNER_ENEMY);
+    spawn(&mut sim, (12, 8), 2, OWNER_PLAYER);
+    spawn(&mut sim, (13, 8), 2, OWNER_PLAYER);
+    sim.enable_exploration(vec![0, 6, 0]);
+    step_across_save(&mut sim, &[enter(id)]);
+    for _ in 0..6 {
+        if sim.units[0].hp < 40 {
+            break;
+        }
+        step_across_save(&mut sim, &[]);
+    }
+    assert_eq!(sim.units[0].hp, 28);
+    assert_eq!(sim.units[1].hp, 34);
+    assert_eq!(sim.occupants(1)[0].shots, 1);
 }
 
 #[test]

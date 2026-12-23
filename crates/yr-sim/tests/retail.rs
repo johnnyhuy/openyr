@@ -331,3 +331,90 @@ fn retail_projectile_bursts_include_the_passenger_selected_missile() {
         assert_eq!(sim.units()[0].shots, 3);
     }
 }
+
+#[test]
+fn retail_blast_edges_follow_the_fired_payload_after_shooter_loss() {
+    use yr_sim::{terrain::Loco, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        eprintln!("skip: retail install not present");
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    // Distances are whole leptons. BPLN has no spread, so probe one lepton away.
+    for (id, crew, range, edge, direct, nearby) in [
+        ("V3", false, 9, 256, 140, 35),
+        ("DRED", false, 9, 384, 240, 60),
+        ("VLAD", false, 9, 384, 240, 60),
+        ("BSUB", false, 9, 384, 160, 40),
+        ("FV", false, 4, 128, 17, 8),
+        ("FV", true, 4, 128, 15, 7),
+        ("APOC", false, 4, 76, 100, 50),
+        ("ORCA", false, 4, 102, 150, 150),
+        ("BEAG", false, 4, 102, 200, 200),
+        ("BPLN", false, 4, 1, 750, 0),
+    ] {
+        let kinds = [id.into(), "MTNK".into(), "GGI".into()];
+        let mut sim = Sim::new(17);
+        sim.set_terrain(TerrainGrid::new(0, 0, 18, 8));
+        sim.configure_transports(&kinds, &rules);
+        sim.configure_minimum_ranges(&kinds, &rules);
+        sim.configure_launchers(&kinds, &rules);
+        sim.configure_bursts(&kinds, &rules);
+        sim.configure_blasts(&kinds, &rules);
+        let spawn = |kind, x, loco, weapon| Command::Spawn {
+            kind,
+            x,
+            y: Fix::from_int(2),
+            loco,
+            speed: Fix::ONE,
+            hp: 1000,
+            armor: 4,
+            weapon,
+        };
+        let trigger =
+            WeaponSpec::trigger(&rules, rules.techno(id).unwrap().primary.as_ref().unwrap())
+                .unwrap();
+        let to = Fix::from_int(2 + range);
+        sim.step(&[
+            spawn(0, Fix::from_int(2), Loco::Track, Some(trigger)),
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            spawn(1, to, Loco::Track, None),
+            spawn(1, to + Fix::from_raw(edge), Loco::Track, None),
+            spawn(1, to + Fix::from_raw(edge + 1), Loco::Track, None),
+        ]);
+        if crew {
+            sim.step(&[
+                spawn(2, Fix::ONE, Loco::Foot, None),
+                Command::AssignOwner {
+                    id: 5,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Board { id: 5, carrier: 1 },
+            ]);
+            assert_eq!(sim.passengers(1).len(), 1);
+        }
+        sim.step(&[Command::Attack { id: 1, target: 2 }]);
+        assert_eq!(sim.projectiles().len(), 1, "{id}");
+        sim.step(&[Command::Destroy { id: 1 }]);
+        let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for _ in 0..200 {
+            if copy.projectiles().is_empty() {
+                break;
+            }
+            copy.step(&[]);
+            sim.step(&[]);
+        }
+        assert_eq!(sim.state_hash(), copy.state_hash());
+        assert!(copy.projectiles().is_empty());
+        let losses = [2, 3, 4].map(|n| 1000 - copy.units().iter().find(|u| u.id == n).unwrap().hp);
+        println!("BLAST {id} crew={crew} edge={edge} losses={losses:?}");
+        assert_eq!(losses, [direct, nearby, 0], "{id} crew={crew}");
+    }
+}

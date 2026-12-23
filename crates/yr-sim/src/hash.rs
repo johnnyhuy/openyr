@@ -211,6 +211,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.launchers.hash(&mut h);
     sim.minimum_ranges.hash(&mut h);
     sim.bursts.hash(&mut h);
+    sim.blasts.hash(&mut h);
     if !sim.garrisons.empty() {
         h.write_u64(0x484f_5354);
         h.write_u64(sim.garrisons.types.len() as u64);
@@ -311,6 +312,9 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(p.target));
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
+        if let Some(key) = p.blast {
+            key.hash(&mut h);
+        }
         if let Some(launch) = p.launch {
             launch.hash(&mut h);
         }
@@ -427,6 +431,7 @@ mod tests {
     fn projectile_payload_and_queued_specs_change_hashes() {
         let mut sim = Sim::new(1);
         sim.projectiles.push(Projectile {
+            blast: None,
             launch: None,
             origin: None,
             x: Fix::ZERO,

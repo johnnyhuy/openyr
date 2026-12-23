@@ -156,7 +156,11 @@ impl Launchers {
         Ok(())
     }
 
-    pub fn validate_flight(&self, p: &Projectile) -> Result<(), SaveError> {
+    pub fn validate_flight(
+        &self,
+        p: &Projectile,
+        blasts: &crate::blast::Blasts,
+    ) -> Result<(), SaveError> {
         let Some(state) = p.launch else { return Ok(()) };
         crate::save::point(state.start)?;
         require(
@@ -167,6 +171,7 @@ impl Launchers {
                     _ => false,
                 };
                 valid
+                    && p.blast == blasts.key(state.kind, None, spec.secondary, spec.weapon)
                     && (!state.second || spec.rack.is_some_and(RackSpec::paired))
                     && state.remaining <= spec.delay
                     && (state.remaining == 0 || state.start == (p.x, p.y))

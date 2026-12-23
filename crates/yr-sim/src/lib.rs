@@ -29,6 +29,7 @@ mod stance;
 pub use stance::{FiringStance, InfantryPhase};
 mod transport;
 use deployment::YardOrder;
+mod blast;
 mod burst;
 mod native;
 pub mod path;
@@ -285,9 +286,9 @@ impl Shots {
         shooter: u32,
         (x, y): (Fix, Fix),
         w: WeaponSpec,
-        target: u32,
-        armor: u8,
+        (target, armor): (u32, u8),
         launch: Option<Launch>,
+        blast: Option<blast::Key>,
     ) {
         let damage = w.damage_against(armor);
         let origin = ShotOrigin {
@@ -299,6 +300,7 @@ impl Shots {
             self.instant.push((origin, target, damage));
         } else {
             self.spawned.push(Projectile {
+                blast,
                 launch,
                 origin: Some(origin),
                 x,
@@ -632,6 +634,8 @@ pub struct ShotOrigin {
 #[serde(deny_unknown_fields)]
 pub struct Projectile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    blast: Option<blast::Key>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<Launch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<ShotOrigin>,
@@ -666,6 +670,8 @@ pub struct Sim {
     minimum_ranges: reach::MinimumRanges,
     #[serde(default, skip_serializing_if = "burst::Bursts::empty")]
     bursts: burst::Bursts,
+    #[serde(default, skip_serializing_if = "blast::Blasts::empty")]
+    blasts: blast::Blasts,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -750,6 +756,7 @@ impl Sim {
             launchers: Default::default(),
             minimum_ranges: Default::default(),
             bursts: Default::default(),
+            blasts: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1748,9 +1755,10 @@ impl Sim {
             }
             let u = &self.units[i];
             let w = launcher.map_or(w, |l| l.weapon);
+            let secondary = u.stance.is_some() || launcher.is_some_and(|l| l.secondary);
             self.events.push(Event::Fired {
                 follow_up: alternate,
-                secondary: u.stance.is_some() || launcher.is_some_and(|l| l.secondary),
+                secondary,
                 shooter: u.id,
                 target: enemy_id,
                 mode,
@@ -1769,9 +1777,9 @@ impl Sim {
                     u.id,
                     (u.x, u.y),
                     w,
-                    enemy_id,
-                    earmor,
+                    (enemy_id, earmor),
                     launcher.map(|l| l.launch(u, second)),
+                    self.blasts.key(u.kind, mode, secondary, w),
                 );
             }
             let u = &mut self.units[i];
@@ -1846,14 +1854,17 @@ impl Sim {
                 });
             }
             if arrived {
-                hits.push((p.target, p.damage, p.origin, from));
+                hits.push((p, from));
             } else {
                 alive.push(p);
             }
         }
         self.projectiles = alive;
-        for (target, damage, origin, from) in hits {
-            self.apply_impact(target, damage, origin, Some(from));
+        for (p, from) in hits {
+            self.apply_impact(p.target, p.damage, p.origin, Some(from));
+            if let Some(key) = p.blast {
+                self.apply_blast(key, p.target, (p.x, p.y), p.origin);
+            }
         }
         self.reap_dead();
     }
@@ -1875,58 +1886,71 @@ impl Sim {
             });
         }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {
-            if u.hp > 0 && damage > 0 {
-                u.hp -= damage;
-                self.events.push(Event::Hit {
-                    target,
-                    damage,
-                    building_owner: None,
-                });
-                if u.role == Role::Harvester {
-                    self.events.push(Event::HarvesterDamaged { owner: u.owner });
-                }
-                if u.hp <= 0 {
-                    self.events.push(Event::FatalHit {
-                        target,
-                        kind: u.kind,
-                        owner: u.owner,
-                        facing: u.facing,
-                        x: u.x,
-                        y: u.y,
-                        origin,
-                    });
-                }
-            }
-            return;
+            Self::hit_unit(&mut self.events, u, damage, origin);
+        } else if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
+            Self::hit_building(&mut self.events, b, damage, origin);
         }
-        if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
-            if b.hp > 0 && damage > 0 {
-                let before = b.hp;
-                b.hp -= damage;
-                self.events.push(Event::Hit {
+    }
+
+    fn hit_unit(events: &mut Vec<Event>, u: &mut Unit, damage: i64, origin: Option<ShotOrigin>) {
+        let target = u.id;
+        if u.hp > 0 && damage > 0 {
+            u.hp -= damage;
+            events.push(Event::Hit {
+                target,
+                damage,
+                building_owner: None,
+            });
+            if u.role == Role::Harvester {
+                events.push(Event::HarvesterDamaged { owner: u.owner });
+            }
+            if u.hp <= 0 {
+                events.push(Event::FatalHit {
                     target,
-                    damage,
-                    building_owner: Some(b.owner),
+                    kind: u.kind,
+                    owner: u.owner,
+                    facing: u.facing,
+                    x: u.x,
+                    y: u.y,
+                    origin,
                 });
-                if b.hp > 0 {
-                    self.events.push(Event::BuildingDamaged {
-                        target,
-                        before,
-                        after: b.hp,
-                        max_hp: b.max_hp,
-                    });
-                } else {
-                    let (x, y) = b.centre();
-                    self.events.push(Event::FatalHit {
-                        target,
-                        kind: b.kind,
-                        owner: b.owner,
-                        facing: 0,
-                        x,
-                        y,
-                        origin,
-                    });
-                }
+            }
+        }
+    }
+
+    fn hit_building(
+        events: &mut Vec<Event>,
+        b: &mut Building,
+        damage: i64,
+        origin: Option<ShotOrigin>,
+    ) {
+        let target = b.id;
+        if b.hp > 0 && damage > 0 {
+            let before = b.hp;
+            b.hp -= damage;
+            events.push(Event::Hit {
+                target,
+                damage,
+                building_owner: Some(b.owner),
+            });
+            if b.hp > 0 {
+                events.push(Event::BuildingDamaged {
+                    target,
+                    before,
+                    after: b.hp,
+                    max_hp: b.max_hp,
+                });
+            } else {
+                let (x, y) = b.centre();
+                events.push(Event::FatalHit {
+                    target,
+                    kind: b.kind,
+                    owner: b.owner,
+                    facing: 0,
+                    x,
+                    y,
+                    origin,
+                });
             }
         }
     }

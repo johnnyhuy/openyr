@@ -975,7 +975,10 @@ Johnny on 2026-10-31.
       the retail 4x3 foundation and retain cargo if their refinery is lost.
       Two retail EB1 deliveries earn 1000 credits; a mid-unload snapshot
       follows the uninterrupted sim hash through the next delivery.
-- [x] Weapons/warheads/damage with the original formulas
+- [x] Resolve direct damage from the weapon, warhead and target armour.
+- [x] Apply travelling projectile blast damage once per nearby ground unit
+      or building, including spawned payloads and occupied firing slots (#1441).
+- [ ] Measure the distance curve, rounding and building footprint rules (#19).
 - [x] Keep fired shells after shooter death (#119), with original damage and
       weapon provenance through arrival and save/load. Target loss still
       discards homing shots; a moving-target regression covers continuation.

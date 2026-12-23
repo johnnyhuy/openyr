@@ -1,6 +1,7 @@
 //! Ordinary weapons can fire several travelling rounds before the reload.
 //! Keep the count with the gameplay slot. Art source IDs stay presentation-only.
 use crate::{
+    combat::{slot, PRIMARY, SECONDARY},
     hash::Hasher,
     save::{require, SaveError},
     Fix, Sim, Unit, WeaponSpec,
@@ -8,14 +9,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use yr_rules::Rules;
-
-// Numbered gunner slots use indices 0..64.
-const PRIMARY: u8 = 64;
-const SECONDARY: u8 = 65;
-
-fn slot(mode: Option<u8>, secondary: bool) -> u8 {
-    mode.unwrap_or(if secondary { SECONDARY } else { PRIMARY })
-}
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 #[serde(transparent)]

@@ -52,6 +52,10 @@ fn resolve_weapon(rules: &Rules, id: &str) -> Option<WeaponSpec> {
 }
 
 impl GarrisonFireRules {
+    pub(crate) fn occupant_weapon(&self, kind: u16) -> Option<WeaponSpec> {
+        self.weapons.get(&kind).copied()
+    }
+
     fn resolve(types: &[GarrisonType], kinds: &[String], rules: &Rules) -> Option<Self> {
         let mut hosts = BTreeSet::new();
         let mut weapons = BTreeMap::new();
@@ -348,7 +352,14 @@ impl Sim {
                     slot: slot as u8,
                     target,
                 });
-                shots.fire(u.id, b.centre(), *w, target, armor, None);
+                shots.fire(
+                    u.id,
+                    b.centre(),
+                    *w,
+                    (target, armor),
+                    None,
+                    self.blasts.occupant(u.kind),
+                );
                 fired.push((host, slot));
                 v.next = ((slot + 1) % group.len()) as u8;
                 // Start a fresh interval. Three GIs keep a five-tick gap

@@ -849,6 +849,40 @@ Saves without the table keep the old single-shot behaviour. Counts
 outside 2 to 255, instant weapons and repair tools do not queue rounds.
 Spawned missiles still use their own racks.
 
+## Ground damage from travelling rounds
+
+The installed rules give the missile payload its own warhead. For example,
+the V3 payload has a one-cell radius and keeps a quarter of its damage at
+the edge. The launch order alone does not describe that blast. The loaded
+FV also needs the weapon selected by its passenger.
+
+In new matches OpenYR stores a blast profile for each damaging travelling
+weapon with a positive `CellSpread` of up to 256 cells (#1441). The shot
+keeps its firing slot even after the launcher disappears. A garrison uses
+the occupant's scaled weapon. Old saves without profiles keep direct hits
+only. The `Rocker` flag controls vehicle motion independently of damage.
+
+At contact the direct target takes the original hit once. For each other
+living ground unit or ship, including friendlies, OpenYR checks the squared
+distance from its current position to the impact. A building contributes
+only its nearest occupied cell centre. Aircraft and contained units are
+excluded. Air hits do not trigger a ground blast.
+
+Inside the circle, OpenYR applies each target's armour multiplier and then
+interpolates linearly from full damage to `PercentAtMax`. This fraction
+defaults to zero and is clamped to the interval from zero to one. The
+integer square root rounds distance down to whole leptons. The final
+division rounds positive damage down. These choices, friendly fire and
+the footprint rule still need independent measurement (#19).
+
+`cargo test -p yr-sim --test retail -- retail_blast_edges --nocapture`
+checks ten firing cases on armour index 4 after destroying the launcher
+and restoring the flight. V3 deals 140 on contact and 35 at 256 leptons.
+DRED and VLAD deal 240 and 60, BSUB 160 and 40, at 384 leptons. In each
+case the next lepton is outside. The authored two-cell test deals 80,
+50, 20 and zero damage at successive whole cells with either delivery
+method. Instant weapons and secondary explosions on death are separate.
+
 ## Paired releases
 
 The installed profiles in the repeated fire test have three launchers
