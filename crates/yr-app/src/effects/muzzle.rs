@@ -258,6 +258,27 @@ fn point_along(from: Position, to: Position, advance: f32) -> Position {
     (sample(from.0, to.0), sample(from.1, to.1))
 }
 
+// The shot can reach the visible aim but will miss a retreating
+// target. Share the remaining travel without touching the aim early.
+fn pursuit_advance(
+    here: Position,
+    old: Position,
+    aim: Position,
+    projected: Position,
+    stride: f32,
+) -> f32 {
+    let leg = distance(here, aim);
+    // If the shot has passed the old aim, the last draw already held
+    // back. Its half step covered about (stride + leg) / 2. Subtract
+    // the outstanding distance before sharing the next two intervals.
+    let held = if leg < distance(old, aim) {
+        (stride - leg).max(0.) * 0.5
+    } else {
+        0.
+    };
+    ((distance(here, projected) - held) * 0.5).clamp(0., (leg - 1.).max(0.))
+}
+
 fn bearing(facing: u8) -> (i32, i32) {
     let angle = f32::from(facing) * std::f32::consts::TAU / 256.;
     (
@@ -352,10 +373,17 @@ impl Session {
         if next == aim && old != aim {
             let projected = self.contact_aim(track);
             let (dx, dy) = self.sim.projectile_motion_towards(&probe, projected);
-            if (probe.x + dx, probe.y + dy) != projected {
-                // A step can reach the current pose but miss a retreating
-                // target. Reserve half the visible leg for the next tick.
-                return Some(point_along(here, aim, distance(here, aim) * 0.5));
+            let towards = (probe.x + dx, probe.y + dy);
+            if towards != projected {
+                let leg = distance(here, aim);
+                // The last forecast endpoint is also the next start
+                // when the firing cue expires. Use the same split for both.
+                let advance = if age < LAUNCH_TICKS - 1 {
+                    leg * 0.5
+                } else {
+                    pursuit_advance(here, old, aim, projected, distance(here, towards))
+                };
+                return Some(point_along(here, aim, advance));
             }
         }
         if next == aim || age >= LAUNCH_TICKS {

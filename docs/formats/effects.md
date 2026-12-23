@@ -1220,10 +1220,11 @@ cannot anticipate a sudden stop or a new order.
 
 Reaching the current aim can be a tick early when the target retreats
 (#1468). Check whether the same homing step would reach the target if
-its visible motion continued. If it would miss, leave half the visible
-distance for the next interval. Use the last two strides to distinguish
-a short move into a cell centre from slower travel. Retain one extra
-pose to repeat that estimate at the start of the next interval.
+its visible motion continued. Early in the launch, leave half the visible
+distance for the next interval if the shot would miss. Use the last two
+strides to distinguish a short move into a cell centre from slower travel.
+Retain one extra pose to repeat that estimate at the start of the next
+interval.
 
 In the three-cell test with weapon speed 70, the target starts moving
 at 48 leptons per tick after launch. The three display intervals went
@@ -1244,6 +1245,25 @@ In the eight-cell test at speed 40, intervals 9 to 11 covered 160, 50
 and 269 leptons before the change. Each now covers about 160. At speed
 20 from three cells the same intervals went from 78, 27 and 132 to 78,
 79 and 81. Damage still lands on steps 17 and 20 respectively.
+
+From the last endpoint of the launch forecast, share the distance to
+the projected target across two intervals (#1474). Keep the heading
+towards the visible aim and stop at least one lepton short of it if the
+target would escape this step. Using the same split for the last
+forecast endpoint and the start of the next interval avoids a jump when
+the firing cue expires.
+
+When the remaining leg is shorter than the target's last stride, the
+previous draw may already have held back. For a straight pursuit, the
+previous projection was one rocket step plus the current leg away.
+The distance held back is half the difference between the step and
+the leg. Subtract it before splitting again. This estimate uses only
+visible positions and can change when a unit turns.
+
+In a three-cell pursuit at speed 20, the last two intervals covered 26
+and 74 leptons. They now cover 50 each and the hit remains on step 20.
+At six cells the cap keeps the rocket short of the visible target,
+so the last two intervals cover 38 and 49 leptons.
 
 Clip the last line to the body until it passes the saved position,
 then extend the line for that draw only. A fading line carries the
