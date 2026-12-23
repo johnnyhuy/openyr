@@ -1,7 +1,7 @@
-//! Ground damage from a travelling round. The saved firing slot survives
+//! Area damage from travelling rounds and instant flak. The slot survives
 //! the loss of the shooter and never depends on a presentation identifier.
 use crate::{
-    combat::{slot, ARMOR_COUNT, OCCUPANT},
+    combat::{instant_fire, slot, InstantFire, ARMOR_COUNT, OCCUPANT},
     hash::Hasher,
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE},
     terrain::Loco,
@@ -24,6 +24,8 @@ pub(crate) struct Blasts(BTreeMap<u16, BTreeMap<u8, Profile>>);
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    airburst: bool,
     radius: i64,
     edge: i64,
     damage: [i64; ARMOR_COUNT],
@@ -38,10 +40,12 @@ impl Profile {
             return None;
         }
         let w = occupant.or_else(|| WeaponSpec::from_rules(rules, name))?;
-        if w.damage <= 0 || w.projectile_speed <= Fix::ZERO {
+        let airburst = w.projectile_speed == Fix::ZERO;
+        if w.damage <= 0 || (airburst && instant_fire(rules, weapon) != Some(InstantFire::Flak)) {
             return None;
         }
         Some(Self {
+            airburst,
             radius,
             edge: wh
                 .percent_at_max
@@ -131,18 +135,20 @@ impl Sim {
         let Some(&profile) = self.blasts.get(key) else {
             return;
         };
-        if self
-            .units
-            .iter()
-            .any(|u| u.id == target && u.loco == Loco::Fly)
-        {
+        let air = self
+            .ground_unit(target)
+            .is_some_and(|u| u.loco == Loco::Fly);
+        if air != profile.airburst {
             return;
         }
         for u in &mut self.units {
-            if u.id != target && u.hp > 0 && u.loco != Loco::Fly {
+            if u.id != target && u.hp > 0 && (u.loco == Loco::Fly) == air {
                 let damage = profile.damage_at(centre, (u.x, u.y), u.armor);
                 Self::hit_unit(&mut self.events, u, damage, origin);
             }
+        }
+        if air {
+            return;
         }
         for b in &mut self.buildings {
             if b.id != target && b.hp > 0 {
@@ -168,6 +174,9 @@ impl Blasts {
         let key = Key(kind, slot(mode, secondary));
         // Custom spawn commands may supply a different weapon from the type.
         let profile = self.get(key)?;
+        if profile.airburst != (weapon.projectile_speed == Fix::ZERO) {
+            return None;
+        }
         profile
             .damage
             .iter()
@@ -206,9 +215,9 @@ impl Blasts {
         require(
             p.blast.is_none_or(|key| {
                 p.speed > Fix::ZERO
-                    && self
-                        .get(key)
-                        .is_some_and(|profile| profile.damage.contains(&p.damage))
+                    && self.get(key).is_some_and(|profile| {
+                        !profile.airburst && profile.damage.contains(&p.damage)
+                    })
             }),
             "invalid projectile blast slot",
         )
@@ -225,6 +234,9 @@ impl Blasts {
             h.write_u64(slots.len() as u64);
             for (&index, p) in slots {
                 h.write_u64(index.into());
+                if p.airburst {
+                    h.write_u64(u64::from_be_bytes(*b"AIRBURST"));
+                }
                 h.write_i64(p.radius);
                 h.write_i64(p.edge);
                 for n in p.damage {

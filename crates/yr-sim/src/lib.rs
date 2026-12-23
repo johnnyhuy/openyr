@@ -279,7 +279,14 @@ pub enum Command {
 #[derive(Default)]
 struct Shots {
     spawned: Vec<Projectile>,
-    instant: Vec<(ShotOrigin, u32, i64)>,
+    instant: Vec<InstantHit>,
+}
+
+struct InstantHit {
+    origin: ShotOrigin,
+    target: u32,
+    damage: i64,
+    blast: Option<blast::Key>,
 }
 
 struct TargetInfo {
@@ -305,7 +312,12 @@ impl Shots {
             damage: w.damage,
         };
         if w.projectile_speed == Fix::ZERO {
-            self.instant.push((origin, target, damage));
+            self.instant.push(InstantHit {
+                origin,
+                target,
+                damage,
+                blast,
+            });
         } else {
             self.spawned.push(Projectile {
                 blast,
@@ -1821,8 +1833,12 @@ impl Sim {
         self.defence_fire_phase(&mut shots);
         self.garrison_fire_phase(&mut shots);
         self.projectiles.extend(shots.spawned);
-        for (origin, target, damage) in shots.instant {
-            self.apply_impact(target, damage, Some(origin), None);
+        for hit in shots.instant {
+            let origin = Some(hit.origin);
+            let centre = self.apply_impact(hit.target, hit.damage, origin, None);
+            if let (Some(key), Some(pos)) = (hit.blast, centre) {
+                self.apply_blast(key, hit.target, pos, origin);
+            }
         }
         self.reap_dead();
     }
@@ -1904,8 +1920,9 @@ impl Sim {
         damage: i64,
         origin: Option<ShotOrigin>,
         flight_from: Option<(Fix, Fix)>,
-    ) {
-        if let Some((x, y)) = self.target_pos(target) {
+    ) -> Option<(Fix, Fix)> {
+        let centre = self.target_pos(target);
+        if let Some((x, y)) = centre {
             self.events.push(Event::Impact {
                 target,
                 x,
@@ -1919,6 +1936,7 @@ impl Sim {
         } else if let Some(b) = self.buildings.iter_mut().find(|b| b.id == target) {
             Self::hit_building(&mut self.events, b, damage, origin);
         }
+        centre
     }
 
     fn hit_unit(events: &mut Vec<Event>, u: &mut Unit, damage: i64, origin: Option<ShotOrigin>) {

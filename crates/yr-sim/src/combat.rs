@@ -30,6 +30,32 @@ pub(crate) fn slots(t: &yr_rules::TechnoType) -> impl Iterator<Item = (u8, &str)
         )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InstantFire {
+    Bullet,
+    Flak,
+}
+
+/// Zero speed alone can also mean an incomplete definition or a special action.
+pub(crate) fn instant_fire(rules: &Rules, weapon: &yr_rules::WeaponType) -> Option<InstantFire> {
+    if weapon.missile.is_some()
+        || weapon.is_laser == Some(true)
+        || weapon.is_electric_bolt == Some(true)
+    {
+        return None;
+    }
+    let p = rules.projectiles.get(weapon.projectile.as_deref()?)?;
+    let wh = rules.warheads.get(weapon.warhead.as_deref()?)?;
+    if p.inviso != Some(true) || !wh.defined || wh.mind_control == Some(true) {
+        return None;
+    }
+    if p.flak_scatter == Some(true) {
+        return (p.anti_air == Some(true) && p.anti_ground == Some(false))
+            .then_some(InstantFire::Flak);
+    }
+    (wh.bullets == Some(true)).then_some(InstantFire::Bullet)
+}
+
 /// Armour classes are indexed by `yr_rules::Armor::ALL` order.
 pub const ARMOR_COUNT: usize = 11;
 

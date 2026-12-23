@@ -4,9 +4,13 @@ use crate::{Command, Event, Role, OWNER_ENEMY};
 use yr_formats::IniFile;
 
 fn setup(radius: &str, edge: &str) -> Sim {
+    scenario(radius, edge, "", Loco::Track)
+}
+
+fn scenario(radius: &str, edge: &str, flags: &str, target: Loco) -> Sim {
     let data = format!(
         "[VehicleTypes]\n0=Truck\n[Truck]\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=120\n\
-         Range=10\nSpeed=32\nProjectile=Dart\nWarhead=Shock\n[Dart]\nImage=Tip\n\
+         Range=10\nSpeed=32\nProjectile=Dart\nWarhead=Shock\n[Dart]\nImage=Tip\n{flags}\n\
          [Shock]\nCellSpread={radius}\nPercentAtMax={edge}\n\
          Verses=100%,50%,0%,100%,100%,100%,100%,100%,100%,100%,100%"
     );
@@ -31,7 +35,7 @@ fn setup(radius: &str, edge: &str) -> Sim {
             Loco::Track,
             WeaponSpec::from_rules(&rules, "Rocket"),
         ),
-        spawn(8, 8, 0, Loco::Track, None),
+        spawn(8, 8, 0, target, None),
         spawn(9, 8, 1, Loco::Foot, None),
         spawn(10, 8, 0, Loco::Track, None),
         spawn(8, 7, 2, Loco::Track, None),
@@ -183,7 +187,7 @@ fn blast_parameters_and_armed_rounds_are_hashed_and_bounded_on_restore() {
     for radius in ["-1", "257", "99999999", "bad"] {
         assert!(setup(radius, ".25").blasts.empty());
     }
-    for i in 0..6 {
+    for i in 0..7 {
         let mut bad = sim.clone();
         let p = bad.blasts.0.get_mut(&0).unwrap().get_mut(&PRIMARY).unwrap();
         match i {
@@ -192,8 +196,35 @@ fn blast_parameters_and_armed_rounds_are_hashed_and_bounded_on_restore() {
             2 => p.edge = SCALE + 1,
             3 => p.damage[1] = i64::MAX,
             4 => bad.projectiles[0].blast = Some(Key(0, SECONDARY)),
+            5 => p.airburst = true,
             _ => bad.projectiles[0].damage += 1,
         }
+        assert_ne!(sim.state_hash(), bad.state_hash());
         assert!(bad.save_bytes().is_err());
+    }
+}
+
+#[test]
+fn only_configured_anti_air_flak_can_splash_an_instant_hit() {
+    for (flags, neighbour_hp) in [
+        ("Inviso=yes\nAA=yes\nAG=no\nFlakScatter=yes", 150),
+        ("Inviso=yes\nAA=yes\nAG=yes\nFlakScatter=yes", 200),
+        ("Inviso=yes\nAA=yes\nAG=no", 200),
+    ] {
+        let mut sim = scenario("2", ".25", flags, Loco::Fly);
+        assert!(sim.projectiles.is_empty());
+        assert_eq!(sim.units[1].hp, 120);
+        assert_eq!(sim.units[5].hp, neighbour_hp);
+        assert_eq!(sim.units[2].hp, 200);
+        assert_eq!(sim.buildings[0].hp, 300);
+        assert_eq!(
+            sim.drain_events()
+                .iter()
+                .filter(|e| matches!(e, Event::Impact { .. }))
+                .count(),
+            1
+        );
+        let restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        assert_eq!(sim.state_hash(), restored.state_hash());
     }
 }
