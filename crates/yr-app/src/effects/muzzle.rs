@@ -1,6 +1,6 @@
 //! Firing points are in model-local leptons. Keep the ground anchor intact
 //! for fog, terrain height and sorting, and move only the rendered pixels.
-use super::Trail;
+use super::{Joint, Trail};
 use crate::{animation::ProjectileFrame, session::Session};
 use std::collections::BTreeMap;
 use yr_formats::IniFile;
@@ -209,7 +209,7 @@ impl Session {
             {
                 paths.push(Path { origin, length });
                 paths.len() - 1
-            } else if let Some(Some(id)) = ends.remove(&(t.born, t.source, t.from)) {
+            } else if let Some(Some(id)) = ends.remove(&t.start().predecessor(&ends)) {
                 id
             } else {
                 continue;
@@ -217,8 +217,8 @@ impl Session {
             let start = paths[path].length;
             paths[path].length += distance(t.from, t.to);
             legs.push((i, path, start, paths[path].length));
-            // Coincident trails cannot identify the next body uniquely.
-            ends.entry((t.born.saturating_add(1), t.source, t.to))
+            // Two shots from the same launcher can still be ambiguous.
+            ends.entry(t.next())
                 .and_modify(|id| *id = None)
                 .or_insert(Some(path));
         }
@@ -233,7 +233,13 @@ impl Session {
                 continue;
             }
             let from = (p.x, p.y);
-            let key = (tick.saturating_add(1), shot.source, from);
+            let key = Joint(
+                tick.saturating_add(1),
+                shot.source,
+                from,
+                p.origin.map(|o| o.shooter),
+            )
+            .predecessor(&ends);
             if let Some((id, target)) = ends
                 .remove(&key)
                 .flatten()

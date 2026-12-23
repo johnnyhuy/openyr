@@ -470,6 +470,142 @@ fn a_flight_sample_never_extends_the_line_into_fog() {
 }
 
 #[test]
+fn crossing_rockets_follow_the_same_paths_as_two_separate_flights() {
+    let rules = ROCKET.replace("Speed=18", "Speed=8");
+    let scene = || rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,130\n", &rules);
+    let weapon = yr_sim::WeaponSpec::trigger(
+        &yr_rules::Rules::load(
+            &IniFile::parse(&format!("[VehicleTypes]\n0=MTNK\n{rules}")),
+            &IniFile::default(),
+        ),
+        "Rocket",
+    )
+    .unwrap();
+    let setup = |fire: [bool; 2]| {
+        let mut app = scene();
+        let s = app.session.as_ref().unwrap();
+        let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
+        let first = s.sim.next_id_peek();
+        for (n, (x, y)) in [(15, 17), (17, 15), (19, 17), (17, 19)]
+            .into_iter()
+            .enumerate()
+        {
+            let id = first + n as u32;
+            app.pending.extend([
+                Command::Spawn {
+                    kind,
+                    x: Fix::from_int(x),
+                    y: Fix::from_int(y),
+                    loco: Loco::Track,
+                    speed: Fix::ZERO,
+                    hp: 400,
+                    armor: 3,
+                    weapon: (n < 2).then_some(weapon),
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: OWNER_PLAYER,
+                },
+            ]);
+        }
+        for (id, enabled) in [first, first + 1].into_iter().zip(fire) {
+            if enabled {
+                app.pending.push(Command::Attack { id, target: id + 2 });
+            }
+        }
+        (app, first)
+    };
+    let (mut pair, first) = setup([true, true]);
+    let mut solo = [setup([true, false]).0, setup([false, true]).0];
+    let mut loaded = scene();
+    let proof = std::env::var_os("OPENYR_CROSS_PROOF");
+    let mut different = Vec::new();
+    for index in 0..50 {
+        for app in std::iter::once(&mut pair).chain(&mut solo) {
+            if index == 1 {
+                app.pending.extend([
+                    Command::Destroy { id: first },
+                    Command::Destroy { id: first + 1 },
+                ]);
+            }
+            app.tick_session();
+        }
+        let s = pair.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        let (bodies, lines) = s.flight_layer();
+        let mut offsets = [0.; 2];
+        let mut hp = [0; 2];
+        for (i, app) in solo.iter().enumerate() {
+            let (single, trail) = app.session.as_ref().unwrap().flight_layer();
+            assert_eq!(bodies.len(), 2 * single.len());
+            assert_eq!(lines.len(), 2 * trail.len());
+            let mut matches = lines
+                .iter()
+                .skip(i)
+                .step_by(2)
+                .zip(&trail)
+                .all(|(a, b)| a.offsets == b.offsets);
+            if let Some(shot) = single.first() {
+                assert_eq!(shot.position, bodies[i].position);
+                matches &= shot.offset == bodies[i].offset;
+                offsets[i] = bodies[i].offset.0;
+            }
+            if !matches {
+                different.push((tick, i));
+            }
+            let id = first + 2 + i as u32;
+            hp[i] = s.sim.units().iter().find(|u| u.id == id).unwrap().hp;
+            assert_eq!(hp[i], if tick < 33 { 400 } else { 320 });
+        }
+        let frame = appearance::paint(&pair);
+        if tick >= 17 {
+            if tick == 17 {
+                assert_eq!(bodies[0].position, bodies[1].position);
+                let mut other = loaded.session.take().unwrap();
+                snapshot::restore(&mut other, &snapshot::encode(s).unwrap()).unwrap();
+                loaded.install_session(other);
+            } else {
+                loaded.tick_session();
+            }
+            let other = loaded.session.as_ref().unwrap();
+            assert!(frame == appearance::paint(&loaded), "tick {tick}");
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+        }
+        if let Some(dir) = &proof {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{index:02}.png")), png).unwrap();
+            println!(
+                "CROSS {index} {tick} {} {} {} {} {} {:016x}",
+                hp[0],
+                hp[1],
+                offsets[0],
+                offsets[1],
+                lines.len(),
+                s.sim.state_hash()
+            );
+        }
+        if tick == 17 {
+            for app in [&mut pair, &mut loaded].into_iter().chain(&mut solo) {
+                app.session.as_mut().unwrap().present_motion(0.5);
+            }
+            let (sample, _) = pair.session.as_ref().unwrap().flight_layer();
+            assert!(appearance::paint(&pair) == appearance::paint(&loaded));
+            for (i, app) in solo.iter().enumerate() {
+                let (single, _) = app.session.as_ref().unwrap().flight_layer();
+                assert_eq!(single[0].offset, sample[i].offset);
+                let tip = sample[i].tip.unwrap();
+                assert_eq!(tip.offsets, single[0].tip.unwrap().offsets);
+                assert_eq!(tip.shooter, Some(first + i as u32));
+            }
+        }
+    }
+    assert!(
+        different.is_empty(),
+        "crossed flights diverged at {different:?}"
+    );
+}
+
+#[test]
 fn long_flight_preserves_the_launch_point_after_the_line_fades() {
     let rules = ROCKET.replace("Speed=18", "Speed=8\nAnim=PUFF");
     let scene = || rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);

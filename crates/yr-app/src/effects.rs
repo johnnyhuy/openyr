@@ -25,6 +25,8 @@ pub struct DamageSmoke {
 
 #[derive(Clone, Copy)]
 pub struct Trail {
+    /// The firing unit may already be gone. Older saves only identify the weapon.
+    pub shooter: Option<u32>,
     /// Only the first visible segment needs the launch and prior distance.
     pub launch: Option<TrailLaunch>,
     /// Display displacements in native pixels for the two endpoints.
@@ -36,7 +38,37 @@ pub struct Trail {
     pub style: yr_render::LineTrail,
 }
 
+/// The expected start of the next movement, including its launcher.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Joint(u64, u64, (Fix, Fix), Option<u32>);
+
+impl Joint {
+    fn predecessor<T>(self, ends: &BTreeMap<Self, T>) -> Self {
+        // A line loaded from an earlier save can meet a new movement.
+        // Only a record without a shooter can act as a fallback.
+        let legacy = Self(self.0, self.1, self.2, None);
+        if self.3.is_some() && ends.contains_key(&legacy) && !ends.contains_key(&self) {
+            legacy
+        } else {
+            self
+        }
+    }
+}
+
 impl Trail {
+    fn start(&self) -> Joint {
+        Joint(self.born, self.source, self.from, self.shooter)
+    }
+
+    fn next(&self) -> Joint {
+        Joint(
+            self.born.saturating_add(1),
+            self.source,
+            self.to,
+            self.shooter,
+        )
+    }
+
     pub fn color(&self, tick: u64) -> Option<[u8; 3]> {
         self.style.color_at(tick.checked_sub(self.born)?)
     }

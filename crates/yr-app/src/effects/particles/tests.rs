@@ -35,9 +35,9 @@ fn a_fading_line_only_passes_the_launch_to_one_visible_continuation() {
     let a = (Fix::ONE, Fix::ONE);
     let b = (Fix::from_int(4), Fix::from_int(5));
     let c = (Fix::from_int(5), Fix::from_int(5));
-    let mut first = rules.trail(99, a, b, 1).unwrap();
+    let mut first = rules.trail(99, Some(1), a, b, 1).unwrap();
     first.launch = Some(TrailLaunch(0, 32, Some(16), false, true, 100.));
-    let next = rules.trail(99, b, c, 2).unwrap();
+    let next = rules.trail(99, Some(1), b, c, 2).unwrap();
     let mut sim = Sim::new(0);
     sim.step(&[]);
     sim.step(&[]);
@@ -78,9 +78,21 @@ fn a_fading_line_only_passes_the_launch_to_one_visible_continuation() {
             ..next
         },
         Trail { from: a, ..next },
+        Trail {
+            shooter: Some(2),
+            ..next
+        },
     ];
     faded.attach(&mut lines);
     assert!(lines.iter().all(|t| t.launch.is_none()));
+    let mut faded = Faded::default();
+    faded.advance(&Trail {
+        shooter: None,
+        ..first
+    });
+    let mut newer = [next];
+    faded.attach(&mut newer);
+    assert!(newer[0].launch.is_some());
 }
 
 #[test]
@@ -133,9 +145,58 @@ fn particles_require_sight_at_both_ends_and_do_not_return_from_fog() {
 }
 
 #[test]
+fn saved_trail_times_include_skipped_and_legacy_movements() {
+    let mut sim = Sim::new(5);
+    sim.step(&[Command::Spawn {
+        kind: 0,
+        x: Fix::ONE,
+        y: Fix::ONE,
+        loco: Loco::Foot,
+        speed: Fix::ZERO,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }]);
+    for _ in 0..5 {
+        sim.step(&[]);
+    }
+    let rules = sources();
+    let sight = Sight::new(&sim, false);
+    // The first visible line is from an older save. The following unknown
+    // weapon must still advance the emission clock.
+    let bytes = br#"[[],[
+        [3,99,[0,0],[1,0]],
+        [[1,1],88,[1,0],[2,0]],
+        [[1,1],99,[2,0],[3,0]],
+        [[0,1],99,[2,0],[2,1]]
+    ]]"#;
+    let loaded = Particles::decode(bytes, &rules, sight, 1).unwrap();
+    let times = |p: &Particles| {
+        p.trails
+            .iter()
+            .map(|t| (t.born, t.shooter))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(times(&loaded), [(3, None), (5, Some(1)), (5, Some(1))]);
+    let saved = loaded.encode(sight).unwrap();
+    let copy = Particles::decode(&saved, &rules, sight, 1).unwrap();
+    assert_eq!(times(&copy), times(&loaded));
+    assert_eq!(copy.encode(sight).unwrap(), saved);
+}
+
+#[test]
 fn particles_reject_bad_blocks_before_replacing_the_live_session() {
     let mut s = fresh("Scout", 100, None);
-    s.step(&[]);
+    s.step(&[Command::Spawn {
+        kind: 0,
+        x: Fix::ONE,
+        y: Fix::ONE,
+        loco: Loco::Foot,
+        speed: Fix::ONE,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }]);
     let old = snapshot::encode(&s).unwrap();
     s.particle_sources = sources();
     s.particles = Particles::default();
@@ -167,6 +228,11 @@ fn particles_reject_bad_blocks_before_replacing_the_live_session() {
         replace(b"[[],[]]"),
         replace(b"[[[1,0,0,[0,0]]],[]]"),
         replace(b"[[],[[2,99,[0,0],[256,0]]]]"),
+        replace(b"[[],[[[1,0],99,[0,0],[256,0]]]]"),
+        replace(b"[[],[[[1,4294967295],99,[0,0],[256,0]]]]"),
+        replace(b"[[],[[[0,1],99,[0,0],[256,0]]]]"),
+        replace(b"[[],[[1,99,[0,0],[1,0]],[[18446744073709551615,1],99,[1,0],[2,0]]]]"),
+        replace(b"[[],[[[2,1],99,[0,0],[256,0]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,0]]]]"),
         replace(b"[[],[[1,99,[-1,0],[0,1]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,1],[65535,0,null,false,false,0]]]]"),
@@ -201,6 +267,10 @@ fn particles_reject_bad_blocks_before_replacing_the_live_session() {
         assert!(snapshot::restore(&mut s, &bad).is_err());
         assert_eq!(snapshot::encode(&s).unwrap(), good);
     }
+    let legacy = replace(b"[[],[[1,99,[0,0],[256,0]]]]");
+    snapshot::restore(&mut s, &legacy).unwrap();
+    assert_eq!(s.particles.trails[0].shooter, None);
+    assert_eq!(snapshot::encode(&s).unwrap(), legacy);
     snapshot::restore(&mut s, &old).unwrap();
     assert!(s.particles.trails.is_empty());
     assert_eq!(snapshot::encode(&s).unwrap(), old);
@@ -217,7 +287,11 @@ fn particles_at_all_caps_fit_in_the_history_length() {
     let trails = (0..MAX_TRAILS)
         .map(|i| {
             Segment(
-                u64::MAX,
+                if i == 0 {
+                    Emission::Shot(u64::MAX, u32::MAX)
+                } else {
+                    Emission::Legacy(u64::MAX)
+                },
                 u64::MAX,
                 end,
                 end,

@@ -589,6 +589,9 @@ Johnny on 2026-10-31.
 - [x] Preserve the firing point and distance travelled when the oldest
       visible missile segment fades (#1411). Check the deployed infantry
       and occupied vehicle at full range, fog, a turn and a saved flight.
+- [x] Keep shots from separate launchers connected to their own line as
+      they cross (#1413). Compare with isolated flights and reload at the
+      shared point after both firing units have been destroyed.
 - [x] Project configured primary, secondary and numbered firing points
       for flashes and visible connected missile lines (#1399). Check
       reload, launcher loss, turns and arrival without moving the
