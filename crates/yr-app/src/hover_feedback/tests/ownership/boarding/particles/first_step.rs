@@ -257,18 +257,16 @@ fn steady_rounds_share_the_launch_step_across_the_visible_flight() {
     );
 }
 
-#[test]
-fn extending_the_flight_does_not_rewind_a_crossing_shot() {
+fn moving_target(range: i32, speed: i32, rate: i32) -> (App, u32) {
     let rules = ROCKET
-        .replace("Speed=18", "Speed=20")
+        .replace("Speed=18", &format!("Speed={speed}"))
         .replace("[Dart]", "[Dart]\nAA=yes\nAG=no");
     let mut app = rocket_with_art(true, "", &rules);
     let sim = &mut app.session.as_mut().unwrap().sim;
     sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
-    // Use the supplied speed directly. At 12 leptons a tick the crossing
-    // target adds one extra step to the initial twelve-step forecast.
+    // Use the supplied speed directly, without field timing.
     sim.set_vehicle_turn_rates(None);
-    let target = fire_between(&mut app, &rules, (10, 10), (14, 10));
+    let target = fire_between(&mut app, &rules, (10, 10), (10 + range, 10));
     for order in &mut app.pending {
         if let Command::Spawn {
             speed,
@@ -278,9 +276,16 @@ fn extending_the_flight_does_not_rewind_a_crossing_shot() {
         } = order
         {
             *loco = Loco::Fly;
-            *speed = Fix::from_raw(12);
+            *speed = Fix::from_raw(rate);
         }
     }
+    (app, target)
+}
+
+#[test]
+fn extending_the_flight_does_not_rewind_a_crossing_shot() {
+    // At 12 leptons a tick the target adds a step to the 12-step forecast.
+    let (mut app, target) = moving_target(4, 20, 12);
     let mut last = None;
     for step in 0..=13 {
         if step == 1 {
@@ -322,5 +327,83 @@ fn extending_the_flight_does_not_rewind_a_crossing_shot() {
                 assert_eq!((tip.to, tip.offsets[1]), (shot.position, shot.offset));
             }
         }
+    }
+}
+
+#[test]
+fn a_moving_target_keeps_the_rocket_joined_across_the_forecast_limit() {
+    let proof = std::env::var_os("OPENYR_TURN_PROOF");
+    for (range, speed, rate, goal, hit) in [
+        (7, 30, 28, (29, 10), 19),
+        (3, 20, 12, (29, 10), 11),
+        (4, 20, 48, (14, 25), 20),
+        (4, 20, 12, (2, 10), 11),
+    ] {
+        let (mut app, target) = moving_target(range, speed, rate);
+        app.center_world_at((14.5, 10.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+        let mut last = None;
+        let mut longest = 0.;
+        for step in 0..=hit {
+            if step == 1 {
+                app.pending.push(Command::Move {
+                    id: target,
+                    x: Fix::from_int(goal.0),
+                    y: Fix::from_int(goal.1),
+                });
+            }
+            app.tick_session();
+            if step == hit {
+                let sim = &app.session.as_ref().unwrap().sim;
+                assert!(sim.projectiles().is_empty());
+                assert_eq!(sim.units().iter().find(|u| u.id == target).unwrap().hp, 320);
+                break;
+            }
+            let mut start = None;
+            for part in 0..=8 {
+                let s = app.session.as_mut().unwrap();
+                s.present_motion(part as f32 / 8.);
+                let (shots, lines) = s.flight_layer();
+                let shot = &shots[0];
+                let at = shot.position;
+                let dist =
+                    |a: (Fix, Fix)| ((a.0 - at.0).raw() as f32).hypot((a.1 - at.1).raw() as f32);
+                if part == 0 {
+                    start = Some(at);
+                    if let Some(prev) = last {
+                        assert_eq!(prev, at, "jump at step {step} with target speed {rate}");
+                    }
+                }
+                if part == 8 {
+                    longest = f32::max(longest, dist(start.unwrap()));
+                    if step + 1 == hit {
+                        assert_eq!(Some(at), s.sim.target_pos(target));
+                    }
+                }
+                last = Some(at);
+                if part + step > 0 {
+                    let end = shot.tip.as_ref().or_else(|| lines.last()).unwrap();
+                    assert_eq!((end.to, end.offsets[1]), (at, shot.offset));
+                }
+                if let Some(dir) = proof
+                    .as_ref()
+                    .filter(|_| range == 7 && (7..=9).contains(&step))
+                {
+                    let frame = (step - 7) * 9 + part;
+                    eprintln!(
+                        "TURN {frame} {step} {part} {} {} {:016x}",
+                        at.0.raw(),
+                        at.1.raw(),
+                        s.sim.state_hash()
+                    );
+                    let rgba = appearance::paint(&app);
+                    let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &rgba);
+                    std::fs::write(PathBuf::from(dir).join(format!("{frame:02}.png")), png)
+                        .unwrap();
+                }
+            }
+        }
+        // A full step is four leptons per speed unit. None of these
+        // trajectories should need a step and a half to catch up.
+        assert!(longest < speed as f32 * 6., "surge of {longest} leptons");
     }
 }

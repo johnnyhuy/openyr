@@ -21,20 +21,49 @@ impl Key {
     }
 }
 
+struct Shell {
+    launch: TrailLaunch,
+    // A live redraw can use the same last leg as a lined round. The
+    // optional leg is transient and never changes the save format.
+    leg: Option<(u64, Point)>,
+}
+
+impl Shell {
+    fn advance(&mut self, from: Point, step: f32) {
+        let TrailLaunch(_, _, _, _, _, travelled, _) = &mut self.launch;
+        let age = self.leg.map_or_else(
+            || (*travelled / step).round() as u64,
+            |(age, _)| age.saturating_add(1),
+        );
+        self.leg = Some((age, from));
+        *travelled += step;
+    }
+}
+
+impl From<TrailLaunch> for Shell {
+    fn from(launch: TrailLaunch) -> Self {
+        Self { launch, leg: None }
+    }
+}
+
 #[derive(Default)]
-pub(in crate::effects) struct Shells(BTreeMap<Key, TrailLaunch>);
+pub(in crate::effects) struct Shells(BTreeMap<Key, Shell>);
 
 impl Shells {
     pub(in crate::effects) fn launch(&self, p: &Projectile) -> Option<TrailLaunch> {
-        self.0.get(&Key::body(p)?).copied()
+        Some(self.0.get(&Key::body(p)?)?.launch)
+    }
+
+    pub(in crate::effects) fn leg(&self, p: &Projectile) -> Option<(u64, Point)> {
+        self.0.get(&Key::body(p)?)?.leg
     }
 
     pub(super) fn retain_visible(&mut self, sight: Sight<'_>, sources: &Sources) {
-        self.0.retain(|Key(_, source, (x, y)), launch| {
+        self.0.retain(|Key(_, source, (x, y)), shell| {
             sight.point(*x, *y)
                 && !sources.trails.contains_key(source)
                 && !sources.flights.contains_key(source)
-                && launch.matches(&sources.muzzles, *source)
+                && shell.launch.matches(&sources.muzzles, *source)
         });
     }
 
@@ -69,7 +98,7 @@ impl Shells {
             let launch = TrailLaunch(kind, facing, mode, secondary, follow_up, 0., None)
                 .at(sim.terrain(), pos);
             // A returning round and a new one may occupy the same point.
-            if previous.insert(key, launch).is_some() {
+            if previous.insert(key, launch.into()).is_some() {
                 previous.remove(&key);
             }
         }
@@ -87,26 +116,29 @@ impl Shells {
                 continue;
             };
             let Some(source) = shot.weapon else { continue };
-            let Some(mut launch) = previous.remove(&Key(shot.shooter, source, from)) else {
+            let Some(mut shell) = previous.remove(&Key(shot.shooter, source, from)) else {
                 continue;
             };
             if !sight.point(from.0, from.1) || !sight.point(to.0, to.1) {
                 continue;
             }
-            let TrailLaunch(_, _, _, _, _, travelled, _) = &mut launch;
-            *travelled += distance(from, to);
+            let step = distance(from, to);
+            if step == 0. {
+                continue;
+            }
+            shell.advance(from, step);
             moved
                 .entry(Key(shot.shooter, source, to))
                 .and_modify(|path| *path = None)
-                .or_insert(Some(launch));
+                .or_insert(Some(shell));
         }
         // Ignore hits and ambiguous continuations. An endpoint alone
         // cannot distinguish two coincident rounds from the same gun.
         for p in sim.projectiles() {
             let Some(key) = Key::body(p) else { continue };
-            if let Some(Some(launch)) = moved.remove(&key) {
+            if let Some(Some(shell)) = moved.remove(&key) {
                 if self.0.len() < MAX_SHELLS {
-                    self.0.insert(key, launch);
+                    self.0.insert(key, shell);
                 }
             } else {
                 self.0.remove(&key);
@@ -153,7 +185,7 @@ impl Shells {
                 || !travelled.is_finite()
                 || travelled <= 0.
                 || travelled > sim.tick() as f32 * 24_000_000.
-                || out.0.insert(key, launch).is_some()
+                || out.0.insert(key, launch.into()).is_some()
             {
                 return Err(INVALID.into());
             }
@@ -171,6 +203,19 @@ impl Shells {
 mod tests {
     use super::*;
     use yr_sim::{Command, WeaponSpec};
+
+    #[test]
+    fn shell_display_age_stays_at_its_limit_after_another_step() {
+        let launch = TrailLaunch(0, 64, None, false, false, 256., None);
+        let (from, next) = ((Fix::ZERO, Fix::ZERO), (Fix::ONE, Fix::ZERO));
+        let mut shell = Shell::from(launch);
+        shell.advance(from, 256.);
+        assert_eq!(shell.leg, Some((1, from)));
+        shell.leg = Some((u64::MAX, from));
+        shell.advance(next, 256.);
+        assert_eq!(shell.leg, Some((u64::MAX, next)));
+        assert_eq!(shell.launch.5, 768.);
+    }
 
     #[test]
     fn saved_shells_require_distinct_live_rounds_and_bounded_launches() {
