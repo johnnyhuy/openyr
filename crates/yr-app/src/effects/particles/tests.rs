@@ -235,6 +235,23 @@ fn particles_reject_bad_blocks_before_replacing_the_live_session() {
         replace(b"[[],[[[0,1],99,[0,0],[256,0]]]]"),
         replace(b"[[],[[1,99,[0,0],[1,0]],[[18446744073709551615,1],99,[1,0],[2,0]]]]"),
         replace(b"[[],[[[2,1],99,[0,0],[256,0]]]]"),
+        replace(b"[[],[[[1,1,[[2049,0],[0,0]]],99,[0,0],[1,0]]]]"),
+        replace(b"[[],[[[1,1,[[0,-6145],[0,0]]],99,[0,0],[1,0]]]]"),
+        replace(b"[[],[[[1,1,[[0,5],[0,0]]],99,[0,0],[1,0],[0,0,null,false,false,0]]]]"),
+        replace(
+            &serde_json::to_vec(&serde_json::json!([
+                [],
+                (0..=MAX_TRAILS / 2)
+                    .map(|i| (
+                        (usize::from(i == 0), 1, [[0, -50], [0, -40]]),
+                        99,
+                        [0, 0],
+                        [1, 0]
+                    ))
+                    .collect::<Vec<_>>()
+            ]))
+            .unwrap(),
+        ),
         replace(b"[[],[[1,99,[0,0],[0,0]]]]"),
         replace(b"[[],[[1,99,[-1,0],[0,1]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,1],[65535,0,null,false,false,0]]]]"),
@@ -320,7 +337,24 @@ fn particles_at_all_caps_fit_in_the_history_length() {
         };
         MAX_ROCKS
     ];
-    let bytes = serde_json::to_vec(&Saved(smoke, trails, rocks)).unwrap();
+    let mut history = Saved(smoke, trails, rocks);
+    let bytes = serde_json::to_vec(&history).unwrap();
+    assert!(u16::try_from(bytes.len()).is_ok());
+
+    // Fill the remaining slots with long decimal offsets. The first record
+    // also has to fit an absolute tick rather than a single-byte delta.
+    history.1.truncate(MAX_LAUNCHES);
+    for i in 0..(MAX_TRAILS - MAX_LAUNCHES) / 2 {
+        let tick = if i == 0 { u64::MAX } else { 254 };
+        history.1.push(Segment(
+            Emission::Raised(tick, u32::MAX, [(-1.1754944e-38, -1.1754944e-38); 2]),
+            u64::MAX,
+            end,
+            end,
+            None,
+        ));
+    }
+    let bytes = serde_json::to_vec(&history).unwrap();
     assert!(u16::try_from(bytes.len()).is_ok());
 }
 

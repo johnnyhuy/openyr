@@ -656,6 +656,9 @@ Johnny on 2026-10-31.
       loss, source settings, expiry, save continuation and unchanged sim/save
       bytes are checked. Original fade cadence, raster/blend policy, height,
       offsets and precise layer behavior remain uncalibrated.
+- [x] Keep an optional line attached to a rising missile (#1455). Check
+      the live tip and the fading path through turns, terrain changes,
+      paired launches, lost sight, launcher removal and reload.
 - [x] Initial explicit projectile trailer animations (#210, #102): actual
       flight movement resolves smoke/bubble clips through retained weapon
       identity, with bounded history and source alpha. Retail canvases,

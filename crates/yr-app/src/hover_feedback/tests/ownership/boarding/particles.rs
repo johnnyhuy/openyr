@@ -9,6 +9,7 @@ mod grade;
 mod height;
 mod impact_audio;
 mod pitch;
+mod raised_trail;
 
 const RULES: &str = "[AudioVisual]\nConditionYellow=50%\n[MTNK]\nDamageParticleSystems=Steam\n\
     Primary=Marker\n[Marker]\nDamage=5\nROF=90\nRange=10\nSpeed=17\n\
@@ -606,8 +607,25 @@ fn a_flight_sample_never_extends_the_line_into_fog() {
 
 #[test]
 fn crossing_rockets_follow_the_same_paths_as_two_separate_flights() {
-    let rules = ROCKET.replace("Speed=18", "Speed=8");
-    let scene = || rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,130\n", &rules);
+    check_crossing(ROCKET, 0, "OPENYR_CROSS_PROOF");
+}
+
+#[test]
+fn crossing_raised_trails_retain_separate_heights_after_reload() {
+    check_crossing(SPAWNED, 6, "OPENYR_RAISED_CROSS_PROOF");
+}
+
+fn check_crossing(profile: &str, delay: u64, output: &str) {
+    let rules = profile.replace("Speed=18", "Speed=8");
+    let scene = || {
+        let mut app = rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,130\n", &rules);
+        if delay > 0 {
+            let mut grid = yr_sim::TerrainGrid::new(0, 0, 32, 32);
+            grid.cell_mut(15, 17).unwrap().height = 2;
+            app.session.as_mut().unwrap().sim.set_terrain(grid);
+        }
+        app
+    };
     let weapon = yr_sim::WeaponSpec::trigger(
         &yr_rules::Rules::load(
             &IniFile::parse(&format!("[VehicleTypes]\n0=MTNK\n{rules}")),
@@ -653,7 +671,7 @@ fn crossing_rockets_follow_the_same_paths_as_two_separate_flights() {
     let (mut pair, first) = setup([true, true]);
     let mut solo = [setup([true, false]).0, setup([false, true]).0];
     let mut loaded = scene();
-    let proof = std::env::var_os("OPENYR_CROSS_PROOF");
+    let proof = std::env::var_os(output);
     let mut different = Vec::new();
     for index in 0..50 {
         for app in std::iter::once(&mut pair).chain(&mut solo) {
@@ -690,12 +708,15 @@ fn crossing_rockets_follow_the_same_paths_as_two_separate_flights() {
             }
             let id = first + 2 + i as u32;
             hp[i] = s.sim.units().iter().find(|u| u.id == id).unwrap().hp;
-            assert_eq!(hp[i], if tick < 33 { 400 } else { 320 });
+            assert_eq!(hp[i], if tick < 33 + delay { 400 } else { 320 });
         }
         let frame = appearance::paint(&pair);
-        if tick >= 17 {
-            if tick == 17 {
+        if tick >= 17 + delay {
+            if tick == 17 + delay {
                 assert_eq!(bodies[0].position, bodies[1].position);
+                if delay > 0 {
+                    assert_ne!(bodies[0].offset.1, bodies[1].offset.1);
+                }
                 let mut other = loaded.session.take().unwrap();
                 snapshot::restore(&mut other, &snapshot::encode(s).unwrap()).unwrap();
                 loaded.install_session(other);
@@ -719,7 +740,7 @@ fn crossing_rockets_follow_the_same_paths_as_two_separate_flights() {
                 s.sim.state_hash()
             );
         }
-        if tick == 17 {
+        if tick == 17 + delay {
             for app in [&mut pair, &mut loaded].into_iter().chain(&mut solo) {
                 app.session.as_mut().unwrap().present_motion(0.5);
             }

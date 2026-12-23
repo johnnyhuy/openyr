@@ -2752,6 +2752,7 @@ impl Session {
     /// Advance the match and re-judge win/lose on owned entities.
     pub fn step(&mut self, commands: &[Command]) {
         self.sample_units();
+        let before = self.missile_points();
         self.effect_history
             .remember(&self.sim, &self.building_ui, self.explored_terrain_fog);
         let first_event = self.sim.events().len();
@@ -2770,10 +2771,13 @@ impl Session {
             first_event,
             &self.particle_sources,
         );
-        self.particles.update(
+        let after = self.missile_points();
+        self.particles.update_with_missiles(
             &self.particle_sources,
             sight,
             &self.sim.events()[first_event..],
+            &before,
+            &after,
         );
         self.particles.remember_launches(
             &self.effect_history,

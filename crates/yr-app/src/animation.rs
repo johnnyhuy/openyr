@@ -201,6 +201,20 @@ impl crate::session::Session {
     /// Use the same clamped homing step as the heading. A turn on the next
     /// tick replaces this estimate. Only the simulation can deliver a hit.
     pub fn projectile_frame(&self, p: &Projectile) -> Option<ProjectileFrame> {
+        let mut shot = self.projectile_sample(p, self.animations.phase)?;
+        if p.launch.is_some() {
+            if let Some(tip) = &mut shot.tip {
+                tip.offsets = [self.projectile_sample(p, None)?.offset, shot.offset];
+            }
+        }
+        Some(shot)
+    }
+
+    pub(crate) fn projectile_sample(
+        &self,
+        p: &Projectile,
+        phase: Option<f32>,
+    ) -> Option<ProjectileFrame> {
         let origin = p.origin?;
         let source = origin.weapon?;
         let sight = self.sight();
@@ -216,7 +230,7 @@ impl crate::session::Session {
         });
         let from = (p.x, p.y);
         let mut position = from;
-        if let (Some(phase), Some((dx, dy))) = (self.animations.phase, motion) {
+        if let (Some(phase), Some((dx, dy))) = (phase, motion) {
             let travel =
                 |d: Fix| Fix::from_raw((f64::from(d.raw()) * f64::from(phase)).round() as i32);
             let to = (p.x + travel(dx), p.y + travel(dy));
@@ -242,7 +256,7 @@ impl crate::session::Session {
             tip,
         };
         if let Some(launch) = p.launch {
-            self.place_missile(launch, self.animations.phase.unwrap_or(0.), &mut shot)?;
+            self.place_missile(launch, phase.unwrap_or(0.), &mut shot)?;
         } else {
             self.place_shell(p, &mut shot);
         }

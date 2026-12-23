@@ -1148,7 +1148,8 @@ trail. Settings require an explicit enabled flag, exactly three byte-valued
 RGB components and a nonzero byte-valued decrement. Missing or malformed
 optional settings disable only the trail.
 
-Presentation retains at most 512 segments, dropping the oldest first. At age
+Presentation retains at most 512 ordinary segments, dropping the oldest first.
+A segment carrying two missile offsets uses two slots (#1455). At age
 `t`, each RGB component is reduced by `t * decrement`, saturating at zero;
 all-black segments expire. Thus DRAGON expires at age 16 and MEDUSA at age
 18 under this provisional one-decrement-per-sim-tick policy. Checked ages
@@ -1156,6 +1157,19 @@ reject future segments after clock replacement. Draws never advance the
 clock or consume RNG. Loading restores each segment at its original
 age using the weapon key. The next flight step adds a new segment
 without replaying the previous movement (#1220).
+
+For a spawned missile with a configured line, record the missile's display
+offsets at both ends of each visible movement. Sample the same position
+as the body between ticks. At contact the last endpoint returns to ground
+level. Two shots from the same launcher at the same point with conflicting
+offsets have no unique continuation, so skip the ambiguous segment. A turn,
+a fading segment or loss of the launcher cannot reshape earlier steps.
+
+The optional third field of the saved emission holds both offsets in
+native pixels. The reader checks the bounds and the shared segment budget
+before restoring them. Ground lines keep their previous encoding. The
+authored test combines lift and a line. The installed V3ROCKET, DMISL
+and BSUBMISL art entries have no `UseLineTrail` setting.
 
 Each short segment joins world painter order at its midpoint, precedes its
 missile at an equal depth and projects both endpoints using terrain lift.
