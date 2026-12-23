@@ -2,6 +2,8 @@
 
 mod groups;
 
+use std::collections::BTreeSet;
+
 use crate::{native, terrain::Loco, Fix, Sim, TerrainGrid, Unit};
 
 /// At 1x the trio projects to (0,5), (-15,-2) and (15,-2). Its
@@ -146,6 +148,8 @@ pub(super) enum VehicleTiming {
         field_rates: Vec<u8>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         yard_turns: bool,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        turret_kinds: BTreeSet<u16>,
     },
 }
 
@@ -184,6 +188,7 @@ impl Unit {
 
     /// Turn once along the shorter arc. Break an exact half turn clockwise.
     pub(super) fn turn_towards(&mut self, goal: u8, rate: u8) -> bool {
+        self.turret_aim = None;
         let clockwise = goal.wrapping_sub(self.facing);
         self.facing = if rate == 0 {
             goal
@@ -232,7 +237,47 @@ impl Sim {
         self.vehicle_turn_rates = Some(VehicleTiming::Field {
             field_rates,
             yard_turns: false,
+            turret_kinds: BTreeSet::new(),
         });
+    }
+
+    /// Store the resolved kinds with the movement profile. Older matches
+    /// without this table continue to turn the whole vehicle when aiming.
+    pub fn configure_turrets(&mut self, kinds: &[String], rules: &yr_rules::Rules) {
+        let Some(VehicleTiming::Field {
+            turret_kinds,
+            field_rates,
+            ..
+        }) = &mut self.vehicle_turn_rates
+        else {
+            return;
+        };
+        *turret_kinds = kinds
+            .iter()
+            .take(field_rates.len())
+            .enumerate()
+            .filter_map(|(i, name)| {
+                let t = rules.techno(name)?;
+                (t.kind == yr_rules::TechnoKind::Vehicle && t.aimed_turret)
+                    .then_some(u16::try_from(i).ok()?)
+            })
+            .collect();
+    }
+
+    pub(super) fn turret_kinds(&self) -> Option<&BTreeSet<u16>> {
+        match &self.vehicle_turn_rates {
+            Some(VehicleTiming::Field { turret_kinds, .. }) if !turret_kinds.is_empty() => {
+                Some(turret_kinds)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn has_turret(&self, u: &Unit) -> bool {
+        u.loco == Loco::Track
+            && self
+                .turret_kinds()
+                .is_some_and(|kinds| kinds.contains(&u.kind))
     }
 
     /// Current matches turn before deploying. Old field saves keep instant placement.

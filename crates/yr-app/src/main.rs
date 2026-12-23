@@ -1160,6 +1160,7 @@ impl App {
             art: Option<(String, u8, u8)>,
             passenger: Option<&'a str>,
             tilt: [i8; 2],
+            turret: Option<u8>,
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
             death: Option<(u8, u64)>,
@@ -1183,6 +1184,7 @@ impl App {
                     kind: id,
                     passenger: self.passenger,
                     tilt: self.tilt,
+                    turret: self.turret,
                 };
                 bank.get_unit_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
             }
@@ -1321,6 +1323,7 @@ impl App {
                     art: kind.cloned().map(|id| (id, 0, display_owner)),
                     passenger: None,
                     tilt: [0; 2],
+                    turret: None,
                     animation: Default::default(),
                     building: Some(animation),
                     death: None,
@@ -1386,6 +1389,7 @@ impl App {
                         .map(String::as_str),
                     animation: session.animations.get(u.id),
                     tilt: session.vehicle_tilt(u.id),
+                    turret: session.animations.turret_pose(u),
                     building: None,
                     death: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
@@ -1421,6 +1425,7 @@ impl App {
                     art: Some((death.kind.clone(), death.facing, death.owner)),
                     passenger: None,
                     tilt: [0; 2],
+                    turret: None,
                     animation: Default::default(),
                     building: None,
                     map_remap: None,

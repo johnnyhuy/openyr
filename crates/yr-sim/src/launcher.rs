@@ -83,7 +83,7 @@ impl Launcher {
     pub fn launch(self, u: &Unit, second: bool) -> Launch {
         Launch {
             kind: u.kind,
-            facing: u.facing,
+            facing: u.weapon_facing(),
             start: (u.x, u.y),
             remaining: self.delay,
             second,

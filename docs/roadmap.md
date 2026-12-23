@@ -578,6 +578,11 @@ Johnny on 2026-10-31.
       (#102, #122), including exact source pixels, invisible-weapon exclusion,
       bounded optional decoding and immediate in-flight save/load reconstruction.
       Original arcs, trajectories, lighting and depth remain open.
+- [x] Keep the driving heading when a tracked vehicle aims a separate
+      turret (#1419). Use the weapon bearing for the barrel, flash and
+      projectile. Check all 80 vehicle definitions with a control missile,
+      plus moving targets, blast tilt, save continuation and the next move.
+      Independent turn rates and off-centre pivots still need measurements.
 - [x] Keep untrailed shells on the same visible path as a projectile with
       a line (#1417). Check firing points at eight headings for 11 vehicle
       weapons, turning targets, overlapping rounds, fog and reload.

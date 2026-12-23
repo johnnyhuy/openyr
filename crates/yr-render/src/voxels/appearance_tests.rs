@@ -410,7 +410,7 @@ fn vehicle_surface_depth_and_ties_use_one_grid_for_a_rotated_attachment() {
     let mut mask = None;
     for frame in 0..3 {
         let frames = [0, frame];
-        let geometry = projected_points(&model, 192, &frames, Some(table), style, [0; 2]);
+        let geometry = projected_points(&model, 192, &frames, Some(table), style, [0; 2], None);
         assert_eq!(geometry.phase, [0.4375, 0.25]);
         let mut canvas = [[0u8; 4]; 13 * 9];
         raster(
@@ -444,6 +444,52 @@ fn vehicle_surface_depth_and_ties_use_one_grid_for_a_rotated_attachment() {
                 crate::png::encode_rgba(13, 9, canvas.as_flattened()),
             )
             .unwrap();
+        }
+    }
+}
+
+#[test]
+fn aimed_top_and_barrel_share_the_impact_axis_and_keep_the_chassis_anchor() {
+    let model = VoxelModel {
+        parts: model()
+            .parts
+            .remove(0)
+            .vxl
+            .limbs
+            .into_iter()
+            .map(|limb| {
+                Part::new(
+                    VxlFile {
+                        palette: [0; 768],
+                        remap: (16, 31),
+                        limbs: vec![limb],
+                    },
+                    None,
+                )
+            })
+            .collect(),
+    };
+    let count = model.parts[0].vxl.limbs[0].voxels.len();
+    let project = |facing, turret, tilt| {
+        projected_points(
+            &model,
+            facing,
+            &[],
+            None,
+            VoxelStyle::Vehicle { shadow: Some(0) },
+            tilt,
+            turret,
+        )
+    };
+    for tilt in [[0, 0], [27, -12], [-31, 8]] {
+        let forward = project(0, None, tilt);
+        for aim in [32, 64, 112, 128, 192, 255] {
+            let turned = project(aim, None, tilt);
+            let aimed = project(0, Some(aim), tilt);
+            assert_eq!(aimed.phase, forward.phase);
+            assert_eq!(aimed.points[..count], forward.points[..count]);
+            assert_eq!(aimed.points[count..], turned.points[count..]);
+            assert_ne!(aimed.points[count..], forward.points[count..]);
         }
     }
 }

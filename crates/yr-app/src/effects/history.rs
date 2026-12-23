@@ -175,7 +175,7 @@ impl Cue {
                     unit.y,
                     Source::Unit {
                         kind: unit.kind,
-                        facing: unit.facing,
+                        facing: unit.weapon_facing(),
                         mode,
                         secondary,
                         follow_up,

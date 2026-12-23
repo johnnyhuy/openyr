@@ -10,6 +10,7 @@ mod gunner;
 mod loss;
 mod particles;
 mod steering;
+mod turret;
 
 const SIZE: (u32, u32) = (800, 600);
 

@@ -1610,6 +1610,7 @@ fn setup_profile(
             sim.set_field_timing(rates);
             if match_rules == MatchRules::Current {
                 sim.enable_yard_turns(openings.iter().map(|opening| opening.vehicle_id));
+                sim.configure_turrets(&kinds, rules);
             }
         } else {
             sim.set_calibrated_vehicle_timing(rates);

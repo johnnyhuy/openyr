@@ -167,7 +167,7 @@ impl EffectScene {
             .sim
             .units()
             .iter()
-            .map(|u| (u.id, u.kind, u.x, u.y, u.facing, u.owner, None))
+            .map(|u| (u.id, u.kind, u.x, u.y, u.weapon_facing(), u.owner, None))
             .chain(session.sim.buildings().iter().map(|b| {
                 let (x, y) = b.centre();
                 (

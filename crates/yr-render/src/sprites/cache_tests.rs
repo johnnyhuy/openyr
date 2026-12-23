@@ -1305,6 +1305,7 @@ fn passenger_appearance_uses_final_pairs_and_rejects_unknown_art() {
             kind: "van",
             passenger: Some("visitor"),
             tilt: [0; 2],
+            turret: None,
         };
         assert_eq!(
             normal,
@@ -1333,6 +1334,7 @@ fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
                     kind,
                     passenger,
                     tilt: [0; 2],
+                    turret: None,
                 },
                 facing,
                 [70, 130, 240],

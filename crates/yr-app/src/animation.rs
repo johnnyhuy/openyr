@@ -139,11 +139,18 @@ impl<'a> BuildingAnimations<'a> {
     }
 }
 
+fn blend_heading(from: u8, to: u8, phase: f32) -> u8 {
+    let arc = to.wrapping_sub(from) as i8;
+    from.wrapping_add_signed((f32::from(arc) * phase).round() as i8)
+}
+
 struct Observation {
     stance: Option<yr_sim::InfantryPhase>,
     vehicle: Option<u16>,
     on_foot: bool,
     from: ((Fix, Fix), u8),
+    weapon_from: u8,
+    weapon_facing: u8,
     facing: u8,
     visible: bool,
     position: (Fix, Fix),
@@ -264,6 +271,8 @@ impl UnitAnimations {
                 on_foot: u.loco == yr_sim::terrain::Loco::Foot,
                 vehicle: (u.loco == yr_sim::terrain::Loco::Track).then_some(u.kind),
                 from: (position, u.facing),
+                weapon_from: u.weapon_facing(),
+                weapon_facing: u.weapon_facing(),
                 facing: u.facing,
                 visible,
                 position,
@@ -275,17 +284,26 @@ impl UnitAnimations {
                 seen_at: tick,
             });
             // Never draw a trail from a hidden cell or across a discontinuity.
-            previous.from = if consecutive
+            let continuous = consecutive
                 && visible
                 && previous.visible
                 && previous.position.0.raw().abs_diff(u.x.raw()) <= 512
-                && previous.position.1.raw().abs_diff(u.y.raw()) <= 512
-            {
+                && previous.position.1.raw().abs_diff(u.y.raw()) <= 512;
+            previous.from = if continuous {
                 (previous.position, previous.facing)
             } else {
                 (position, u.facing)
             };
             self.has_motion |= previous.from != (position, u.facing);
+            // At release the barrel must already meet the flash. During
+            // tracking and recentering it can turn between displayed ticks.
+            previous.weapon_from = if continuous && previous.shots == u.shots {
+                previous.weapon_facing
+            } else {
+                u.weapon_facing()
+            };
+            previous.weapon_facing = u.weapon_facing();
+            self.has_motion |= previous.weapon_from != previous.weapon_facing;
             previous.facing = u.facing;
             previous.visible = visible;
             previous.seen_at = tick;
@@ -333,9 +351,21 @@ impl UnitAnimations {
             let start = before.raw() as f32 / 256.0;
             start + (after - start) * phase
         };
-        let arc = u.facing.wrapping_sub(facing) as i8;
-        let heading = facing.wrapping_add_signed((f32::from(arc) * phase).round() as i8);
+        let heading = blend_heading(facing, u.facing, phase);
         ((blend(x, current.0), blend(y, current.1)), heading)
+    }
+
+    pub fn turret_pose(&self, u: &yr_sim::Unit) -> Option<u8> {
+        let aim = u.weapon_facing();
+        let Some((phase, state)) = self.phase.zip(self.units.get(&u.id)) else {
+            return (aim != u.facing).then_some(aim);
+        };
+        if aim == u.facing
+            && (state.weapon_from == state.from.1 || state.fired_at == Some(state.seen_at))
+        {
+            return None;
+        }
+        Some(blend_heading(state.weapon_from, aim, phase))
     }
 
     pub fn cell(&self, u: &yr_sim::Unit) -> (i32, i32) {

@@ -87,6 +87,10 @@ pub fn firing_offset(facing: u8, offset: [i16; 3]) -> (f32, f32) {
 }
 
 impl VoxelModel {
+    pub(crate) fn has_attachments(&self) -> bool {
+        self.parts.len() > 1
+    }
+
     /// Bound the initial pose at every heading before removing a map unit
     /// from the background. Include the ground anchor in the model bounds.
     pub(crate) fn fits_unit_sprite(&self) -> bool {
@@ -210,6 +214,7 @@ impl VoxelModel {
 /// surface to a palette index before applying the team shade and cell light.
 pub(crate) struct VoxelPaint<'a> {
     pub(crate) tilt: [i8; 2],
+    pub(crate) turret: Option<u16>,
     palette: &'a Palette,
     remap: Option<[u8; 3]>,
     style: VoxelStyle,
@@ -225,6 +230,7 @@ impl<'a> VoxelPaint<'a> {
             remap,
             style,
             tilt: [0; 2],
+            turret: None,
             table: None,
             indexed: None,
             light: None,
@@ -302,7 +308,15 @@ pub(crate) fn animated_sprite(
     frames: &[usize],
     paint: VoxelPaint<'_>,
 ) -> Option<crate::sprites::Sprite> {
-    let projected = projected_points(model, facing, frames, paint.table, paint.style, paint.tilt);
+    let projected = projected_points(
+        model,
+        facing,
+        frames,
+        paint.table,
+        paint.style,
+        paint.tilt,
+        paint.turret,
+    );
     if projected.points.is_empty() {
         return None;
     }
@@ -466,7 +480,15 @@ pub(crate) fn draw_voxel(
         h,
         cx,
         cy,
-        projected_points(model, facing, &[], paint.table, paint.style, paint.tilt),
+        projected_points(
+            model,
+            facing,
+            &[],
+            paint.table,
+            paint.style,
+            paint.tilt,
+            paint.turret,
+        ),
         paint,
         on_pixel,
     );
@@ -580,10 +602,13 @@ fn projected_points(
     table: Option<VoxelLightTable<'_>>,
     style: VoxelStyle,
     tilt: [i8; 2],
+    turret: Option<u16>,
 ) -> Projected {
     let mut projected = Projected::fixed(Vec::new());
-    let projection = Projection::new(facing);
+    let hull = Projection::new(facing);
+    let top = turret.map(Projection::new).unwrap_or(hull);
     for (i, part) in model.parts.iter().enumerate() {
+        let projection = if i == 0 { hull } else { top };
         for (limb_index, limb) in part.vxl.limbs.iter().enumerate() {
             let Some(m) = pose(part, limb, frames.get(i).copied().unwrap_or(0)) else {
                 continue;

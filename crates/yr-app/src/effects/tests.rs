@@ -1111,9 +1111,12 @@ fn retail_shells_keep_their_firing_point_without_a_line() {
             (3, -3),
         ] {
             session.sim = yr_sim::Sim::new(42);
+            session.sim.set_field_timing(vec![5; session.kinds.len()]);
+            session.sim.configure_turrets(&session.kinds, &rules);
             session.effect_history = Default::default();
             session.step(&[
                 spawn(8, 8, Some(spec)),
+                Command::SetMapUnitFacing { id: 1, facing: 16 },
                 Command::AssignOwner {
                     id: 1,
                     owner: OWNER_PLAYER,
@@ -1125,7 +1128,10 @@ fn retail_shells_keep_their_firing_point_without_a_line() {
                 },
                 Command::Attack { id: 1, target: 2 },
             ]);
-            let facing = session.sim.units()[0].facing;
+            let gun = &session.sim.units()[0];
+            let facing = gun.weapon_facing();
+            let fixed = matches!(name, "TNKD" | "HYD" | "DEST" | "CDEST" | "HOWI");
+            assert_eq!(gun.facing, if fixed { facing } else { 16 }, "{name}");
             let offset = yr_render::firing_offset(facing, flh);
             let (shots, trails) = session.flight_layer();
             assert!(trails.is_empty());
@@ -1151,4 +1157,73 @@ fn retail_shells_keep_their_firing_point_without_a_line() {
             }
         }
     }
+}
+
+#[test]
+fn retail_turrets_aim_a_control_missile_without_steering_the_hull() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let rules = yr_rules::Rules::load(&ini, &fs.read_ini("ARTMD.INI").unwrap());
+    let kinds: Vec<_> = rules
+        .technos()
+        .filter(|t| t.kind == yr_rules::TechnoKind::Vehicle)
+        .map(|t| t.id.clone())
+        .collect();
+    // The same order and weapon isolate the mounting from target filters,
+    // weapon selection and differences in range across the vehicle roster.
+    let spec = yr_sim::WeaponSpec::from_rules(&rules, "HoverMissile").unwrap();
+    let mut base = yr_sim::Sim::new(42);
+    base.set_field_timing(vec![5; kinds.len()]);
+    base.configure_turrets(&kinds, &rules);
+    let mut mounts = Vec::new();
+    for (kind, name) in kinds.iter().enumerate() {
+        let turret = ini.section(name).is_some_and(|s| {
+            s.get_bool("Turret") == Some(true) && s.get_bool("TurretSpins") != Some(true)
+        });
+        if turret {
+            mounts.push(name);
+        }
+        let spawn = |x, y, weapon| Command::Spawn {
+            kind: kind as u16,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 4,
+            weapon,
+        };
+        for (x, y, bearing) in [
+            (8, 5, 0),
+            (10, 6, 32),
+            (11, 8, 64),
+            (10, 10, 96),
+            (8, 11, 128),
+            (6, 10, 160),
+            (5, 8, 192),
+            (6, 6, 224),
+        ] {
+            let mut sim = base.clone();
+            sim.step(&[
+                spawn(8, 8, Some(spec)),
+                Command::SetMapUnitFacing { id: 1, facing: 16 },
+                spawn(x, y, None),
+                Command::Attack { id: 1, target: 2 },
+            ]);
+            let u = &sim.units()[0];
+            assert_eq!((u.shots, u.weapon_facing()), (1, bearing), "{name}");
+            assert_eq!(u.facing, if turret { 16 } else { bearing }, "{name}");
+        }
+    }
+    println!(
+        "{} vehicles, {} aimed mounts {mounts:?}",
+        kinds.len(),
+        mounts.len()
+    );
+    assert!(kinds.len() >= 80 && mounts.len() >= 17);
 }
