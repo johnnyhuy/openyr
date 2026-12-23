@@ -111,6 +111,7 @@ pub struct TechnoType {
     pub size_limit: Option<i64>,
     pub ground_vehicle: bool,
     pub occupy_weapon: Option<String>,
+    pub elite_occupy_weapon: Option<String>,
     pub can_occupy_fire: Option<bool>,
     pub can_be_occupied: Option<bool>,
     pub max_number_occupants: Option<i64>,
@@ -182,6 +183,8 @@ pub struct TechnoType {
     pub ifv_mode: Option<u8>,
     /// Zero-based numbered weapons. A missing slot leaves a gap.
     pub weapons: BTreeMap<u8, String>,
+    /// Same slot numbers as `weapons`. An elite entry never fills a gap there.
+    pub elite_weapons: BTreeMap<u8, String>,
     /// Building `SuperWeapon=`: the superweapon this structure grants.
     pub super_weapon: Option<String>,
     /// `Image=`, defaulting to the ID.
@@ -197,7 +200,8 @@ impl TechnoType {
             && self.tech_level.is_none_or(|level| level < 0)
     }
 
-    /// Every weapon this type can fire, deduplicated, in declaration order.
+    /// All configured firing references, including elite slots. Keep the
+    /// first spelling of a shared weapon. Combat selects a specific slot.
     pub fn all_weapons(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
         let named = [
@@ -207,7 +211,13 @@ impl TechnoType {
             &self.elite_secondary,
             &self.occupy_weapon,
         ];
-        for w in named.into_iter().flatten().chain(self.weapons.values()) {
+        for w in named
+            .into_iter()
+            .flatten()
+            .chain(self.weapons.values())
+            .chain(&self.elite_occupy_weapon)
+            .chain(self.elite_weapons.values())
+        {
             if !out.iter().any(|o| o.eq_ignore_ascii_case(w)) {
                 out.push(w);
             }
@@ -931,11 +941,15 @@ fn load_techno(
         a
     });
     let mut weapons = BTreeMap::new();
+    let mut elite_weapons = BTreeMap::new();
     if let Some(s) = sec {
-        let count = s.get_i64("WeaponCount").unwrap_or(0).clamp(0, 64);
+        let count = s.get_i64("WeaponCount").unwrap_or(0).clamp(0, 64) as u8;
         for n in 1..=count {
             if let Some(w) = reference(Some(s), &format!("Weapon{n}")) {
-                weapons.insert((n - 1) as u8, w);
+                weapons.insert(n - 1, w);
+            }
+            if let Some(w) = reference(Some(s), &format!("EliteWeapon{n}")) {
+                elite_weapons.insert(n - 1, w);
             }
         }
     }
@@ -1015,6 +1029,7 @@ fn load_techno(
         invisible_in_game: sec.and_then(|s| s.get_bool("InvisibleInGame")),
         occupy_pip: reference(sec, "OccupyPip"),
         occupy_weapon: reference(sec, "OccupyWeapon"),
+        elite_occupy_weapon: reference(sec, "EliteOccupyWeapon"),
         can_occupy_fire: sec.and_then(|x| x.get_bool("CanOccupyFire")),
         occupier: sec.and_then(|x| x.get_bool("Occupier")),
         passengers: int(sec, "Passengers"),
@@ -1072,6 +1087,7 @@ fn load_techno(
         gunner: sec.and_then(|s| s.get_bool("Gunner")) == Some(true),
         ifv_mode: int(sec, "IFVMode").and_then(|n| n.try_into().ok()),
         weapons,
+        elite_weapons,
         super_weapon: reference(sec, "SuperWeapon"),
         image,
         art: art_info,
@@ -1469,6 +1485,55 @@ VShift=10
 ";
 
     const ART: &str = "[HTNK]\nVoxel=yes\nCameo=HTNKICON\n[GTNK]\nVoxel=yes\n";
+
+    #[test]
+    fn elite_slots_extend_the_weapon_chain_without_reordering_or_repeating_ids() {
+        let ini = IniFile::parse(
+            "[VehicleTypes]\n0=Carrier\n[Carrier]\nPrimary=Basic\nOccupyWeapon=Inside\n\
+             WeaponCount=4\nWeapon3=Tube\nEliteWeapon1=tUBE\nEliteWeapon3=Ray\n\
+             EliteWeapon4=RAY\nEliteOccupyWeapon=Window\nDeathWeapon=Blast\n\
+             [Basic]\n[Inside]\n[Tube]\n[Window]\n[Ray]\nProjectile=Beam\nWarhead=Heat\n\
+             Report=Zap\n[Beam]\n[Heat]\n[Blast]",
+        );
+        let rules = Rules::load(&ini, &IniFile::default());
+        let carrier = rules.techno("Carrier").unwrap();
+        assert_eq!(
+            carrier.all_weapons(),
+            ["Basic", "Inside", "Tube", "Window", "Ray"]
+        );
+        assert_eq!(rules.weapons.len(), 6);
+        let ray = rules.weapons.get("ray").unwrap();
+        assert_eq!(ray.report, ["Zap"]);
+        assert!(rules.projectiles.get("Beam").unwrap().defined);
+        assert!(rules.warheads.get("heat").unwrap().defined);
+    }
+
+    #[test]
+    fn elite_slots_keep_gaps_and_obey_the_merged_count() {
+        let mut ini = IniFile::parse(
+            "[VehicleTypes]\n0=A\n1=B\n2=C\n[A]\nWeaponCount=3\nWeapon2=Plain\n\
+             EliteWeapon0=Bad\nEliteWeapon1=Old\nEliteWeapon2=Old\nEliteWeapon3=Old\n\
+             EliteWeapon4=Only\nEliteWeapon64=End\nEliteWeapon65=Bad\nEliteOccupyWeapon=Old\n\
+             [B]\nWeaponCount=-1\nEliteWeapon1=Bad\n[C]\nWeaponCount=1\nEliteWeapon2=Bad\n\
+             [Plain]\n[Only]\n[End]",
+        );
+        ini.merge_from(&IniFile::parse(
+            "[a]\nWeaponCount=9223372036854775807\neliteweapon1=NoNe\nEliteWeapon2=\n\
+             EliteWeapon3=Only\nEliteOccupyWeapon=none",
+        ));
+        let rules = Rules::load(&ini, &IniFile::default());
+        let a = rules.techno("A").unwrap();
+        assert_eq!(a.weapons, BTreeMap::from([(1, "Plain".into())]));
+        assert_eq!(
+            a.elite_weapons,
+            BTreeMap::from([(2, "Only".into()), (3, "Only".into()), (63, "End".into())])
+        );
+        assert!(a.elite_occupy_weapon.is_none());
+        assert_eq!(a.all_weapons(), ["Plain", "Only", "End"]);
+        assert!(rules.techno("B").unwrap().elite_weapons.is_empty());
+        assert!(rules.techno("C").unwrap().elite_weapons.is_empty());
+        assert_eq!(rules.weapons.len(), 3);
+    }
 
     #[test]
     fn destruction_only_weapon_resolves_after_firing_slots() {
