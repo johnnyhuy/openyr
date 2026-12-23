@@ -330,8 +330,9 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
             },
         })
         .collect();
-    let full = WithFlights {
+    let mut full = WithFlights {
         cues: clips,
+        arcs: Vec::new(),
         legs: vec![(u32::MAX, (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff))); aims::MAX_LEGS],
         aims: vec![(u32::MAX, (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff))); aims::MAX_AIMS],
         shells: vec![
@@ -350,7 +351,20 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
             shells::MAX_SHELLS
         ],
     };
-    assert!(u16::try_from(serde_json::to_vec(&full).unwrap().len()).is_ok());
+    // Both optional keys can coexist. Check every split of the shared cap.
+    for n in 0..=aims::MAX_LEGS {
+        full.legs.truncate(aims::MAX_LEGS - n);
+        full.arcs.resize(
+            n,
+            (
+                u32::MAX,
+                (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff)),
+                aims::ARC_TICKS - 1,
+            ),
+        );
+        let bytes = serde_json::to_vec(&full).unwrap().len();
+        assert!(u16::try_from(bytes).is_ok(), "{n} arcs need {bytes} bytes");
+    }
 }
 
 #[test]

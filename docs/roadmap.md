@@ -633,8 +633,9 @@ Johnny on 2026-10-31.
 - [x] Stop a visible missile, trailed rocket or shell turning back after
       passing a lost target position (#1430). Check pursuit through fog,
       acceleration, volleys, save continuation and return to sight.
-- [ ] Reduce the height correction when a moving target comes back
-      into view (#1431). Check lateral turns and different retreat distances.
+- [x] Smooth the change in missile height when a moving target returns
+      to view (#1431). Check lateral turns, different retreat distances,
+      an uphill target, reload and sight restored just before impact.
 - [ ] Calibrate launch spacing, regeneration, interception, acceleration
       units, pitch and elite damage against runtime observations.
 - [x] Enforce minimum launch distance on acquisition, approach and each

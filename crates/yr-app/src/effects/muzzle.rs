@@ -265,6 +265,7 @@ impl Session {
         shot: &mut ProjectileFrame,
     ) -> Option<()> {
         let target = shot.course.map(|c| c.endpoint);
+        let step = shot.motion;
         let sources = &self.particle_sources;
         let flight = *sources.flights.get(&shot.source)?;
         let Flight { rise, altitude, .. } = flight;
@@ -312,32 +313,60 @@ impl Session {
         // A smooth top joins vertical lift to the descending arc.
         let lift = lift * (2. - lift);
         let travelled = distance(launch.start, shot.position);
-        let remaining = target.map(|to| distance(shot.position, to));
-        let fraction = remaining.map_or(1., |left| {
-            if travelled == 0. {
-                1.
-            } else {
-                left / (left + travelled)
+        let arc = |target: Option<Position>| {
+            let remaining = target.map(|to| distance(shot.position, to));
+            let fraction = remaining.map_or(1., |left| {
+                if travelled == 0. {
+                    1.
+                } else {
+                    left / (left + travelled)
+                }
+            });
+            let mut offset = (
+                start.0 * fraction,
+                (start.1 + (peak - start.1) * lift) * fraction * (2. - fraction),
+            );
+            let mut ground_rise = 0.;
+            if let Some(to) = target {
+                let grid = self.sim.terrain();
+                let from = elevation(grid, launch.start);
+                let end = elevation(grid, to);
+                offset.1 += grade(from, end, elevation(grid, shot.position), fraction);
+                ground_rise = (end as f32 - from as f32) * HEIGHT_SCALE / lift_per_lepton;
             }
-        });
-        if flight.pitch.is_some() {
-            shot.nose_fraction = 1. - fraction;
+            let pitch = flight.angle(lift, travelled, remaining, ground_rise);
+            let nose = if flight.pitch.is_some() {
+                1. - fraction
+            } else {
+                0.
+            };
+            (offset, pitch, nose)
+        };
+        (shot.offset, shot.pitch, shot.nose_fraction) = arc(target);
+        let Some(course) = shot.course else {
+            return Some(());
+        };
+        let Some((previous, age)) = course.previous_arc else {
+            return Some(());
+        };
+        // Sample both arcs at the same visible position. Shorten the
+        // transition for a near hit so the nose still reaches it.
+        let left = distance(shot.position, course.endpoint);
+        let speed = step.map_or(0., |(x, y)| (x as f32).hypot(y as f32));
+        let elapsed = f32::from(age) + phase;
+        let duration = f32::from(super::history::ARC_TICKS).min(elapsed + left / speed.max(1.));
+        if elapsed < duration {
+            let t = elapsed / duration;
+            let weight = t * t * (3. - 2. * t);
+            let blend = |a: f32, b: f32| a + (b - a) * weight;
+            let (offset, pitch, nose) = arc(Some(previous));
+            shot.offset = (
+                blend(offset.0, shot.offset.0),
+                blend(offset.1, shot.offset.1),
+            );
+            shot.pitch = blend(f32::from(pitch), f32::from(shot.pitch)).round() as i8;
+            shot.nose_fraction = blend(nose, shot.nose_fraction);
         }
-        shot.offset = (
-            start.0 * fraction,
-            (start.1 + (peak - start.1) * lift) * fraction * (2. - fraction),
-        );
-        let mut ground_rise = 0.;
-        if let Some(to) = target {
-            let grid = self.sim.terrain();
-            let from = elevation(grid, launch.start);
-            let end = elevation(grid, to);
-            shot.offset.1 += grade(from, end, elevation(grid, shot.position), fraction);
-            // Convert screen lift back to the same world units as altitude.
-            // The terrain directly under the shot only affects the anchor.
-            ground_rise = (end as f32 - from as f32) * HEIGHT_SCALE / lift_per_lepton;
-        }
-        shot.pitch = flight.angle(lift, travelled, remaining, ground_rise);
         Some(())
     }
 
