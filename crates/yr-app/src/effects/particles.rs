@@ -1,5 +1,9 @@
 //! Keep emission positions on the match clock, including steps without a draw.
-use super::{DamageSmoke, Trail, MAX_SMOKE, MAX_TRAILS};
+use super::{
+    history::History,
+    muzzle::{distance, Muzzles},
+    DamageSmoke, Trail, MAX_SMOKE, MAX_TRAILS,
+};
 use crate::visibility::Sight;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +18,67 @@ use rocking::{Rock, MAX_ROCKS};
 
 const INVALID: &str = "invalid saved particle or vehicle impact history";
 type Point = (Fix, Fix);
+type Joint = (u64, u64, Point);
+// Leave room in the u16 save block when smoke, lines and impacts are all full.
+const MAX_LAUNCHES: usize = 128;
+
+/// Model kind, facing, weapon mode, secondary and paired fire, followed
+/// by the length of the already faded path in leptons.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct TrailLaunch(
+    pub(super) u16,
+    pub(super) u8,
+    pub(super) Option<u8>,
+    pub(super) bool,
+    pub(super) bool,
+    pub(super) f32,
+);
+
+impl TrailLaunch {
+    pub(super) fn offset(self, muzzles: &Muzzles, weapon: u64) -> Option<((f32, f32), f32)> {
+        let Self(kind, facing, mode, secondary, follow_up, travelled) = self;
+        let (source, offset) = muzzles.point(kind, facing, mode, secondary, follow_up)?;
+        (source == weapon && offset != (0., 0.)).then_some((offset, travelled))
+    }
+}
+
+#[derive(Default)]
+struct Faded(BTreeMap<Joint, Option<TrailLaunch>>);
+
+impl Faded {
+    fn advance(&mut self, t: &Trail) {
+        let key = (t.born.saturating_add(1), t.source, t.to);
+        let launch = t.launch.map(|mut launch| {
+            let TrailLaunch(_, _, _, _, _, travelled) = &mut launch;
+            *travelled += distance(t.from, t.to);
+            launch
+        });
+        self.0
+            .entry(key)
+            .and_modify(|v| *v = None)
+            .or_insert(launch);
+    }
+
+    fn attach(self, trails: &mut [Trail]) {
+        if self.0.is_empty() {
+            return;
+        }
+        let key = |t: &Trail| (t.born, t.source, t.from);
+        // Neither a merge nor a fork identifies a unique continuation.
+        let mut unique = BTreeMap::new();
+        for (i, t) in trails.iter().enumerate() {
+            if let Some(Some(launch)) = self.0.get(&key(t)) {
+                unique
+                    .entry(key(t))
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some((i, *launch)));
+            }
+        }
+        for (i, launch) in unique.into_values().flatten() {
+            trails[i].launch.get_or_insert(launch);
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Sources {
@@ -32,6 +97,7 @@ impl Sources {
             return None;
         }
         Some(Trail {
+            launch: None,
             offsets: Default::default(),
             source,
             from,
@@ -148,8 +214,17 @@ impl Particles {
                     .is_some_and(|profile| profile.alive(age))
             }) && visible(sight, (p.x, p.y))
         });
-        self.trails
-            .retain(|t| t.color(tick).is_some() && visible(sight, t.from) && visible(sight, t.to));
+        let mut faded = Faded::default();
+        self.trails.retain(|t| {
+            if !visible(sight, t.from) || !visible(sight, t.to) {
+                return false;
+            }
+            if t.color(tick).is_some() {
+                return true;
+            }
+            faded.advance(t);
+            false
+        });
         for unit in sight.sim.units().iter().filter(|u| u.hp < u.max_hp) {
             let Some(profile) = sources.smoke.get(&unit.kind) else {
                 continue;
@@ -186,9 +261,26 @@ impl Particles {
                 continue;
             }
             if self.trails.len() == MAX_TRAILS {
-                self.trails.remove(0);
+                let dropped = self.trails.remove(0);
+                if dropped.born < tick {
+                    faded.advance(&dropped);
+                }
             }
             self.trails.push(trail);
+        }
+        faded.attach(&mut self.trails);
+    }
+
+    pub(crate) fn remember_launches(&mut self, history: &History, sources: &Sources, since: u64) {
+        let mut count = self.trails.iter().filter(|t| t.launch.is_some()).count();
+        for t in self.trails.iter_mut().rev().take_while(|t| t.born >= since) {
+            if count == MAX_LAUNCHES {
+                break;
+            }
+            if t.launch.is_none() {
+                t.launch = history.trail_launch(&sources.muzzles, t);
+                count += usize::from(t.launch.is_some());
+            }
         }
     }
 
@@ -208,7 +300,7 @@ impl Particles {
             .trails
             .iter()
             .filter(|t| visible(sight, t.from) && visible(sight, t.to))
-            .map(|t| Segment(t.born, t.source, t.from, t.to))
+            .map(|t| Segment(t.born, t.source, t.from, t.to, t.launch))
             .collect::<Vec<_>>();
         let rocks: Vec<_> = self
             .rocks
@@ -277,7 +369,22 @@ impl Particles {
             });
         }
         let mut last = 0;
-        for Segment(born, source, from, to) in trails {
+        let mut launches = 0;
+        for Segment(born, source, from, to, launch) in trails {
+            if let Some(TrailLaunch(kind, _, mode, secondary, _, travelled)) = launch {
+                launches += 1;
+                if launches > MAX_LAUNCHES
+                    || usize::from(kind) >= kinds
+                    || (secondary && mode.is_some())
+                    || !travelled.is_finite()
+                    || travelled < 0.
+                    // The largest legal single step spans the diagonal of
+                    // the entire u16 cell domain, in 256ths of a cell.
+                    || travelled > born.saturating_sub(1) as f32 * 24_000_000.
+                {
+                    return Err(INVALID.into());
+                }
+            }
             if born == 0
                 || born > tick
                 || born < last
@@ -288,10 +395,11 @@ impl Particles {
                 return Err(INVALID.into());
             }
             last = born;
-            let Some(trail) = sources.trail(source, from, to, born) else {
+            let Some(mut trail) = sources.trail(source, from, to, born) else {
                 continue;
             };
             if trail.color(tick).is_some() && visible(sight, from) && visible(sight, to) {
+                trail.launch = launch.filter(|a| a.offset(&sources.muzzles, source).is_some());
                 out.trails.push(trail);
             }
         }
@@ -321,7 +429,13 @@ struct Saved(
 #[derive(Serialize, Deserialize)]
 struct Puff(u64, u32, u16, Point);
 #[derive(Serialize, Deserialize)]
-struct Segment(u64, u64, Point, Point);
+struct Segment(
+    u64,
+    u64,
+    Point,
+    Point,
+    #[serde(default, skip_serializing_if = "Option::is_none")] Option<TrailLaunch>,
+);
 
 #[cfg(test)]
 mod tests;

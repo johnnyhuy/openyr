@@ -109,7 +109,7 @@ impl Muzzles {
 }
 
 type Position = (Fix, Fix);
-fn distance(a: Position, b: Position) -> f32 {
+pub(super) fn distance(a: Position, b: Position) -> f32 {
     let delta = |x: Fix, y: Fix| (i64::from(x.raw()) - i64::from(y.raw())) as f32;
     delta(a.0, b.0).hypot(delta(a.1, b.1))
 }
@@ -203,9 +203,11 @@ impl Session {
         let mut ends = BTreeMap::new();
         let mut legs = Vec::new();
         for (i, t) in trails.iter().enumerate() {
-            let origin = self.trail_origin(t);
-            let path = if origin != (0., 0.) {
-                paths.push(Path { origin, length: 0. });
+            let path = if let Some((origin, length)) = t
+                .launch
+                .and_then(|launch| launch.offset(&self.particle_sources.muzzles, t.source))
+            {
+                paths.push(Path { origin, length });
                 paths.len() - 1
             } else if let Some(Some(id)) = ends.remove(&(t.born, t.source, t.from)) {
                 id

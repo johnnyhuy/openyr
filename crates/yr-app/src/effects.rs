@@ -3,7 +3,7 @@
 pub(crate) mod history;
 mod muzzle;
 pub(crate) mod particles;
-pub use particles::Particles;
+pub use particles::{Particles, TrailLaunch};
 
 use crate::session::Session;
 use std::collections::BTreeMap;
@@ -25,6 +25,8 @@ pub struct DamageSmoke {
 
 #[derive(Clone, Copy)]
 pub struct Trail {
+    /// Only the first visible segment needs the launch and prior distance.
+    pub launch: Option<TrailLaunch>,
     /// Display displacements in native pixels for the two endpoints.
     pub offsets: [(f32, f32); 2],
     pub source: u64,

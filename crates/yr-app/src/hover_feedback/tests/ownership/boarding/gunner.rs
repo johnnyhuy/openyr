@@ -106,7 +106,8 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
         let kind = s.kinds.iter().position(|k| k == "FV").unwrap() as u16;
         let host = s.sim.next_id_peek();
         let target = host + 1;
-        for (id, px) in [(host, x - 2), (target, x + 3)] {
+        let range = if passenger == "GGI" { 8 } else { 5 };
+        for (id, px) in [(host, x - 2), (target, x - 2 + range)] {
             s.step(&[
                 Command::Spawn {
                     kind,
@@ -163,6 +164,14 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
             } else {
                 &[]
             });
+            if passenger == "GGI" && step == 16 {
+                let (shots, lines) = s.flight_layer();
+                assert_eq!(lines.len(), 16);
+                assert_eq!(shots.len(), 1);
+                assert_eq!(shots[0].offset, lines.last().unwrap().offsets[1]);
+                assert_ne!(shots[0].offset, (0., 0.));
+                println!("FV weapon 17 at step 17 {:?}", shots[0].offset);
+            }
             let events = s.sim.drain_events();
             audio.update(&s, &events);
             if step == 0 {

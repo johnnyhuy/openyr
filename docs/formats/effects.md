@@ -622,10 +622,8 @@ world-depth pass. It changes no flight physics, RNG, hash or save schema.
 `DRAGON` declares `UseLineTrail=yes`, `LineTrailColor=216,216,255` and
 `LineTrailColorDecrement=16`; `MEDUSA` declares `UseLineTrail=yes`,
 `LineTrailColor=208,208,208`, `LineTrailColorDecrement=12` and `SpawnDelay=2`.
-Those trails remain unimplemented in #102, along with original launch offsets,
-height, trajectories, lighting, nonempty shadow halves and other projectile
-classes. The body does not imply that these effects or flight behavior match
-the original engine.
+The line renderer uses these fields. Launch height, trajectories, lighting
+and nonempty shadow halves still need calibration (#102).
 
 ```sh
 cargo test -p yr-render projectiles -- --nocapture
@@ -727,6 +725,30 @@ also prevents a release on that same tick. Missiles already in flight
 continue. The exact inner rounding and response to a closing target
 still need independent observation.
 
+## Rocket and missile sources in the installed rules
+
+The base rules list 65 infantry, 80 vehicles, 12 aircraft and 402 distinct
+buildings. One building appears twice. Following primary, secondary,
+numbered and elite weapons to their projectile and image, and launchers
+to their spawned type, gives these groups (#1411).
+
+| Source | Weapon or route |
+| --- | --- |
+| V3, DRED, VLAD and BSUB | Spawned missiles as described above. BSUB uses the secondary slot against land targets. |
+| Guardian GI (GGI) | Deployed secondary MissileLauncher. Its IFVMode 16 selects weapon 17 in FV. |
+| IFV (FV) | HoverMissile on the primary and weapon 1. CRMissileLauncher on weapon 17. |
+| Apocalypse (APOC) and Aegis (AEGIS) | MammothTusk secondary and Medusa primary for air targets. |
+| Intruder (ORCA), Black Eagle (BEAG) and Soviet MiG (BPLN) | Maverick, Maverick2 and Maverick3. Boris designates the MiG strike. |
+| Cargo plane (PDPLANE) | ParaDropWeapon uses a seeker. The slot alone does not establish a normal attack order. |
+| Patriot (NASAM) and Tech Outpost (CAOUTP) | RedEye2 and HoverMissile. |
+
+The Rocketeer (JUMPJET) lists 20mm. HORNET and ASW share line art for
+bombs, depth charges and collision weapons. WEEDGUY has a cluster weapon
+and a nuclear carrier at tech level -1. The nuclear silo uses a separate
+superweapon. Shared art or a name containing "rocket" cannot identify
+a normal guided attack. The table records configuration only. Elite,
+mission and transport behaviour need separate runtime checks.
+
 ## Configured firing points
 
 The installed rules map MTNK to the GTNK art section. Its
@@ -745,8 +767,18 @@ A matching visible line begins at that flash. A frame-local copy joins
 successive segments by tick, weapon and endpoint. The displacement fades
 linearly with distance travelled, including the remaining distance to a
 visible target. The line tip and body share one offset and impact has
-none. A missing launch cue or broken chain leaves subsequent segments
-at ground level. Shots without a line only get the flash adjustment.
+none. The first visible segment records the slot and facing. When it
+fades, the next segment inherits those fields and the accumulated path
+length only if the join is unique. A gap in sight breaks the chain.
+Shots without a line only get the flash adjustment.
+
+At eight cells a 120-lepton step needs 18 ticks. The GGI secondary and
+the occupied FV still have eight leptons to travel at the end of step
+17, when the first segment has already faded. The installed tests check
+the remaining displacement on both weapons and hide the GGI shot when
+it leaves sight. The longer authored flight also turns after launch,
+loses the shooter and resumes from a save after the first fade.
+
 This estimate does not model the turret pivot, a ballistic arc or
 changes of stance. Lateral sign and original flight height remain open.
 

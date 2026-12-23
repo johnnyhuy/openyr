@@ -477,11 +477,15 @@ impl History {
     }
 }
 
-impl Session {
-    /// Only a segment leaving a matching firing cue on its launch tick
-    /// starts at the muzzle. A later segment can cross the same cell.
-    pub(super) fn trail_origin(&self, trail: &super::Trail) -> (f32, f32) {
-        let cues = &self.effect_history.cues;
+impl History {
+    /// A later segment can cross the same cell. Match on the firing tick
+    /// and weapon as well, and leave ambiguous launches at ground level.
+    pub(super) fn trail_launch(
+        &self,
+        muzzles: &super::muzzle::Muzzles,
+        trail: &super::Trail,
+    ) -> Option<super::TrailLaunch> {
+        let cues = &self.cues;
         let start = cues.partition_point(|cue| cue.born < trail.born);
         let mut matches = cues
             .range(start..)
@@ -500,16 +504,11 @@ impl Session {
                 if (cue.x, cue.y) != trail.from {
                     return None;
                 }
-                let (source, point) = self
-                    .particle_sources
-                    .muzzles
-                    .point(kind, facing, mode, secondary, follow_up)?;
-                (source == trail.source).then_some(point)
+                let launch = super::TrailLaunch(kind, facing, mode, secondary, follow_up, 0.);
+                launch.offset(muzzles, trail.source).map(|_| launch)
             });
-        match (matches.next(), matches.next()) {
-            (Some(point), None) => point,
-            _ => (0., 0.),
-        }
+        let launch = matches.next()?;
+        matches.next().is_none().then_some(launch)
     }
 }
 

@@ -470,6 +470,99 @@ fn a_flight_sample_never_extends_the_line_into_fog() {
 }
 
 #[test]
+fn long_flight_preserves_the_launch_point_after_the_line_fades() {
+    let rules = ROCKET.replace("Speed=18", "Speed=8\nAnim=PUFF");
+    let scene = || rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);
+    let mut app = scene();
+    let target = fire(&mut app, &rules);
+    let mut restored = scene();
+    let proof = std::env::var_os("OPENYR_TRAIL_PROOF");
+    let mut previous = None;
+    let mut hit = None;
+    for index in 0..55 {
+        if index == 1 {
+            app.pending.push(Command::Destroy { id: target - 1 });
+        }
+        if index == 8 {
+            app.pending.push(Command::Move {
+                id: target,
+                x: Fix::from_int(19),
+                y: Fix::from_int(16),
+            });
+        }
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        let frame = appearance::paint(&app);
+        let victim = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        let (shots, lines) = s.flight_layer();
+        assert!(lines.windows(2).all(|p| p[0].offsets[1] == p[1].offsets[0]));
+        let offset = lines.last().map_or((0., 0.), |t| t.offsets[1]);
+        if let Some(shot) = shots.first() {
+            assert_eq!(shot.offset, offset);
+            assert!(
+                offset.0 > 0. && offset.1 < 0.,
+                "lost firing point at tick {tick}"
+            );
+            if let Some((x, y)) = previous {
+                assert!(
+                    f32::abs(offset.0 - x) < 1. && f32::abs(offset.1 - y) < 1.,
+                    "jump at tick {tick}"
+                );
+            }
+            previous = Some(offset);
+            assert_eq!(victim.hp, 400);
+        } else {
+            hit.get_or_insert(tick);
+            assert_eq!(offset, (0., 0.));
+            assert_eq!(victim.hp, 320);
+        }
+        if index >= 15 {
+            if index == 15 {
+                assert!(lines[0].born > 2);
+                let bytes = snapshot::encode(s).unwrap();
+                let mut other = restored.session.take().unwrap();
+                snapshot::restore(&mut other, &bytes).unwrap();
+                restored.install_session(other);
+            } else {
+                restored.tick_session();
+            }
+            let other = restored.session.as_ref().unwrap();
+            assert_eq!(s.sim.state_hash(), other.sim.state_hash());
+            assert!(frame == appearance::paint(&restored), "tick {tick}");
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+        }
+        if let Some(dir) = &proof {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{index:02}.png")), png).unwrap();
+            println!(
+                "TRAIL {index} {tick} {} {} {} {} {:016x}",
+                victim.hp,
+                offset.0,
+                offset.1,
+                lines.len(),
+                s.sim.state_hash()
+            );
+        }
+        if tick == 17 {
+            for app in [&mut app, &mut restored] {
+                let session = app.session.as_mut().unwrap();
+                session.present_motion(0.5);
+                let (sample, trail) = session.flight_layer();
+                let tip = sample[0].tip.unwrap();
+                assert_eq!(
+                    tip.offsets,
+                    [trail.last().unwrap().offsets[1], sample[0].offset]
+                );
+                assert!(sample[0].offset.0 > 0. && sample[0].offset.0 < offset.0);
+            }
+        }
+    }
+    assert_eq!(hit, Some(42));
+    assert!(app.session.as_ref().unwrap().particles.trails.is_empty());
+}
+
+#[test]
 fn firing_point_moves_the_flash_and_line_together_and_survives_reload() {
     let rules = ROCKET.replace("Speed=18", "Speed=64\nAnim=PUFF");
     let scene = || rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);
