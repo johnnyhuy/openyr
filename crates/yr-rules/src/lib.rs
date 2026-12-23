@@ -241,6 +241,8 @@ pub struct WeaponType {
     pub speed: Option<i64>,
     pub burst: Option<i64>,
     pub missile: Option<Missile>,
+    pub is_laser: Option<bool>,
+    pub is_electric_bolt: Option<bool>,
     pub projectile: Option<String>,
     pub warhead: Option<String>,
     pub report: Vec<String>,
@@ -264,6 +266,8 @@ pub struct WarheadType {
     pub verses: Option<[Decimal; 11]>,
     pub cell_spread: Option<Decimal>,
     pub percent_at_max: Option<Decimal>,
+    pub bullets: Option<bool>,
+    pub mind_control: Option<bool>,
     pub wall: Option<bool>,
 }
 
@@ -434,6 +438,7 @@ pub struct ProjectileType {
     pub defined: bool,
     pub arcing: Option<bool>,
     pub inviso: Option<bool>,
+    pub flak_scatter: Option<bool>,
     pub anti_air: Option<bool>,
     pub anti_ground: Option<bool>,
     pub image: Option<String>,
@@ -1109,6 +1114,8 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         speed: int(sec, "Speed"),
         burst: int(sec, "Burst"),
         missile: None,
+        is_laser: sec.and_then(|s| s.get_bool("IsLaser")),
+        is_electric_bolt: sec.and_then(|s| s.get_bool("IsElectricBolt")),
         projectile: reference(sec, "Projectile"),
         warhead: reference(sec, "Warhead"),
         report: sec
@@ -1149,6 +1156,8 @@ fn load_warhead(rules: &IniFile, id: &str, issues: &mut Vec<Issue>) -> WarheadTy
         verses,
         cell_spread: dec(sec, "CellSpread"),
         percent_at_max: dec(sec, "PercentAtMax"),
+        bullets: sec.and_then(|s| s.get_bool("Bullets")),
+        mind_control: sec.and_then(|s| s.get_bool("MindControl")),
         wall: sec.and_then(|s| s.get_bool("Wall")),
     }
 }
@@ -1161,6 +1170,7 @@ fn load_projectile(rules: &IniFile, id: &str) -> ProjectileType {
         defined: sec.is_some(),
         arcing: flag("Arcing"),
         inviso: flag("Inviso"),
+        flak_scatter: flag("FlakScatter"),
         anti_air: flag("AA"),
         anti_ground: flag("AG"),
         image: reference(sec, "Image"),

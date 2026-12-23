@@ -175,7 +175,7 @@ fn invalid_battery_state_is_rejected_and_old_matches_stay_quiet() {
     copy.step(&enemy(3, 14 * 256, OWNER_ENEMY));
     assert!(shots(&mut copy).is_empty());
     s.step(&enemy(3, 14 * 256, OWNER_ENEMY));
-    for n in 0..5 {
+    for n in 0..6 {
         let mut bad = s.clone();
         let state = bad.defences.active.get_mut(&1).unwrap();
         match n {
@@ -183,11 +183,58 @@ fn invalid_battery_state_is_rejected_and_old_matches_stay_quiet() {
             1 => state.remaining = 6,
             2 => state.order = Some(2),
             3 => bad.defences.guns.get_mut(&0).unwrap().weapon.damage = 0,
+            4 => {
+                bad.defences
+                    .guns
+                    .get_mut(&0)
+                    .unwrap()
+                    .weapon
+                    .projectile_speed = Fix::ZERO
+            }
             _ => {
                 bad.defences.active.insert(2, Battery::default());
             }
         }
         assert_ne!(s.state_hash(), bad.state_hash());
         assert!(bad.save_bytes().is_err());
+    }
+}
+
+#[test]
+fn instant_guns_check_power_and_manual_range_and_reject_special_effects() {
+    for (flags, online, fires) in [
+        ("", true, true),
+        ("", false, false),
+        ("[Round]\nIsLaser=yes", true, false),
+        ("[Round]\nIsElectricBolt=yes", true, false),
+        ("[Shot]\nInviso=no", true, false),
+        ("[Shot]\nFlakScatter=yes", true, false),
+        ("[Hit]\nMindControl=yes", true, false),
+        ("[Hit]\nBullets=no", true, false),
+    ] {
+        let data = IniFile::parse(&format!(
+            "[BuildingTypes]\n0=Battery\n1=Plant\n[Battery]\nPrimary=Round\nPowered=yes\n\
+            [Round]\nDamage=10\nROF=7\nRange=6\nProjectile=Shot\nWarhead=Hit\n\
+            [Shot]\nInviso=yes\n[Hit]\nBullets=yes\n{flags}"
+        ));
+        let rules = Rules::load(&data, &IniFile::default());
+        let kinds = ["Battery", "Plant", "Target"].map(str::to_owned);
+        let mut s = Sim::new(17);
+        s.set_terrain(TerrainGrid::new(0, 0, 32, 32));
+        s.configure_target_rules(&kinds, &rules);
+        s.configure_defences(&kinds, &rules);
+        s.step(&[
+            site(0, 8, OWNER_PLAYER, 0),
+            site(1, 2, OWNER_PLAYER, if online { 0 } else { -1 }),
+            site(1, 15, OWNER_ENEMY, 0),
+            site(1, 20, OWNER_ENEMY, 0),
+        ]);
+        assert!(shots(&mut s).is_empty());
+        assert!(!s.can_order_defence_attack(1, 4));
+        assert_eq!(s.can_order_defence_attack(1, 3), fires, "{flags}");
+        s.step(&[Command::Attack { id: 1, target: 3 }]);
+        assert_eq!(!shots(&mut s).is_empty(), fires);
+        assert_eq!(s.buildings()[2].hp, if fires { 490 } else { 500 });
+        assert!(s.projectiles().is_empty());
     }
 }

@@ -981,8 +981,11 @@ Johnny on 2026-10-31.
       firing points, reports and cooldown (#1443).
 - [x] Fire travelling primary weapons from owned buildings (#1449).
       Check automatic fire, orders, target restrictions, supply, bursts,
-      muzzle positions, sounds and reload. Instant weapons and special
-      tower abilities still need separate checks.
+      muzzle positions, sounds and reload.
+- [x] Fire conventional instant guns and flak from owned buildings (#1450).
+      Check simultaneous muzzle and impact cues, power and reload. Apply
+      flak spread to aircraft for both buildings and mobile secondaries.
+      Special tower abilities and random scatter remain unverified.
 - [x] Apply travelling projectile blast damage once per nearby ground unit
       or building, including spawned payloads and occupied firing slots (#1441).
 - [ ] Measure the distance curve, rounding and building footprint rules (#19).

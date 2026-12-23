@@ -1,8 +1,7 @@
-//! A structure's own travelling weapon is independent of any occupant guns.
-//! Only installed primary slots with a real flight enter the firing phase.
+//! A structure's own primary weapon is independent of any occupant guns.
 use crate::{
     burst::{self, Pending},
-    combat::PRIMARY,
+    combat::{instant_fire, PRIMARY},
     hash::Hasher,
     save::{require, SaveError},
     Building, Event, Shots, Sim, WeaponSpec, OWNER_NEUTRAL, OWNER_PLAYER,
@@ -32,6 +31,10 @@ struct Battery {
 pub(crate) struct Defences {
     guns: BTreeMap<u16, Gun>,
     active: BTreeMap<u32, Battery>,
+}
+
+fn valid_gun(weapon: WeaponSpec) -> bool {
+    weapon.damage > 0 && weapon.rof_ticks > 0 && weapon.range.raw() > 0
 }
 
 impl Defences {
@@ -86,15 +89,19 @@ impl Sim {
             if t.kind != TechnoKind::Building || !self.defence_targets(kind) {
                 continue;
             }
-            let Some(weapon) = t
-                .primary
-                .as_deref()
-                .filter(|id| rules.weapons.get(id).is_some_and(|w| w.missile.is_none()))
-                .and_then(|id| WeaponSpec::trigger(rules, id))
-                .filter(|w| burst::travelling(*w) && w.range.raw() > 0)
-            else {
+            let Some(primary) = t.primary.as_deref().and_then(|id| rules.weapons.get(id)) else {
                 continue;
             };
+            let Some(weapon) = WeaponSpec::trigger(rules, &primary.id) else {
+                continue;
+            };
+            if primary.missile.is_some()
+                || !valid_gun(weapon)
+                || (weapon.projectile_speed == crate::Fix::ZERO
+                    && instant_fire(rules, primary).is_none())
+            {
+                continue;
+            }
             guns.insert(
                 kind,
                 Gun {
@@ -118,7 +125,7 @@ impl Sim {
             let w = gun.weapon;
             crate::save::weapon(w)?;
             require(
-                burst::travelling(w) && w.range.raw() > 0 && self.defence_targets(kind),
+                valid_gun(w) && self.defence_targets(kind),
                 "invalid defence weapon",
             )?;
         }
@@ -139,7 +146,8 @@ impl Sim {
                         .order
                         .is_none_or(|target| b.owner == OWNER_PLAYER && valid(target))
                     && state.pending.is_none_or(|p| {
-                        self.bursts.valid_primary(b.kind, p)
+                        burst::travelling(gun.weapon)
+                            && self.bursts.valid_primary(b.kind, p)
                             && state.remaining == gun.weapon.rof_ticks
                             && valid(p.target())
                             && state.order.is_none_or(|target| target == p.target())
@@ -245,10 +253,14 @@ impl Sim {
                 }
             }
             if let Some((enemy, armor)) = target {
-                let Some((alternate, next)) =
-                    self.bursts.round((b.kind, b.id), PRIMARY, enemy, pending)
-                else {
-                    continue;
+                let (alternate, next) = if burst::travelling(gun.weapon) {
+                    let Some(round) = self.bursts.round((b.kind, b.id), PRIMARY, enemy, pending)
+                    else {
+                        continue;
+                    };
+                    round
+                } else {
+                    (false, None)
                 };
                 let start = b.centre();
                 let Some((x, y)) = self.target_pos(enemy) else {

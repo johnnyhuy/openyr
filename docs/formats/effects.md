@@ -882,7 +882,8 @@ and restoring the flight. V3 deals 140 on contact and 35 at 256 leptons.
 DRED and VLAD deal 240 and 60, BSUB 160 and 40, at 384 leptons. In each
 case the next lepton is outside. The authored two-cell test deals 80,
 50, 20 and zero damage at successive whole cells with either delivery
-method. Instant weapons and secondary explosions on death are separate.
+method. See #1450 below for instant flak. Secondary explosions on death
+remain separate.
 
 ## Paired releases
 
@@ -995,8 +996,38 @@ to check both target classes on all three sites. Run
 installed anti-air shot on XMP29U2 and authored burst, power and reload
 scenes. The tests place real building entities on controlled terrain.
 They do not measure original acquisition priority, turret rotation,
-shell arcs or burst timing. Instant weapons, spawned launchers on
-buildings and special tower abilities are outside this path.
+shell arcs or burst timing. Spawned launchers on buildings and special
+tower abilities are outside this path.
+
+## Instant building guns and anti-air flak (#1450)
+
+Twelve of the 15 building primaries specify `Inviso=yes` in the installed
+projectile section. Three have a warhead with `Bullets=yes`. One has
+`FlakScatter=yes`, `AA=yes` and `AG=no` on its projectile. OpenYR enables
+those four guns for new matches. A zero speed alone does not qualify.
+Laser, electric bolt and mind control effects stay separate.
+
+| Site | Primary | Target | Reload ticks | Needs power | Report |
+| --- | --- | --- | --- | --- | --- |
+| GAPILL | Vulcan2 | Ground | 26 | No | PillboxAttack |
+| NALASR | Vulcan | Ground | 26 | Yes | SentryGunAttack |
+| YAREFN | 20mmRapid | Ground | 20 | No | WarMinerAttack |
+| NAFLAK | FlakWeapon | Air | 20 | Yes | FlakCannonAttack |
+
+The firing point and impact appear on the same tick. There is no flight,
+line trail or pending second round. A save retains the reload interval
+and any explicit target. Earlier saves retain their original gun tables.
+
+Instant anti-air flak applies the distance rule above to other flying
+units, including friendlies. It skips ground units and buildings. Against
+armour index 4, NAFLAK and HYD deal 40 directly and 4 at one cell. HTK
+deals 35 and 3. FLAKT deals 16 and 3. The travelling ground flak round
+uses its own ground profile. The simulation centres the burst on the
+target. Scatter, vertical distance and friendly fire need measurement.
+
+Run `cargo test -p yr-sim --test retail -- retail_instant_defences retail_mobile_flak`
+for the installed targets and `cargo test -p yr-app --bin openyr -- particles::defence`
+for the reports, power controls and frame comparisons across reload.
 
 ## Rocket and missile sources in the installed rules
 

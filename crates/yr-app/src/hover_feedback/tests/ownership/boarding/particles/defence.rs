@@ -3,12 +3,34 @@ use yr_sim::{Event, Role, OWNER_ENEMY};
 
 #[test]
 fn retail_missile_defence_launches_from_the_building_and_plays_its_report() {
+    check_site("NASAM", Loco::Fly, "PatriotAttack", true);
+}
+
+#[test]
+fn retail_instant_defences_play_one_report_at_the_site_without_a_flight() {
+    for (site, loco, cue) in [
+        ("GAPILL", Loco::Track, "PillboxAttack"),
+        ("NALASR", Loco::Track, "SentryGunAttack"),
+        ("YAREFN", Loco::Track, "WarMinerAttack"),
+        ("NAFLAK", Loco::Fly, "FlakCannonAttack"),
+    ] {
+        check_site(site, loco, cue, false);
+    }
+}
+
+fn check_site(name: &str, loco: Loco, report: &str, travelling: bool) {
     let Some(dir) = retail_directory() else {
         return;
     };
     let root = dir.to_str().unwrap();
     let map = "XMP29U2.MAP";
-    let new_match = || mobile_opening::match_on_map(root, map, Country::America, 10);
+    let country = match name {
+        "YAREFN" => Country::Yuri,
+        "NAFLAK" | "NALASR" => Country::Russia,
+        _ => Country::America,
+    };
+    // Leave out starting escorts so no other gun can fire at the target.
+    let new_match = || mobile_opening::match_on_map(root, map, country, 0);
     let mut s = new_match();
     s.sim.set_ai(None);
     let (x, y) = clear_boarding_area(&s);
@@ -32,24 +54,27 @@ fn retail_missile_defence_launches_from_the_building_and_plays_its_report() {
     };
     let shooter = s.sim.next_id_peek();
     let target = shooter + 2;
-    let tank = kind("MTNK");
-    s.step(&[site(kind("NASAM"), 0, -50), site(kind("GAPOWR"), -2, 200)]);
+    let tank = kind(country.side().force()[2]);
+    s.step(&[
+        site(kind(name), 0, -50),
+        site(kind(country.side().buildings()[1]), -2, 200),
+    ]);
     s.sim.drain_events();
     let capture = crate::menu_flow::Scratch::new();
     let mut audio =
         yr_app::audio::AudioScene::capture(root, map, &s, capture.0.to_str().unwrap()).unwrap();
-    let aircraft = Command::Spawn {
+    let victim = Command::Spawn {
         kind: tank,
         x: Fix::from_int(x + 3),
         y: Fix::from_int(y),
-        loco: Loco::Fly,
+        loco,
         speed: Fix::ZERO,
         hp: 1000,
         armor: 4,
         weapon: None,
     };
     s.step(&[
-        aircraft,
+        victim,
         Command::AssignOwner {
             id: target,
             owner: OWNER_ENEMY,
@@ -65,13 +90,23 @@ fn retail_missile_defence_launches_from_the_building_and_plays_its_report() {
             secondary: false,
             follow_up: false
         }),
-        "{events:?}"
+        "{name} {events:?}"
     );
-    let (_, trails) = s.flight_layer();
-    let trail = trails.iter().find(|t| t.shooter == Some(shooter)).unwrap();
-    assert!(trail.launch.is_some());
-    assert_eq!(trail.from, s.sim.target_pos(shooter).unwrap());
-    assert_ne!(trail.offsets[0], (0., 0.));
+    let (bodies, trails) = s.flight_layer();
+    if travelling {
+        let trail = trails.iter().find(|t| t.shooter == Some(shooter)).unwrap();
+        assert!(trail.launch.is_some());
+        assert_eq!(trail.from, s.sim.target_pos(shooter).unwrap());
+        assert_ne!(trail.offsets[0], (0., 0.));
+    } else {
+        assert!(s.sim.projectiles().is_empty(), "{name} {events:?}");
+        assert!(bodies.is_empty() && trails.is_empty());
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::Impact { target: id, origin: Some(o), flight_from: None, .. }
+                if *id == target && o.shooter == shooter
+        )));
+    }
     let mut copy = new_match();
     snapshot::restore(&mut copy, &snapshot::encode(&s).unwrap()).unwrap();
     let mut hits = 0;
@@ -82,13 +117,27 @@ fn retail_missile_defence_launches_from_the_building_and_plays_its_report() {
         audio.update(&s, &events);
         assert_eq!(events, copy.sim.drain_events());
         assert_eq!(s.sim.state_hash(), copy.sim.state_hash());
-        hits+=events.iter().filter(|e|matches!(e,Event::Impact{target:id,origin:Some(o),..} if *id==target && o.shooter==shooter)).count();
+        hits += events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    Event::Impact { target: id, origin: Some(o), .. }
+                        if *id == target && o.shooter == shooter
+                )
+            })
+            .count();
     }
-    assert_eq!(hits, 1);
+    assert_eq!(hits, usize::from(travelling));
     audio.finish().unwrap();
     let log = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
-    assert_eq!(log.matches("\tPatriotAttack\t").count(), 1, "{log}");
-    assert_eq!(log.matches("\tExplosion13\t").count(), 1, "{log}");
+    println!("REPORT {name} {report}");
+    assert_eq!(log.matches(&format!("\t{report}\t")).count(), 1, "{log}");
+    assert_eq!(
+        log.matches("\tExplosion13\t").count(),
+        usize::from(travelling),
+        "{log}"
+    );
 }
 
 // An authored two-tube launcher with a diamond plinth.
@@ -147,13 +196,19 @@ fn tower() -> Vec<u8> {
     sheet
 }
 
-fn emplacement(line: bool) -> App {
-    let rules = ROCKET
-        .replace(
-            "Primary=Rocket",
-            "[GAPOWR]\nPrimary=Rocket\nPowered=yes\nSight=10",
-        )
-        .replace("Damage=80", "Damage=80\nBurst=2");
+fn emplacement(line: bool, instant: bool) -> App {
+    let rules = ROCKET.replace(
+        "Primary=Rocket",
+        "[GAPOWR]\nPrimary=Rocket\nPowered=yes\nSight=10",
+    );
+    let rules = if instant {
+        rules
+            .replace("ROF=240", "ROF=12\nAnim=PUFF")
+            .replace("Image=DART", "Image=DART\nInviso=yes")
+            .replace("Rocker=yes", "Bullets=yes\nRocker=yes")
+    } else {
+        rules.replace("Damage=80", "Damage=80\nBurst=2")
+    };
     let mut app = rocket_with_art(line, "[GAPOWR]\nPrimaryFireFLH=90,30,210\n", &rules);
     let mut files = rocket_files();
     files.push(("GAPOWR.SHP".into(), tower()));
@@ -169,48 +224,126 @@ fn emplacement(line: bool) -> App {
     app
 }
 
+fn place_target(app: &mut App, supply: bool) -> (u32, u32) {
+    let s = app.session.as_ref().unwrap();
+    let kind = |name| s.kinds.iter().position(|k| k == name).unwrap() as u16;
+    let site = |x, y, power| Command::PlaceBuilding {
+        kind: kind(if power < 0 { "GAPOWR" } else { "GAPILE" }),
+        x,
+        y,
+        w: 1,
+        h: 1,
+        hp: 400,
+        armor: 0,
+        power,
+        owner: OWNER_PLAYER,
+        role: Role::Combat,
+    };
+    let shooter = s.sim.next_id_peek();
+    let target = shooter + 2;
+    let vehicle = kind("MTNK");
+    app.pending
+        .extend([site(15, 19, -50), site(6, 9, if supply { 100 } else { 0 })]);
+    app.tick_session();
+    app.pending.extend([
+        Command::Spawn {
+            kind: vehicle,
+            x: Fix::from_int(19),
+            y: Fix::from_int(16),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 400,
+            armor: 3,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: target,
+            owner: OWNER_ENEMY,
+        },
+    ]);
+    (shooter, target)
+}
+
+#[test]
+fn instant_fire_shows_a_muzzle_and_impact_together_and_resumes_on_reload() {
+    let proof = std::env::var_os("OPENYR_INSTANT_PROOF").map(PathBuf::from);
+    for supply in [false, true] {
+        let mut app = emplacement(true, true);
+        let mut copy = emplacement(true, true);
+        let (shooter, target) = place_target(&mut app, supply);
+        for step in 0..27 {
+            app.tick_session();
+            let s = app.session.as_ref().unwrap();
+            if step == 0 {
+                let mut restored = copy.session.take().unwrap();
+                snapshot::restore(&mut restored, &snapshot::encode(s).unwrap()).unwrap();
+                copy.install_session(restored);
+            } else {
+                copy.tick_session();
+            }
+            assert_eq!(
+                s.sim.state_hash(),
+                copy.session.as_ref().unwrap().sim.state_hash()
+            );
+            let (bodies, trails) = s.flight_layer();
+            assert!(bodies.is_empty() && trails.is_empty() && s.sim.projectiles().is_empty());
+            let health = s.sim.units().iter().find(|u| u.id == target).unwrap().hp;
+            let fired = supply && step % 12 == 0;
+            assert_eq!(
+                health,
+                if supply {
+                    400 - 80 * (step / 12 + 1)
+                } else {
+                    400
+                }
+            );
+            let fresh: Vec<_> = app
+                .effects
+                .active
+                .iter()
+                .filter(|e| e.born == s.sim.tick())
+                .collect();
+            assert_eq!(
+                fresh.len(),
+                if fired { 2 } else { 0 },
+                "step {step} supply {supply}"
+            );
+            if fired {
+                let flash = fresh.iter().find(|e| e.foundation.is_some()).unwrap();
+                assert_ne!(flash.offset, (0., 0.));
+                assert_eq!(Some((flash.x, flash.y)), s.sim.target_pos(shooter));
+                let hit = fresh.iter().find(|e| e.foundation.is_none()).unwrap();
+                assert_eq!(Some((hit.x, hit.y)), s.sim.target_pos(target));
+            }
+            let frame = appearance::paint(&app);
+            assert!(
+                frame == appearance::paint(&copy),
+                "step {step} supply {supply}"
+            );
+            if let Some(dir) = &proof {
+                let stem = if supply { "powered" } else { "offline" };
+                std::fs::write(
+                    dir.join(format!("{stem}-{step:02}.png")),
+                    yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame),
+                )
+                .unwrap();
+                println!(
+                    "GUN {stem} {step} {health} {} {}",
+                    bodies.len(),
+                    fresh.len()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn building_volley_uses_both_muzzles_and_preserves_the_second_shot_on_reload() {
     let proof = std::env::var_os("OPENYR_DEFENCE_PROOF").map(PathBuf::from);
     for (line, supply) in [(true, true), (false, true), (true, false)] {
-        let mut app = emplacement(line);
-        let mut copy = emplacement(line);
-        let s = app.session.as_ref().unwrap();
-        let kind = |name| s.kinds.iter().position(|k| k == name).unwrap() as u16;
-        let site = |x, y, power| Command::PlaceBuilding {
-            kind: kind(if power < 0 { "GAPOWR" } else { "GAPILE" }),
-            x,
-            y,
-            w: 1,
-            h: 1,
-            hp: 400,
-            armor: 0,
-            power,
-            owner: OWNER_PLAYER,
-            role: Role::Combat,
-        };
-        let shooter = s.sim.next_id_peek();
-        let target = shooter + 2;
-        let vehicle = kind("MTNK");
-        app.pending
-            .extend([site(15, 19, -50), site(6, 9, if supply { 100 } else { 0 })]);
-        app.tick_session();
-        app.pending.extend([
-            Command::Spawn {
-                kind: vehicle,
-                x: Fix::from_int(19),
-                y: Fix::from_int(16),
-                loco: Loco::Track,
-                speed: Fix::ZERO,
-                hp: 400,
-                armor: 3,
-                weapon: None,
-            },
-            Command::AssignOwner {
-                id: target,
-                owner: OWNER_ENEMY,
-            },
-        ]);
+        let mut app = emplacement(line, false);
+        let mut copy = emplacement(line, false);
+        let (shooter, target) = place_target(&mut app, supply);
         let mut hits = Vec::new();
         let mut hp = 400;
         let mut starts = Vec::new();
