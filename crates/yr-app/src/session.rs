@@ -1631,6 +1631,9 @@ fn setup_profile(
             sim.configure_engineers(&kinds, rules);
         }
     }
+    if shared_forces && match_rules == MatchRules::Current {
+        sim.configure_blasts(&kinds, rules);
+    }
     let sight: Vec<_> = kinds
         .iter()
         .map(|id| rules.techno(id).and_then(|ty| ty.sight))

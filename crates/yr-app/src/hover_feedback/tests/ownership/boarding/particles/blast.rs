@@ -53,7 +53,11 @@ fn vehicles_at_the_radius_rock_on_impact_or_destruction() {
                     .iter()
                     .find(|u| u.id == id + i as u32)
                     .unwrap();
-                assert_eq!((u.x, u.y, u.hp), (Fix::from_int(x), Fix::from_int(y), 300));
+                let expected = if arrival.is_some() && i < 2 { 260 } else { 300 };
+                assert_eq!(
+                    (u.x, u.y, u.hp),
+                    (Fix::from_int(x), Fix::from_int(y), expected)
+                );
             }
             let age = arrival.map(|t| step - t);
             if age == Some(2) {
@@ -128,4 +132,86 @@ fn vehicles_at_the_radius_rock_on_impact_or_destruction() {
         peaks.push((peak, masks[0][0] != masks[1][0], masks[0][1] != masks[1][1]));
     }
     assert_eq!(peaks, [(19, true, true); 2]);
+}
+
+#[test]
+fn travelling_blast_damages_each_neighbour_once_and_survives_save() {
+    let mut outcomes = Vec::new();
+    for (name, source) in [("rocket", ROCKET), ("missile", SPAWNED)] {
+        let rules = source.replace("CellSpread=1.5", "CellSpread=2\nPercentAtMax=25%");
+        let scene = || {
+            let mut app = rocket_with_art(true, "", &rules);
+            app.center_world_at((17.75, 16.25), (SIZE.0 - SIDEBAR_W, SIZE.1));
+            app
+        };
+        let mut app = scene();
+        let target = fire(&mut app, &rules);
+        for (i, x) in [19, 20, 21].into_iter().enumerate() {
+            spot(&mut app, x, 16);
+            app.pending.push(Command::AssignOwner {
+                id: target + 1 + i as u32,
+                owner: OWNER_PLAYER,
+            });
+        }
+        let mut copy = scene();
+        let mut landed = None;
+        let proof = std::env::var_os("OPENYR_SPLASH_PROOF");
+        for step in 0..55 {
+            app.tick_session();
+            app.selected.extend(target..=target + 3);
+            let s = app.session.as_ref().unwrap();
+            if step == 0 {
+                app.pending.push(Command::Destroy { id: target - 1 });
+            }
+            if step == 3 {
+                let mut restored = copy.session.take().unwrap();
+                snapshot::restore(&mut restored, &snapshot::encode(s).unwrap()).unwrap();
+                copy.install_session(restored);
+            } else if step > 3 {
+                copy.tick_session();
+                assert_eq!(
+                    copy.session.as_ref().unwrap().sim.state_hash(),
+                    s.sim.state_hash()
+                );
+            }
+            let hp = [0, 1, 2, 3].map(|n| {
+                s.sim
+                    .units()
+                    .iter()
+                    .find(|u| u.id == target + n)
+                    .unwrap()
+                    .hp
+            });
+            if hp[0] == 320 {
+                landed.get_or_insert(step);
+            }
+            if landed.is_none() {
+                assert_eq!(hp, [400, 300, 300, 300]);
+            }
+            if let Some(dir) = &proof {
+                eprintln!(
+                    "SPLASH {name} {step} {} {} {} {}",
+                    hp[0], hp[1], hp[2], hp[3]
+                );
+                let frame = appearance::paint(&app);
+                let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+                std::fs::write(
+                    PathBuf::from(dir).join(format!("{name}-{step:02}.png")),
+                    png,
+                )
+                .unwrap();
+            }
+            if landed.is_some_and(|t| step == t + 6) {
+                outcomes.push((name, hp));
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        outcomes,
+        [
+            ("rocket", [320, 250, 280, 300]),
+            ("missile", [320, 250, 280, 300]),
+        ]
+    );
 }

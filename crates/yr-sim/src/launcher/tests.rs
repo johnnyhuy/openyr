@@ -55,6 +55,7 @@ pub(super) fn launch_with(ground: Ground, x: i32, text: &str) -> Sim {
     terrain.cell_mut(x as u16, 2).unwrap().ground = ground;
     sim.set_terrain(terrain);
     sim.configure_launchers(&["Skiff".into()], &rules);
+    sim.configure_blasts(&["Skiff".into()], &rules);
     sim.configure_bursts(&["Skiff".into()], &rules);
     sim.configure_minimum_ranges(&["Skiff".into()], &rules);
     let spawn = |x, kind, weapon| Command::Spawn {
@@ -81,6 +82,26 @@ pub(super) fn launch_with(ground: Ground, x: i32, text: &str) -> Sim {
         Command::Attack { id: 1, target: 2 },
     ]);
     sim
+}
+
+#[test]
+fn saved_land_missile_cannot_lose_its_blast_or_use_the_water_weapon() {
+    let text = DUAL
+        .replace("[Trigger]", "[Trigger]\nCellSpread=1")
+        .replace("[Payload]", "[Payload]\nCellSpread=2")
+        .replace("Damage=5", "Damage=35");
+    let sea = launch_with(Ground::Water, 5, &text);
+    let mut land = launch_with(Ground::Clear, 5, &text);
+    let missile = land.projectiles[0];
+    let torpedo = sea.projectiles[0];
+    assert_eq!(missile.damage, torpedo.damage);
+    assert!(missile.blast.is_some() && torpedo.blast.is_some());
+    assert_ne!(missile.blast, torpedo.blast);
+    land.save_bytes().unwrap();
+    land.projectiles[0].blast = torpedo.blast;
+    assert!(land.save_bytes().is_err());
+    land.projectiles[0].blast = None;
+    assert!(land.save_bytes().is_err());
 }
 
 #[test]

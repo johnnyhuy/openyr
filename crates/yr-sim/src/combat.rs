@@ -2,11 +2,19 @@
 //!
 //! Damage rule (this slice): `applied = floor(damage * verse)` where
 //! verse is the warhead's multiplier against the target's armour class,
-//! both as exact decimals from the rules tables. Splash, falloff and
-//! radiation are later slices (parity issue tracks verification).
+//! both as exact decimals from the rules tables. Travelling rounds can
+//! also apply a separate falloff to nearby targets (see blast.rs).
 
 use crate::Fix;
 use yr_rules::{Armor, Decimal, Rules};
+
+// Numbered gunner slots use indices 0..64.
+pub(crate) const PRIMARY: u8 = 64;
+pub(crate) const SECONDARY: u8 = 65;
+
+pub(crate) fn slot(mode: Option<u8>, secondary: bool) -> u8 {
+    mode.unwrap_or(if secondary { SECONDARY } else { PRIMARY })
+}
 
 /// Armour classes are indexed by `yr_rules::Armor::ALL` order.
 pub const ARMOR_COUNT: usize = 11;

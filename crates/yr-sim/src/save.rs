@@ -14,7 +14,8 @@ const MAX_STAT: i64 = i32::MAX as i64;
 const MAX_COORD: i32 = 1 << 24;
 const MAX_VERSE_UNITS: i64 = 1_000_000_000;
 // Applied flight damage includes the largest supported armor multiplier.
-const MAX_PROJECTILE_DAMAGE: i64 = MAX_STAT * MAX_VERSE_UNITS / yr_rules::Decimal::ONE.units();
+pub(crate) const MAX_PROJECTILE_DAMAGE: i64 =
+    MAX_STAT * MAX_VERSE_UNITS / yr_rules::Decimal::ONE.units();
 
 #[derive(Debug)]
 pub struct SaveError(pub(crate) String);
@@ -84,6 +85,7 @@ impl Sim {
         setup.launchers = Default::default();
         setup.minimum_ranges = Default::default();
         setup.bursts = Default::default();
+        setup.blasts = Default::default();
         for unit in &mut setup.units {
             unit.rack = None;
             unit.burst = None;
@@ -98,6 +100,7 @@ impl Sim {
         }
         for projectile in &mut setup.projectiles {
             projectile.origin = None;
+            projectile.blast = None;
         }
         if let Some(ai) = &mut setup.ai {
             ai.project_legacy_setup();
@@ -505,6 +508,7 @@ impl Sim {
         self.launchers.validate()?;
         self.minimum_ranges.validate()?;
         self.bursts.validate()?;
+        self.blasts.validate()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp
@@ -530,7 +534,8 @@ impl Sim {
                 require(origin.shooter == p.owner, "shot source owner mismatch")?;
             }
             point((p.x, p.y))?;
-            self.launchers.validate_flight(p)?;
+            self.launchers.validate_flight(p, &self.blasts)?;
+            self.blasts.validate_flight(p)?;
             require(
                 (0..=crate::combat::MAX_PROJECTILE_SPEED).contains(&p.speed.raw()),
                 "projectile speed out of range",
@@ -828,6 +833,7 @@ mod tests {
         u.bails = 10;
         u.role = Role::Harvester;
         sim.projectiles.push(crate::Projectile {
+            blast: None,
             launch: None,
             origin: None,
             x: Fix::ONE,
