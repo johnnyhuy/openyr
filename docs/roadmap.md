@@ -42,6 +42,7 @@ Johnny on 2026-10-31.
       the required warning policy stay unchanged.
 
 - [x] Guard runtime proof against shared-target executable reuse (#238).
+  Reject non-executable build artifacts and proof copies on POSIX (#1476).
       A bounded Cargo/worktree fixture reproduces stale output. Isolated builds
       record source tree, Cargo command and executable size/SHA256; verified
       runs reject changed source or executables (`docs/runtime-proof.md`).
