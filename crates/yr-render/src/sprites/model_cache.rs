@@ -2,7 +2,13 @@
 use super::{HashMap, VecDeque};
 use crate::voxels::VoxelModel;
 
-pub(super) type ModelKey = (String, u8);
+#[derive(Clone, Copy, Default, Hash, PartialEq, Eq)]
+pub(super) struct ModelVariant {
+    pub turret: u8,
+    pub empty_rack: bool,
+}
+
+pub(super) type ModelKey = (String, ModelVariant);
 
 pub(super) struct ModelCache {
     entries: HashMap<ModelKey, Option<VoxelModel>>,

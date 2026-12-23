@@ -995,10 +995,14 @@ fn unit_model_history_bounds_valid_missing_and_malformed_sources() {
         assert_eq!(entries, order);
         assert!(bytes <= 128 * 1024 * 1024);
     }
-    assert!(!bank.voxels.contains_key(&("TYPE0".into(), 0)));
+    assert!(!bank
+        .voxels
+        .contains_key(&("TYPE0".into(), Default::default())));
     assert!(bank.get("type172", 0, remap).is_some());
     assert!(bank.get("TYPE172", 0, remap).is_some());
-    assert!(!bank.voxels.contains_key(&("TYPE0".into(), 0)));
+    assert!(!bank
+        .voxels
+        .contains_key(&("TYPE0".into(), Default::default())));
     for i in 0..300 {
         assert!(bank.get(&format!("BAD{i}"), 0, remap).is_none());
         assert_eq!(bank.voxels.len(), 128);
@@ -1030,7 +1034,9 @@ fn unit_model_byte_pressure_and_oversized_requests_preserve_exact_poses() {
         assert_eq!(entries, order);
         assert!(entries <= 2 && retained <= bytes * 2);
     }
-    assert!(!bank.voxels.contains_key(&("TYPE0".into(), 0)));
+    assert!(!bank
+        .voxels
+        .contains_key(&("TYPE0".into(), Default::default())));
     for oversized in [false, true] {
         if oversized {
             bank.voxels = Default::default();
@@ -1304,6 +1310,7 @@ fn passenger_appearance_uses_final_pairs_and_rejects_unknown_art() {
         let art = UnitAppearance {
             kind: "van",
             passenger: Some("visitor"),
+            empty_rack: false,
             tilt: [0; 2],
             turret: None,
         };
@@ -1333,6 +1340,7 @@ fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
                 UnitAppearance {
                     kind,
                     passenger,
+                    empty_rack: false,
                     tilt: [0; 2],
                     turret: None,
                 },
@@ -1394,4 +1402,86 @@ fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
         }
     }
     println!("Rebuilt 32 carrier poses over eight headings with a one-model cache");
+}
+
+fn rack_sprite(
+    bank: &mut SpriteBank,
+    kind: &str,
+    heading: u8,
+    empty_rack: bool,
+) -> (u32, u32, i32, i32, Vec<u8>) {
+    unit_signature(
+        bank.get_unit_in_cell(
+            UnitAppearance {
+                kind,
+                passenger: None,
+                empty_rack,
+                tilt: [0; 2],
+                turret: None,
+            },
+            heading,
+            [70, 130, 240],
+            Default::default(),
+            7,
+            Some((60, 61)),
+        )
+        .unwrap(),
+    )
+}
+
+#[test]
+fn empty_rack_falls_back_to_the_regular_body_when_optional_art_is_unusable() {
+    let mut invisible = voxel();
+    let scale = invisible.len() - 80;
+    invisible[scale..scale + 4].copy_from_slice(&0f32.to_le_bytes());
+    for broken in [None, Some(vec![0; 23]), Some(invisible)] {
+        let mut b = bank();
+        b.rules_ini = IniFile::parse("[VehicleTypes]\n0=VAN\n[VAN]\nImage=COACH\nNoSpawnAlt=yes\n");
+        b.art_ini = IniFile::parse("[COACH]\nVoxel=yes\n");
+        b.rules = Rules::load(&b.rules_ini, &b.art_ini);
+        let mut files = vec![("COACH.VXL".into(), voxel())];
+        if let Some(data) = broken {
+            files.push(("COACHWO.VXL".into(), data));
+        }
+        b.vfs = AssetFs::from_files(files);
+        assert!(rack_sprite(&mut b, "VAN", 64, true) == rack_sprite(&mut b, "VAN", 64, false));
+    }
+}
+
+#[test]
+fn retail_empty_rack_uses_separate_models_for_opted_in_missile_launchers() {
+    let Some(dir) = install_dir() else {
+        return;
+    };
+    let mut b = SpriteBank::open(dir.to_str().unwrap(), "XMP29U2.MAP").unwrap();
+    let mut launchers: Vec<_> = b
+        .rules
+        .technos()
+        .filter(|t| {
+            t.all_weapons()
+                .iter()
+                .any(|w| b.rules.weapons.get(w).is_some_and(|w| w.missile.is_some()))
+        })
+        .map(|t| (t.id.clone(), t.no_spawn_alt))
+        .collect();
+    launchers.sort();
+    assert_eq!(
+        launchers,
+        [
+            ("BSUB".into(), false),
+            ("DRED".into(), true),
+            ("V3".into(), true),
+            ("VLAD".into(), true)
+        ]
+    );
+    b.voxels.limits(1, usize::MAX);
+    for (id, alternate) in launchers {
+        for heading in (0..=255).step_by(16) {
+            let loaded = rack_sprite(&mut b, &id, heading, false);
+            let empty = rack_sprite(&mut b, &id, heading, true);
+            assert_eq!(loaded != empty, alternate, "{id} at {heading}");
+            assert!(loaded == rack_sprite(&mut b, &id, heading, false));
+            assert_eq!(b.voxels.len(), 1);
+        }
+    }
 }

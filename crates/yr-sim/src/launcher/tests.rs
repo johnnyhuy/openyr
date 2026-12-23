@@ -621,3 +621,28 @@ fn a_water_burst_cannot_skip_the_land_launchers_reload() {
     assert_eq!(land.units[0].shots, 2);
     assert!(land.projectiles[1].launch.unwrap().second);
 }
+
+#[test]
+fn empty_rack_requires_every_slot_and_survives_save_and_cancellation() {
+    let empty = |sim: &Sim| sim.missile_rack_empty(&sim.units[0]);
+    let mut sim = launch_with(Ground::Clear, 10, &paired());
+    assert!(!empty(&sim));
+    let mut cancelled = sim.clone();
+    cancelled.step(&[Command::Stop { id: 1 }]);
+    for _ in 0..4 {
+        cancelled.step(&[]);
+        sim.step(&[]);
+    }
+    assert!(!empty(&cancelled));
+    assert!(empty(&sim));
+    sim = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    sim.step(&[Command::Stop { id: 1 }]);
+    while sim.tick() < 26 {
+        assert!(empty(&sim));
+        sim.step(&[]);
+    }
+    assert!(!empty(&sim));
+    assert!(!sim.units[0].slot_ready(true));
+    assert!(!empty(&launch_with(Ground::Water, 5, &paired())));
+    assert!(!empty(&launch(Ground::Clear, 10)));
+}

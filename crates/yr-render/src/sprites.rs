@@ -335,7 +335,7 @@ enum SpriteFrame {
         heading: u8,
         tilt: [i8; 2],
         turret: Option<u8>,
-        variant: u8,
+        variant: model_cache::ModelVariant,
         poses: Vec<usize>,
     },
 }
@@ -353,6 +353,7 @@ pub struct MapStructure {
 #[derive(Clone, Copy)]
 pub struct UnitAppearance<'a> {
     pub kind: &'a str,
+    pub empty_rack: bool,
     pub passenger: Option<&'a str>,
     /// Horizontal tilt vector in map axes, in units of 1/256 radian.
     pub tilt: [i8; 2],
@@ -1063,6 +1064,7 @@ impl SpriteBank {
             UnitAppearance {
                 kind: id,
                 passenger: None,
+                empty_rack: false,
                 tilt: [0; 2],
                 turret: None,
             },
@@ -1087,8 +1089,11 @@ impl SpriteBank {
         let id = unit.kind.to_ascii_uppercase();
         let techno = self.rules.techno(&id);
         let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
-        if techno.is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
-            let variant = self.passenger_art.variant(&id, unit.passenger);
+        if let Some(t) = techno.filter(|t| t.art.as_ref().is_some_and(|a| a.voxel)) {
+            let variant = model_cache::ModelVariant {
+                turret: self.passenger_art.variant(&id, unit.passenger),
+                empty_rack: t.no_spawn_alt && unit.empty_rack,
+            };
             return self.voxel_sprite(
                 (id, variant),
                 (facing, unit.tilt, unit.turret),
@@ -1123,12 +1128,16 @@ impl SpriteBank {
         let loaded = if self.voxels.contains_key(&model_key) {
             None
         } else {
-            let image = &self.rules.techno(id)?.image;
-            Some(crate::voxels::VoxelModel::load_variant(
-                &self.vfs,
-                &image.to_ascii_uppercase(),
-                variant,
-            ))
+            let image = self.rules.techno(id)?.image.to_ascii_uppercase();
+            let empty = if variant.empty_rack {
+                crate::voxels::VoxelModel::load(&self.vfs, &format!("{image}WO"))
+                    .filter(|model| model.fits_unit_sprite())
+            } else {
+                None
+            };
+            Some(empty.or_else(|| {
+                crate::voxels::VoxelModel::load_variant(&self.vfs, &image, variant.turret)
+            }))
         };
         let model = loaded
             .as_ref()
