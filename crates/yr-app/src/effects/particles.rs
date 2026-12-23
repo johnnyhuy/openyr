@@ -25,6 +25,19 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
+    pub(crate) fn trail(&self, source: u64, from: Point, to: Point, born: u64) -> Option<Trail> {
+        if from == to {
+            return None;
+        }
+        Some(Trail {
+            source,
+            from,
+            to,
+            born,
+            style: *self.trails.get(&source)?,
+        })
+    }
+
     pub(crate) fn load(
         fs: &AssetFs,
         rules: &Rules,
@@ -156,22 +169,16 @@ impl Particles {
             let Some(source) = origin.and_then(|o| o.weapon) else {
                 continue;
             };
-            let Some(&style) = sources.trails.get(&source) else {
+            let Some(trail) = sources.trail(source, from, to, tick) else {
                 continue;
             };
-            if from == to || !visible(sight, from) || !visible(sight, to) {
+            if !visible(sight, from) || !visible(sight, to) {
                 continue;
             }
             if self.trails.len() == MAX_TRAILS {
                 self.trails.remove(0);
             }
-            self.trails.push(Trail {
-                from,
-                to,
-                born: tick,
-                source,
-                style,
-            });
+            self.trails.push(trail);
         }
     }
 
@@ -271,17 +278,11 @@ impl Particles {
                 return Err(INVALID.into());
             }
             last = born;
-            let Some(&style) = sources.trails.get(&source) else {
+            let Some(trail) = sources.trail(source, from, to, born) else {
                 continue;
             };
-            if style.color_at(tick - born).is_some() && visible(sight, from) && visible(sight, to) {
-                out.trails.push(Trail {
-                    born,
-                    source,
-                    from,
-                    to,
-                    style,
-                });
+            if trail.color(tick).is_some() && visible(sight, from) && visible(sight, to) {
+                out.trails.push(trail);
             }
         }
         let mut previous = 0;

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use yr_render::sprites::InfantryAnimation;
-use yr_sim::{Fix, Sim};
+use yr_sim::{Fix, Projectile, Sim};
 
 pub(crate) mod construction;
 pub(crate) mod history;
@@ -163,11 +163,56 @@ pub struct UnitAnimations {
     tick: Option<u64>,
 }
 
+/// A display sample. The short line up to the body never enters saved history.
+pub struct ProjectileFrame {
+    pub source: u64,
+    pub position: (Fix, Fix),
+    pub motion: Option<(i32, i32)>,
+    pub tip: Option<crate::effects::Trail>,
+}
+
 impl crate::session::Session {
-    /// Rocking can be the only movement on an otherwise stationary map.
+    /// Both an incoming shot and its impact can move on an otherwise still map.
     pub fn present_motion(&mut self, fraction: f32) -> bool {
-        self.animations.has_motion |= self.particles.is_rocking();
+        if !self.animations.has_motion {
+            let sight = self.sight();
+            self.animations.has_motion =
+                self.particles.is_rocking()
+                    || self.sim.projectiles().iter().any(|p| {
+                        p.origin.is_some_and(|o| o.weapon.is_some()) && sight.point(p.x, p.y)
+                    });
+        }
         self.animations.present(fraction)
+    }
+
+    /// Use the same clamped homing step as the heading. A turn on the next
+    /// tick replaces this estimate. Only the simulation can deliver a hit.
+    pub fn projectile_frame(&self, p: &Projectile) -> Option<ProjectileFrame> {
+        let source = p.origin?.weapon?;
+        let sight = self.sight();
+        if !sight.point(p.x, p.y) {
+            return None;
+        }
+        let motion = self.sim.projectile_motion(p);
+        let from = (p.x, p.y);
+        let mut position = from;
+        if let (Some(phase), Some((dx, dy))) = (self.animations.phase, motion) {
+            let travel =
+                |d: Fix| Fix::from_raw((f64::from(d.raw()) * f64::from(phase)).round() as i32);
+            let to = (p.x + travel(dx), p.y + travel(dy));
+            if sight.point(to.0, to.1) && sight.point(p.x + dx, p.y + dy) {
+                position = to;
+            }
+        }
+        let tip = self
+            .particle_sources
+            .trail(source, from, position, self.sim.tick());
+        Some(ProjectileFrame {
+            source,
+            position,
+            motion: motion.map(|(x, y)| (x.raw(), y.raw())),
+            tip,
+        })
     }
 
     pub fn vehicle_tilt(&self, id: u32) -> [i8; 2] {
