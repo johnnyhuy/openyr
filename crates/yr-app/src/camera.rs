@@ -3,13 +3,15 @@
 use super::*;
 use yr_app::cursor::{Direction, Kind};
 
-const SPEED: f32 = 600.0;
+const SPEED: f64 = 600.0;
 const EDGE: f64 = 12.0;
 const MAX_FRAME: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(super) struct Input {
     frame_at: Option<Instant>,
+    // Keep fractions smaller than the spacing between distant f32 map coordinates.
+    pan_position: (f64, f64),
     pub(super) edge_armed: bool,
     pub(super) follow: Option<u32>,
 }
@@ -20,19 +22,47 @@ impl Input {
             now.saturating_duration_since(last).min(MAX_FRAME)
         })
     }
+
+    pub(super) fn origin(&self, view: &View) -> (f64, f64) {
+        // Bounds or another camera gesture can move either axis independently.
+        let axis = |last: f64, current: f32| {
+            if last as f32 == current {
+                last
+            } else {
+                f64::from(current)
+            }
+        };
+        (
+            axis(self.pan_position.0, view.cam_x),
+            axis(self.pan_position.1, view.cam_y),
+        )
+    }
+
+    fn pan(&mut self, view: &mut View, direction: (f32, f32), elapsed: Duration) {
+        let (dx, dy) = (f64::from(direction.0), f64::from(direction.1));
+        let length = dx.hypot(dy);
+        if length > 0.0 && !elapsed.is_zero() {
+            let step = SPEED * elapsed.as_secs_f64() / (f64::from(view.zoom) * length);
+            let (x, y) = self.origin(view);
+            self.pan_position = (x + dx * step, y + dy * step);
+            view.cam_x = self.pan_position.0 as f32;
+            view.cam_y = self.pan_position.1 as f32;
+            view.dirty = true;
+        }
+    }
+}
+
+// Keep the existing half-pixel ties for directly positioned views. During a
+// pan, round only after projecting the full origin into screen coordinates.
+pub(super) fn project(point: f32, origin: f64, zoom: f32) -> f64 {
+    if f64::from(origin as f32) == origin {
+        f64::from((point - origin as f32) * zoom)
+    } else {
+        (f64::from(point) - origin) * f64::from(zoom)
+    }
 }
 
 impl View {
-    fn pan(&mut self, direction: (f32, f32), elapsed: Duration) {
-        let length = direction.0.hypot(direction.1);
-        if length > 0.0 && !elapsed.is_zero() {
-            let step = SPEED * elapsed.as_secs_f32() / (self.zoom * length);
-            self.cam_x += direction.0 * step;
-            self.cam_y += direction.1 * step;
-            self.dirty = true;
-        }
-    }
-
     fn available_scroll(
         &self,
         requested: Direction,
@@ -208,7 +238,8 @@ impl App {
         } else {
             (0.0, 0.0)
         };
-        self.view.pan(
+        self.camera.pan(
+            &mut self.view,
             direction,
             elapsed.mul_f32((f32::from(self.menu.settings.scroll) + 1.0) / 4.0),
         );

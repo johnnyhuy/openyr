@@ -333,6 +333,98 @@ fn camera_scrolling_and_units_share_scheduled_time_after_uneven_wakes() {
 }
 
 #[test]
+fn long_pans_at_the_viewport_edge_keep_their_speed_across_zooms() {
+    let (mut app, _) = timed_route(120);
+    app.pending.clear();
+    app.menu.edge_scroll = true;
+    app.pointer.inside = true;
+    app.cursor = (f64::from(SIZE.0 - SIDEBAR_W - 1), 300.);
+    app.menu.settings.scroll = 3;
+    // Moving the viewport exercises input and bounds without allocating
+    // an entire large battlefield.
+    let map = app.map.as_mut().unwrap();
+    map.width = 16384;
+    map.height = 16384;
+
+    for hz in [60, 100, 120, 144, 240] {
+        let period = crate::frame_clock::display_period(Some(hz * 1000));
+        for zoom in [1., 1.1, 1.2, 1.5, 2., 4.] {
+            app.view.zoom = zoom;
+            app.view.cam_x = 8192.;
+            app.camera = Default::default();
+            app.camera.edge_armed = true;
+            let mut peak = 0.0_f64;
+            for i in 0..=hz * 10 {
+                let elapsed = period * i;
+                app.update_camera(app.last_tick + elapsed, SIZE);
+                let distance = f64::from(app.view.cam_x - 8192.) * f64::from(zoom);
+                peak = peak.max((distance - 600. * elapsed.as_secs_f64()).abs());
+            }
+            assert!(peak < 0.01, "{hz} Hz at {zoom}x drifted {peak} pixels");
+        }
+    }
+}
+
+#[test]
+fn long_pan_renders_five_pixel_steps_at_fractional_zoom() {
+    let (mut app, id) = timed_route(120);
+    app.selected.clear();
+    app.pointer.inside = false;
+    app.pending.clear();
+    app.keys.insert(KeyCode::ArrowRight);
+    app.menu.settings.scroll = 3;
+    app.view.cam_x = 8192.;
+    app.view.cam_y = 320.;
+    app.view.zoom = 1.5;
+    let map = app.map.as_mut().unwrap();
+    map.width = 14000;
+    map.height = 820;
+    map.origin_x = -11850;
+    map.rgba = [32, 60, 58, 255].repeat((map.width * map.height) as usize);
+    let (x, _) = map.cell_to_px(14.5, 19.5);
+    const LINE: [u8; 4] = [240, 212, 103, 255];
+    for row in 0..map.height as usize {
+        for col in x as usize..x as usize + 4 {
+            let at = (row * map.width as usize + col) * 4;
+            map.rgba[at..at + 4].copy_from_slice(&LINE);
+        }
+    }
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut last = None;
+    let proof = std::env::var_os("OPENYR_LONG_PAN_PROOF");
+    // At 120 Hz, the stripe and the clickable body should move five pixels
+    // together. Rounding each frame's camera position lost a pixel at 1024.
+    for i in 0..=1032 {
+        let at = app.last_tick + app.display_period * i;
+        app.update_camera(at, SIZE);
+        if i < 1016 {
+            continue;
+        }
+        app.draw_frame(&mut frame, SIZE.0, SIZE.1, at, &mut terrain);
+        let col = frame.as_chunks::<4>().0[..SIZE.0 as usize]
+            .iter()
+            .position(|&p| p == LINE)
+            .unwrap() as i32;
+        let hits = app.object_hits.borrow();
+        let left = (500..600)
+            .find_map(|py| {
+                (40..260).find(|&px| hits.at(&app, (f64::from(px), f64::from(py))) == Some(id))
+            })
+            .unwrap();
+        if let Some((old, body)) = last {
+            assert_eq!((old - col, body - left), (5, 5), "frame {i}");
+        }
+        last = Some((col, left));
+        if let Some(dir) = &proof {
+            println!("PANSTEP {i} {col} {left}");
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{i}.png")), png).unwrap();
+        }
+    }
+}
+
+#[test]
 fn tracking_a_vehicle_up_a_ramp_keeps_the_camera_on_its_drawn_body() {
     let (mut app, id) = timed_route(120);
     let mut grid = yr_sim::TerrainGrid::new(0, 0, 32, 32);

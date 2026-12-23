@@ -31,7 +31,7 @@ fn pan_distance_is_independent_of_redraw_rate_zoom_and_diagonal() {
                     let elapsed = input.elapsed(
                         start + Duration::from_secs_f64(f64::from(frame) / f64::from(fps)),
                     );
-                    view.pan(direction, elapsed);
+                    input.pan(&mut view, direction, elapsed);
                 }
                 let distance = view.cam_x.hypot(view.cam_y) * zoom;
                 assert!(
@@ -45,6 +45,40 @@ fn pan_distance_is_independent_of_redraw_rate_zoom_and_diagonal() {
     let start = Instant::now();
     assert_eq!(input.elapsed(start), Duration::ZERO);
     assert_eq!(input.elapsed(start + Duration::from_secs(20)), MAX_FRAME);
+}
+
+#[test]
+fn long_pans_reverse_from_the_current_position_after_clamping_or_recentring() {
+    let mut input = Input::default();
+    let mut view = View {
+        cam_x: 8192.,
+        cam_y: 8192.,
+        zoom: 1.5,
+        dirty: false,
+    };
+    let step = crate::frame_clock::display_period(Some(120_000));
+    let map = map(9000, 16000);
+    let viewport = (600, 600);
+    for _ in 0..1200 {
+        input.pan(&mut view, (1., 1.), step);
+        view.constrain(&map, viewport);
+    }
+    let axis = 600. * (step * 1200).as_secs_f64() / (1.5 * 2f64.sqrt());
+    let (x, y) = input.origin(&view);
+    assert_eq!(x, 8600.);
+    assert!((y - 8192. - axis).abs() < 0.0001);
+    for _ in 0..1200 {
+        input.pan(&mut view, (-1., -1.), step);
+        view.constrain(&map, viewport);
+    }
+    let (x, y) = input.origin(&view);
+    assert!((x - 8600. + axis).abs() < 0.0001);
+    assert!((y - 8192.).abs() < 0.0001);
+    view.center_map(&map, viewport);
+    input.pan(&mut view, (1., 0.), step);
+    let (x, y) = input.origin(&view);
+    assert!(((x - 4300.) * 1.5 - 5.).abs() < 0.0001);
+    assert_eq!(y, 7800.);
 }
 
 #[test]
@@ -272,7 +306,7 @@ fn scroll_directions_follow_bounds_for_every_zoom_and_viewport() {
                 let mut moved = View { ..view };
                 if let Some(direction) = available {
                     let (x, y) = direction.axes();
-                    moved.pan((f32::from(x), f32::from(y)), MAX_FRAME);
+                    Input::default().pan(&mut moved, (f32::from(x), f32::from(y)), MAX_FRAME);
                 }
                 moved.constrain(&map, viewport);
                 let delta = (moved.cam_x - before.0, moved.cam_y - before.1);
