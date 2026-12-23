@@ -94,6 +94,16 @@ impl Muzzles {
         Some((points.source, yr_render::firing_offset(facing, offset)))
     }
 
+    fn missile_mount(&self, launch: yr_sim::Launch, source: u64) -> (f32, f32) {
+        [false, true]
+            .into_iter()
+            .filter_map(|secondary| {
+                self.point(launch.kind, launch.facing, None, secondary, launch.second)
+            })
+            .find(|(weapon, _)| *weapon == source)
+            .map_or((0., 0.), |(_, p)| p)
+    }
+
     fn mount(&self, kind: u16, mode: Option<u8>, secondary: bool) -> Option<&FiringPoints> {
         let slot = match (mode, secondary) {
             (Some(i), false) => Slot::Numbered(i),
@@ -150,6 +160,23 @@ impl Flight {
                 pair.map(|v| 90. * v.units() as f32 / yr_rules::Decimal::ONE.units() as f32)
             }),
         }
+    }
+
+    pub(super) fn departure(
+        self,
+        muzzles: &Muzzles,
+        launch: yr_sim::Launch,
+        source: u64,
+    ) -> (f32, f32) {
+        let start = muzzles.missile_mount(launch, source);
+        (
+            start.0,
+            self.peak(-yr_render::firing_offset(0, [0, 0, 1]).1),
+        )
+    }
+
+    fn peak(self, lift: f32) -> f32 {
+        -f32::from(self.altitude) * lift
     }
 
     fn angle(self, lift: f32, travelled: f32, remaining: Option<f32>, ground_rise: f32) -> i8 {
@@ -268,19 +295,11 @@ impl Session {
         let step = shot.motion;
         let sources = &self.particle_sources;
         let flight = *sources.flights.get(&shot.source)?;
-        let Flight { rise, altitude, .. } = flight;
+        let rise = flight.rise;
         if launch.remaining > rise {
             return None;
         }
-        let start = [false, true]
-            .into_iter()
-            .filter_map(|secondary| {
-                sources
-                    .muzzles
-                    .point(launch.kind, launch.facing, None, secondary, launch.second)
-            })
-            .find(|(weapon, _)| *weapon == shot.source)
-            .map_or((0., 0.), |(_, p)| p);
+        let start = sources.muzzles.missile_mount(launch, shot.source);
         // Early steps can round to zero on one or both axes. Aim along the
         // remaining path when visible so rounding cannot flick the body.
         if launch.has_motor()
@@ -309,7 +328,7 @@ impl Session {
             ((f32::from(rise - launch.remaining) + phase) / f32::from(rise)).min(1.)
         };
         let lift_per_lepton = -yr_render::firing_offset(0, [0, 0, 1]).1;
-        let peak = -f32::from(altitude) * lift_per_lepton;
+        let peak = flight.peak(lift_per_lepton);
         // A smooth top joins vertical lift to the descending arc.
         let lift = lift * (2. - lift);
         let travelled = distance(launch.start, shot.position);
@@ -380,6 +399,9 @@ impl Session {
         let mut ends = BTreeMap::new();
         let mut legs = Vec::new();
         for (i, t) in trails.iter().enumerate() {
+            if t.raised() {
+                continue;
+            }
             let path = if let Some(launch) = t.launch.and_then(|launch| {
                 Path::from_launch(launch, &self.particle_sources.muzzles, t.source)
             }) {

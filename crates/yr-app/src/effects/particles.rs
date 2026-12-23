@@ -13,6 +13,8 @@ use yr_render::{LineTrail, SmokeProfile};
 use yr_rules::{Rules, TechnoKind};
 use yr_sim::{Event, Fix};
 
+mod raised;
+use raised::MissilePoints;
 mod rocking;
 use rocking::{Blast, Rock, MAX_ROCKS};
 
@@ -87,7 +89,9 @@ impl Faded {
             }
         }
         for (i, launch) in unique.into_values().flatten() {
-            trails[i].launch.get_or_insert(launch);
+            if !trails[i].raised() {
+                trails[i].launch.get_or_insert(launch);
+            }
         }
     }
 }
@@ -95,6 +99,7 @@ impl Faded {
 #[derive(Default)]
 pub(crate) struct Sources {
     pub(super) muzzles: super::muzzle::Muzzles,
+    raised_lines: bool,
     pub(super) flights: BTreeMap<u64, super::muzzle::Flight>,
     weights: BTreeMap<u16, f64>,
     rockers: BTreeMap<u64, Blast>,
@@ -216,6 +221,7 @@ impl Sources {
                 out.rockers.insert(source, blast);
             }
             if let Some(style) = LineTrail::for_weapon(rules, art, w) {
+                out.raised_lines |= w.missile.is_some();
                 out.trails.insert(source, style);
             }
         }
@@ -242,7 +248,25 @@ fn visible(sight: Sight<'_>, p: Point) -> bool {
 }
 
 impl Particles {
+    #[cfg(test)]
     pub(crate) fn update(&mut self, sources: &Sources, sight: Sight<'_>, events: &[Event]) {
+        self.update_with_missiles(
+            sources,
+            sight,
+            events,
+            &MissilePoints::default(),
+            &MissilePoints::default(),
+        );
+    }
+
+    pub(crate) fn update_with_missiles(
+        &mut self,
+        sources: &Sources,
+        sight: Sight<'_>,
+        events: &[Event],
+        before: &MissilePoints,
+        after: &MissilePoints,
+    ) {
         let tick = sight.sim.tick();
         if self.last_tick == Some(tick) {
             return;
@@ -258,11 +282,13 @@ impl Particles {
             }) && visible(sight, (p.x, p.y))
         });
         let mut faded = Faded::default();
+        let mut used = 0;
         self.trails.retain(|t| {
             if !visible(sight, t.from) || !visible(sight, t.to) {
                 return false;
             }
             if t.color(tick).is_some() {
+                used += t.slots();
                 return true;
             }
             faded.advance(t);
@@ -304,14 +330,22 @@ impl Particles {
             else {
                 continue;
             };
-            let Some(trail) = sources.trail(source, Some(shooter), from, to, tick) else {
+            let Some(mut trail) = sources.trail(source, Some(shooter), from, to, tick) else {
                 continue;
             };
             if !visible(sight, from) || !visible(sight, to) {
                 continue;
             }
-            if self.trails.len() == MAX_TRAILS {
+            if sources.raised_lines
+                && sources.flights.contains_key(&source)
+                && !trail.place_missile_line(sources, before, after)
+            {
+                continue;
+            }
+            used += trail.slots();
+            while used > MAX_TRAILS {
                 let dropped = self.trails.remove(0);
+                used -= dropped.slots();
                 if dropped.born < tick {
                     faded.advance(&dropped);
                 }
@@ -333,7 +367,7 @@ impl Particles {
             if count == MAX_LAUNCHES {
                 break;
             }
-            if t.launch.is_none() {
+            if t.launch.is_none() && !t.raised() {
                 t.launch = history
                     .trail_launch(&sources.muzzles, t)
                     .map(|launch| launch.at(grid, t.from));
@@ -361,6 +395,11 @@ impl Particles {
             .filter(|t| visible(sight, t.from) && visible(sight, t.to))
             .map(|t| {
                 let start = match t.shooter {
+                    Some(id) if t.raised() => Emission::Raised(
+                        t.born.checked_sub(previous).ok_or(INVALID)?,
+                        id,
+                        t.offsets,
+                    ),
                     Some(id) => Emission::Shot(t.born.checked_sub(previous).ok_or(INVALID)?, id),
                     None => Emission::Legacy(t.born),
                 };
@@ -436,10 +475,19 @@ impl Particles {
         }
         let mut last = 0u64;
         let mut launches = 0;
+        let mut used = trails.len();
         for Segment(start, source, from, to, launch) in trails {
+            let mut offsets = [(0., 0.); 2];
+            if let Emission::Raised(_, _, points) = start {
+                used += 1;
+                if used > MAX_TRAILS || launch.is_some() || !raised::valid(points) {
+                    return Err(INVALID.into());
+                }
+                offsets = points;
+            }
             let (born, shooter) = match start {
                 Emission::Legacy(born) => (born, None),
-                Emission::Shot(delta, id) => {
+                Emission::Shot(delta, id) | Emission::Raised(delta, id, _) => {
                     if id == 0 || id >= sight.sim.next_id_peek() || (last != 0 && delta >= 255) {
                         return Err(INVALID.into());
                     }
@@ -474,6 +522,9 @@ impl Particles {
                 continue;
             };
             if trail.color(tick).is_some() && visible(sight, from) && visible(sight, to) {
+                if sources.flights.contains_key(&source) {
+                    trail.offsets = offsets;
+                }
                 trail.launch = launch.filter(|a| a.matches(&sources.muzzles, source));
                 out.trails.push(trail);
             }
@@ -511,6 +562,7 @@ struct Puff(u64, u32, u16, Point);
 enum Emission {
     Legacy(u64),
     Shot(u64, u32),
+    Raised(u64, u32, [(f32, f32); 2]),
 }
 
 #[derive(Serialize, Deserialize)]

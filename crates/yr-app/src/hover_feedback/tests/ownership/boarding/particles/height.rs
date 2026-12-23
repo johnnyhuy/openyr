@@ -2,7 +2,7 @@ use super::*;
 
 type Position = (Fix, Fix);
 
-fn scene_at(line: bool, muzzle: bool, rules: &str, heights: [u8; 3]) -> App {
+pub(super) fn scene_at(line: bool, muzzle: bool, rules: &str, heights: [u8; 3]) -> App {
     let art = if muzzle {
         "[MTNK]\nPrimaryFireFLH=150,0,100\n"
     } else {
