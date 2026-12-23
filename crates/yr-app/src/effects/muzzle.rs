@@ -464,6 +464,13 @@ impl Session {
                 paths[id].offset(end, height(leg.to)),
             ];
         }
+        // Resolve all joins against saved world positions before moving
+        // the tip of a completed trail for this display sample.
+        for trail in trails.iter_mut().rev().take_while(|t| t.born == tick) {
+            if let Some(target) = trail.impact_target {
+                trail.to = self.impact_point(tick, target, trail.to);
+            }
+        }
         (shots, trails)
     }
 }

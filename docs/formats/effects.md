@@ -170,6 +170,26 @@ with the projectile, so loading does not require a remembered shooter or
 guess a weapon from the victim's type. Target loss still discards the homing
 projectile under the current combat model.
 
+Between ticks a moving unit is still approaching its current position.
+For the arrival tick only, draw the hit and sort it at the visible
+survivor's displayed position rounded to the nearest lepton (#1460).
+A final line segment uses the same endpoint when the shooter, weapon
+and both ends of the last step identify it uniquely. Resolve trajectory
+offsets before adjusting the displayed endpoint. After that tick the
+blast stays at the impact site as the unit moves on.
+
+A missing or hidden target, a building and a hidden display sample
+keep the world coordinates. Both the hit site and the displayed point
+must pass the visibility checks. Saved trails retain their original
+endpoints. Reload starts at the simulation pose. Impact audio, damage,
+rocking and the flight model keep their original inputs.
+
+In the crossing test the target travels 45 leptons along each axis
+on tick 28. At twice the native scale the earlier hit appeared 10.55
+pixels ahead at the beginning of that tick. The largest difference
+over eight samples after rounding is 0.12 pixels. These measurements
+describe the OpenYR presentation clock.
+
 Weapon identities use case-insensitive FNV-1a over the rules ID. Both creation
 and lookup reject ambiguous IDs rather than assigning another weapon's art.
 The identity is independent of registry insertion order. Unknown sources and
@@ -544,7 +564,8 @@ undefined projectile is incomplete weapon data and is rejected.
 
 This corrects an internal unit mismatch; the factor of four is still a native
 policy pending controlled original observation in #19. Flight positions keep
-the existing deterministic axis-clamped homing model. Original arcing height,
+a shared speed budget across both axes in current matches. Legacy
+matches still clamp each axis independently. Original arcing height,
 barrel launch offsets, collision, trajectories, trails, palette lighting and
 art-specific layers against tall objects remain unimplemented or uncalibrated.
 Bodies draw
@@ -636,7 +657,7 @@ At load time compare the variance of the opaque pixels along both
 candidate axes for all four diagonals. Use map directions only when all
 four favour the expected half-height slope. Otherwise use the projected
 screen step. Select the nearest of 32 directions counterclockwise from
-up using the current axis-clamped homing step, including after shooter
+up using the current homing step, including after shooter
 loss and on the first draw after load. No flight state is added. These
 measurements check the long axis of each sprite. Original frame-zero
 orientation, timing and rounding at direction boundaries remain unverified.

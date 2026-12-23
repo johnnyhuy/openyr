@@ -25,6 +25,8 @@ pub struct DamageSmoke {
 
 #[derive(Clone, Copy)]
 pub struct Trail {
+    /// Live contact for the final segment only. Saves retain the world endpoint.
+    pub impact_target: Option<u32>,
     /// The firing unit may already be gone. Older saves only identify the weapon.
     pub shooter: Option<u32>,
     /// Only the first visible segment needs the launch and prior distance.
@@ -133,6 +135,8 @@ impl Foundation {
 
 #[derive(Clone)]
 pub struct Effect {
+    /// Only a direct hit can follow a unit during the contact tick.
+    pub impact_target: Option<u32>,
     /// Flash offset in native pixels, independent of window lighting.
     pub offset: (f32, f32),
     /// Native pixels from the building canvas centre for an occupied window.
@@ -142,6 +146,41 @@ pub struct Effect {
     pub y: Fix,
     pub born: u64,
     pub foundation: Option<Foundation>,
+}
+
+impl Effect {
+    pub fn display_position(&self, session: Option<&Session>) -> (Fix, Fix) {
+        let site = (self.x, self.y);
+        match (session, self.impact_target) {
+            (Some(s), Some(id)) => s.impact_point(self.born, id, site),
+            _ => site,
+        }
+    }
+}
+
+impl Session {
+    /// Meet a visible survivor at its displayed position on the hit tick.
+    /// Once that interval ends, leave the blast at the original site.
+    fn impact_point(&self, born: u64, target: u32, site: (Fix, Fix)) -> (Fix, Fix) {
+        if born != self.sim.tick() {
+            return site;
+        }
+        let sight = self.sight();
+        let Some(crate::visibility::Contact::Unit(u)) = sight.contact(target) else {
+            return site;
+        };
+        if (u.x, u.y) != site || !sight.point(site.0, site.1) {
+            return site;
+        }
+        let ((x, y), _) = self.animations.pose(u);
+        let lepton = |v: f32| Fix::from_raw((v * 256.).round() as i32);
+        let point = (lepton(x), lepton(y));
+        if sight.point(point.0, point.1) {
+            point
+        } else {
+            site
+        }
+    }
 }
 
 pub struct InfantryDeath {
@@ -237,6 +276,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            impact_target: None,
                             offset: (0., 0.),
                             name,
                             window: Some(offset),
@@ -262,6 +302,7 @@ impl EffectScene {
                         self.push(
                             bank,
                             Effect {
+                                impact_target: None,
                                 offset: (0., 0.),
                                 window: None,
                                 name: trailer.name,
@@ -319,6 +360,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            impact_target: Some(target),
                             offset: (0., 0.),
                             window: None,
                             name,
@@ -387,6 +429,7 @@ impl EffectScene {
                 self.push(
                     bank,
                     Effect {
+                        impact_target: None,
                         offset: if firing {
                             session
                                 .particle_sources
@@ -444,6 +487,7 @@ impl EffectScene {
             self.push(
                 bank,
                 Effect {
+                    impact_target: None,
                     offset: (0., 0.),
                     window: None,
                     name: clip.clone(),

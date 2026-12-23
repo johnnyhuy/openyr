@@ -227,6 +227,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         .particles
         .trails
         .push(yr_app::effects::Trail {
+            impact_target: None,
             launch: None,
             shooter: None,
             offsets: Default::default(),
@@ -297,6 +298,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     };
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        impact_target: None,
         offset: (0., 0.),
         window: None,
         name: "S_CLSN22".into(),
@@ -344,6 +346,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     // Missing optional art must never fall back to a diamond or hide a body.
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        impact_target: None,
         offset: (0., 0.),
         window: None,
         name: "NO_SUCH_OPTIONAL_EFFECT".into(),

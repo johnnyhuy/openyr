@@ -1511,7 +1511,10 @@ impl App {
                 .map(|effect| {
                     (
                         effect.foundation.map_or_else(
-                            || point(effect.x, effect.y),
+                            || {
+                                let (x, y) = effect.display_position(self.session.as_ref());
+                                point(x, y)
+                            },
                             |foundation| yr_render::depth::Footprint {
                                 x: f32::from(foundation.cell.0),
                                 y: f32::from(foundation.cell.1),
@@ -1650,6 +1653,7 @@ impl App {
                                 (Some(_), Some(base)) => {
                                     (f32::from(base.cell.0), f32::from(base.cell.1))
                                 }
+                                (_, None) => (footprint.x, footprint.y),
                                 _ => (effect.x.raw() as f32 / 256.0, effect.y.raw() as f32 / 256.0),
                             },
                             0.0,
