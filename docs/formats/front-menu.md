@@ -288,12 +288,12 @@ With uneven wakes the 60, 120 and 144 Hz tests yield 65, 130 and 157
 changes in displayed position. All reach the same state after two seconds.
 These are scheduled samples. Actual frame delivery depends on the host.
 
-Only changed frames request a redraw. Scrolling can reuse the overlapping
-terrain and shroud when the map, size, zoom, shading and edges match.
-At fractional camera positions, each axis can skip or repeat map samples.
-Copy runs of matching samples and redraw only missing rows and columns.
-Repeated samples also carry their shroud and faded terrain colours (#1304,
-#1339).
+Only changed frames request a redraw. Panning and zooming can reuse terrain
+and shroud when the map, viewport size, shading and edges match. On each
+axis, use the old and new camera positions and zoom levels to find screen
+pixels that sample the same map pixel. Copy matching runs and redraw
+missing rows and columns. Repeated samples also carry their shroud and
+faded terrain colours (#1304, #1339, #1386).
 
 At fractional scroll positions, project a terrain edge and a sprite anchor
 to the same nearest screen pixel. Round the anchor before applying the

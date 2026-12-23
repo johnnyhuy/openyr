@@ -1511,6 +1511,10 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
             (0., 0., 0.8),
             (0.375, -2.875, 0.8),
             (-3.5, -1.25, 0.8),
+            (0., 0., 1.2),
+            (1.5, 0.25, 4.),
+            (0., 0., 0.25),
+            (0.5, -0.5, 1.5),
             (0., 0., 1.),
         ] {
             app.view.cam_x = (90 - map.origin_x) as f32 + x;
