@@ -1,5 +1,6 @@
 use super::*;
 
+mod blast;
 mod fog;
 mod grade;
 mod height;
@@ -224,6 +225,21 @@ fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
 
 fn launch_rocket(app: &mut App) -> u32 {
     fire(app, ROCKET)
+}
+
+fn spot(app: &mut App, x: i32, y: i32) {
+    let s = app.session.as_ref().unwrap();
+    let kind = s.kinds.iter().position(|u| u == "MTNK").unwrap() as u16;
+    app.pending.push(Command::Spawn {
+        kind,
+        x: Fix::from_int(x),
+        y: Fix::from_int(y),
+        loco: Loco::Track,
+        speed: Fix::ONE,
+        hp: 300,
+        armor: 3,
+        weapon: None,
+    });
 }
 
 fn fire(app: &mut App, weapon_rules: &str) -> u32 {

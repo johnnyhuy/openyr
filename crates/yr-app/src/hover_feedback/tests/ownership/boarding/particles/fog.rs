@@ -31,21 +31,6 @@ fn scene(rules: &str, fog: bool, line: bool, elevated: bool) -> App {
     app
 }
 
-fn spot(app: &mut App, x: i32, y: i32) {
-    let s = app.session.as_ref().unwrap();
-    let kind = s.kinds.iter().position(|u| u == "MTNK").unwrap() as u16;
-    app.pending.push(Command::Spawn {
-        kind,
-        x: Fix::from_int(x),
-        y: Fix::from_int(y),
-        loco: Loco::Track,
-        speed: Fix::ONE,
-        hp: 300,
-        armor: 3,
-        weapon: None,
-    });
-}
-
 fn start(app: &mut App, rules: &str) -> u32 {
     let target = fire(app, rules);
     let order = app.pending.pop().unwrap();

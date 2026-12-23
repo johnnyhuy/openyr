@@ -565,6 +565,11 @@ Johnny on 2026-10-31.
       (#1393). The body and attachments lean together and settle without
       moving the ground anchor. Check repeated hits, sight, pause and
       save continuation. Force and damping still need calibration.
+- [x] Honour the configured response at the blast radius (#1434).
+      Check halfway, at the edge and one lepton outside.
+- [x] Rock nearby vehicles on a visible fatal hit when the destroyed
+      object has an explicit explosive payload (#1435). Keep sale,
+      removal and unverified aircraft crashes out of the response.
 - [x] Use each arriving shot's own final approach for the vehicle response
       (#1415). Check simultaneous hits from the same launcher, removal of
       the launcher, visibility, impact order and reload.

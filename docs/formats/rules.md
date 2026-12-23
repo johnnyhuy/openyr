@@ -168,8 +168,9 @@ still on the way.
   402 buildings from 403 entries.
 - A listed type without a section exists with engine defaults. Retail has 6:
   `YDUM`, `APACHE`, `CASYDN01`, `CATIME`, `CALA02`, `CALOND02`.
-- **Weapons have no list.** They exist when referenced (`Primary`,
-  `Secondary`, `Elite*`, `Weapon1..WeaponCount`).
+- Weapons are registered from firing slots, including `OccupyWeapon`.
+  Resolve `DeathWeapon` references afterwards so destruction-only weapons
+  cannot change slot order or supply an owner for a spawned missile.
 - **Warheads** come from `[Warheads]` plus any referenced by weapons. 5 retail
   warheads (`ApocAPE`, `GRIZAPE`, `RHINAPE`, `Shock`, `MagneShakeWH`) are only
   referenced. Projectiles exist when referenced.
@@ -250,9 +251,10 @@ complete snapshots and continued state with baseline production code.
 
 ## Retail known answers (tests in `crates/yr-rules/tests/retail.rs`)
 
-- Registries: 65 infantry, 80 vehicles, 12 aircraft, 402 buildings, plus 189
-  weapons, 116 warheads and 37 projectiles reachable from technos. **Zero
-  warnings**: every referenced section exists and every armor parses.
+- The installed rules resolve 65 infantry, 80 vehicles, 12 aircraft,
+  402 buildings, 196 weapons, 116 warheads and 38 projectiles. Including
+  destruction adds seven weapons and one projectile. Every referenced
+  weapon section exists and every armour value parses.
 - `HTNK` (UI "Rhino Heavy Tank" from `RA2MD.CSF`): 400 HP, heavy armor,
   900 credits. `120mm`: damage 90, ROF 65, range 5.75 cells (1,472 leptons).
 - `[General] AISafeDistance=20`, the gather ring for script action 53.

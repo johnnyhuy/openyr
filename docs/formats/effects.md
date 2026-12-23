@@ -567,10 +567,26 @@ A visible impact with positive damage and a unique weapon source can rock
 surviving tracked vehicles when the warhead opts in. A direct hit uses
 the final segment recorded on that particular impact (#1415). Both ends
 must be visible. Instant and stationary hits can use the visible shooter's
-position. Nearby vehicles lean away from the impact within the configured spread. Hidden
-units and vehicles with `IsTilter=no` are excluded. The voxel assembly
+position. Nearby vehicles lean away from the impact within the configured
+spread. Hidden units and vehicles with `IsTilter=no` are excluded. The voxel assembly
 rotates about its ground anchor before lighting and projection. The route,
 facing, shadow and simulation coordinates stay unchanged.
+
+Twelve installed warheads set `Rocker=yes` with positive `CellSpread` and
+`PercentAtMax` (#1434). OpenYR estimates the visual response by interpolating
+from full strength at the centre to `PercentAtMax` at the radius. The
+fraction defaults to zero and is limited to the range 0 to 1. No spread
+means no nearby motion. For example, V3WH retains a quarter at one cell.
+One lepton further away there is no response. This calculation only
+affects the vehicle pose.
+
+Of the 559 distinct types, 12 name a `DeathWeapon` (#1435). Four reference
+a rocking warhead. Only YAPPPT also sets `Explodes=yes`. A visible fatal
+hit adds its own impulse once, separately from the arriving shot. The
+display uses the weapon's damage times `DeathWeaponDamageModifier`
+(default one), truncated to an integer. YAPPPT scales 250 by 0.01 to
+two. A sale or removal has no lethal hit. DISK, BPLN and SPYP lack the
+explicit explosion flag and their crash timing is unverified.
 
 Two shots with identical weapon, damage, shooter and target can still
 arrive from different directions. The authored test fires from six cells
@@ -873,6 +889,13 @@ and a nuclear carrier at tech level -1. The nuclear silo uses a separate
 superweapon. Shared art or a name containing "rocket" cannot identify
 a normal guided attack. The table records configuration only. Elite,
 mission and transport behaviour need separate runtime checks.
+
+The installed test follows all registered firing slots across the 559
+types. Seventeen types have a spawned missile or a projectile with a
+line trail, including HORNET, ASW and WEEDGUY. With a fixed positive
+test hit, only V3Launcher, ParaDropWeapon and HornetBombE produce nearby
+motion in this group. The last two are a drop slot and an elite bomb.
+This check does not establish which orders can fire those slots.
 
 ## Configured firing points
 

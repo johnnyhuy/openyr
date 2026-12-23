@@ -2,6 +2,8 @@ use super::*;
 use crate::{session::save_tests::fresh, snapshot};
 use yr_sim::{terrain::Loco, Command, ShotOrigin, Sim, TerrainGrid, OWNER_PLAYER};
 
+mod blast;
+
 fn sources() -> Sources {
     Sources {
         trails: [(
@@ -485,7 +487,7 @@ fn saved_rocking_rejects_invalid_directions_ticks_and_duplicate_targets() {
 fn impact_scene() -> (Sim, Sources) {
     let mut sim = Sim::new(3);
     let mut rules = sources();
-    rules.rockers = [(4, 0.), (5, 0.)].into();
+    rules.rockers = [(4, Blast::default()), (5, Blast::default())].into();
     rules.weights.insert(0, 1.);
     rules.direct = 1.;
     for x in [10, 8, 12] {
