@@ -165,6 +165,7 @@ pub struct UnitAnimations {
 
 /// A display sample. The short line up to the body never enters saved history.
 pub struct ProjectileFrame {
+    pub offset: (f32, f32),
     pub source: u64,
     pub position: (Fix, Fix),
     pub motion: Option<(i32, i32)>,
@@ -208,6 +209,7 @@ impl crate::session::Session {
             .particle_sources
             .trail(source, from, position, self.sim.tick());
         Some(ProjectileFrame {
+            offset: (0., 0.),
             source,
             position,
             motion: motion.map(|(x, y)| (x.raw(), y.raw())),

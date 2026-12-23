@@ -1,0 +1,269 @@
+//! Firing points are in model-local leptons. Keep the ground anchor intact
+//! for fog, terrain height and sorting, and move only the rendered pixels.
+use super::Trail;
+use crate::{animation::ProjectileFrame, session::Session};
+use std::collections::BTreeMap;
+use yr_formats::IniFile;
+use yr_rules::{Rules, TechnoType};
+use yr_sim::Fix;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Slot {
+    Primary,
+    Secondary,
+    Numbered(u8),
+}
+
+#[derive(Default)]
+pub(super) struct Muzzles(BTreeMap<(u16, Slot), (u64, [i16; 3])>);
+
+fn coordinates(value: &str) -> Option<[i16; 3]> {
+    let mut parts = value.split(',');
+    let mut axis = || {
+        parts
+            .next()?
+            .trim()
+            .parse::<i16>()
+            .ok()
+            .filter(|n| n.unsigned_abs() <= 4096)
+    };
+    let point = [axis()?, axis()?, axis()?];
+    parts.next().is_none().then_some(point)
+}
+
+impl Muzzles {
+    pub(super) fn register(&mut self, kind: u16, t: &TechnoType, rules: &Rules, art: &IniFile) {
+        let Some(section) = art.section(&t.image) else {
+            return;
+        };
+        let mut add = |slot, key: &str, weapon: Option<&str>| {
+            let Some(offset) = section.get(key).and_then(coordinates) else {
+                return;
+            };
+            if let Some(weapon) = weapon.and_then(|id| rules.weapons.get(id)) {
+                self.0.insert((kind, slot), (weapon.source_id(), offset));
+            }
+        };
+        let primary = t.primary.as_deref();
+        // An empty carrier can use the same weapon as its first gunner.
+        let key = if section.get("PrimaryFireFLH").is_none()
+            && primary.is_some_and(|name| {
+                t.weapons
+                    .get(&0)
+                    .is_some_and(|id| id.eq_ignore_ascii_case(name))
+            }) {
+            "Weapon1FLH"
+        } else {
+            "PrimaryFireFLH"
+        };
+        add(Slot::Primary, key, primary);
+        add(Slot::Secondary, "SecondaryFireFLH", t.secondary.as_deref());
+        for (&mode, id) in &t.weapons {
+            let key = format!("Weapon{}FLH", u16::from(mode) + 1);
+            add(Slot::Numbered(mode), &key, Some(id));
+        }
+    }
+
+    pub(super) fn point(
+        &self,
+        kind: u16,
+        facing: u8,
+        mode: Option<u8>,
+        secondary: bool,
+    ) -> Option<(u64, (f32, f32))> {
+        let slot = match (mode, secondary) {
+            (Some(i), false) => Slot::Numbered(i),
+            (None, true) => Slot::Secondary,
+            (None, false) => Slot::Primary,
+            (Some(_), true) => return None,
+        };
+        let &(source, offset) = self.0.get(&(kind, slot))?;
+        Some((source, yr_render::firing_offset(facing, offset)))
+    }
+}
+
+type Position = (Fix, Fix);
+fn distance(a: Position, b: Position) -> f32 {
+    let delta = |x: Fix, y: Fix| (i64::from(x.raw()) - i64::from(y.raw())) as f32;
+    delta(a.0, b.0).hypot(delta(a.1, b.1))
+}
+
+struct Path {
+    origin: (f32, f32),
+    length: f32,
+}
+
+impl Path {
+    fn offset(&self, travelled: f32) -> (f32, f32) {
+        let portion = 1. - (travelled / self.length).clamp(0., 1.);
+        (portion * self.origin.0, portion * self.origin.1)
+    }
+}
+
+impl Session {
+    /// Interpolate the launch displacement over connected visible segments.
+    /// The last segment reaches the impact unshifted. Only frame-local
+    /// copies get offsets, so a saved flight can be redrawn with fresh art.
+    pub fn flight_layer(&self) -> (Vec<ProjectileFrame>, Vec<Trail>) {
+        let mut trails = self.particles.trails.clone();
+        let mut paths: Vec<Path> = Vec::new();
+        let mut ends = BTreeMap::new();
+        let mut legs = Vec::new();
+        for (i, t) in trails.iter().enumerate() {
+            let origin = self.trail_origin(t);
+            let path = if origin != (0., 0.) {
+                paths.push(Path { origin, length: 0. });
+                paths.len() - 1
+            } else if let Some(Some(id)) = ends.remove(&(t.born, t.source, t.from)) {
+                id
+            } else {
+                continue;
+            };
+            let start = paths[path].length;
+            paths[path].length += distance(t.from, t.to);
+            legs.push((i, path, start, paths[path].length));
+            // Coincident trails cannot identify the next body uniquely.
+            ends.entry((t.born.saturating_add(1), t.source, t.to))
+                .and_modify(|id| *id = None)
+                .or_insert(Some(path));
+        }
+        let tick = self.sim.tick();
+        let mut shots = Vec::new();
+        for p in self.sim.projectiles() {
+            let Some(mut shot) = self.projectile_frame(p) else {
+                continue;
+            };
+            let from = (p.x, p.y);
+            let key = (tick.saturating_add(1), shot.source, from);
+            if let Some((id, target)) = ends
+                .remove(&key)
+                .flatten()
+                .and_then(|id| Some((id, self.sight().target_position(p.target_id())?)))
+            {
+                let path = &mut paths[id];
+                let start = path.length;
+                path.length += distance(from, target);
+                shot.offset = path.offset(start + distance(from, shot.position));
+                if let Some(tip) = &mut shot.tip {
+                    tip.offsets = [path.offset(start), shot.offset];
+                }
+            }
+            shots.push(shot);
+        }
+        for (i, id, start, end) in legs {
+            trails[i].offsets = [paths[id].offset(start), paths[id].offset(end)];
+        }
+        (shots, trails)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn firing_point_uses_the_resolved_image_and_exact_weapon_slot() {
+        let ini = IniFile::parse("[VehicleTypes]\n0=A\n1=B\n[A]\nImage=BODY\nWeaponCount=3\nPrimary=W\nSecondary=S\nWeapon1=W\nWeapon3=T\n[B]\nImage=OTHER\nWeaponCount=1\nPrimary=S\nWeapon1=W\n[W]\nDamage=1\n[S]\nDamage=2\n[T]\nDamage=3\n");
+        let art = IniFile::parse("[BODY]\nWeapon1FLH=256, 0, 0\nSecondaryFireFLH=0,-256,0\nWeapon3FLH=0,0,256\n[OTHER]\nWeapon1FLH=40,50,60\n");
+        let rules = Rules::load(&ini, &art);
+        let mut bank = Muzzles::default();
+        bank.register(0, rules.techno("A").unwrap(), &rules, &art);
+        bank.register(1, rules.techno("B").unwrap(), &rules, &art);
+        let check = |slot, secondary, name, (x, y): (f32, f32)| {
+            let (weapon, (dx, dy)) = bank.point(0, 64, slot, secondary).unwrap();
+            assert_eq!(weapon, rules.weapons.get(name).unwrap().source_id());
+            assert!((dx - x).abs() < 0.01 && (dy - y).abs() < 0.01);
+        };
+        check(None, false, "W", (30., 15.));
+        check(Some(0), false, "W", (30., 15.));
+        check(None, true, "S", (30., -15.));
+        check(Some(2), false, "T", (0., -36.742));
+        assert!(bank.point(0, 64, Some(1), false).is_none());
+        assert!(bank.point(0, 64, Some(0), true).is_none());
+        assert!(bank.point(1, 64, None, false).is_none());
+    }
+
+    #[test]
+    fn retail_line_launchers_use_their_own_slots_or_the_ground_anchor() {
+        let dir = crate::retail_directory();
+        if !dir.is_dir() {
+            eprintln!("skip: retail install not present");
+            return;
+        }
+        let fs = yr_assets::AssetFs::open(&dir).unwrap();
+        let ini = fs.read_ini("RULESMD.INI").unwrap();
+        let art = fs.read_ini("ARTMD.INI").unwrap();
+        let rules = Rules::load(&ini, &art);
+        let mut bank = Muzzles::default();
+        let mut checked = 0;
+        for (kind, t) in rules.technos().enumerate() {
+            let kind = u16::try_from(kind).unwrap();
+            bank.register(kind, t, &rules, &art);
+            let named = [
+                (None, false, t.primary.as_ref(), "PrimaryFireFLH".to_owned()),
+                (
+                    None,
+                    true,
+                    t.secondary.as_ref(),
+                    "SecondaryFireFLH".to_owned(),
+                ),
+            ];
+            let numbered = t.weapons.iter().map(|(&n, id)| {
+                (
+                    Some(n),
+                    false,
+                    Some(id),
+                    format!("Weapon{}FLH", u16::from(n) + 1),
+                )
+            });
+            for (mode, secondary, name, field) in named.into_iter().chain(numbered) {
+                let Some(weapon) = name.and_then(|id| rules.weapons.get(id)) else {
+                    continue;
+                };
+                let sheet = weapon
+                    .projectile
+                    .as_ref()
+                    .and_then(|id| rules.projectiles.get(id))
+                    .and_then(|p| p.image.as_ref())
+                    .and_then(|id| art.section(id));
+                if sheet.and_then(|s| s.get_bool("UseLineTrail")) != Some(true) {
+                    continue;
+                }
+                let field = if t.id == "FV" && field == "PrimaryFireFLH" {
+                    "Weapon1FLH"
+                } else {
+                    &field
+                };
+                let offset = art.value(&t.image, field).map(|v| coordinates(v).unwrap());
+                for facing in (0..=255u8).step_by(32) {
+                    assert_eq!(
+                        bank.point(kind, facing, mode, secondary),
+                        offset.map(|p| (weapon.source_id(), yr_render::firing_offset(facing, p))),
+                        "{} {field} {} at {facing}",
+                        t.id,
+                        weapon.id
+                    );
+                }
+                println!("{} {field} {} {offset:?}", t.id, weapon.id);
+                checked += 1;
+            }
+        }
+        assert!(checked >= 17, "only {checked} slots with line art");
+    }
+
+    #[test]
+    fn malformed_points_do_not_move_art() {
+        for input in [
+            "",
+            "1,2",
+            "1,,2",
+            "3.5,1,2",
+            "1,2,3,4",
+            "0,0,-32768",
+            "4097,0,0",
+            "1,1,999999999",
+        ] {
+            assert_eq!(coordinates(input), None, "{input}");
+        }
+    }
+}

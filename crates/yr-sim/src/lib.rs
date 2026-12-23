@@ -606,6 +606,11 @@ pub struct Projectile {
 }
 
 impl Projectile {
+    /// Resolve through the viewer's sight policy before displaying a target.
+    pub fn target_id(&self) -> u32 {
+        self.target
+    }
+
     fn motion_to(&self, tx: Fix, ty: Fix, legacy: bool) -> (Fix, Fix) {
         if legacy {
             return (

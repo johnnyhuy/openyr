@@ -282,6 +282,7 @@ impl Cue {
                 .map(Site::from)
                 .or_else(|| session.effect_history.lost_site(id))
         };
+        let mut offset = (0., 0.);
         let (name, window, foundation) = match self.source {
             Source::BuildingDestroyed { .. } | Source::InfantryDeath { .. } => return None,
             Source::Window {
@@ -299,11 +300,18 @@ impl Cue {
                 facing,
                 mode,
                 secondary,
-            } => (
-                bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode, secondary)?,
-                None,
-                None,
-            ),
+            } => {
+                offset = session
+                    .particle_sources
+                    .muzzles
+                    .point(kind, facing, mode, secondary)
+                    .map_or((0., 0.), |(_, p)| p);
+                (
+                    bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode, secondary)?,
+                    None,
+                    None,
+                )
+            }
             Source::VehicleDestroyed { kind } => {
                 (bank.destruction_effect(kind_name(kind)?)?, None, None)
             }
@@ -319,6 +327,7 @@ impl Cue {
         };
         bank.effect_alive(&name, sim.tick().checked_sub(self.born)?)
             .then_some(Effect {
+                offset,
                 name,
                 window,
                 x: self.x,
@@ -456,6 +465,41 @@ impl History {
             cues,
             ..Self::default()
         })
+    }
+}
+
+impl Session {
+    /// Only a segment leaving a matching firing cue on its launch tick
+    /// starts at the muzzle. A later segment can cross the same cell.
+    pub(super) fn trail_origin(&self, trail: &super::Trail) -> (f32, f32) {
+        let cues = &self.effect_history.cues;
+        let start = cues.partition_point(|cue| cue.born < trail.born);
+        let mut matches = cues
+            .range(start..)
+            .take_while(|c| c.born == trail.born)
+            .filter_map(|cue| {
+                let Source::Unit {
+                    kind,
+                    facing,
+                    mode,
+                    secondary,
+                } = cue.source
+                else {
+                    return None;
+                };
+                if (cue.x, cue.y) != trail.from {
+                    return None;
+                }
+                let (source, point) = self
+                    .particle_sources
+                    .muzzles
+                    .point(kind, facing, mode, secondary)?;
+                (source == trail.source).then_some(point)
+            });
+        match (matches.next(), matches.next()) {
+            (Some(point), None) => point,
+            _ => (0., 0.),
+        }
     }
 }
 

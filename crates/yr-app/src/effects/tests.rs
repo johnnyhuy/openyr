@@ -129,6 +129,17 @@ fn retail_building_impacts_and_destruction_retain_their_foundation() {
     assert_eq!((impact.x, impact.y), (Fix::from_int(4), Fix::from_int(4)));
     let muzzle = scene.active.iter().find(|e| e.name == "GUNFIRE").unwrap();
     assert_eq!(muzzle.foundation, None);
+    let facing = session
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.id == 2)
+        .unwrap()
+        .facing;
+    assert_eq!(
+        muzzle.offset,
+        yr_render::firing_offset(facing, [150, 0, 100])
+    );
     session.step(&[Command::Destroy { id: 1 }]);
     let events = session.sim.drain_events();
     scene.update(&session, &events, &mut bank);

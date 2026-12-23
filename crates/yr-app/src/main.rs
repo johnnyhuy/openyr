@@ -1434,7 +1434,7 @@ impl App {
         #[derive(Clone, Copy)]
         enum WorldArt<'a> {
             Entity(usize),
-            Projectile(u64, Option<(i32, i32)>),
+            Projectile(&'a yr_app::animation::ProjectileFrame),
             Effect(&'a yr_app::effects::Effect),
             Trail(&'a yr_app::effects::Trail),
             Smoke(&'a yr_app::effects::DamageSmoke),
@@ -1455,20 +1455,14 @@ impl App {
                 .as_ref()
                 .is_none_or(|session| session.sight().point(x, y))
         };
-        let shots: Vec<_> = self
+        let (shots, trails) = self
             .session
-            .iter()
-            .flat_map(|s| {
-                s.sim
-                    .projectiles()
-                    .iter()
-                    .filter_map(|p| s.projectile_frame(p))
-            })
-            .collect();
+            .as_ref()
+            .map(Session::flight_layer)
+            .unwrap_or_default();
         world.extend(
-            self.session
+            trails
                 .iter()
-                .flat_map(|s| &s.particles.trails)
                 .chain(shots.iter().filter_map(|shot| shot.tip.as_ref()))
                 .filter(|trail| {
                     in_sight(trail.from.0, trail.from.1) && in_sight(trail.to.0, trail.to.1)
@@ -1492,7 +1486,7 @@ impl App {
         world.extend(shots.iter().map(|shot| {
             (
                 point(shot.position.0, shot.position.1),
-                WorldArt::Projectile(shot.source, shot.motion),
+                WorldArt::Projectile(shot),
             )
         }));
         world.extend(
@@ -1614,8 +1608,8 @@ impl App {
                 }
                 if let Some(bank) = bank.as_mut() {
                     let (sprite, position, rise) = match art {
-                        WorldArt::Projectile(source, motion) => (
-                            bank.get_projectile_directed_at(source, motion, tick),
+                        WorldArt::Projectile(shot) => (
+                            bank.get_projectile_directed_at(shot.source, shot.motion, tick),
                             (footprint.x, footprint.y),
                             0.0,
                         ),
@@ -1649,7 +1643,13 @@ impl App {
                             WorldArt::Effect(e) => e.window,
                             _ => None,
                         };
-                        let (dx, dy) = window.unwrap_or_default();
+                        let (dx, dy) = match art {
+                            WorldArt::Projectile(shot) => shot.offset,
+                            WorldArt::Effect(e) => {
+                                window.map_or(e.offset, |(x, y)| (f32::from(x), f32::from(y)))
+                            }
+                            _ => (0., 0.),
+                        };
                         let (mx, my) = yr_app::interaction::ground_point(
                             map,
                             self.session.as_ref().and_then(|s| s.sim.terrain()),
@@ -1660,8 +1660,8 @@ impl App {
                             fw,
                             fh,
                             sprite,
-                            (mx - self.view.cam_x) * self.view.zoom + f32::from(dx) * k,
-                            (my - self.view.cam_y) * self.view.zoom - rise + f32::from(dy) * k,
+                            (mx - self.view.cam_x) * self.view.zoom + dx * k,
+                            (my - self.view.cam_y) * self.view.zoom - rise + dy * k,
                             k,
                             SpritePass::Effect(
                                 map.lighting.as_deref().filter(|_| window.is_none()),

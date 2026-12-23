@@ -1,6 +1,7 @@
 //! Combat art follows simulation events. Saves retain recent visible cues.
 
 pub(crate) mod history;
+mod muzzle;
 pub(crate) mod particles;
 pub use particles::Particles;
 
@@ -22,7 +23,10 @@ pub struct DamageSmoke {
     pub born: u64,
 }
 
+#[derive(Clone, Copy)]
 pub struct Trail {
+    /// Display displacements in native pixels for the two endpoints.
+    pub offsets: [(f32, f32); 2],
     pub source: u64,
     pub from: (Fix, Fix),
     pub to: (Fix, Fix),
@@ -38,6 +42,7 @@ impl Trail {
 
 #[derive(Clone)]
 struct Entity {
+    kind_id: u16,
     kind: String,
     x: Fix,
     y: Fix,
@@ -94,6 +99,8 @@ impl Foundation {
 
 #[derive(Clone)]
 pub struct Effect {
+    /// Flash offset in native pixels, independent of window lighting.
+    pub offset: (f32, f32),
     /// Native pixels from the building canvas centre for an occupied window.
     pub window: Option<(i16, i16)>,
     pub name: String,
@@ -146,6 +153,7 @@ impl EffectScene {
                 Some((
                     id,
                     Entity {
+                        kind_id: kind,
                         kind: session.kinds.get(usize::from(kind))?.clone(),
                         x,
                         y,
@@ -195,6 +203,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            offset: (0., 0.),
                             name,
                             window: Some(offset),
                             x: host.x,
@@ -219,6 +228,7 @@ impl EffectScene {
                         self.push(
                             bank,
                             Effect {
+                                offset: (0., 0.),
                                 window: None,
                                 name: trailer.name,
                                 x: from.0,
@@ -244,10 +254,11 @@ impl EffectScene {
                 if owner != yr_sim::OWNER_PLAYER && !session.sight().point(x, y) {
                     continue;
                 }
-                if let Some(kind) = session.kinds.get(usize::from(kind)) {
+                if let Some(name) = session.kinds.get(usize::from(kind)) {
                     fatal_hits.entry(target).or_insert((
                         Entity {
-                            kind: kind.clone(),
+                            kind_id: kind,
+                            kind: name.clone(),
                             x,
                             y,
                             facing,
@@ -274,6 +285,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            offset: (0., 0.),
                             window: None,
                             name,
                             x,
@@ -340,6 +352,15 @@ impl EffectScene {
                 self.push(
                     bank,
                     Effect {
+                        offset: if firing {
+                            session
+                                .particle_sources
+                                .muzzles
+                                .point(entity.kind_id, entity.facing, mode, secondary)
+                                .map_or((0., 0.), |(_, p)| p)
+                        } else {
+                            (0., 0.)
+                        },
                         window: None,
                         name,
                         x: entity.x,
@@ -388,6 +409,7 @@ impl EffectScene {
             self.push(
                 bank,
                 Effect {
+                    offset: (0., 0.),
                     window: None,
                     name: clip.clone(),
                     x,
