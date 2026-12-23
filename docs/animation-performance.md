@@ -87,5 +87,36 @@ The authored `frame_pacing_reports_wall_and_thread_cpu` check exercises the
 same sampler on a stationary frame and a diagonal pan. A deliberate sleep
 checks that the two clocks distinguish waiting from on-thread work. Wall
 time can include preemption and waits. Thread CPU time counts work on the
-sampling thread. The outlier cause, repeat retail measurements and timings
-during live presentation remain open in #1342.
+sampling thread.
+
+## Camera zoom transitions (#1386)
+
+With `OPENYR_GAMEDIR` set to the retail directory, run the following on
+each build. Alternate which build goes first across five pairs.
+
+```sh
+cargo test --locked --release -p yr-app --bin openyr -- battlefield_frame_pacing --ignored --nocapture
+```
+
+Sum simulation and draw times per frame. Frame zero of the wheel, keyboard,
+zoom-out and diagonal stages changes the scale. Compare these four frames
+separately from the remaining scrolling frames. Compare every `PIXEL` line
+to check the frame hash and unit pose, including warm-up and fixed frames.
+
+At 1280 x 800, changing scale used to redraw all 1,024,000 terrain pixels.
+Matching map samples across scales reduced the median number needing fresh
+shading to 178,103 in a separate instrumented run. In five paired release
+runs against d0066e68, median elapsed time across 20 transitions fell from
+10.70 to 5.68 ms. The number above 8.33 ms fell from 15 to two. All 4,800
+frame hashes and poses matched. Median steady scrolling stayed near 3.70 ms.
+
+In two seven-second Metal window runs at 100 Hz, each with 22 zoom changes
+after warm-up, median draw time during zoom changes fell from 10.72 to
+6.39 ms. Both builds presented at about 100 fps. The updated build had one
+two-refresh interval during steady scrolling. These timings describe one
+machine and do not set a CI threshold.
+
+The longest steady pan in the paired runs took 38.16 ms elapsed and 4.00 ms
+on the calling thread. That gap alone cannot distinguish scheduling delays
+from waits. Neither earlier outlier above 130 ms recurred. Their cause
+remains open in #1342.

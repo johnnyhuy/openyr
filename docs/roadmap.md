@@ -1568,7 +1568,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Record paired wall and thread CPU times by pan stage and frame in
       the headless benchmark (#1342, `docs/animation-performance.md`).
-      Retail sampling and the live outlier investigation remain open.
+- [x] Reuse matching terrain and shroud pixels when zoom changes. Compare
+      against a fresh draw across fractional pans and map edges (#1386).
+- [x] Measure zoom transitions separately from steady scrolling in retail
+      benchmarks and during live presentation (#1342).
+- [ ] Identify the cause of the intermittent 159 ms pan stall (#1342).
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
 - [x] Use the selected speed for redraw pacing, capture and estimates (#877).

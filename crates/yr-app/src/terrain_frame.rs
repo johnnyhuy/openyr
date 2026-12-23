@@ -73,7 +73,7 @@ fn sample(origin: f32, pixel: usize, zoom: f32) -> i32 {
 }
 
 impl Overlap {
-    fn axis(before: f32, after: f32, zoom: f32, size: u32) -> Option<Self> {
+    fn axis((before, old_zoom): (f32, f32), (after, zoom): (f32, f32), size: u32) -> Option<Self> {
         // Both sample sequences are ordered. Zoom can project a single
         // map pixel to a different number of screen pixels after a pan.
         let size = size as usize;
@@ -83,11 +83,11 @@ impl Overlap {
         let mut old = 0;
         for new in 0..size {
             let map = sample(after, new, zoom);
-            while old < size && sample(before, old, zoom) < map {
+            while old < size && sample(before, old, old_zoom) < map {
                 old += 1;
             }
-            if old == size || sample(before, old, zoom) != map {
-                if old == 0 || sample(before, old - 1, zoom) != map {
+            if old == size || sample(before, old, old_zoom) != map {
+                if old == 0 || sample(before, old - 1, old_zoom) != map {
                     missing.push(new);
                     continue;
                 }
@@ -132,15 +132,14 @@ impl Viewport {
         let (x, y, zoom) = self.camera;
         let (px, py, old_zoom) = previous.camera;
         if self.size != previous.size
-            || zoom != old_zoom
             || self.shades != previous.shades
             || self.edges != previous.edges
         {
             return None;
         }
         Some((
-            Overlap::axis(px, x, zoom, self.size.0)?,
-            Overlap::axis(py, y, zoom, self.size.1)?,
+            Overlap::axis((px, old_zoom), (x, zoom), self.size.0)?,
+            Overlap::axis((py, old_zoom), (y, zoom), self.size.1)?,
         ))
     }
 }
@@ -444,44 +443,54 @@ mod tests {
     }
 
     #[test]
-    fn fractional_pan_reuses_every_available_map_sample() {
+    fn fractional_pan_and_zoom_reuse_every_available_map_sample() {
         let mut repeated = false;
         let mut holes = false;
-        for zoom in [0.25, 1. / 1.2, 1., 1.1, 1.2, 1.5, 2., 4.] {
-            for (before, after) in [(10., 12.34375), (6.7, 3.5), (-2., 0.5), (0.25, -3.5)] {
-                let size = 83;
-                let Some(axis) = Overlap::axis(before, after, zoom, size as u32) else {
-                    // When zoomed out the new samples can fall entirely
-                    // between the old ones even after a short pan.
-                    assert!((0..size).all(|new| (0..size)
-                        .all(|old| sample(before, old, zoom) != sample(after, new, zoom))));
-                    continue;
-                };
-                let mut written = vec![0; size];
-                for (old, range) in axis.destination.iter().enumerate() {
-                    repeated |= range.len() > 1;
-                    for new in range.clone() {
-                        assert_eq!(axis.source(new), Some(old));
-                        assert_eq!(sample(before, old, zoom), sample(after, new, zoom));
+        let size = 83;
+        let view = |origin, zoom| Viewport {
+            size: (size as u32, size as u32),
+            camera: (origin, origin, zoom),
+            shades: None,
+            edges: Vec::new(),
+        };
+        let zooms = [0.25, 1. / 1.2, 1., 1.1, 1.2, 1.5, 2., 4.];
+        for old_zoom in zooms {
+            for zoom in zooms {
+                for (before, after) in [(10., 12.34375), (6.7, 3.5), (-2., 0.5), (0.25, -3.5)] {
+                    let available = |new| {
+                        (0..size)
+                            .any(|old| sample(before, old, old_zoom) == sample(after, new, zoom))
+                    };
+                    let Some((axis, _)) = view(after, zoom).overlap(&view(before, old_zoom)) else {
+                        // When zoomed out the new samples can fall entirely
+                        // between the old ones even after a short pan.
+                        assert!((0..size).all(|new| !available(new)));
+                        continue;
+                    };
+                    let mut written = vec![0; size];
+                    for (old, range) in axis.destination.iter().enumerate() {
+                        repeated |= range.len() > 1;
+                        for new in range.clone() {
+                            assert_eq!(axis.source(new), Some(old));
+                            assert_eq!(sample(before, old, old_zoom), sample(after, new, zoom));
+                            written[new] += 1;
+                        }
+                    }
+                    for &new in &axis.missing {
+                        holes |= new > 0
+                            && new + 1 < size
+                            && axis.source(new - 1).is_some()
+                            && axis.source(new + 1).is_some();
+                        assert!(!available(new));
+                        assert_eq!(axis.source(new), None);
                         written[new] += 1;
                     }
+                    assert_eq!(written, vec![1; size]);
                 }
-                for &new in &axis.missing {
-                    holes |= new > 0
-                        && new + 1 < size
-                        && axis.source(new - 1).is_some()
-                        && axis.source(new + 1).is_some();
-                    assert!(
-                        !(0..size).any(|old| sample(before, old, zoom) == sample(after, new, zoom))
-                    );
-                    assert_eq!(axis.source(new), None);
-                    written[new] += 1;
-                }
-                assert_eq!(written, vec![1; size]);
             }
         }
         assert!(repeated && holes);
-        assert!(Overlap::axis(0., 100., 1., 20).is_none());
+        assert!(view(0., 1.).overlap(&view(100., 1.)).is_none());
     }
 
     #[test]
