@@ -1229,7 +1229,9 @@ In the three-cell test with weapon speed 70, the target starts moving
 at 48 leptons per tick after launch. The three display intervals went
 from 384, 429 and 47 leptons to 384, 302 and 173. Damage stays on step
 three. If the target stops on step two, the last flight sample can end
-short. The impact and trail meet the unit on that tick (#1471).
+short. The final trail covers the remaining distance on the damage
+tick. In five such cases the last body position fell within 0.054
+native pixels of that segment (#1471).
 
 Clip the last line to the body until it passes the saved position,
 then extend the line for that draw only. A fading line carries the

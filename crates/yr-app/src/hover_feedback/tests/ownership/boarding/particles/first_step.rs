@@ -496,7 +496,8 @@ fn stopping_on_the_incoming_tick_still_hits_the_displayed_target() {
     let s = app.session.as_mut().unwrap();
     s.present_motion(1.);
     let before = s.sim.target_pos(target).unwrap();
-    assert_ne!(s.flight_layer().0[0].position, before);
+    let last = s.flight_layer().0[0].position;
+    assert_ne!(last, before);
     app.pending.push(Command::Stop { id: target });
     app.tick_session();
     let s = app.session.as_mut().unwrap();
@@ -509,6 +510,7 @@ fn stopping_on_the_incoming_tick_still_hits_the_displayed_target() {
         .iter()
         .find(|e| e.impact_target == Some(target))
         .unwrap();
+    let saved = snapshot::encode(s).unwrap();
     for phase in [0., 0.5, 1.] {
         s.present_motion(phase);
         let (shots, trails) = s.flight_layer();
@@ -516,6 +518,25 @@ fn stopping_on_the_incoming_tick_still_hits_the_displayed_target() {
         let u = s.sim.units().iter().find(|u| u.id == target).unwrap();
         let position = s.animations.pose(u).0;
         assert_eq!(effect.display_position(Some(s)), position);
-        assert_eq!(trails.last().unwrap().display_end(Some(s)), position);
+        let line = trails.last().unwrap();
+        assert_eq!(line.display_end(Some(s)), position);
+        // The final segment crosses the last body position to within
+        // half a lepton of rounding on each axis.
+        for (a, b, at) in [
+            (line.from.0, line.to.0, last.0),
+            (line.from.1, line.to.1, last.1),
+        ] {
+            assert!((a.raw() + b.raw()).abs_diff(2 * at.raw()) <= 1);
+        }
+        if phase == 0.5 {
+            s.animations.restart_interval();
+            assert!(!s.present_motion(0.));
+            assert_eq!(effect.display_position(Some(s)), position);
+            assert_eq!(
+                s.flight_layer().1.last().unwrap().display_end(Some(s)),
+                position
+            );
+        }
     }
+    assert!(saved == snapshot::encode(s).unwrap());
 }
