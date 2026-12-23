@@ -320,6 +320,7 @@ impl Session {
         if next == aim || age >= LAUNCH_TICKS {
             return Some(next);
         }
+        let stride = distance(here, next);
         let drift = (aim.0 - old.0, aim.1 - old.1);
         let mut target = aim;
         for tick in age + 1..=LAUNCH_TICKS {
@@ -330,8 +331,10 @@ impl Session {
             let (dx, dy) = self.sim.projectile_motion_towards(&probe, target);
             probe.x += dx;
             probe.y += dy;
-            if (probe.x, probe.y) == target {
-                // At contact the impact starts at the target's last pose.
+            // The impact starts at the previous pose. Count a step that
+            // reaches it even if the target then moves just out of range.
+            // Otherwise the forecast adds a tick and the body stalls.
+            if (probe.x, probe.y) == target || (old != aim && distance(from, last) <= stride) {
                 if tick == age + 1 {
                     return Some(aim);
                 }
@@ -339,7 +342,7 @@ impl Session {
                 if old != aim {
                     // A turn can remove the last interval. Share at least
                     // half a step to limit the surge on early contact.
-                    finish = finish.max(distance(here, next) * 0.5);
+                    finish = finish.max(stride * 0.5);
                 }
                 let advance = finish * (age + 1) as f32 / tick as f32;
                 return Some(point_along(here, next, advance));
@@ -348,7 +351,7 @@ impl Session {
         // Long flights catch up in eight ticks. Keep a usable endpoint
         // after that, even when a turn brings contact back inside the window.
         let portion = (age + 1) as f32 / (LAUNCH_TICKS / 2) as f32;
-        Some(point_along(here, next, distance(here, next) * portion))
+        Some(point_along(here, next, stride * portion))
     }
 
     fn launch_sample(

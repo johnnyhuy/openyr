@@ -335,6 +335,7 @@ fn a_moving_target_keeps_the_rocket_joined_across_the_forecast_limit() {
     let proof = std::env::var_os("OPENYR_TURN_PROOF");
     for (range, speed, rate, goal, hit) in [
         (7, 30, 28, (29, 10), 19),
+        (3, 20, 12, (29, 10), 11),
         (4, 20, 48, (14, 25), 20),
         (4, 20, 12, (2, 10), 11),
     ] {
