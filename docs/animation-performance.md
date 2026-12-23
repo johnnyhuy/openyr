@@ -83,11 +83,25 @@ sampling uses `CLOCK_THREAD_CPUTIME_ID`, with `unavailable` for any interval
 whose clock could not be read or is unsupported. Position capture, frame
 hashing and log output happen after both timings.
 
+Set `OPENYR_DRAW_STAGE_TIMING=1` for a diagnostic run. In addition to the
+total timings, it emits four `PACING_DRAW <camera_stage> <frame> <draw_stage>
+<wall_us> <thread_cpu_us>` rows per frame. The stages cover terrain and
+visibility preparation, world objects and effects, applying shroud to
+the framebuffer and hit map, then overlays, sidebar and cursor. Compare
+the stage times with the total draw row for the same frame. A large wall
+gap with little calling-thread CPU still needs a scheduler or wait trace.
+Keep the probe off for baseline timings, since sampling adds clock reads.
+The probe is compiled only into tests.
+
 The authored `frame_pacing_reports_wall_and_thread_cpu` check exercises the
 same sampler on a stationary frame and a diagonal pan. A deliberate sleep
 checks that the two clocks distinguish waiting from on-thread work. Wall
 time can include preemption and waits. Thread CPU time counts work on the
 sampling thread.
+The authored `pan_draw_probe_reports_stages_without_changing_frame_or_pick_pixels`
+check compares probe-enabled and ordinary draws at a fixed camera position
+and during a fractional diagonal pan. It checks all RGBA bytes, pick IDs
+and simulation hashes and requires each visible-frame stage to be recorded.
 
 ## Camera zoom transitions (#1386)
 
