@@ -649,3 +649,47 @@ fn sustained_blasts_keep_fractional_poses_on_both_sides_of_contact_and_reload() 
     }
     assert!(!p.is_rocking());
 }
+
+#[test]
+fn moving_hit_matches_only_an_unambiguous_final_leg() {
+    let src = sources();
+    let start = (Fix::ONE, Fix::ONE);
+    let to = (Fix::from_int(4), Fix::ONE);
+    let leg = |who, from, tick| src.trail(99, Some(who), from, to, tick).unwrap();
+    let other = (Fix::ONE, Fix::from_int(3));
+    let mut p = Particles {
+        trails: vec![
+            leg(1, start, 9),
+            leg(1, start, 10),
+            leg(1, other, 10),
+            leg(2, start, 10),
+            leg(2, start, 10),
+            leg(3, start, 10),
+        ],
+        ..Default::default()
+    };
+    let hit = |shooter, target, from| Event::Impact {
+        target,
+        x: to.0,
+        y: to.1,
+        origin: Some(ShotOrigin {
+            shooter,
+            weapon: Some(99),
+            damage: 10,
+        }),
+        flight_from: from,
+    };
+    p.mark_arrivals(
+        10,
+        &[
+            hit(1, 5, Some(start)),
+            hit(1, 6, Some(other)),
+            hit(2, 7, Some(start)),
+            hit(3, 8, None),
+        ],
+    );
+    assert_eq!(
+        p.trails.iter().map(|t| t.impact_target).collect::<Vec<_>>(),
+        [None, Some(5), Some(6), None, None, None]
+    );
+}

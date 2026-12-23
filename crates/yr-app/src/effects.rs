@@ -25,6 +25,8 @@ pub struct DamageSmoke {
 
 #[derive(Clone, Copy)]
 pub struct Trail {
+    /// Live contact for the final segment only. Saves retain the world endpoint.
+    pub impact_target: Option<u32>,
     /// The firing unit may already be gone. Older saves only identify the weapon.
     pub shooter: Option<u32>,
     /// Only the first visible segment needs the launch and prior distance.
@@ -133,6 +135,8 @@ impl Foundation {
 
 #[derive(Clone)]
 pub struct Effect {
+    /// Only a direct hit can follow a unit during the contact tick.
+    pub impact_target: Option<u32>,
     /// Flash offset in native pixels, independent of window lighting.
     pub offset: (f32, f32),
     /// Native pixels from the building canvas centre for an occupied window.
@@ -142,6 +146,48 @@ pub struct Effect {
     pub y: Fix,
     pub born: u64,
     pub foundation: Option<Foundation>,
+}
+
+impl Effect {
+    pub fn display_position(&self, session: Option<&Session>) -> (f32, f32) {
+        impact_position(session, self.born, self.impact_target, (self.x, self.y))
+    }
+}
+
+impl Trail {
+    pub fn display_end(&self, session: Option<&Session>) -> (f32, f32) {
+        impact_position(session, self.born, self.impact_target, self.to)
+    }
+}
+
+/// Keep the exact pose through depth sorting. Rounding down by even a
+/// fraction of a lepton can put a hit behind its own vehicle.
+fn impact_position(
+    session: Option<&Session>,
+    born: u64,
+    target: Option<u32>,
+    site: (Fix, Fix),
+) -> (f32, f32) {
+    let world = (site.0.raw() as f32 / 256., site.1.raw() as f32 / 256.);
+    let Some((s, id)) = session.zip(target) else {
+        return world;
+    };
+    if born != s.sim.tick() {
+        return world;
+    }
+    let sight = s.sight();
+    let Some(crate::visibility::Contact::Unit(u)) = sight.contact(id) else {
+        return world;
+    };
+    if (u.x, u.y) != site || !sight.point(site.0, site.1) {
+        return world;
+    }
+    let ((x, y), _) = s.animations.pose(u);
+    if sight.cell(x.floor() as i32, y.floor() as i32) {
+        (x, y)
+    } else {
+        world
+    }
 }
 
 pub struct InfantryDeath {
@@ -237,6 +283,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            impact_target: None,
                             offset: (0., 0.),
                             name,
                             window: Some(offset),
@@ -262,6 +309,7 @@ impl EffectScene {
                         self.push(
                             bank,
                             Effect {
+                                impact_target: None,
                                 offset: (0., 0.),
                                 window: None,
                                 name: trailer.name,
@@ -319,6 +367,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            impact_target: Some(target),
                             offset: (0., 0.),
                             window: None,
                             name,
@@ -387,6 +436,7 @@ impl EffectScene {
                 self.push(
                     bank,
                     Effect {
+                        impact_target: None,
                         offset: if firing {
                             session
                                 .particle_sources
@@ -444,6 +494,7 @@ impl EffectScene {
             self.push(
                 bank,
                 Effect {
+                    impact_target: None,
                     offset: (0., 0.),
                     window: None,
                     name: clip.clone(),

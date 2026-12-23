@@ -565,6 +565,10 @@ Johnny on 2026-10-31.
       (#1393). The body and attachments lean together and settle without
       moving the ground anchor. Check repeated hits, sight, pause and
       save continuation. Force and damping still need calibration.
+- [x] Keep a direct impact and its last trail segment on the displayed
+      vehicle during the hit tick (#1460). Check blast visibility across
+      redraws, camera pans at six zoom levels, simultaneous arrivals,
+      lost sight, a lethal hit, pause and reload.
 - [x] Honour the configured response at the blast radius (#1434).
       Check halfway, at the edge and one lepton outside.
 - [x] Rock nearby vehicles on a visible fatal hit when the destroyed
@@ -593,7 +597,7 @@ Johnny on 2026-10-31.
       weapons, turning targets, overlapping rounds, fog and reload.
       Absolute firing height and turret pivot calibration remain open.
 - [x] Directional retail missile bodies (#206, #102): bounded 32-facing SHP
-      sheets (including an empty trailing half) follow the current axis-clamped
+      sheets (including an empty trailing half) follow the current
       homing direction in world depth. All DRAGON/MEDUSA source frames, eight
       firing directions, moving targets, shooter loss and fresh-cache saved
       flights are checked without changing hashes or save bytes. Original

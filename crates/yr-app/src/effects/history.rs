@@ -385,6 +385,10 @@ impl Cue {
         };
         bank.effect_alive(&name, sim.tick().checked_sub(self.born)?)
             .then_some(Effect {
+                impact_target: match self.source {
+                    Source::Impact { target, .. } => Some(target),
+                    _ => None,
+                },
                 offset,
                 name,
                 window,

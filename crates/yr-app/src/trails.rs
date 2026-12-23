@@ -14,7 +14,7 @@ pub struct View<'a> {
 
 /// One native world pixel of additive color, scaled with the shared camera.
 /// Original raster width, blending and fade cadence remain uncalibrated.
-pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
+pub fn draw(frame: &mut [u8], trail: &Trail, end: (f32, f32), tick: u64, view: View<'_>) {
     let View {
         size,
         viewport_width,
@@ -40,12 +40,12 @@ pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
     }
     let (cam_x, cam_y, zoom) = camera;
     let scale = f64::from(zoom / map.scale.max(1) as f32);
-    let project = |p: (yr_sim::Fix, yr_sim::Fix), (dx, dy): (f32, f32)| {
-        let (x, y) = ground_point(
-            map,
-            terrain,
-            (p.0.raw() as f32 / 256.0, p.1.raw() as f32 / 256.0),
-        );
+    let start = (
+        trail.from.0.raw() as f32 / 256.,
+        trail.from.1.raw() as f32 / 256.,
+    );
+    let project = |p, (dx, dy): (f32, f32)| {
+        let (x, y) = ground_point(map, terrain, p);
         (
             f64::from((x - cam_x) * zoom) + f64::from(dx) * scale,
             f64::from((y - cam_y) * zoom) + f64::from(dy) * scale,
@@ -55,8 +55,8 @@ pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
         frame,
         size,
         viewport_width,
-        project(trail.from, trail.offsets[0]),
-        project(trail.to, trail.offsets[1]),
+        project(start, trail.offsets[0]),
+        project(end, trail.offsets[1]),
         scale,
         [r, g, b],
     );

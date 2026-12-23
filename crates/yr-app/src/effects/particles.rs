@@ -135,6 +135,7 @@ impl Sources {
             return None;
         }
         Some(Trail {
+            impact_target: None,
             shooter,
             launch: None,
             offsets: Default::default(),
@@ -366,6 +367,56 @@ impl Particles {
             self.trails.push(trail);
         }
         faded.attach(&mut self.trails);
+        self.mark_arrivals(tick, events);
+    }
+
+    /// Two rounds can arrive together, even from the same launcher.
+    /// Match the whole last leg and leave ambiguous segments at their site.
+    fn mark_arrivals(&mut self, tick: u64, events: &[Event]) {
+        if self.trails.last().is_none_or(|t| t.born != tick)
+            || !events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Impact {
+                        flight_from: Some(_),
+                        ..
+                    }
+                )
+            })
+        {
+            return;
+        }
+        let mut legs = BTreeMap::new();
+        for (i, trail) in self
+            .trails
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(|(_, t)| t.born == tick)
+        {
+            let key = (trail.shooter, trail.source, trail.from, trail.to);
+            legs.entry(key).and_modify(|v| *v = None).or_insert(Some(i));
+        }
+        for event in events {
+            if let Event::Impact {
+                target,
+                x,
+                y,
+                flight_from: Some(from),
+                origin:
+                    Some(yr_sim::ShotOrigin {
+                        shooter,
+                        weapon: Some(source),
+                        ..
+                    }),
+            } = *event
+            {
+                let key = (Some(shooter), source, from, (x, y));
+                if let Some(Some(i)) = legs.get(&key) {
+                    self.trails[*i].impact_target = Some(target);
+                }
+            }
+        }
     }
 
     pub(crate) fn remember_launches(
