@@ -302,32 +302,53 @@ impl Session {
         legs.next().is_none().then_some(leg)
     }
 
-    // Split the final (possibly partial) movement between the visible
-    // intervals. Limit prediction to sixteen steps per shot. For a long
-    // flight, finish the correction halfway through that window.
-    fn launch_share(
+    // Forecast the time to contact from visible motion. The rendered
+    // heading still follows the observed target, never a future position.
+    fn launch_end(
         &self,
         mut probe: yr_sim::Projectile,
         aim: Position,
+        old: Position,
         age: u64,
-    ) -> Option<(Position, f32)> {
-        let mut next = None;
-        let mut cruise = None;
+    ) -> Option<Position> {
+        let here = (probe.x, probe.y);
+        let (dx, dy) = self.sim.projectile_motion_towards(&probe, aim);
+        let next = (probe.x + dx, probe.y + dy);
+        if !self.sight().point(next.0, next.1) {
+            return None;
+        }
+        if next == aim || age >= LAUNCH_TICKS {
+            return Some(next);
+        }
+        let drift = (aim.0 - old.0, aim.1 - old.1);
+        let mut target = aim;
         for tick in age + 1..=LAUNCH_TICKS {
             let from = (probe.x, probe.y);
-            let (dx, dy) = self.sim.projectile_motion_towards(&probe, aim);
+            let last = target;
+            target.0 += drift.0;
+            target.1 += drift.1;
+            let (dx, dy) = self.sim.projectile_motion_towards(&probe, target);
             probe.x += dx;
             probe.y += dy;
-            let to = (probe.x, probe.y);
-            next.get_or_insert(to);
-            if to == aim {
-                return Some((next?, distance(from, to) / tick as f32));
-            }
-            if tick == LAUNCH_TICKS / 2 {
-                cruise = Some(distance(from, to) / tick as f32);
+            if (probe.x, probe.y) == target {
+                // At contact the impact starts at the target's last pose.
+                if tick == age + 1 {
+                    return Some(aim);
+                }
+                let mut finish = distance(from, last);
+                if old != aim {
+                    // A turn can remove the last interval. Share at least
+                    // half a step to limit the surge on early contact.
+                    finish = finish.max(distance(here, next) * 0.5);
+                }
+                let advance = finish * (age + 1) as f32 / tick as f32;
+                return Some(point_along(here, next, advance));
             }
         }
-        Some((next?, cruise?))
+        // Long flights catch up in eight ticks. Keep a usable endpoint
+        // after that, even when a turn brings contact back inside the window.
+        let portion = (age + 1) as f32 / (LAUNCH_TICKS / 2) as f32;
+        Some(point_along(here, next, distance(here, next) * portion))
     }
 
     fn launch_sample(
@@ -339,39 +360,31 @@ impl Session {
     ) -> Option<(Position, bool)> {
         let phase = self.animations.display_phase()?;
         let sight = self.sight();
-        if age >= LAUNCH_TICKS
+        let track = self.animations.target_track(p.target_id());
+        if (age >= LAUNCH_TICKS && track.is_none())
             || !sight.point(previous.0, previous.1)
             || sight.target_position(p.target_id())? != aim
         {
             return None;
         }
         let here = (p.x, p.y);
-        let (next, share) = self.launch_share(*p, aim, age)?;
-        if !sight.point(next.0, next.1) {
-            return None;
-        }
-        // A turn can add a tick to the forecast. Start at the previous
-        // visible prediction, then join the new course at the saved point.
-        let start = if let Some(old) = self
-            .animations
-            .visible_move_from(p.target_id())
-            .filter(|_| age > 0)
-        {
+        let [prior, old] = track.unwrap_or([aim, aim]);
+        let start = if age == 0 {
+            previous
+        } else {
             let mut probe = *p;
             (probe.x, probe.y) = previous;
-            let (to, prior) = self.launch_share(probe, old, age - 1)?;
-            if !sight.point(to.0, to.1) {
-                return None;
-            }
-            point_along(previous, to, prior * age as f32)
-        } else {
-            point_along(previous, here, share * age as f32)
+            self.launch_end(probe, old, prior, age - 1)?
         };
-        let end = point_along(here, next, share * (age + 1) as f32);
+        let end = self.launch_end(*p, aim, old, age)?;
         let first = distance(start, here);
         let travelled = phase * (first + distance(here, end));
         let on_line = travelled <= first;
-        let at = if on_line {
+        let at = if track.is_some() {
+            // The previous prediction can sit beside the new course.
+            // Visiting the saved point first can pull a turning shot back.
+            point_along(start, end, phase * distance(start, end))
+        } else if on_line {
             point_along(start, here, travelled)
         } else {
             point_along(here, end, travelled - first)
@@ -416,6 +429,18 @@ impl Session {
         path.length += distance(from, target);
         path.end = height(target);
         path.clipped = behind.map(|d| (travelled - d).max(0.));
+        // The visible range also controls the muzzle displacement.
+        // Interpolate that range to avoid a second jump in screen space.
+        if let Some((phase, previous, old)) = launch.and_then(|(age, prev)| {
+            let phase = self.animations.display_phase()?;
+            let [_, old] = self.animations.target_track(p.target_id())?;
+            (age > 0 && self.sight().point(prev.0, prev.1)).then_some((phase, prev, old))
+        }) {
+            let before = (travelled - distance(previous, from)).max(0.);
+            path.clipped = behind.map(|_| before + distance(previous, shot.position));
+            let prior = before + distance(previous, old);
+            path.length += (prior - path.length) * (1. - phase);
+        }
         let along = path
             .clipped
             .unwrap_or_else(|| travelled + distance(from, shot.position));
@@ -454,7 +479,11 @@ impl Session {
         if let Some(mut path) = launch.and_then(|launch| {
             Path::from_launch(launch, &self.particle_sources.muzzles, shot.source)
         }) {
-            let leg = launch.and_then(|l| self.shell_leg(p, l, to));
+            let leg = self
+                .effect_history
+                .shells
+                .leg(p)
+                .or_else(|| launch.and_then(|l| self.shell_leg(p, l, to)));
             self.place_round(p, shot, to, Some(&mut path), None, leg);
         }
     }
@@ -598,6 +627,10 @@ impl Session {
             {
                 // The observed ground line survives missing mount metadata.
                 (None, Some(t.born))
+            } else if t.born == tick && self.animations.display_phase().is_some() {
+                // Even after the firing cue expires the last visible leg
+                // can join a turn at ordinary cruising speed.
+                (None, None)
             } else {
                 continue;
             };
@@ -638,7 +671,10 @@ impl Session {
                 .flatten()
                 .zip(shot.course.map(|c| c.endpoint))
             {
-                let launch = end.born.map(|born| (tick - born, trails[end.trail].from));
+                let launch = Some((
+                    end.born.map_or(LAUNCH_TICKS + 1, |born| tick - born),
+                    trails[end.trail].from,
+                ));
                 self.place_round(
                     p,
                     &mut shot,

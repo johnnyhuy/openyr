@@ -1204,17 +1204,28 @@ visible aim. Share the last partial step across the display intervals.
 For example, if the simulation travels 80, 80 and 20 leptons, the
 two display intervals each cover 90. If the shot needs more than 16
 intervals, catch up over the first eight and resume ordinary sampling.
-When a target moves, start from the previous visible prediction and
-join the new course at the saved position. A sight gap or reload clears
-the previous target pose.
+
+A change of course can put contact outside that window (#1467). Keep the
+two most recent visible movements of the target. Estimate contact time
+by continuing the observed movement on a copy. When the forecast changes,
+draw from the last predicted endpoint to the new one, even if one of
+them is already at cruising speed. Interpolate the range used for muzzle
+displacement as well. A sight gap, teleport or reload clears the track.
+
+Only the current visible aim supplies the heading. If a closing target
+is one step from contact, finish at the pose where the impact will start.
+For moving targets with more than a step left, share at least half a
+step across the forecast to limit a surge if contact comes early. This
+cannot anticipate a sudden stop or a new order.
 
 Clip the last line to the body until it passes the saved position,
 then extend the line for that draw only. A fading line carries the
 distance of expired steps. Estimate its age from that distance and
 the surviving step length. Without a matching mount, use the observed
-ground anchor of a line with a firing cue. For an untrailed shell,
-require one matching firing pose that reproduces the saved position
-and path length. Fall back to ordinary sampling on ambiguous paths.
+ground anchor of a line with a firing cue. A live untrailed shell keeps
+its most recent visible leg and age in memory. After loading, require a
+unique firing pose that reproduces the saved position and path length
+until a new leg arrives. Ambiguous paths use ordinary sampling.
 
 A shot that hits on the firing tick has no surviving body. Spawned
 missiles retain their separate lift and motor sequence. Only completed
