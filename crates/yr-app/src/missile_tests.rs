@@ -764,3 +764,108 @@ fn retail_animated_projectile_cycles_and_rebuilds_after_load() {
     }
     assert!(frames.len() >= 7, "flight spans a full DISCUS cycle");
 }
+
+#[test]
+fn retail_rocket_uses_the_fired_warhead_to_rock_a_surviving_tank() {
+    let Some((mut app, cx, cy, _, disabled)) = missile_app() else {
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(std::path::Path::new(&app.gamedir)).unwrap();
+    let rules = yr_rules::Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let enabled = yr_sim::WeaponSpec::from_rules(&rules, "ParaDropWeapon").unwrap();
+    let s = app.session.as_ref().unwrap();
+    let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
+    let grid = s.sim.terrain().unwrap().clone();
+    for (weapon, rocks) in [(enabled, true), (disabled, false)] {
+        let s = app.session.as_mut().unwrap();
+        s.sim = yr_sim::Sim::new(42);
+        s.sim.set_terrain(grid.clone());
+        s.outcome = Outcome::Ongoing;
+        s.animations = Default::default();
+        s.particles = Default::default();
+        app.effects = Default::default();
+        let spawn = |x, weapon| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(i32::from(cy)),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ONE,
+            hp: 2000,
+            armor: 5,
+            weapon,
+        };
+        app.pending.extend([
+            spawn(i32::from(cx) - 3, Some(weapon)),
+            Command::AssignOwner {
+                id: 1,
+                owner: yr_sim::OWNER_PLAYER,
+            },
+            spawn(i32::from(cx), None),
+            Command::AssignOwner {
+                id: 2,
+                owner: yr_sim::OWNER_PLAYER,
+            },
+            Command::Attack { id: 1, target: 2 },
+        ]);
+        app.tick_session();
+        assert_eq!(app.session.as_ref().unwrap().sim.projectiles().len(), 1);
+        app.pending.push(Command::Destroy { id: 1 });
+        let mut arrival = None;
+        for _ in 0..20 {
+            app.tick_session();
+            let s = app.session.as_ref().unwrap();
+            let tick = s.sim.tick();
+            if s.sim.projectiles().is_empty() {
+                arrival = Some(tick);
+                break;
+            }
+            assert_eq!(s.vehicle_tilt(2), [0; 2]);
+        }
+        let hit = arrival.unwrap();
+        let mut mask = Vec::new();
+        for age in 0..=18 {
+            let s = app.session.as_ref().unwrap();
+            let u = s.sim.units().iter().find(|u| u.id == 2).unwrap();
+            assert!(u.hp < 2000 && u.hp > 0);
+            assert_eq!(
+                (u.x, u.y),
+                (Fix::from_int(i32::from(cx)), Fix::from_int(i32::from(cy)))
+            );
+            let tilt = s.vehicle_tilt(2);
+            if [0, 3, 9, 18].contains(&age) {
+                compose(&app);
+                let hits = app.object_hits.borrow();
+                let mut pixels = Vec::new();
+                for y in 240..540 {
+                    for x in 390..730 {
+                        if hits.at(&app, (f64::from(x), f64::from(y))) == Some(2) {
+                            pixels.push((x, y));
+                        }
+                    }
+                }
+                assert!(!pixels.is_empty());
+                if age == 0 {
+                    mask = pixels.clone();
+                }
+                assert_eq!(mask != pixels, rocks && matches!(age, 3 | 9));
+                assert_eq!(tilt[1], 0);
+                assert_eq!(
+                    tilt[0].signum(),
+                    match (rocks, age) {
+                        (true, 3) => 1,
+                        (true, 9) => -1,
+                        _ => 0,
+                    }
+                );
+                println!(
+                    "IMPACT enabled={rocks} tick={hit}+{age} tilt={tilt:?} pixels={}",
+                    pixels.len()
+                );
+            }
+            app.tick_session();
+        }
+    }
+}

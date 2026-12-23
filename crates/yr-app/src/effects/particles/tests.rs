@@ -140,7 +140,7 @@ fn particles_reject_bad_blocks_before_replacing_the_live_session() {
 }
 
 #[test]
-fn particles_at_both_caps_fit_in_the_history_length() {
+fn particles_at_all_caps_fit_in_the_history_length() {
     let end = (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff));
     let smoke = (0..MAX_SMOKE)
         .map(|_| Puff(u64::MAX, u32::MAX, u16::MAX, end))
@@ -148,6 +148,150 @@ fn particles_at_both_caps_fit_in_the_history_length() {
     let trails = (0..MAX_TRAILS)
         .map(|_| Segment(u64::MAX, u64::MAX, end, end))
         .collect();
-    let bytes = serde_json::to_vec(&Saved(smoke, trails)).unwrap();
+    let rocks = vec![
+        Rock {
+            born: u64::MAX,
+            id: u32::MAX,
+            weapon: u64::MAX,
+            tilt: [-64; 2]
+        };
+        MAX_ROCKS
+    ];
+    let bytes = serde_json::to_vec(&Saved(smoke, trails, rocks)).unwrap();
     assert!(u16::try_from(bytes.len()).is_ok());
+}
+
+#[test]
+fn a_blast_pushes_nearby_bodies_outwards_and_releases_them_on_loss_of_sight() {
+    let mut sim = Sim::new(3);
+    sim.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    sim.enable_exploration(vec![7; 4]);
+    let spawn = |x, kind, loco| Command::Spawn {
+        kind,
+        x: Fix::from_int(x),
+        y: Fix::from_int(10),
+        loco,
+        speed: Fix::ZERO,
+        hp: 300,
+        armor: 3,
+        weapon: None,
+    };
+    sim.step(&[
+        spawn(10, 0, Loco::Track),
+        Command::AssignOwner {
+            id: 1,
+            owner: OWNER_PLAYER,
+        },
+        spawn(9, 0, Loco::Track),
+        spawn(11, 1, Loco::Track),
+        spawn(13, 0, Loco::Track),
+        spawn(11, 2, Loco::Track),
+        spawn(9, 0, Loco::Foot),
+    ]);
+    let ini = IniFile::parse("[VehicleTypes]\n0=LIGHT\n1=HEAVY\n2=FIXED\n[LIGHT]\nPrimary=Pop\nWeight=1\n[HEAVY]\nWeight=4\n[FIXED]\nIsTilter=no\n[Pop]\nWarhead=Blast\n[Blast]\nRocker=yes\nCellSpread=3\n");
+    let art = IniFile::default();
+    let rules = Rules::load(&ini, &art);
+    let weapon = rules.weapons.get("Pop").unwrap().source_id();
+    let sources = Sources::load(
+        &AssetFs::from_files(vec![]),
+        &rules,
+        &ini,
+        &art,
+        &["LIGHT".into(), "HEAVY".into(), "FIXED".into()],
+        &|| false,
+    )
+    .unwrap();
+    let impact = Event::Impact {
+        target: 1,
+        x: Fix::from_int(10),
+        y: Fix::from_int(10),
+        origin: Some(ShotOrigin {
+            shooter: 2,
+            weapon: Some(weapon),
+            damage: 64,
+        }),
+    };
+    let mut particles = Particles::default();
+    let sight = Sight::new(&sim, true);
+    particles.update(&sources, sight, &[impact]);
+    let peak = sim.tick() + 3;
+    let [left, y] = particles.vehicle_tilt(2, peak, 0.);
+    let [right, _] = particles.vehicle_tilt(3, peak, 0.);
+    assert!(left < 0 && right > 0 && -left > right);
+    assert_eq!(y, 0);
+    assert!(particles.vehicle_tilt(1, peak, 0.)[0] > 0);
+    for id in [4, 5, 6] {
+        assert_eq!(particles.vehicle_tilt(id, peak, 0.), [0; 2]);
+    }
+    let saved = particles.encode(sight).unwrap();
+    assert_eq!(
+        Particles::decode(&saved, &sources, sight, 4)
+            .unwrap()
+            .rocks
+            .len(),
+        3
+    );
+    // A second hit from the opposite side restarts the same body's swing.
+    sim.step(&[]);
+    let mut reverse = impact;
+    if let Event::Impact {
+        origin: Some(ref mut origin),
+        ..
+    } = reverse
+    {
+        origin.shooter = 3;
+    }
+    particles.update(&sources, Sight::new(&sim, true), &[reverse]);
+    assert_eq!(particles.rocks.len(), 3);
+    assert_eq!(particles.vehicle_tilt(1, sim.tick(), 0.), [0; 2]);
+    assert!(particles.vehicle_tilt(1, sim.tick() + 3, 0.)[0] < 0);
+    sim.step(&[Command::Remove { id: 1 }]);
+    let fog = Sight::new(&sim, true);
+    particles.update(&sources, fog, &[impact]);
+    assert!(particles.rocks.is_empty());
+    assert!(Particles::decode(&saved, &sources, fog, 4)
+        .unwrap()
+        .rocks
+        .is_empty());
+}
+
+#[test]
+fn saved_rocking_rejects_invalid_directions_ticks_and_duplicate_targets() {
+    let mut sim = Sim::new(3);
+    sim.step(&[Command::Spawn {
+        kind: 0,
+        x: Fix::ONE,
+        y: Fix::ONE,
+        loco: Loco::Track,
+        speed: Fix::ZERO,
+        hp: 200,
+        armor: 0,
+        weapon: None,
+    }]);
+    let sight = Sight::new(&sim, true);
+    let rock = Rock {
+        born: sim.tick(),
+        id: 1,
+        weapon: 5,
+        tilt: [0, 42],
+    };
+    for invalid in [
+        vec![rock, rock],
+        vec![Rock {
+            born: sim.tick() + 1,
+            ..rock
+        }],
+        vec![Rock {
+            tilt: [i8::MIN, 1],
+            ..rock
+        }],
+        vec![Rock {
+            tilt: [0, 0],
+            ..rock
+        }],
+        vec![rock; MAX_ROCKS + 1],
+    ] {
+        let bytes = serde_json::to_vec(&Saved(vec![], vec![], invalid)).unwrap();
+        assert!(Particles::decode(&bytes, &sources(), sight, 1).is_err());
+    }
 }

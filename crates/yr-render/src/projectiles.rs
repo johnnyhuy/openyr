@@ -91,9 +91,49 @@ fn safe_image(image: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+#[derive(Clone, Copy)]
+enum Directions {
+    Screen,
+    Isometric,
+}
+
+impl Directions {
+    // Some sheets already squeeze the vertical component. Compare each
+    // diagonal's opaque pixels with the two candidate axes (1, 1) and
+    // (1, 0.5). Keep screen directions unless all four favour the latter.
+    fn for_sheet(shp: &ShpFile<'_>) -> Self {
+        for (index, sign) in [(4, 1.), (12, -1.), (20, 1.), (28, -1.)] {
+            let Ok(pixels) = shp.decode_frame_canvas(index) else {
+                return Self::Screen;
+            };
+            let width = usize::from(shp.width);
+            let (mut n, mut sx, mut sy, mut xx, mut xy, mut yy) = (0., 0., 0., 0., 0., 0.);
+            for (i, _) in pixels.into_iter().enumerate().filter(|(_, c)| *c != 0) {
+                let x = (i % width) as f64;
+                let y = (i / width) as f64 * sign;
+                n += 1.;
+                sx += x;
+                sy += y;
+                xx += x * x;
+                xy += x * y;
+                yy += y * y;
+            }
+            let (xx, xy, yy) = (n * xx - sx * sx, n * xy - sx * sy, n * yy - sy * sy);
+            // Variance along a unit vector is proportional to its squared
+            // projection. Reject point sprites and inconsistent slopes.
+            let along =
+                |slope: f64| (xx + 2. * slope * xy + slope * slope * yy) / (1. + slope * slope);
+            if xy <= 0. || along(0.5) <= along(1.) {
+                return Self::Screen;
+            }
+        }
+        Self::Isometric
+    }
+}
+
 struct Body {
     file: String,
-    rotating: bool,
+    directions: Option<Directions>,
     // Zero for static and rotating bodies. Otherwise the count of body
     // frames in the first half of the sheet; the second half is the
     // empty shadow slot observed in retail animated projectile sheets.
@@ -136,7 +176,7 @@ impl Body {
             crate::voxels::VoxelModel::load(fs, &stem)?;
             return Some(Self {
                 file: String::new(),
-                rotating: false,
+                directions: None,
                 animated: 0,
                 anim_palette: false,
                 voxel_image: Some(stem),
@@ -173,9 +213,9 @@ impl Body {
                 half,
             )
         };
-        valid.then_some(Self {
+        valid.then(|| Self {
             file,
-            rotating,
+            directions: rotating.then(|| Directions::for_sheet(&shp)),
             animated,
             anim_palette,
             voxel_image: None,
@@ -189,14 +229,14 @@ impl Body {
             // simulation tick is a provisional cadence.
             return Some((tick % self.animated as u64) as usize);
         }
-        if !self.rotating {
+        let Some(directions) = self.directions else {
             return Some(0);
-        }
+        };
         let (dx, dy) = motion?;
         if dx == 0 && dy == 0 {
             return None;
         }
-        Some(direction_frame(dx, dy))
+        Some(direction_frame(dx, dy, directions))
     }
 
     /// Voxel facing for the projected flight step: back-project the
@@ -215,11 +255,14 @@ impl Body {
     }
 }
 
-/// Project the actual axis-clamped sim step, not the shooter's facing
-/// or an unclamped target vector. Sheets run counterclockwise from up.
-fn direction_frame(dx: i32, dy: i32) -> usize {
+/// Follow the current flight step. Sheets run counterclockwise from up.
+fn direction_frame(dx: i32, dy: i32, directions: Directions) -> usize {
     let sx = f64::from(dx) - f64::from(dy);
-    let sy = (f64::from(dx) + f64::from(dy)) / 2.0;
+    let scale = match directions {
+        Directions::Screen => 0.5,
+        Directions::Isometric => 1.,
+    };
+    let sy = (f64::from(dx) + f64::from(dy)) * scale;
     let phase = (-sx).atan2(-sy).rem_euclid(std::f64::consts::TAU);
     (phase * 32.0 / std::f64::consts::TAU).round() as usize % 32
 }
@@ -381,9 +424,10 @@ mod tests {
         cache
     }
 
-    fn motion(frame: usize) -> (i32, i32) {
+    fn motion(frame: usize, isometric: bool) -> (i32, i32) {
         let a = frame as f64 * std::f64::consts::TAU / 32.0;
         let (sx, sy) = (-a.sin(), -a.cos());
+        let sy = if isometric { sy * 0.5 } else { sy };
         (
             ((sy + sx / 2.0) * 100_000.0).round() as i32,
             ((sy - sx / 2.0) * 100_000.0).round() as i32,
@@ -394,7 +438,7 @@ mod tests {
     fn directional_frames_follow_projected_motion_and_wrap_at_north() {
         let body = Body {
             file: String::new(),
-            rotating: true,
+            directions: Some(Directions::Screen),
             animated: 0,
             anim_palette: false,
             voxel_image: None,
@@ -410,7 +454,7 @@ mod tests {
             assert_eq!(body.frame(Some(motion), 0), Some(frame));
         }
         for frame in 0..32 {
-            assert_eq!(body.frame(Some(motion(frame)), 0), Some(frame));
+            assert_eq!(body.frame(Some(motion(frame, false)), 0), Some(frame));
         }
         assert_eq!(body.frame(None, 0), None);
         assert_eq!(body.frame(Some((0, 0)), 0), None);
@@ -418,7 +462,7 @@ mod tests {
         assert_eq!(body.frame(Some((-100_000, -100_001)), 0), Some(0));
         let animated = Body {
             file: String::new(),
-            rotating: false,
+            directions: None,
             animated: 7,
             anim_palette: false,
             voxel_image: None,
@@ -430,6 +474,38 @@ mod tests {
             animated.frame(None, u64::MAX),
             Some((u64::MAX % 7) as usize)
         );
+    }
+
+    #[test]
+    fn only_consistent_half_height_diagonals_use_map_directions() {
+        // Each diagonal is three dots on a 5x5 canvas. Vary their rise
+        // over two horizontal pixels without changing the sheet size.
+        let frame = |rises: [usize; 4]| {
+            let mut data = vec![0, 0, 5, 0, 5, 0, 32, 0];
+            for i in 0..32u32 {
+                data.extend([0, 0, 0, 0, 5, 0, 5, 0]);
+                for field in [1, 0, 0, 8 + 32 * 24 + i * 25] {
+                    data.extend(field.to_le_bytes());
+                }
+            }
+            for i in 0..32 {
+                let mut pixels = [0u8; 25];
+                if i % 8 == 4 {
+                    let rise = rises[i / 8];
+                    let start = if i / 8 % 2 == 0 { 2 - rise } else { 2 + rise };
+                    pixels[5 * start] = 1;
+                    pixels[12] = 1;
+                    pixels[5 * (4 - start) + 4] = 1;
+                }
+                data.extend(pixels);
+            }
+            let directions = Directions::for_sheet(&ShpFile::parse(&data).unwrap());
+            direction_frame(-1, 0, directions)
+        };
+        assert_eq!(frame([1; 4]), 4);
+        assert_eq!(frame([2; 4]), 6);
+        assert_eq!(frame([1, 2, 1, 1]), 6);
+        assert_eq!(frame([0; 4]), 6);
     }
 
     #[test]
@@ -525,6 +601,22 @@ mod tests {
             assert!(cache
                 .get(&fs, &rules, &art, &pal, source, Some((0, 0)))
                 .is_none());
+            // The four map axes already have half-height diagonals on DRAGON.
+            // MEDUSA has square diagonals and follows the projected angle.
+            let isometric = file == "DRAGON.SHP";
+            let body = Body::load(&fs, &rules, &art, source).unwrap();
+            for (step, map, screen) in [
+                ((-1, 0), 4, 6),
+                ((0, 1), 12, 10),
+                ((1, 0), 20, 22),
+                ((0, -1), 28, 26),
+            ] {
+                assert_eq!(
+                    body.frame(Some(step), 0),
+                    Some(if isometric { map } else { screen }),
+                    "{file} {step:?}"
+                );
+            }
             for frame in 0..32 {
                 let expected: Vec<_> = shp
                     .decode_frame_canvas(frame)
@@ -532,8 +624,9 @@ mod tests {
                     .into_iter()
                     .flat_map(|i| if i == 0 { [0; 4] } else { pal.rgba(i) })
                     .collect();
+                let travel = motion(frame, isometric);
                 let sprite = cache
-                    .get(&fs, &rules, &art, &pal, source, Some(motion(frame)))
+                    .get(&fs, &rules, &art, &pal, source, Some(travel))
                     .unwrap();
                 assert_eq!(sprite.rgba, expected, "{weapon} frame {frame}");
                 assert_eq!(
@@ -552,7 +645,7 @@ mod tests {
         // Evicted frames reconstruct without relying on previous draws.
         let source = rules.weapons.get("HoverMissile").unwrap().source_id();
         assert!(cache
-            .get(&fs, &rules, &art, &pal, source, Some(motion(0)))
+            .get(&fs, &rules, &art, &pal, source, Some(motion(0, false)))
             .is_some());
         println!("DRAGON: 32x24x16, MEDUSA: 32 body frames on 19x19 plus empty half; all source pixels match");
     }

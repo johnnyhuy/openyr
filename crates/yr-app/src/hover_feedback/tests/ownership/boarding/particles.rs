@@ -168,3 +168,160 @@ fn particles_resume_on_the_same_pixels_and_expire_without_redraws() {
     assert!(end.particles.trails.is_empty() && end.particles.smoke.is_empty());
     assert_ne!(&snapshot::encode(end).unwrap()[8..12], &13u32.to_le_bytes());
 }
+
+#[test]
+fn rocket_impact_rocks_the_visible_vehicle_then_settles_on_its_anchor() {
+    const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+    let scene_with_rocket = || {
+        let (mut app, _, _) = scene(SIZE);
+        prepare_scene(&mut app);
+        let mut files = steam();
+        let mut dart = Vec::new();
+        for n in [0u16, 9, 3, 1, 0, 0, 9, 3] {
+            dart.extend(n.to_le_bytes());
+        }
+        for n in [1u32, 0, 0, 32] {
+            dart.extend(n.to_le_bytes());
+        }
+        dart.extend([
+            4, 0, 0, 0, 0, 0, 6, 0, 0, 6, 4, 4, 14, 14, 14, 14, 6, 6, 4, 0, 0, 0, 0, 0, 6, 0, 0,
+        ]);
+        files.push(("DART.SHP".into(), dart));
+        let mut session = session_with_files(ROCKET, ROCKET, files.clone());
+        session.sim.set_ai(None);
+        app.sprites = Some(std::cell::RefCell::new(appearance::van_bank_with(
+            ROCKET, files,
+        )));
+        app.install_session(session);
+        app.selected.clear();
+        app.view.zoom = 2.;
+        app.center_world_at((17., 17.), (SIZE.0 - SIDEBAR_W, SIZE.1));
+        app.pointer.inside = false;
+        app
+    };
+    let mut app = scene_with_rocket();
+    let s = app.session.as_ref().unwrap();
+    let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
+    let source = s.sim.next_id_peek();
+    let target = source + 1;
+    let rules = yr_rules::Rules::load(
+        &IniFile::parse(&format!("[VehicleTypes]\n0=MTNK\n{ROCKET}")),
+        &IniFile::default(),
+    );
+    let weapon = yr_sim::WeaponSpec::from_rules(&rules, "Rocket").unwrap();
+    let spawn = |x, y, weapon| Command::Spawn {
+        kind,
+        x: Fix::from_int(x),
+        y: Fix::from_int(y),
+        loco: Loco::Track,
+        speed: Fix::ONE,
+        hp: 400,
+        armor: 3,
+        weapon,
+    };
+    app.pending.extend([
+        spawn(15, 19, Some(weapon)),
+        Command::AssignOwner {
+            id: source,
+            owner: OWNER_PLAYER,
+        },
+        spawn(18, 16, None),
+        Command::AssignOwner {
+            id: target,
+            owner: OWNER_PLAYER,
+        },
+        Command::SetMapUnitFacing {
+            id: target,
+            facing: 32,
+        },
+        Command::Attack { id: source, target },
+    ]);
+    let mask = |app: &App| {
+        let hits = app.object_hits.borrow();
+        let mut result = Vec::new();
+        for y in 220..370 {
+            for x in 348..540 {
+                if hits.at(app, (f64::from(x), f64::from(y))) == Some(target) {
+                    result.push((x, y));
+                }
+            }
+        }
+        assert!(!result.is_empty());
+        result
+    };
+    let proof = std::env::var_os("OPENYR_IMPACT_PROOF");
+    let mut initial = None;
+    let mut arrival = None;
+    let mut moved = 0;
+    let mut restored = scene_with_rocket();
+    for i in 0..64 {
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        let u = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        assert_eq!((u.x, u.y), (Fix::from_int(18), Fix::from_int(16)));
+        let image = appearance::paint(&app);
+        let body = mask(&app);
+        if i == 0 {
+            assert_eq!(s.sim.projectiles().len(), 1);
+            initial = Some(body.clone());
+        }
+        let changed = initial.as_ref().unwrap() != &body;
+        if u.hp < 400 {
+            arrival.get_or_insert(i);
+        }
+        if let Some(dir) = &proof {
+            println!(
+                "ROCKET {i} {} {} {} {} {}",
+                s.sim.tick(),
+                u.hp,
+                body.len(),
+                body[0].0,
+                body[0].1
+            );
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &image);
+            std::fs::write(PathBuf::from(dir).join(format!("{i:02}.png")), png).unwrap();
+        }
+        let Some(hit) = arrival else {
+            assert!(!changed);
+            continue;
+        };
+        let age = i - hit;
+        if age == 2 {
+            let bytes = snapshot::encode(s).unwrap();
+            let mut loaded = restored.session.take().unwrap();
+            snapshot::restore(&mut loaded, &bytes).unwrap();
+            restored.install_session(loaded);
+        }
+        if age >= 2 {
+            let other = restored.session.as_ref().unwrap();
+            assert_eq!(s.sim.state_hash(), other.sim.state_hash());
+            assert!(
+                image == appearance::paint(&restored),
+                "restored frame {age}"
+            );
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+            restored.tick_session();
+        }
+        if age == 0 {
+            let hash = s.sim.state_hash();
+            let s = app.session.as_mut().unwrap();
+            assert_eq!(s.vehicle_tilt(target), [0; 2]);
+            assert!(s.present_motion(0.5));
+            let lean = s.vehicle_tilt(target);
+            assert_ne!(lean, [0; 2]);
+            s.animations.restart_interval();
+            assert!(!s.present_motion(0.));
+            assert_eq!(s.vehicle_tilt(target), lean);
+            assert_eq!(s.sim.state_hash(), hash);
+            appearance::paint(&app);
+            assert_ne!(mask(&app), body);
+        }
+        moved += usize::from(changed);
+        if age == 20 {
+            assert!(!changed);
+            break;
+        }
+    }
+    assert!(arrival.is_some());
+    assert!(moved >= 6, "only {moved} frames changed the body");
+}

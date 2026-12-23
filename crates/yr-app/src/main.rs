@@ -1159,6 +1159,7 @@ impl App {
             /// Rules id + sim facing + owner, when art may exist.
             art: Option<(String, u8, u8)>,
             passenger: Option<&'a str>,
+            tilt: [i8; 2],
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
             death: Option<(u8, u64)>,
@@ -1181,6 +1182,7 @@ impl App {
                 let unit = yr_render::sprites::UnitAppearance {
                     kind: id,
                     passenger: self.passenger,
+                    tilt: self.tilt,
                 };
                 bank.get_unit_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
             }
@@ -1318,6 +1320,7 @@ impl App {
                         .then(|| selected_owner_col(self.session.as_ref(), display_owner)),
                     art: kind.cloned().map(|id| (id, 0, display_owner)),
                     passenger: None,
+                    tilt: [0; 2],
                     animation: Default::default(),
                     building: Some(animation),
                     death: None,
@@ -1382,6 +1385,7 @@ impl App {
                         .and_then(|p| session.kinds.get(usize::from(p.kind)))
                         .map(String::as_str),
                     animation: session.animations.get(u.id),
+                    tilt: session.vehicle_tilt(u.id),
                     building: None,
                     death: None,
                     map_remap: (u.owner == yr_sim::OWNER_NEUTRAL && map_unit)
@@ -1416,6 +1420,7 @@ impl App {
                     fallback: None,
                     art: Some((death.kind.clone(), death.facing, death.owner)),
                     passenger: None,
+                    tilt: [0; 2],
                     animation: Default::default(),
                     building: None,
                     map_remap: None,

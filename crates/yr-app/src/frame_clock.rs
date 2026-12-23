@@ -37,7 +37,7 @@ impl App {
         let sample = sample.max(self.last_tick);
         self.advance_clock(sample);
         if let Some(session) = self.session.as_mut().filter(|_| !self.menu.visible()) {
-            self.view.dirty |= session.animations.present(self.accum.as_secs_f32());
+            self.view.dirty |= session.present_motion(self.accum.as_secs_f32());
         }
         self.update_camera(sample, self.camera_size());
     }

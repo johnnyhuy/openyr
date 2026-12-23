@@ -9,11 +9,17 @@ use yr_render::{LineTrail, SmokeProfile};
 use yr_rules::{Rules, TechnoKind};
 use yr_sim::{Event, Fix};
 
-const INVALID: &str = "invalid saved smoke or missile trails";
+mod rocking;
+use rocking::{Rock, MAX_ROCKS};
+
+const INVALID: &str = "invalid saved particle or vehicle impact history";
 type Point = (Fix, Fix);
 
 #[derive(Default)]
 pub(crate) struct Sources {
+    weights: BTreeMap<u16, f64>,
+    rockers: BTreeMap<u64, f64>,
+    direct: f64,
     smoke: BTreeMap<u16, SmokeProfile>,
     trails: BTreeMap<u64, LineTrail>,
 }
@@ -27,7 +33,14 @@ impl Sources {
         kinds: &[String],
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, String> {
-        let mut out = Self::default();
+        let mut out = Self {
+            direct: ini
+                .section("AudioVisual")
+                .and_then(|s| s.get_f64("DirectRockingCoefficient"))
+                .filter(|v| v.is_finite() && *v >= 0.)
+                .unwrap_or(1.),
+            ..Self::default()
+        };
         for (i, id) in kinds.iter().enumerate() {
             if i.is_multiple_of(64) && cancelled() {
                 return Err("Particle setup cancelled".into());
@@ -36,6 +49,15 @@ impl Sources {
                 .techno(id)
                 .is_some_and(|t| t.kind == TechnoKind::Vehicle)
             {
+                if let (Ok(kind), Some(section)) = (u16::try_from(i), ini.section(id)) {
+                    if section.get_bool("IsTilter") != Some(false) {
+                        let weight = section
+                            .get_f64("Weight")
+                            .filter(|v| v.is_finite() && *v > 0.)
+                            .unwrap_or(1.);
+                        out.weights.insert(kind, weight);
+                    }
+                }
                 if let (Ok(kind), Some(profile)) =
                     (u16::try_from(i), SmokeProfile::load(fs, ini, id))
                 {
@@ -51,7 +73,19 @@ impl Sources {
             let source = w.source_id();
             if !seen.insert(source) {
                 out.trails.remove(&source);
-            } else if let Some(style) = LineTrail::for_weapon(rules, art, w) {
+                out.rockers.remove(&source);
+                continue;
+            }
+            if let Some(wh) = w.warhead.as_deref().and_then(|id| ini.section(id)) {
+                if wh.get_bool("Rocker") == Some(true) {
+                    let cells = wh
+                        .get_f64("CellSpread")
+                        .filter(|v| v.is_finite() && *v > 0.)
+                        .unwrap_or(0.);
+                    out.rockers.insert(source, cells.min(256.) * 256.);
+                }
+            }
+            if let Some(style) = LineTrail::for_weapon(rules, art, w) {
                 out.trails.insert(source, style);
             }
         }
@@ -63,6 +97,7 @@ impl Sources {
 pub struct Particles {
     pub smoke: Vec<DamageSmoke>,
     pub trails: Vec<Trail>,
+    rocks: BTreeMap<u32, Rock>,
     last_tick: Option<u64>,
 }
 
@@ -81,6 +116,7 @@ impl Particles {
             return;
         }
         self.last_tick = Some(tick);
+        self.update_rocking(sources, sight, events);
         self.smoke.retain(|p| {
             tick.checked_sub(p.born).is_some_and(|age| {
                 sources
@@ -141,7 +177,7 @@ impl Particles {
 
     pub(crate) fn encode(&self, sight: Sight<'_>) -> Result<Vec<u8>, String> {
         if self.last_tick != Some(sight.sim.tick())
-            || (self.smoke.is_empty() && self.trails.is_empty())
+            || (self.smoke.is_empty() && self.trails.is_empty() && self.rocks.is_empty())
         {
             return Ok(Vec::new());
         }
@@ -157,10 +193,16 @@ impl Particles {
             .filter(|t| visible(sight, t.from) && visible(sight, t.to))
             .map(|t| Segment(t.born, t.source, t.from, t.to))
             .collect::<Vec<_>>();
-        if smoke.is_empty() && trails.is_empty() {
+        let rocks: Vec<_> = self
+            .rocks
+            .values()
+            .copied()
+            .filter(|r| r.visible(sight))
+            .collect();
+        if smoke.is_empty() && trails.is_empty() && rocks.is_empty() {
             return Ok(Vec::new());
         }
-        serde_json::to_vec(&Saved(smoke, trails)).map_err(|e| e.to_string())
+        serde_json::to_vec(&Saved(smoke, trails, rocks)).map_err(|e| e.to_string())
     }
 
     pub(crate) fn decode(
@@ -173,10 +215,11 @@ impl Particles {
         if bytes.is_empty() {
             return Ok(out);
         }
-        let Saved(smoke, trails) = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+        let Saved(smoke, trails, rocks) = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
         if smoke.len() > MAX_SMOKE
             || trails.len() > MAX_TRAILS
-            || (smoke.is_empty() && trails.is_empty())
+            || rocks.len() > MAX_ROCKS
+            || (smoke.is_empty() && trails.is_empty() && rocks.is_empty())
         {
             return Err(INVALID.into());
         }
@@ -241,6 +284,16 @@ impl Particles {
                 });
             }
         }
+        let mut previous = 0;
+        for rock in rocks {
+            if rock.id <= previous {
+                return Err(INVALID.into());
+            }
+            previous = rock.id;
+            if rock.restore(sources, sight)? {
+                out.rocks.insert(rock.id, rock);
+            }
+        }
         out.last_tick = Some(tick);
         Ok(out)
     }
@@ -249,7 +302,11 @@ impl Particles {
 // Only the emission data travels with the save. The installed rules and art
 // supply the particle names, colours, fade rates and lifetimes on load.
 #[derive(Serialize, Deserialize)]
-struct Saved(Vec<Puff>, Vec<Segment>);
+struct Saved(
+    Vec<Puff>,
+    Vec<Segment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] Vec<Rock>,
+);
 #[derive(Serialize, Deserialize)]
 struct Puff(u64, u32, u16, Point);
 #[derive(Serialize, Deserialize)]

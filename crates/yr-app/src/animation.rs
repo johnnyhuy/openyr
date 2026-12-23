@@ -163,6 +163,19 @@ pub struct UnitAnimations {
     tick: Option<u64>,
 }
 
+impl crate::session::Session {
+    /// Rocking can be the only movement on an otherwise stationary map.
+    pub fn present_motion(&mut self, fraction: f32) -> bool {
+        self.animations.has_motion |= self.particles.is_rocking();
+        self.animations.present(fraction)
+    }
+
+    pub fn vehicle_tilt(&self, id: u32) -> [i8; 2] {
+        self.particles
+            .vehicle_tilt(id, self.sim.tick(), self.animations.phase.unwrap_or(0.))
+    }
+}
+
 impl UnitAnimations {
     /// Sample once per tick, including once before the first step to
     /// establish starting positions. Dead units release their clocks.

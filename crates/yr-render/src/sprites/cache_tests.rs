@@ -1304,6 +1304,7 @@ fn passenger_appearance_uses_final_pairs_and_rejects_unknown_art() {
         let art = UnitAppearance {
             kind: "van",
             passenger: Some("visitor"),
+            tilt: [0; 2],
         };
         assert_eq!(
             normal,
@@ -1328,7 +1329,11 @@ fn retail_passenger_appearance_keeps_body_shadow_and_cache_separate() {
     let render = |b: &mut SpriteBank, kind: &str, passenger: Option<&str>, facing: u8| {
         let s = b
             .get_unit_in_cell(
-                UnitAppearance { kind, passenger },
+                UnitAppearance {
+                    kind,
+                    passenger,
+                    tilt: [0; 2],
+                },
                 facing,
                 [70, 130, 240],
                 Default::default(),
