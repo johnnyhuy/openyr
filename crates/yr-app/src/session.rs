@@ -2746,7 +2746,8 @@ impl Session {
     /// Advance the match and re-judge win/lose on owned entities.
     pub fn step(&mut self, commands: &[Command]) {
         self.sample_units();
-        self.effect_history.remember(&self.sim, &self.building_ui);
+        self.effect_history
+            .remember(&self.sim, &self.building_ui, self.explored_terrain_fog);
         let first_event = self.sim.events().len();
         let displayed = self.displayed_credits();
         self.sim

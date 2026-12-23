@@ -7,13 +7,16 @@ use std::collections::VecDeque;
 use yr_render::sprites::SpriteBank;
 use yr_sim::{Building, Event, Fix, Sim};
 
+mod aims;
 mod shells;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WithShells<C> {
+struct WithFlights<C> {
     cues: C,
     shells: Vec<(u32, super::TrailLaunch)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aims: Vec<aims::Record>,
 }
 
 const HISTORY_TICKS: u64 = 120;
@@ -23,6 +26,7 @@ const INVALID: &str = "invalid saved effect history";
 pub(crate) struct History {
     cues: VecDeque<Cue>,
     pub(super) shells: shells::Shells,
+    aims: aims::Aims,
     // Reuse the allocation between steps. Only destroyed sites enter a save.
     previous: Vec<Site>,
 }
@@ -359,7 +363,8 @@ impl Cue {
 }
 
 impl History {
-    pub(crate) fn remember(&mut self, sim: &Sim, ui: &crate::selection::BuildingUi) {
+    pub(crate) fn remember(&mut self, sim: &Sim, ui: &crate::selection::BuildingUi, fog: bool) {
+        self.aims.observe(Sight::new(sim, fog).with_buildings(ui));
         self.previous.clear();
         self.previous.extend(
             sim.buildings()
@@ -386,6 +391,7 @@ impl History {
         sources: &super::particles::Sources,
     ) {
         let sim = sight.sim;
+        self.aims.retain_hidden(sight);
         self.shells
             .update(sight, sources, &sim.events()[first_event..]);
         while self
@@ -458,8 +464,10 @@ impl History {
     pub(crate) fn encode(&self, sim: &Sim) -> Result<Vec<u8>, String> {
         let cues: Vec<_> = self.recent(sim.tick()).collect();
         let shells = self.shells.save(sim);
-        if !shells.is_empty() {
-            return serde_json::to_vec(&WithShells { cues, shells }).map_err(|e| e.to_string());
+        let aims = self.aims.save();
+        if !shells.is_empty() || !aims.is_empty() {
+            return serde_json::to_vec(&WithFlights { cues, shells, aims })
+                .map_err(|e| e.to_string());
         }
         if cues.is_empty() {
             return Ok(Vec::new());
@@ -477,19 +485,21 @@ impl History {
         if bytes.is_empty() {
             return Ok(Self::default());
         }
-        let (cues, mut shells) = if bytes.first() == Some(&b'{') {
-            let saved: WithShells<VecDeque<Cue>> =
+        let (cues, mut shells, aims) = if bytes.first() == Some(&b'{') {
+            let saved: WithFlights<VecDeque<Cue>> =
                 serde_json::from_slice(bytes).map_err(|_| INVALID)?;
-            (
-                saved.cues,
-                shells::Shells::restore(sim, kinds, saved.shells)?,
-            )
+            let shells = if saved.shells.is_empty() && !saved.aims.is_empty() {
+                shells::Shells::default()
+            } else {
+                shells::Shells::restore(sim, kinds, saved.shells)?
+            };
+            (saved.cues, shells, aims::Aims::restore(sight, saved.aims)?)
         } else {
             let cues: VecDeque<Cue> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
             if cues.is_empty() {
                 return Err(INVALID.into());
             }
-            (cues, shells::Shells::default())
+            (cues, shells::Shells::default(), aims::Aims::default())
         };
         let mut last = 0;
         if cues.len() > MAX_EFFECTS {
@@ -511,6 +521,7 @@ impl History {
         Ok(Self {
             cues,
             shells,
+            aims,
             previous: Vec::new(),
         })
     }

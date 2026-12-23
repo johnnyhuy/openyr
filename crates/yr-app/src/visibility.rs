@@ -33,10 +33,7 @@ pub struct Sight<'a> {
 
 impl Session {
     pub fn sight(&self) -> Sight<'_> {
-        Sight {
-            buildings: Some(&self.building_ui),
-            ..Sight::new(&self.sim, self.explored_terrain_fog)
-        }
+        Sight::new(&self.sim, self.explored_terrain_fog).with_buildings(&self.building_ui)
     }
 }
 
@@ -51,6 +48,11 @@ impl<'a> Sight<'a> {
             },
             buildings: None,
         }
+    }
+
+    pub(crate) fn with_buildings(mut self, ui: &'a crate::selection::BuildingUi) -> Self {
+        self.buildings = Some(ui);
+        self
     }
 
     pub fn routes(self) -> yr_sim::Routes<'a> {

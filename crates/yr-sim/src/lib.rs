@@ -1766,10 +1766,16 @@ impl Sim {
     /// The homing step toward the current target position, also available after load.
     /// Missing targets have no direction and will be removed by the flight phase.
     pub fn projectile_motion(&self, p: &Projectile) -> Option<(Fix, Fix)> {
-        let (tx, ty) = self.target_pos(p.target)?;
+        let to = self.target_pos(p.target)?;
+        Some(self.projectile_motion_towards(p, to))
+    }
+
+    /// Predict a step using only the destination known to the viewer.
+    /// Apply acceleration to a copy so redraws cannot advance the motor.
+    pub fn projectile_motion_towards(&self, p: &Projectile, to: (Fix, Fix)) -> (Fix, Fix) {
         let mut sample = *p;
-        self.advance_projectile(&mut sample, (tx, ty));
-        Some((sample.x - p.x, sample.y - p.y))
+        self.advance_projectile(&mut sample, to);
+        (sample.x - p.x, sample.y - p.y)
     }
 
     /// Both display prediction and actual movement use this single step.
