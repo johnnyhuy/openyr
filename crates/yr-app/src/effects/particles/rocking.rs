@@ -6,6 +6,22 @@ use yr_sim::terrain::Loco;
 pub(super) const MAX_ROCKS: usize = 64;
 const SETTLE: u64 = 18;
 const MAX_ANGLE: f64 = 64.;
+const FREQUENCY: f64 = std::f64::consts::FRAC_PI_6;
+
+fn level(lean: &[i8; 2]) -> bool {
+    *lean == [0; 2]
+}
+
+fn bounded(v: [f64; 2]) -> [i8; 2] {
+    // Rounding each axis can add up to half a diagonal. Do not shorten
+    // an already quantised single hit or a saved pose by another step.
+    let [x, y] = v.map(f64::round);
+    if x.hypot(y) <= MAX_ANGLE + std::f64::consts::FRAC_1_SQRT_2 {
+        return [x as i8, y as i8];
+    }
+    let scale = MAX_ANGLE / v[0].hypot(v[1]);
+    v.map(|x| (x * scale).round() as i8)
+}
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) struct Rock {
@@ -13,9 +29,38 @@ pub(super) struct Rock {
     pub(super) id: u32,
     pub(super) weapon: u64,
     pub(super) tilt: [i8; 2],
+    // Single impacts start level and keep their previous save representation.
+    #[serde(default, skip_serializing_if = "level")]
+    pub(super) lean: [i8; 2],
 }
 
 impl Rock {
+    /// The sine term starts the swing. The cosine term starts at the
+    /// displacement left by an earlier impact.
+    fn sample(self, age: f64) -> [i8; 2] {
+        let decay = 1. - age / SETTLE as f64;
+        if level(&self.lean) {
+            let wave = (age * FREQUENCY).sin() * decay * decay;
+            return self.tilt.map(|v| (f64::from(v) * wave).round() as i8);
+        }
+        let (sin, cos) = (age * FREQUENCY).sin_cos();
+        bounded(std::array::from_fn(|i| {
+            (f64::from(self.tilt[i]) * sin + f64::from(self.lean[i]) * cos) * decay * decay
+        }))
+    }
+
+    /// Preserve angular velocity when restarting the damping envelope.
+    /// Both the old and new envelopes contribute a derivative at contact.
+    fn momentum(self, age: f64) -> [f64; 2] {
+        let (sin, cos) = (age * FREQUENCY).sin_cos();
+        let decay = 1. - age / SETTLE as f64;
+        let correction = 2. * decay * (decay - 1.) / (SETTLE as f64 * FREQUENCY);
+        std::array::from_fn(|i| {
+            let (a, b) = (f64::from(self.tilt[i]), f64::from(self.lean[i]));
+            (a * cos - b * sin) * decay * decay + (a * sin + b * cos) * correction
+        })
+    }
+
     pub(super) fn visible(self, sight: Sight<'_>) -> bool {
         matches!(sight.contact(self.id), Some(Contact::Unit(u)) if u.loco == Loco::Track)
     }
@@ -26,8 +71,12 @@ impl Rock {
             || self.born > tick
             || self.id == 0
             || self.id >= sight.sim.next_id_peek()
-            || self.tilt == [0, 0]
-            || self.tilt.iter().any(|x| x.unsigned_abs() > MAX_ANGLE as u8)
+            || (level(&self.tilt) && level(&self.lean))
+            || self
+                .tilt
+                .iter()
+                .chain(&self.lean)
+                .any(|x| x.unsigned_abs() > MAX_ANGLE as u8)
         {
             return Err(INVALID.into());
         }
@@ -57,10 +106,7 @@ impl Particles {
         let Some(age) = tick.checked_sub(rock.born).filter(|&age| age < SETTLE) else {
             return [0; 2];
         };
-        let age = age as f64 + f64::from(phase);
-        let decay = 1. - age / SETTLE as f64;
-        let wave = (age * std::f64::consts::FRAC_PI_6).sin() * decay * decay;
-        rock.tilt.map(|v| (f64::from(v) * wave).round() as i8)
+        rock.sample(age as f64 + f64::from(phase))
     }
 
     pub(super) fn update_rocking(&mut self, sources: &Sources, sight: Sight<'_>, events: &[Event]) {
@@ -68,6 +114,9 @@ impl Particles {
         self.rocks.retain(|_, r| {
             tick.checked_sub(r.born).is_some_and(|a| a < SETTLE) && r.visible(sight)
         });
+        // Sum quantised impulses before applying the limit. Opposite
+        // blasts cancel regardless of which projectile was processed last.
+        let mut hits = BTreeMap::new();
         for (i, event) in events.iter().enumerate() {
             let Event::Impact {
                 target,
@@ -136,20 +185,47 @@ impl Particles {
                 if tilt == [0, 0] {
                     continue;
                 }
-                if self.rocks.len() == MAX_ROCKS && !self.rocks.contains_key(&u.id) {
-                    let oldest = *self.rocks.iter().min_by_key(|(_, r)| r.born).unwrap().0;
-                    self.rocks.remove(&oldest);
+                let (source, sum) = hits.entry(u.id).or_insert((weapon, [0i64; 2]));
+                // Keep a stable source key for restoring a combined response.
+                *source = (*source).min(weapon);
+                for (total, impulse) in sum.iter_mut().zip(tilt) {
+                    *total += i64::from(impulse);
                 }
-                self.rocks.insert(
-                    u.id,
-                    Rock {
-                        born: tick,
-                        id: u.id,
-                        weapon,
-                        tilt,
-                    },
-                );
             }
+        }
+
+        for (id, (weapon, impulse)) in hits {
+            if impulse == [0; 2] {
+                continue;
+            }
+            let mut velocity = impulse.map(|x| x as f64);
+            let mut lean = [0; 2];
+            if let Some(previous) = self.rocks.get(&id) {
+                let age = (tick - previous.born) as f64;
+                lean = previous.sample(age);
+                for (v, carry) in velocity.iter_mut().zip(previous.momentum(age)) {
+                    *v += carry;
+                }
+            }
+            let tilt = bounded(velocity);
+            if level(&tilt) && level(&lean) {
+                self.rocks.remove(&id);
+                continue;
+            }
+            if self.rocks.len() == MAX_ROCKS && !self.rocks.contains_key(&id) {
+                let oldest = *self.rocks.iter().min_by_key(|(_, r)| r.born).unwrap().0;
+                self.rocks.remove(&oldest);
+            }
+            self.rocks.insert(
+                id,
+                Rock {
+                    born: tick,
+                    id,
+                    weapon,
+                    tilt,
+                    lean,
+                },
+            );
         }
     }
 }

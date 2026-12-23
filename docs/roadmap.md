@@ -565,6 +565,9 @@ Johnny on 2026-10-31.
       (#1393). The body and attachments lean together and settle without
       moving the ground anchor. Check repeated hits, sight, pause and
       save continuation. Force and damping still need calibration.
+- [x] Keep the current lean through repeated explosive hits (#1409).
+      Sum simultaneous impulses before limiting the swing. Check opposite
+      directions, save continuity and the final resting pose.
 - [x] Account for the different diagonal angles on DRAGON and MEDUSA
       (#1395). Detect pre-projected missile frames at load time and keep
       the original source pixels. See `docs/formats/effects.md`.

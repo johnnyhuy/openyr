@@ -153,6 +153,7 @@ fn particles_at_all_caps_fit_in_the_history_length() {
             born: u64::MAX,
             id: u32::MAX,
             weapon: u64::MAX,
+            lean: [-64; 2],
             tilt: [-64; 2]
         };
         MAX_ROCKS
@@ -231,7 +232,9 @@ fn a_blast_pushes_nearby_bodies_outwards_and_releases_them_on_loss_of_sight() {
             .len(),
         3
     );
-    // A second hit from the opposite side restarts the same body's swing.
+    // A second hit reverses the swing without erasing the current lean.
+    let before = particles.vehicle_tilt(1, sim.tick() + 1, 0.);
+    let nearby = particles.vehicle_tilt(2, sim.tick() + 1, 0.);
     sim.step(&[]);
     let mut reverse = impact;
     if let Event::Impact {
@@ -243,7 +246,9 @@ fn a_blast_pushes_nearby_bodies_outwards_and_releases_them_on_loss_of_sight() {
     }
     particles.update(&sources, Sight::new(&sim, true), &[reverse]);
     assert_eq!(particles.rocks.len(), 3);
-    assert_eq!(particles.vehicle_tilt(1, sim.tick(), 0.), [0; 2]);
+    assert_ne!(before, [0; 2]);
+    assert_eq!(particles.vehicle_tilt(1, sim.tick(), 0.), before);
+    assert_eq!(particles.vehicle_tilt(2, sim.tick(), 0.), nearby);
     assert!(particles.vehicle_tilt(1, sim.tick() + 3, 0.)[0] < 0);
     sim.step(&[Command::Remove { id: 1 }]);
     let fog = Sight::new(&sim, true);
@@ -274,11 +279,16 @@ fn saved_rocking_rejects_invalid_directions_ticks_and_duplicate_targets() {
         id: 1,
         weapon: 5,
         tilt: [0, 42],
+        lean: [0; 2],
     };
     for invalid in [
         vec![rock, rock],
         vec![Rock {
             born: sim.tick() + 1,
+            ..rock
+        }],
+        vec![Rock {
+            lean: [65, 0],
             ..rock
         }],
         vec![Rock {
@@ -294,4 +304,105 @@ fn saved_rocking_rejects_invalid_directions_ticks_and_duplicate_targets() {
         let bytes = serde_json::to_vec(&Saved(vec![], vec![], invalid)).unwrap();
         assert!(Particles::decode(&bytes, &sources(), sight, 1).is_err());
     }
+}
+
+fn impact_scene() -> (Sim, Sources) {
+    let mut sim = Sim::new(3);
+    let mut rules = sources();
+    rules.rockers = [(4, 0.), (5, 0.)].into();
+    rules.weights.insert(0, 1.);
+    rules.direct = 1.;
+    for x in [10, 8, 12] {
+        sim.step(&[Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(x),
+            y: Fix::ONE,
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 300,
+            armor: 3,
+            weapon: None,
+        }]);
+    }
+    (sim, rules)
+}
+
+fn hit(shooter: u32, weapon: u64, damage: i64) -> Event {
+    Event::Impact {
+        target: 1,
+        x: Fix::from_int(10),
+        y: Fix::ONE,
+        origin: Some(ShotOrigin {
+            shooter,
+            weapon: Some(weapon),
+            damage,
+        }),
+    }
+}
+
+#[test]
+fn simultaneous_blasts_combine_before_limiting_in_either_order() {
+    let (sim, rules) = impact_scene();
+    let sight = Sight::new(&sim, true);
+    let apply = |events: &[Event]| {
+        let mut p = Particles::default();
+        p.update(&rules, sight, events);
+        p
+    };
+    let east = hit(2, 4, 64);
+    let west = hit(3, 5, 64);
+    for pair in [[east, west], [west, east]] {
+        let p = apply(&pair);
+        assert!(!p.is_rocking());
+        assert!(p.encode(sight).unwrap().is_empty());
+    }
+    let a = apply(&[east, east, west]);
+    let b = apply(&[west, east, east]);
+    assert_eq!(a.encode(sight).unwrap(), b.encode(sight).unwrap());
+    assert_eq!(
+        a.encode(sight).unwrap(),
+        apply(&[east]).encode(sight).unwrap()
+    );
+    assert_eq!(apply(&[east; 64]).rocks[&1].tilt, [64, 0]);
+    assert!(!apply(&[hit(2, 4, 0), hit(3, 9, 64)]).is_rocking());
+}
+
+#[test]
+fn sustained_blasts_keep_fractional_poses_on_both_sides_of_contact_and_reload() {
+    let (mut sim, rules) = impact_scene();
+    let mut p = Particles::default();
+    for n in 0..40 {
+        let prior = p.vehicle_tilt(1, sim.tick(), 1.);
+        sim.step(&[]);
+        let tick = sim.tick();
+        let sight = Sight::new(&sim, true);
+        p.update(&rules, sight, &[hit(if n % 7 < 5 { 2 } else { 3 }, 4, 64)]);
+        assert_eq!(p.vehicle_tilt(1, tick, 0.), prior, "tick {tick}");
+        let bytes = p.encode(sight).unwrap();
+        let resumed = Particles::decode(&bytes, &rules, sight, 1).unwrap();
+        assert_eq!(resumed.encode(sight).unwrap(), bytes);
+        for phase in [0., 0.25, 0.5, 0.75, 1.] {
+            let tilt = p.vehicle_tilt(1, tick, phase);
+            assert!(tilt[0].unsigned_abs() <= 64);
+            assert_eq!(tilt[1], 0);
+            assert_eq!(resumed.vehicle_tilt(1, tick, phase), tilt);
+        }
+        if n == 0 {
+            assert!(!std::str::from_utf8(&bytes).unwrap().contains("lean"));
+            for sub in 0..72 {
+                let age = f64::from(sub) * 0.25;
+                let decay = 1. - age / 18.;
+                let wave = (age * std::f64::consts::FRAC_PI_6).sin() * decay * decay;
+                assert_eq!(
+                    p.vehicle_tilt(1, tick + sub as u64 / 4, (sub % 4) as f32 * 0.25),
+                    [(48. * wave).round() as i8, 0]
+                );
+            }
+        }
+    }
+    for _ in 0..18 {
+        sim.step(&[]);
+        p.update(&rules, Sight::new(&sim, true), &[]);
+    }
+    assert!(!p.is_rocking());
 }

@@ -803,6 +803,17 @@ coordinates, stationary segments and excessive counts before replacing
 the session. It resolves styles from the current rules and art, dropping
 missing, expired or hidden effects. No sprite data enters the save.
 
+Vehicle impacts (#1393, #1409) add an optional third list to the
+particle block. Each of up to 64 records holds the tick, vehicle ID,
+weapon key and two swing components. A non-zero starting angle adds
+a `lean` pair. A missing pair means the vehicle started level.
+Components are in 1/256 radians and each is bounded by 64 in magnitude.
+A record with no lean and no swing is invalid. Vehicle IDs must increase.
+The smallest contributing weapon key identifies a same-tick combination.
+The reader drops expired motion, hidden or ineligible vehicles and
+unknown sources. Saves with no active impacts retain the two-list
+representation. Readers predating #1393 cannot read the third list.
+
 ## Destroyed buildings and infantry (#1225, #1226)
 
 Version 14 keeps the version 13 layout and extends the visible cue list.
