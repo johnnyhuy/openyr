@@ -44,7 +44,11 @@ Verses=50%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
 ";
 
 fn launch(ground: Ground, x: i32) -> Sim {
-    let rules = Rules::load(&IniFile::parse(DUAL), &IniFile::default());
+    launch_with(ground, x, DUAL)
+}
+
+fn launch_with(ground: Ground, x: i32, text: &str) -> Sim {
+    let rules = Rules::load(&IniFile::parse(text), &IniFile::default());
     let mut sim = Sim::new(32);
     let mut terrain = TerrainGrid::new(0, 0, 18, 8);
     terrain.cell_mut(2, 2).unwrap().ground = Ground::Water;
@@ -166,4 +170,123 @@ fn delay_changes_the_state_hash_and_invalid_launch_state_is_rejected() {
     let mut lost = sim.clone();
     lost.launchers = Launchers::default();
     assert!(lost.save_bytes().is_err());
+}
+
+fn profile(rate: &str) -> String {
+    DUAL.replace("Speed=32", "Speed=2").replace(
+        "TestType=Package",
+        &format!("TestType=Package\nTestAcceleration={rate}"),
+    )
+}
+
+#[test]
+fn accelerated_flight_caps_speed_after_lift_and_only_hits_on_arrival() {
+    let mut sim = launch_with(Ground::Clear, 3, &profile("0.4"));
+    let start = sim.projectiles[0].x;
+    sim.step(&[Command::Destroy { id: 1 }]);
+    for _ in 0..3 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.projectiles[0].x, start);
+    assert_eq!(sim.projectiles[0].launch.unwrap().remaining, 0);
+    sim.drain_events();
+    for travelled in [1, 4, 9, 16, 24, 32, 40, 48] {
+        sim.step(&[]);
+        assert_eq!((sim.projectiles[0].x - start).raw(), travelled);
+        let bytes = sim.save_bytes().unwrap();
+        sim = Sim::from_save_bytes(&bytes).unwrap();
+    }
+    for _ in 0..27 {
+        sim.step(&[]);
+    }
+    assert!(sim.projectiles.is_empty());
+    assert_eq!(sim.units[0].hp, 65);
+    assert_eq!(
+        sim.drain_events()
+            .iter()
+            .filter(|e| matches!(e, Event::Impact { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn tiny_steps_accumulate_without_phantom_trails_and_lost_targets_cancel() {
+    let mut sim = launch_with(Ground::Clear, 6, &profile("0.01"));
+    let start = sim.projectiles[0].x;
+    for _ in 0..10 {
+        sim.step(&[]);
+    }
+    assert_eq!(sim.projectiles[0].x, start);
+    assert!(!sim
+        .drain_events()
+        .iter()
+        .any(|e| matches!(e, Event::ProjectileMoved { .. })));
+    sim.step(&[]);
+    assert_eq!((sim.projectiles[0].x - start).raw(), 1);
+    sim.step(&[Command::Destroy { id: 2 }]);
+    assert!(sim.projectiles.is_empty());
+    assert!(!sim
+        .drain_events()
+        .iter()
+        .any(|e| matches!(e, Event::Impact { .. })));
+}
+
+#[test]
+fn absent_rate_keeps_old_saves_and_water_shots_keep_their_speed() {
+    let old = launch(Ground::Clear, 5);
+    let bad = launch_with(
+        Ground::Clear,
+        5,
+        &DUAL.replace("TestDamage=70", "TestDamage=70\nTestAcceleration=bad"),
+    );
+    assert_eq!(old.state_hash(), bad.state_hash());
+    assert_eq!(old.save_bytes().unwrap(), bad.save_bytes().unwrap());
+    let mut water = launch_with(Ground::Water, 5, &profile("0.4"));
+    assert!(water.projectiles[0].launch.is_none());
+    let first = water.projectiles[0].x;
+    water.step(&[]);
+    assert_eq!((water.projectiles[0].x - first).raw(), 32);
+    let huge = launch_with(Ground::Clear, 5, &profile("9000000000000"));
+    assert_eq!(huge.launchers.0[&0].acceleration, Some(8_000_000));
+    assert!(huge.save_bytes().is_ok());
+}
+
+#[test]
+fn motor_state_is_hashed_and_validated_before_resume() {
+    let mut sim = launch_with(Ground::Clear, 5, &profile("0.4"));
+    let mut invalid = sim.clone();
+    invalid.projectiles[0].launch.as_mut().unwrap().motor = None;
+    assert!(invalid.save_bytes().is_err());
+    for rate in [0, -1, 8_000_001] {
+        let mut invalid = sim.clone();
+        invalid.launchers.0.get_mut(&0).unwrap().acceleration = Some(rate);
+        assert_ne!(sim.state_hash(), invalid.state_hash());
+        assert!(invalid.save_bytes().is_err());
+    }
+    for _ in 0..5 {
+        sim.step(&[]);
+    }
+    let motor = sim.projectiles[0].launch.unwrap().motor.unwrap();
+    assert_eq!(motor.speed, 1_600_000);
+    assert_eq!(motor.remainder, [600_000, 0]);
+    let mut waiting = launch_with(Ground::Clear, 5, &profile("0.4"));
+    waiting.projectiles[0].launch.as_mut().unwrap().motor = Some(motor);
+    assert!(waiting.save_bytes().is_err());
+    for (speed, x, valid) in [
+        (3_200_000, 600_000, true),
+        (1_600_000, 599_999, true),
+        (1_600_000, -1_000_000, false),
+        (0, 1, false),
+        (1, 0, false),
+        (9_600_000, 0, false),
+    ] {
+        let mut other = sim.clone();
+        other.projectiles[0].launch.as_mut().unwrap().motor = Some(Motor {
+            speed,
+            remainder: [x, 0],
+        });
+        assert_ne!(other.state_hash(), sim.state_hash());
+        assert_eq!(other.save_bytes().is_ok(), valid);
+    }
 }

@@ -1,14 +1,17 @@
 //! A launch order arms one delayed flight. The invisible trigger never
 //! enters the instant-hit queue. Ordinary shots keep their existing path.
+mod motion;
+
 use crate::{
     hash::Hasher,
     save::{require, SaveError},
     terrain::Ground,
     Fix, Projectile, Sim, Unit, WeaponSpec,
 };
+use motion::Motor;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use yr_rules::Rules;
+use yr_rules::{Decimal, Rules};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -20,6 +23,9 @@ pub(crate) struct Launcher {
     pub weapon: WeaponSpec,
     pub secondary: bool,
     pub delay: u16,
+    /// Millionths of a lepton per tick squared. Older profiles have no ramp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acceleration: Option<i64>,
 }
 
 /// Fixed launch position and orientation survive movement or loss of the launcher.
@@ -30,6 +36,22 @@ pub struct Launch {
     pub facing: u8,
     pub start: (Fix, Fix),
     pub remaining: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    motor: Option<Motor>,
+}
+
+impl Launch {
+    pub fn has_motor(self) -> bool {
+        self.motor.is_some()
+    }
+
+    pub(crate) fn hash(self, h: &mut Hasher) {
+        h.write_u64(u64::from_be_bytes(*b"FLIGHT01"));
+        h.write_u64(self.remaining.into());
+        if let Some(motor) = self.motor {
+            motor.hash(h, self.kind);
+        }
+    }
 }
 
 impl Launcher {
@@ -56,6 +78,7 @@ impl Launcher {
             facing: u.facing,
             start: (u.x, u.y),
             remaining: self.delay,
+            motor: self.acceleration.map(|_| Motor::default()),
         }
     }
 }
@@ -66,6 +89,18 @@ impl Launchers {
             return None;
         }
         self.0.get(&u.kind)
+    }
+
+    pub fn powered_step(
+        &self,
+        launch: &mut Launch,
+        cap: Fix,
+        from: (Fix, Fix),
+        to: (Fix, Fix),
+    ) -> Option<(Fix, Fix)> {
+        let motor = launch.motor.as_mut()?;
+        let rate = self.0.get(&launch.kind)?.acceleration?;
+        Some(motor.step(rate, cap, from, to))
     }
 
     pub fn empty(&self) -> bool {
@@ -83,6 +118,10 @@ impl Launchers {
             h.write_u64(entry.delay.into());
             h.write_u64(entry.secondary.into());
             entry.weapon.hash(h);
+            if let Some(rate) = entry.acceleration {
+                h.write_u64(u64::from_be_bytes(*b"ACCEL001"));
+                h.write_i64(rate);
+            }
         }
     }
 
@@ -94,7 +133,11 @@ impl Launchers {
                 w.projectile_speed > Fix::ZERO
                     && w.damage > 0
                     && w.rof_ticks > 0
-                    && entry.delay <= 8192,
+                    && entry.delay <= 8192
+                    && entry.acceleration.is_none_or(|rate| {
+                        rate > 0
+                            && rate <= i64::from(w.projectile_speed.raw()) * Decimal::ONE.units()
+                    }),
                 "invalid launcher profile",
             )?;
         }
@@ -106,7 +149,13 @@ impl Launchers {
         crate::save::point(state.start)?;
         require(
             self.0.get(&state.kind).is_some_and(|spec| {
-                state.remaining <= spec.delay
+                let valid = match (spec.acceleration, state.motor) {
+                    (Some(rate), Some(motor)) => motor.valid(rate, p.speed, state.remaining),
+                    (None, None) => true,
+                    _ => false,
+                };
+                valid
+                    && state.remaining <= spec.delay
                     && (state.remaining == 0 || state.start == (p.x, p.y))
                     && p.speed == spec.weapon.projectile_speed
                     && p.origin.is_some_and(|o| {
@@ -142,6 +191,15 @@ impl Sim {
                             weapon,
                             secondary,
                             delay: profile.pause.checked_add(profile.rise)?,
+                            acceleration: profile.acceleration.map(|value| {
+                                value
+                                    .units()
+                                    .saturating_mul(crate::combat::SPEED_SCALE)
+                                    .min(
+                                        i64::from(weapon.projectile_speed.raw())
+                                            * Decimal::ONE.units(),
+                                    )
+                            }),
                         },
                     ));
                 }

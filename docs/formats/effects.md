@@ -653,25 +653,36 @@ art section. The launcher weapon has an invisible projectile. Its own
 damage and warhead describe the order, not the airborne payload.
 
 Resolve the aircraft's one matching type key in General, its Damage,
-PauseFrames, TiltFrames and Altitude fields, and the corresponding
+PauseFrames, TiltFrames, Acceleration and Altitude fields, and the corresponding
 Warhead key in CombatDamage. The V3Rocket prefix shortens to V3 for the
 warhead. Only V3WH explicitly enables vehicle rocking among these three
 regular payloads. Multiple owners of a weapon must agree on its aircraft.
 Ordinary aircraft spawners do not qualify.
 
 The simulation uses the launcher's range and reload interval. It waits
-the configured pause and tilt counts, then moves a single homing shot at
-four leptons per tick per aircraft Speed unit. A secondary launcher is
-selected for known land targets. Water retains the primary. The target's
-armour scales the payload damage once on launch. Only arrival applies
-it. A lost target cancels the flight, while a lost launcher does not.
+the configured pause and tilt counts, then moves one homing shot. A
+secondary launcher is selected for known land targets. Water retains the
+primary. The target's armour scales the payload damage once on launch.
+Only arrival applies it. Losing the target cancels the flight. Losing
+the launcher leaves it in flight.
+
+The installed Acceleration values are 0.4 for V3Rocket, 0.8 for DMisl
+and 1.0 for CMisl (#1403). The engine treats these as gains in aircraft
+Speed per horizontal tick, starting from rest and capped at Speed.
+Both use the current conversion of four leptons per tick per speed
+unit. Travel smaller than a lepton carries over on each axis, including
+when tracking a moving target. Missing, malformed or non-positive
+acceleration keeps the previous constant speed. The first four steps
+of a straight flight in the installed rules test are 1/3/5/7, 3/6/10/13
+and 4/8/12/16 leptons respectively.
 
 The display hides the body during the pause and eases it from the firing
 point to the configured altitude during the tilt interval. A quadratic
 descent uses travelled and remaining visible distance. Sight and depth
 use the ground point. A hidden target cannot supply a projected endpoint.
-This is a provisional display policy. The speed conversion, trajectory
-and delay still need runtime measurements. Interception, acceleration,
+After lift, accelerated shots point along the visible path even when
+the next step rounds to zero. The speed and acceleration conversions,
+trajectory and delay still need runtime measurements. Interception,
 elite upgrades, multiple simultaneous launches and reload art are open.
 
 ## Configured firing points

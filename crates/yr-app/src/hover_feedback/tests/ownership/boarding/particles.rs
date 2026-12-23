@@ -630,3 +630,104 @@ fn spawned_payload_is_hidden_during_pause_and_outside_sight() {
     assert_eq!(s.sim.projectiles().len(), 1);
     assert!(s.flight_layer().0.is_empty());
 }
+
+#[test]
+fn accelerating_missile_samples_the_next_step_and_resumes_during_flight() {
+    let rules = SPAWNED.replace(
+        "ParcelType=Parcel",
+        "ParcelType=Parcel\nParcelAcceleration=0.4",
+    );
+    let scene = || rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=80,0,95\n", &rules);
+    let mut app = scene();
+    let target = fire(&mut app, &rules);
+    let proof = std::env::var_os("OPENYR_RAMP_PROOF");
+    let mut steps = Vec::new();
+    let mut hit = None;
+    let mut restored = scene();
+    for index in 0..48 {
+        app.tick_session();
+        let s = app.session.as_mut().unwrap();
+        let tick = s.sim.tick();
+        let hp = s.sim.units().iter().find(|u| u.id == target).unwrap().hp;
+        if hp < 400 {
+            assert_eq!(hp, 320);
+            hit.get_or_insert(tick);
+        } else {
+            assert_eq!(s.vehicle_tilt(target), [0; 2]);
+        }
+        if tick == 46 {
+            assert_ne!(s.vehicle_tilt(target), [0; 2]);
+        }
+        if index == 14 {
+            let save = snapshot::encode(s).unwrap();
+            let mut other = restored.session.take().unwrap();
+            snapshot::restore(&mut other, &save).unwrap();
+            restored.install_session(other);
+        } else if index > 14 {
+            restored.tick_session();
+        }
+        let mut dx = 0;
+        if let Some(p) = s.sim.projectiles().first().copied() {
+            let (x, y) = s.sim.projectile_motion(&p).unwrap();
+            dx = x.raw();
+            assert_eq!(x, -y);
+            if tick >= 7 {
+                steps.push(dx);
+                let mut next = s.sim.clone();
+                next.step(&[]);
+                if let Some(q) = next.projectiles().first() {
+                    assert_eq!((p.x + x, p.y + y), (q.x, q.y));
+                }
+                let hash = s.sim.state_hash();
+                s.present_motion(0.5);
+                let shot = s.projectile_frame(&p).unwrap();
+                let half = (dx + 1) / 2;
+                assert_eq!(
+                    shot.position,
+                    (p.x + Fix::from_raw(half), p.y - Fix::from_raw(half))
+                );
+                s.present_motion(0.);
+                assert_eq!(s.sim.state_hash(), hash);
+            }
+        }
+        if index >= 14 {
+            let other = restored.session.as_ref().unwrap();
+            assert_eq!(s.sim.state_hash(), other.sim.state_hash());
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+            assert!(
+                appearance::paint(&app) == appearance::paint(&restored),
+                "tick {tick}"
+            );
+        }
+        if let Some(dir) = &proof {
+            let frame = appearance::paint(&app);
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{index:02}.png")), png).unwrap();
+            println!("RAMP {index} {tick} {hp} {dx}");
+        }
+    }
+    assert_eq!(&steps[..4], &[1, 2, 3, 5]);
+    assert_eq!(steps.last(), Some(&15));
+    assert_eq!(steps.iter().sum::<i32>(), 3 * Fix::ONE.raw());
+    assert_eq!(hit, Some(44));
+}
+
+#[test]
+fn tiny_missile_step_keeps_the_flight_heading() {
+    let rules = SPAWNED.replace(
+        "ParcelType=Parcel",
+        "ParcelType=Parcel\nParcelAcceleration=0.01",
+    );
+    let mut app = rocket_with_art(false, "", &rules);
+    fire(&mut app, &rules);
+    for _ in 0..6 {
+        app.tick_session();
+    }
+    let s = app.session.as_ref().unwrap();
+    let p = &s.sim.projectiles()[0];
+    assert_eq!(p.launch.unwrap().remaining, 0);
+    assert_eq!(s.sim.projectile_motion(p), Some((Fix::ZERO, Fix::ZERO)));
+    let (x, y) = s.projectile_frame(p).unwrap().motion.unwrap();
+    assert!(x > 0);
+    assert_eq!(x, -y);
+}

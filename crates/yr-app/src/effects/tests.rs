@@ -829,10 +829,10 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         let raw = yr_sim::WeaponSpec::trigger(&rules, id).unwrap();
         assert_eq!(raw.projectile_speed, Fix::ZERO);
         assert!(spec.projectile_speed > Fix::ZERO);
-        let (damage, wh, rocker) = match spawn {
-            "V3ROCKET" => (200, "V3WH", true),
-            "DMISL" => (300, "DMISLWH", false),
-            "CMISL" => (200, "CMISLWH", false),
+        let (damage, wh, rocker, first, hit) = match spawn {
+            "V3ROCKET" => (200, "V3WH", true, [1, 3, 5, 7], 117),
+            "DMISL" => (300, "DMISLWH", false, [3, 6, 10, 13], 123),
+            "CMISL" => (200, "CMISLWH", false, [4, 8, 12, 16], 159),
             _ => panic!("unexpected missile {spawn}"),
         };
         assert_eq!(spec.damage, damage);
@@ -879,7 +879,14 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         );
         sim.drain_events();
         sim.step(&[Command::Destroy { id: 1 }]);
+        let mut steps = Vec::new();
         for _ in 0..250 {
+            let p = &sim.projectiles()[0];
+            if p.launch.unwrap().remaining == 0 {
+                let (dx, dy) = sim.projectile_motion(p).unwrap();
+                assert_eq!(dy, Fix::ZERO);
+                steps.push(dx.raw());
+            }
             sim.step(&[]);
             let events = sim.drain_events();
             particles.update(&sources, crate::visibility::Sight::new(&sim, true), &events);
@@ -888,12 +895,16 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
             }
         }
         assert!(sim.projectiles().is_empty());
+        assert_eq!(steps[..4], first);
+        assert_eq!(steps.iter().max(), Some(&spec.projectile_speed.raw()));
+        assert_eq!(steps.iter().sum::<i32>(), 9 * Fix::ONE.raw());
+        assert_eq!(sim.tick(), hit);
         assert!(spec.damage_against(4) > 0);
         assert_eq!(sim.units()[0].hp, 1000 - spec.damage_against(4));
         let tilt = particles.vehicle_tilt(2, sim.tick() + 2, 0.);
         assert_eq!(tilt != [0; 2], rocker);
         println!(
-            "IMPACT {} tick {} HP {} tilt {tilt:?}",
+            "IMPACT {} tick {} HP {} tilt {tilt:?} first {first:?}",
             unit.id,
             sim.tick(),
             sim.units()[0].hp

@@ -623,17 +623,6 @@ impl Projectile {
     pub fn target_id(&self) -> u32 {
         self.target
     }
-
-    fn motion_to(&self, tx: Fix, ty: Fix, legacy: bool) -> (Fix, Fix) {
-        if legacy {
-            return (
-                (tx - self.x).clamp(-self.speed, self.speed),
-                (ty - self.y).clamp(-self.speed, self.speed),
-            );
-        }
-        let (nx, ny) = native::approach(self.x, self.y, tx, ty, self.speed);
-        (nx - self.x, ny - self.y)
-    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -1728,45 +1717,54 @@ impl Sim {
     /// Missing targets have no direction and will be removed by the flight phase.
     pub fn projectile_motion(&self, p: &Projectile) -> Option<(Fix, Fix)> {
         let (tx, ty) = self.target_pos(p.target)?;
-        if p.launch.is_some_and(|l| l.remaining > 0) {
-            return Some((Fix::ZERO, Fix::ZERO));
+        let mut sample = *p;
+        self.advance_projectile(&mut sample, (tx, ty));
+        Some((sample.x - p.x, sample.y - p.y))
+    }
+
+    /// Both display prediction and actual movement use this single step.
+    /// Waiting consumes launch time without emitting a movement event.
+    fn advance_projectile(&self, p: &mut Projectile, to: (Fix, Fix)) -> bool {
+        let from = (p.x, p.y);
+        if let Some(launch) = &mut p.launch {
+            if launch.remaining > 0 {
+                launch.remaining -= 1;
+                return false;
+            }
+            if let Some(next) = self.launchers.powered_step(launch, p.speed, from, to) {
+                (p.x, p.y) = next;
+                return next == to;
+            }
         }
-        Some(p.motion_to(tx, ty, self.rng.is_legacy()))
+        let next = native::approach(p.x, p.y, to.0, to.1, p.speed);
+        (p.x, p.y) = if next != to && self.rng.is_legacy() {
+            native::legacy_approach(p.x, p.y, to.0, to.1, p.speed)
+        } else {
+            next
+        };
+        next == to
     }
 
     fn projectile_phase(&mut self) {
         let mut hits: Vec<(u32, i64, Option<ShotOrigin>)> = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
-        let legacy = self.rng.is_legacy();
         for mut p in std::mem::take(&mut self.projectiles) {
-            let Some((tx, ty)) = self.target_pos(p.target) else {
+            let Some(target) = self.target_pos(p.target) else {
                 continue;
             };
-            if let Some(state) = p.launch.as_mut().filter(|l| l.remaining > 0) {
-                state.remaining -= 1;
-                alive.push(p);
-                continue;
-            }
             let from = (p.x, p.y);
-            let (nx, ny) = native::approach(p.x, p.y, tx, ty, p.speed);
-            if nx == tx && ny == ty {
+            let arrived = self.advance_projectile(&mut p, target);
+            let to = (p.x, p.y);
+            if arrived || from != to {
                 self.events.push(Event::ProjectileMoved {
                     from,
-                    to: (tx, ty),
+                    to,
                     origin: p.origin,
                 });
+            }
+            if arrived {
                 hits.push((p.target, p.damage, p.origin));
             } else {
-                if legacy {
-                    (p.x, p.y) = native::legacy_approach(p.x, p.y, tx, ty, p.speed);
-                } else {
-                    (p.x, p.y) = (nx, ny);
-                }
-                self.events.push(Event::ProjectileMoved {
-                    from,
-                    to: (p.x, p.y),
-                    origin: p.origin,
-                });
                 alive.push(p);
             }
         }
