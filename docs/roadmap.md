@@ -610,6 +610,9 @@ Johnny on 2026-10-31.
       without snapping to intermediate terrain (#1421). Check elevated
       launchers, a fading trail, visibility, reload and all four spawned
       missile launchers. Obstacle collisions and arc calibration remain open.
+- [x] Keep a cruising rocket steady through a short step into a cell
+      centre (#1473). Check a retreating target at two weapon speeds,
+      the trail tip, repeated redraws and damage timing.
 - [x] Keep rockets short of a retreating target until the final approach
       (#1468). Check grid waypoints, long flights, impact timing and
       the displayed hit when a unit stops.

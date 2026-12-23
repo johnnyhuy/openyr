@@ -362,6 +362,24 @@ impl Session {
             return Some(next);
         }
         let stride = distance(here, next);
+        // A short move into a cell centre can bring a distant target
+        // inside the forecast for just one tick. Once cruising, keep
+        // the full step if the continuing target is still out of reach.
+        if age >= LAUNCH_TICKS / 2 && old != aim {
+            let full = self.contact_aim(track);
+            if distance(aim, full) > distance(old, aim)
+                && distance(here, full) > distance(here, aim)
+            {
+                let left = Fix::from_int((LAUNCH_TICKS - age) as i32);
+                let far = (
+                    aim.0 + (full.0 - aim.0) * left,
+                    aim.1 + (full.1 - aim.1) * left,
+                );
+                if distance(here, far) > stride * (LAUNCH_TICKS - age) as f32 {
+                    return Some(next);
+                }
+            }
+        }
         let drift = (aim.0 - old.0, aim.1 - old.1);
         let mut target = aim;
         for tick in age + 1..=LAUNCH_TICKS {
