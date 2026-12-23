@@ -99,25 +99,41 @@ fn smoke_system(rules: &IniFile, kind: &str) -> Option<DamageSmokeSpec> {
     })
 }
 
+/// An animation or its sound in each damage band. Keep missing entries
+/// in place so a silent or invalid band cannot shift the later ones.
+pub struct ImpactList<T>(Vec<Option<T>>);
+
+impl<T> ImpactList<T> {
+    pub fn load<'a>(
+        section: &'a IniSection,
+        mut resolve: impl FnMut(&'a str) -> Option<T>,
+    ) -> Option<Self> {
+        if section.get_bool("EMEffect") == Some(true) {
+            return None;
+        }
+        let mut entries = Vec::new();
+        for name in section.get("AnimList")?.split(',').map(str::trim) {
+            if entries.len() == 128 {
+                return None;
+            }
+            entries.push(if safe_name(name) { resolve(name) } else { None });
+        }
+        entries.iter().any(Option::is_some).then_some(Self(entries))
+    }
+
+    /// The delivered damage before armour selects a 25-point band.
+    pub fn get(&self, damage: i64) -> Option<&T> {
+        if damage <= 0 {
+            return None;
+        }
+        let index = usize::try_from(damage / 25).ok()?.min(self.0.len() - 1);
+        self.0[index].as_ref()
+    }
+}
+
 pub(crate) fn impact_name(section: &IniSection, damage: i64) -> Option<String> {
-    if damage <= 0 || section.get_bool("EMEffect") == Some(true) {
-        return None;
-    }
-    let names: Vec<_> = section
-        .get("AnimList")?
-        .split(',')
-        .map(str::trim)
-        .take(129)
-        .collect();
-    if names.is_empty() || names.len() > 128 {
-        return None;
-    }
-    // Retail lists increase with delivered damage. The documented 25-point
-    // bands ignore target armour and clamp to the final available entry.
-    let index = usize::try_from(damage / 25).ok()?.min(names.len() - 1);
-    names
-        .get(index)
-        .filter(|name| safe_name(name))
+    ImpactList::load(section, Some)?
+        .get(damage)
         .map(|name| name.to_string())
 }
 

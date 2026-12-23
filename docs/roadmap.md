@@ -1348,6 +1348,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       M toggles mute. `--frames` exports the shared mix and a cue log alongside
       proof frames. Spatial audio and playlist controls remain
       fidelity work (`docs/formats/audio.md`).
+- [x] Play the report of the selected impact animation at the visible
+      contact point. Check all weapon references, including spawned
+      payloads, removal of the launcher, splash damage and reload (#1447).
 - [x] Show and cycle playable normal themes in match Controls (#697).
       An authored shared-mixer capture checks exact track cues, skipped
       entries and unchanged match bytes (`docs/formats/audio.md`).

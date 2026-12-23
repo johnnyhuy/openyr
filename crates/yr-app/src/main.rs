@@ -878,7 +878,10 @@ impl App {
                 .update(session, &events, &mut bank.borrow_mut());
         }
         if let Some(audio) = &mut self.audio {
-            audio.update_with_pan(session, &events, |host, window| {
+            let balance = |world_x: f32| {
+                camera::field_pan((world_x - self.view.cam_x) * self.view.zoom, field_width)
+            };
+            let pan = |host, window: Option<u8>| {
                 let Some(map) = &self.map else { return 0.0 };
                 // Like the flash, a window starts at the foundation cell.
                 // On rectangular buildings this differs from the centre.
@@ -902,8 +905,14 @@ impl App {
                 }) else {
                     return 0.0;
                 };
-                let screen_x = (world_x - self.view.cam_x) * self.view.zoom;
-                camera::field_pan(screen_x, field_width)
+                balance(world_x)
+            };
+            audio.update_spatial(session, &events, pan, |_, x, y| {
+                let Some(map) = &self.map else { return 0.0 };
+                balance(
+                    map.cell_to_px(x.raw() as f32 / 256., y.raw() as f32 / 256.)
+                        .0,
+                )
             });
         }
         // Follow a conversion only while the original entity is selected.

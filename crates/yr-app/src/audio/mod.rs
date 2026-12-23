@@ -662,10 +662,33 @@ impl AudioScene {
         events: &[Event],
         pan: impl Fn(u32, Option<u8>) -> f32,
     ) {
+        self.update_spatial(session, events, &pan, |target, _, _| pan(target, None));
+    }
+
+    /// Use the recorded contact point even if the victim has already been removed.
+    pub fn update_spatial(
+        &mut self,
+        session: &Session,
+        events: &[Event],
+        pan: impl Fn(u32, Option<u8>) -> f32,
+        impact_pan: impl Fn(u32, yr_sim::Fix, yr_sim::Fix) -> f32,
+    ) {
         self.remember(session, false, events, &|id| pan(id, None));
         let tick = session.sim.tick();
         for event in events {
             match *event {
+                // Each arrival has one Impact even if the blast causes many Hits.
+                Event::Impact {
+                    target,
+                    x,
+                    y,
+                    origin: Some(origin),
+                    ..
+                } if session.sight().point(x, y) => {
+                    if let Some(report) = session.particle_sources.impact_report(origin) {
+                        self.spatial_effect(tick, report, impact_pan(target, x, y));
+                    }
+                }
                 Event::Hit {
                     building_owner: Some(OWNER_PLAYER),
                     ..
