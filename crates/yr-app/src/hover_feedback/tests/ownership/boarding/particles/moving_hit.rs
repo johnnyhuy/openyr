@@ -199,32 +199,41 @@ fn moving_hit_does_not_follow_a_lost_or_destroyed_target() {
     }
 }
 
-#[test]
-fn moving_hit_keeps_the_whole_blast_in_front_of_its_vehicle() {
-    let (mut app, target) = crossing(ROCKET, true);
-    for _ in 0..16 {
-        app.tick_session();
-    }
+// Compare the same pose with only the impact removed. A coordinate
+// check alone misses the blast disappearing behind the vehicle.
+fn blast_control(app: &mut App, target: u32) -> (Vec<u8>, Vec<u8>) {
     let i = app
         .effects
         .active
         .iter()
         .position(|e| e.impact_target == Some(target))
         .unwrap();
+    let frame = appearance::paint(app);
+    let effect = app.effects.active.remove(i);
+    let plain = appearance::paint(app);
+    app.effects.active.insert(i, effect);
+    (frame, plain)
+}
+
+#[test]
+fn moving_hit_keeps_the_whole_blast_in_front_of_its_vehicle() {
+    let (mut app, target) = crossing(ROCKET, true);
+    for _ in 0..16 {
+        app.tick_session();
+    }
     let mut counts = Vec::new();
     for sample in 0..8 {
         app.session
             .as_mut()
             .unwrap()
             .present_motion(sample as f32 / 8.);
-        let frame = appearance::paint(&app);
-        let effect = app.effects.active.remove(i);
-        let plain = appearance::paint(&app);
-        app.effects.active.insert(i, effect);
+        let (frame, plain) = blast_control(&mut app, target);
         counts.push(
             frame
-                .chunks_exact(4)
-                .zip(plain.chunks_exact(4))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(plain.as_chunks::<4>().0)
                 .filter(|(a, b)| a != b)
                 .count(),
         );
@@ -248,12 +257,6 @@ fn moving_hit_stays_on_one_pixel_relative_to_the_unit_during_a_pan() {
     let centre = s.animations.pose(u).0;
     let (x, y) =
         yr_app::interaction::ground_point(app.map.as_ref().unwrap(), s.sim.terrain(), centre);
-    let i = app
-        .effects
-        .active
-        .iter()
-        .position(|e| e.impact_target == Some(target))
-        .unwrap();
     let mut slips = 0;
     for zoom in [1., 1.1, 1.2, 1.5, 2., 1. / 1.2] {
         let mut reference = None;
@@ -261,10 +264,7 @@ fn moving_hit_stays_on_one_pixel_relative_to_the_unit_during_a_pan() {
         for offset in [0., 0.25, 0.5, 0.75, 1., 2.34375, -0.25, -0.5, -0.75, 0.] {
             app.view.cam_x = x - (300. + offset) / zoom;
             app.view.cam_y = y - (300. - offset) / zoom;
-            let frame = appearance::paint(&app);
-            let effect = app.effects.active.remove(i);
-            let plain = appearance::paint(&app);
-            app.effects.active.insert(i, effect);
+            let (frame, plain) = blast_control(&mut app, target);
             let hits = app.object_hits.borrow();
             let first = |is_body: bool| {
                 (240..360)
