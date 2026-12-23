@@ -622,6 +622,7 @@ fn only_buildings_inherit_the_configured_death_sound() {
     let sound = |kind: &str, is_building| {
         Entity {
             kind: kind.into(),
+            kind_index: 0,
             owner: OWNER_PLAYER,
             is_building,
             first_occupant_owner: None,

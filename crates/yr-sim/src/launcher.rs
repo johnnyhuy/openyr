@@ -186,6 +186,17 @@ impl Launchers {
 }
 
 impl Sim {
+    /// Identify the resolved launcher slot, including after a shooter is lost.
+    /// Old matches without a launcher table keep their original trigger.
+    pub fn missile_source(&self, kind: u16, secondary: bool) -> Option<u64> {
+        self.launchers
+            .0
+            .get(&kind)
+            .filter(|entry| entry.secondary == secondary)?
+            .weapon
+            .source
+    }
+
     /// Resolve the launcher per kind, after the legacy setup fingerprint.
     pub fn configure_launchers(&mut self, kinds: &[String], rules: &Rules) {
         self.launchers.0 = kinds

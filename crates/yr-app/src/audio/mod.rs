@@ -27,6 +27,7 @@ pub const CAPTURE_RATE: u32 = 44100;
 
 struct Entity {
     kind: String,
+    kind_index: u16,
     owner: u8,
     is_building: bool,
     first_occupant_owner: Option<u8>,
@@ -433,6 +434,7 @@ impl AudioScene {
                         };
                     let entity = e.insert(Entity {
                         kind: kind.clone(),
+                        kind_index: u.kind,
                         owner: u.owner,
                         is_building: false,
                         first_occupant_owner: None,
@@ -497,6 +499,7 @@ impl AudioScene {
                 b.id,
                 Entity {
                     kind: kind.clone(),
+                    kind_index: b.kind,
                     owner: b.owner,
                     is_building: true,
                     first_occupant_owner: first_owner,
@@ -622,6 +625,9 @@ impl AudioScene {
                 Some((id, &["VoiceMove"][..]))
             }
             Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
+            Command::Attack { id, target } if session.sim.attack_uses_secondary(id, target) => {
+                Some((id, &["VoiceSecondaryWeaponAttack", "VoiceAttack"][..]))
+            }
             Command::Attack { id, .. } | Command::AttackMove { id, .. } => {
                 Some((id, &["VoiceAttack"][..]))
             }
@@ -814,13 +820,28 @@ impl AudioScene {
                     } else {
                         rules.value(&entity.kind, "Primary")
                     };
+                    let missile = match *event {
+                        Event::Fired {
+                            mode: None,
+                            secondary,
+                            ..
+                        } if !entity.is_building => {
+                            session.sim.missile_source(entity.kind_index, secondary)
+                        }
+                        _ => None,
+                    };
+                    // An explicit Report, including a silent map override,
+                    // takes precedence over the missile's own launch cue.
                     if let Some(report) = weapon
                         .and_then(|w| rules.value(w, "Report"))
+                        .or_else(|| {
+                            missile.and_then(|id| session.particle_sources.launch_sound(id))
+                        })
                         .map(str::to_owned)
                     {
                         let balance = match *event {
                             Event::GarrisonFired { slot, .. } => pan(shooter, Some(slot)),
-                            _ if entity.is_building => pan(shooter, None),
+                            _ if entity.is_building || missile.is_some() => pan(shooter, None),
                             _ => 0.0,
                         };
                         for name in report.split(',').map(str::trim) {

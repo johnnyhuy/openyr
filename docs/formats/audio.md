@@ -693,6 +693,43 @@ event order, including repeated effects on the same tick (#502). Unit
 responses and EVA announcements retain their own cooldowns. The offline
 cue log records submissions before the mixer applies limits.
 
+## Missile orders and releases (#1453, #1454)
+
+A direct attack asks the simulation which slot can attack that target.
+When it selects the secondary, the crew uses `VoiceSecondaryWeaponAttack`
+if present. The normal fallback and attack-move use `VoiceAttack`.
+The group acknowledges the order once, even if a pair of missiles follows.
+
+For each visible release, the weapon's `Report` takes precedence, including
+an explicit empty value. When the field is absent on a resolved missile
+launcher, OpenYR reads `AuxSound1` on the missile type in `RULESMD.INI`.
+The camera pans the sound from the shooter. Reconstructing a flight on
+load or cancelling a second shot emits no new release. The lookup uses
+the match's launcher table. Older saves without it keep their weapon
+reports. Ordinary aircraft spawners and garrison fire skip this fallback.
+
+| Launcher | Target | Weapon | Missile | Release event |
+| --- | --- | --- | --- | --- |
+| V3 | Land | V3Launcher | V3ROCKET | V3Attack |
+| DRED, VLAD | Land | DredLauncher | DMISL | DreadnoughtAttack |
+| BSUB | Land | CruiseLauncher | CMISL | BoomerAttack1 |
+| BSUB | Water | BoomerTorpedo | None | BoomerAttack2 |
+
+The installed Boomer names the same event on the cruise weapon and the
+missile. Each launch produces one sound. A land order selects
+`BoomerAttackLandCommand` and a water order selects
+`BoomerAttackWaterCommand`. In a controlled match the four missile
+launchers still produced their impact reports after removal.
+
+The other conventional sources in the installed definitions are the
+deployed Guardian GI, the IFV with its default or Guardian GI weapon,
+Apocalypse, Aegis, Intruder, Black Eagle, MiG, Patriot and Tech Outpost.
+The shared trail also occurs on Hornet, ASW, PDPLANE and WEEDGUY slots.
+Of 27 related entries, 24 resolve to 14 playable release events.
+The drop and cluster weapons have no report. The Osprey collision event
+in `SOUNDMD.INI` has zero volume and no samples. These checks establish
+the configured events. Exact timing and spatial balance remain unmeasured.
+
 ## Impact sounds (#1447)
 
 A weapon's `Report` plays when it fires. At contact the animation can
