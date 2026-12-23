@@ -519,6 +519,7 @@ fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
         &session,
         &[
             Event::Fired {
+                follow_up: false,
                 secondary: false,
                 mode: None,
                 shooter: tank.id,
@@ -556,6 +557,7 @@ fn retail_effects_follow_shots_deaths_and_leave_sim_and_saves_unchanged() {
         .id;
     let events = vec![
         Event::Fired {
+            follow_up: false,
             secondary: false,
             mode: None,
             shooter: survivor,
@@ -878,6 +880,42 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
             missile.pause + missile.rise
         );
         sim.drain_events();
+        // Leave the launcher active to measure the gap between consecutive
+        // shots and between volleys. Stop before a third order can fire.
+        let mut active = sim.clone();
+        let mut fired = vec![active.tick()];
+        let mut arrivals = Vec::new();
+        let single = spawn == "V3ROCKET";
+        let stop = if single { 402 } else { 83 };
+        for tick in 2..=stop + hit {
+            active.step(if tick == stop {
+                &[Command::Stop { id: 1 }]
+            } else {
+                &[]
+            });
+            for e in active.drain_events() {
+                match e {
+                    Event::Fired { shooter: 1, .. } => fired.push(tick),
+                    Event::Impact { target: 2, .. } => arrivals.push(tick),
+                    _ => {}
+                }
+            }
+        }
+        println!("REPEAT {} fired {fired:?} arrivals {arrivals:?}", unit.id);
+        let expected = if single {
+            vec![1, 401]
+        } else {
+            vec![1, 2, 81, 82]
+        };
+        assert_eq!(fired, expected);
+        assert_eq!(
+            arrivals,
+            fired.iter().map(|t| t + hit - 1).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            active.units()[1].hp,
+            1000 - spec.damage_against(4) * fired.len() as i64
+        );
         sim.step(&[Command::Destroy { id: 1 }]);
         let mut steps = Vec::new();
         for _ in 0..250 {

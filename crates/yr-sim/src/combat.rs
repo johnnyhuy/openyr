@@ -169,6 +169,7 @@ mod tests {
         assert!(launch.iter().any(|e| matches!(
             e,
             Event::Fired {
+                follow_up: false,
                 secondary: false,
                 mode: None,
                 shooter: 1,

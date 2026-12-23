@@ -345,6 +345,9 @@ pub enum Event {
         deploying: bool,
     },
     Fired {
+        /// A second missile uses the same weapon and its own firing point.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        follow_up: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         secondary: bool,
         shooter: u32,
@@ -521,6 +524,8 @@ pub struct Unit {
     pub armor: u8,
     pub weapon: Option<WeaponSpec>,
     pub cooldown: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rack: Option<Box<launcher::Rack>>,
     pub attack: Option<u32>,
     /// Attack-move destination: resume towards it once no hostile is in range.
     guard: Option<(Fix, Fix)>,
@@ -844,6 +849,7 @@ impl Sim {
                         armor,
                         weapon,
                         cooldown: 0,
+                        rack: None,
                         attack: None,
                         guard: None,
                         shots: 0,
@@ -1012,6 +1018,7 @@ impl Sim {
                     self.stop_garrison_attack(id);
                     self.set_rally(id, None);
                     if let Some(u) = self.interrupt_route(id) {
+                        u.cancel_salvo();
                         u.attack = None;
                         u.guard = None;
                         u.target = None;
@@ -1646,12 +1653,12 @@ impl Sim {
     fn fire_phase(&mut self) {
         let mut shots = Shots::default();
         for i in 0..self.units.len() {
-            if self.units[i].cooldown > 0 {
-                self.units[i].cooldown -= 1;
-            }
+            let Some(release) = self.units[i].firing_slot() else {
+                continue;
+            };
             let u = &self.units[i];
             let Some(enemy_id) = u.attack else { continue };
-            if u.cooldown > 0 || u.walking_out() {
+            if u.walking_out() {
                 continue;
             }
             let Some((mode, w)) = self.armament(u) else {
@@ -1671,12 +1678,21 @@ impl Sim {
                 .launchers
                 .get(u, mode)
                 .filter(|l| l.targets(self, (ex, ey)));
+            let second = matches!(release, launcher::Release::FollowUp);
+            let rack = launcher.and_then(|l| l.rack);
+            if (rack.is_some() && enemy_id == u.id)
+                || (second && !rack.is_some_and(|r| r.paired()))
+                || (rack.is_some() && !u.slot_ready(second))
+            {
+                continue;
+            }
             let w = launcher.map_or(w, |l| l.weapon);
             let (dx, dy) = (ex - u.x, ey - u.y);
             if !weapon_reaches(dx, dy, w.range, self.rng.is_legacy()) {
                 continue;
             }
             self.events.push(Event::Fired {
+                follow_up: second,
                 secondary: u.stance.is_some() || launcher.is_some_and(|l| l.secondary),
                 shooter: u.id,
                 target: enemy_id,
@@ -1698,12 +1714,15 @@ impl Sim {
                     w,
                     enemy_id,
                     earmor,
-                    launcher.map(|l| l.launch(u)),
+                    launcher.map(|l| l.launch(u, second)),
                 );
             }
             let u = &mut self.units[i];
             u.shots += 1;
             u.cooldown = w.rof_ticks;
+            if let Some(spec) = rack {
+                spec.release(u, enemy_id, second);
+            }
         }
         self.garrison_fire_phase(&mut shots);
         self.projectiles.extend(shots.spawned);
@@ -2126,6 +2145,7 @@ impl Sim {
             armor: s.armor,
             weapon: s.weapon,
             cooldown: 0,
+            rack: None,
             attack: None,
             guard: None,
             shots: 0,

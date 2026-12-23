@@ -82,6 +82,8 @@ enum Source {
         mode: Option<u8>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         secondary: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        follow_up: bool,
     },
     VehicleDestroyed {
         kind: u16,
@@ -153,6 +155,7 @@ impl Cue {
                 shooter,
                 mode,
                 secondary,
+                follow_up,
                 ..
             } => {
                 let units = sim.units();
@@ -165,6 +168,7 @@ impl Cue {
                         facing: unit.facing,
                         mode,
                         secondary,
+                        follow_up,
                     },
                 )
             }
@@ -248,8 +252,12 @@ impl Cue {
                     kind,
                     mode,
                     secondary,
+                    follow_up,
                     ..
-                } => usize::from(kind) < kinds && mode.is_none_or(|m| !secondary && m < 64),
+                } => {
+                    usize::from(kind) < kinds
+                        && mode.is_none_or(|m| !secondary && !follow_up && m < 64)
+                }
                 Source::VehicleDestroyed { kind } | Source::InfantryDeath { kind, .. } => {
                     usize::from(kind) < kinds
                 }
@@ -300,11 +308,12 @@ impl Cue {
                 facing,
                 mode,
                 secondary,
+                follow_up,
             } => {
                 offset = session
                     .particle_sources
                     .muzzles
-                    .point(kind, facing, mode, secondary)
+                    .point(kind, facing, mode, secondary, follow_up)
                     .map_or((0., 0.), |(_, p)| p);
                 (
                     bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode, secondary)?,
@@ -483,6 +492,7 @@ impl Session {
                     facing,
                     mode,
                     secondary,
+                    follow_up,
                 } = cue.source
                 else {
                     return None;
@@ -493,7 +503,7 @@ impl Session {
                 let (source, point) = self
                     .particle_sources
                     .muzzles
-                    .point(kind, facing, mode, secondary)?;
+                    .point(kind, facing, mode, secondary, follow_up)?;
                 (source == trail.source).then_some(point)
             });
         match (matches.next(), matches.next()) {
