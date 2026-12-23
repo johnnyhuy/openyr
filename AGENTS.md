@@ -52,10 +52,24 @@ A PR with no screenshot, GIF, video, or terminal recording is an incomplete slic
 - PR body order: what changed → exact verification commands and their pass/fail results → proof images with tick numbers or timestamps → reviewer notes. Write it to a file under `.tmp/` and use `gh pr edit <n> --body-file`.
 - Run output must carry the PR URL and the proof link, and must state which capture paths were permission-blocked so the next run skips them.
 
+## Gameplay verification
+
+For movement, timing, combat, sound, saves and rendering changes, follow
+`.agents/skills/gameplay-verification/SKILL.md`. Cite where expectations came
+from. Separate independent observations from assumptions. Show the failing
+tick and field before a fix and the passing run after it. Compare matched
+before and after frames and pick targets for visual changes. Record gaps in
+`docs/gameplay.toml`. Repeatability alone cannot establish retail fidelity.
+
+Stream comparisons. Keep one mismatch pair by default and require explicit
+opt-in for large captures. Never truncate a check to meet a budget. Clean
+run-owned scratch on either outcome, preserving evidence and receipts.
+Reuse caches, limit parallelism on shared hosts and run the workspace once.
+
 ## Architecture rules
 
 - `crates/yr-formats` is pure parsing only, no filesystem writes, no platform code.
-- Future `sim` crate must be deterministic: fixed-point maths only, no `f32`/`f64`, no `HashMap` iteration in sim paths, fixed tick order. See `docs/architecture.md`.
+- `yr-sim` uses fixed-point maths and fixed tick order. Keep unordered collections out of simulation paths. Only the reviewed kernels in `docs/formats/native-kernels.md` use floating point. See `docs/architecture.md`.
 - Keep renderer/app code out of the simulation crates.
 - Parsers treat every header field as hostile: check counts and sizes against the input length (with checked arithmetic) before allocating, and add a hostile-header unit test for each new format.
 - `mix-dump scan <all retail .mix>` must stay at zero errors; it decodes every asset in the install.

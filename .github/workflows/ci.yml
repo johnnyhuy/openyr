@@ -25,7 +25,10 @@ jobs:
         with:
           version: 2026.11.3
 
-      - name: Test proof build provenance
+      - name: Guard simulation architecture
+        run: mise run lint:architecture
+
+      - name: Test proof build provenance and gameplay tooling
         run: mise run test:proof
 
       - name: Cache cargo build
