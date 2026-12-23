@@ -2734,8 +2734,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       camera, orders and Session bytes. Building visibility follows #1029.
       Mobile visibility and physical input calibration remain open
       (`docs/order-feedback.md`).
-- [x] Follow a selected owned unit with F (#337, #97): toggle transient
-      tracking from authoritative subcell ground positions through redraw,
+- [x] Keep a followed unit and its clickable pixels steady during straight
+      travel in odd-sized windows at fractional zoom (#1388).
+- [x] Follow a selected owned unit with F (#337, #97) by tracking the
+      displayed subcell ground position on each redraw,
       preserving zoom and existing raster bounds. Manual gestures/camera input,
       context changes, invalid targets and READY pickup stop follow; ordinary
       sidebar production remains usable. Authored moving/layout/zoom, guards,
