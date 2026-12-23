@@ -1612,12 +1612,22 @@ impl App {
                     continue;
                 }
                 if let Some(bank) = bank.as_mut() {
-                    let (sprite, position, rise) = match art {
-                        WorldArt::Projectile(shot) => (
-                            bank.get_projectile_directed_at(shot.source, shot.motion, tick),
-                            (footprint.x, footprint.y),
-                            0.0,
-                        ),
+                    let (sprite, position, rise, (dx, dy)) = match art {
+                        WorldArt::Projectile(shot) => {
+                            let Some((sprite, tip)) = bank.get_projectile_posed_at(
+                                shot.source,
+                                shot.motion,
+                                shot.pitch,
+                                tick,
+                            ) else {
+                                continue;
+                            };
+                            let offset = (
+                                shot.offset.0 - tip[0] * shot.nose_fraction,
+                                shot.offset.1 - tip[1] * shot.nose_fraction,
+                            );
+                            (Some(sprite), (footprint.x, footprint.y), 0.0, offset)
+                        }
                         WorldArt::Effect(effect) => (
                             if effect.window.is_some() {
                                 bank.get_window_effect(
@@ -1634,12 +1644,16 @@ impl App {
                                 _ => (effect.x.raw() as f32 / 256.0, effect.y.raw() as f32 / 256.0),
                             },
                             0.0,
+                            effect
+                                .window
+                                .map_or(effect.offset, |(x, y)| (f32::from(x), f32::from(y))),
                         ),
                         WorldArt::Smoke(p) => (
                             bank.get_damage_smoke(&p.particle, tick.saturating_sub(p.born)),
                             (p.x.raw() as f32 / 256.0, p.y.raw() as f32 / 256.0),
                             // Native presentation policy, pending original offsets/drift.
                             (8.0 + tick.saturating_sub(p.born).min(240) as f32) * k,
+                            (0., 0.),
                         ),
                         WorldArt::Entity(_) | WorldArt::Trail(_) => unreachable!(),
                     };
@@ -1647,13 +1661,6 @@ impl App {
                         let window = match art {
                             WorldArt::Effect(e) => e.window,
                             _ => None,
-                        };
-                        let (dx, dy) = match art {
-                            WorldArt::Projectile(shot) => shot.offset,
-                            WorldArt::Effect(e) => {
-                                window.map_or(e.offset, |(x, y)| (f32::from(x), f32::from(y)))
-                            }
-                            _ => (0., 0.),
                         };
                         let (mx, my) = yr_app::interaction::ground_point(
                             map,

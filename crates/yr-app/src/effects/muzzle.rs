@@ -130,6 +130,44 @@ fn grade(start: u32, end: u32, beneath: u32, remaining: f32) -> f32 {
     (beneath as f32 - lift) * (15. / 256.)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Flight {
+    rise: u16,
+    altitude: u16,
+    pitch: Option<[f32; 2]>,
+}
+
+impl Flight {
+    pub(super) fn new(profile: &yr_rules::Missile) -> Self {
+        Self {
+            rise: profile.rise,
+            altitude: profile.altitude,
+            pitch: profile.pitch.map(|pair| {
+                pair.map(|v| 90. * v.units() as f32 / yr_rules::Decimal::ONE.units() as f32)
+            }),
+        }
+    }
+
+    fn angle(self, lift: f32, travelled: f32, remaining: Option<f32>) -> i8 {
+        let Some([initial, raised]) = self.pitch else {
+            return 0;
+        };
+        let Some(left) = remaining.filter(|_| travelled > 0.) else {
+            return (initial + (raised - initial) * lift).round() as i8;
+        };
+        // The altitude curve is h * (1 - progress^2). Its tangent gives
+        // the angle of descent. Ease from the launch pose over at most one
+        // altitude of travel, finishing before the midpoint of short shots.
+        let length = travelled + left;
+        let height = f32::from(self.altitude);
+        let gradient = -2. * height * (travelled / length) / length;
+        let dive = gradient.atan().to_degrees();
+        let turn = (travelled / height.max(1.).min(length * 0.5)).min(1.);
+        let blend = turn * turn * (3. - 2. * turn);
+        (raised + (dive - raised) * blend).round() as i8
+    }
+}
+
 struct Path {
     origin: (f32, f32),
     length: f32,
@@ -194,7 +232,8 @@ impl Session {
         shot: &mut ProjectileFrame,
     ) -> Option<()> {
         let sources = &self.particle_sources;
-        let &(rise, altitude) = sources.flights.get(&shot.source)?;
+        let flight = *sources.flights.get(&shot.source)?;
+        let Flight { rise, altitude, .. } = flight;
         if launch.remaining > rise {
             return None;
         }
@@ -237,14 +276,18 @@ impl Session {
         // A smooth top joins vertical lift to the descending arc.
         let lift = lift * (2. - lift);
         let travelled = distance(launch.start, shot.position);
-        let fraction = target.map_or(1., |to| {
-            let left = distance(shot.position, to);
+        let remaining = target.map(|to| distance(shot.position, to));
+        shot.pitch = flight.angle(lift, travelled, remaining);
+        let fraction = remaining.map_or(1., |left| {
             if travelled == 0. {
                 1.
             } else {
                 left / (left + travelled)
             }
         });
+        if flight.pitch.is_some() {
+            shot.nose_fraction = 1. - fraction;
+        }
         shot.offset = (
             start.0 * fraction,
             (start.1 + (peak - start.1) * lift) * fraction * (2. - fraction),

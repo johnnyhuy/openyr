@@ -172,6 +172,10 @@ pub struct UnitAnimations {
 
 /// A display sample. The short line up to the body never enters saved history.
 pub struct ProjectileFrame {
+    /// Degrees above the horizontal. Only voxel missiles use this.
+    pub pitch: i8,
+    /// Move the anchor from the launch origin to the model nose.
+    pub nose_fraction: f32,
     pub offset: (f32, f32),
     pub source: u64,
     pub position: (Fix, Fix),
@@ -221,6 +225,8 @@ impl crate::session::Session {
             self.sim.tick(),
         );
         let mut shot = ProjectileFrame {
+            pitch: 0,
+            nose_fraction: 0.,
             offset: (0., 0.),
             source,
             position,

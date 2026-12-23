@@ -126,7 +126,7 @@ impl<'a> VehicleRows<'a> {
             light,
             mode: match style {
                 super::VoxelStyle::Vehicle { .. } => mode,
-                super::VoxelStyle::Filtered => 0,
+                super::VoxelStyle::Filtered | super::VoxelStyle::Missile { .. } => 0,
             },
             rows: [None; 256],
         }

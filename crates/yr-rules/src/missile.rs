@@ -1,5 +1,5 @@
 //! Resolve the flight object independently of the weapon that orders its launch.
-use super::{reference, Rules, WeaponType};
+use super::{reference, Decimal, Rules, WeaponType};
 use std::collections::BTreeMap;
 use yr_formats::IniFile;
 
@@ -11,9 +11,11 @@ pub struct Missile {
     pub damage: i64,
     pub speed: i64,
     /// Positive aircraft speed units gained per horizontal flight tick.
-    pub acceleration: Option<super::Decimal>,
+    pub acceleration: Option<Decimal>,
     pub pause: u16,
     pub rise: u16,
+    /// Normalised endpoints for the renderer. Reject incomplete pairs.
+    pub pitch: Option<[Decimal; 2]>,
     pub altitude: u16,
 }
 
@@ -92,6 +94,10 @@ impl Missile {
             None => Some(0),
             Some(s) => s.parse::<u16>().ok().filter(|n| *n <= 4096),
         };
+        let angle = |suffix: &str| {
+            super::dec(Some(general), &format!("{key}{suffix}"))
+                .filter(|v| (Decimal::ZERO..=Decimal::ONE).contains(v))
+        };
         Some(Self {
             aircraft: body.id.clone(),
             image: body.image.clone(),
@@ -101,9 +107,12 @@ impl Missile {
                 .filter(|n| *n > 0)?,
             speed: body.speed.filter(|v| *v > 0)?,
             acceleration: super::dec(Some(general), &format!("{key}Acceleration"))
-                .filter(|v| *v > super::Decimal::ZERO),
+                .filter(|v| *v > Decimal::ZERO),
             pause: ticks("PauseFrames")?,
             rise: ticks("TiltFrames")?,
+            pitch: angle("PitchInitial")
+                .zip(angle("PitchFinal"))
+                .map(|(start, end)| [start, end]),
             altitude: ticks("Altitude")?,
         })
     }
@@ -127,6 +136,40 @@ mod tests {
         assert_eq!(m.image, "Glider");
         assert_eq!(m.acceleration, None);
         assert_eq!((m.damage, m.speed, m.pause, m.rise), (120, 17, 0, 15));
+    }
+
+    #[test]
+    fn pitch_requires_two_bounded_values_on_the_selected_profile() {
+        let read = |fields: &str| {
+            let ini = RULES.replace(
+                "[General]",
+                &format!("[General]\nOtherPitchInitial=0\nOtherPitchFinal=1\n{fields}"),
+            );
+            load(&ini).missile.unwrap().pitch
+        };
+        assert_eq!(read(""), None);
+        assert_eq!(read("PodRocketPitchInitial=0"), None);
+        assert_eq!(read("PodRocketPitchFinal=0.5"), None);
+        assert_eq!(
+            read("PodRocketPitchInitial=0.21\nPodRocketPitchFinal=1.0")
+                .unwrap()
+                .map(Decimal::units),
+            [210000, 1000000]
+        );
+        for bad in ["-1", "bad", "1.000001", "99999999999999999999"] {
+            assert_eq!(
+                read(&format!(
+                    "PodRocketPitchInitial={bad}\nPodRocketPitchFinal=1"
+                )),
+                None
+            );
+            assert_eq!(
+                read(&format!(
+                    "PodRocketPitchInitial=0\nPodRocketPitchFinal={bad}"
+                )),
+                None
+            );
+        }
     }
 
     #[test]
