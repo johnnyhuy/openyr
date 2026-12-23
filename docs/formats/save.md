@@ -795,6 +795,15 @@ own. Versions 1 through 12 load with empty particle lists.
 | Puffs | `[born, emitter_id, unit_kind, [x, y]]` | 128 |
 | Segments | `[born, weapon_key, [from_x, from_y], [to_x, to_y]]` | 512 |
 
+When the firing unit is known, the first segment field is a pair
+`[tick_delta, shooter_id]` (#1413). The first delta starts from tick zero.
+Each later delta counts from the preceding record's birth tick, including
+records the reader skips. A single number still gives an absolute tick
+for an older segment with no shooter ID. The ID must have been allocated
+but the launcher can be gone. A line fades within 255 ticks, so after
+the first record each delta fits in one byte. Older readers that expect
+a single number cannot read the pair.
+
 A segment at the start of a visible line can have a fifth field
 `[kind, facing, mode, secondary, follow_up, travelled]` (#1411). The
 distance is the length in leptons of the path already removed. At most

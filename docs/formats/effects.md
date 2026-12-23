@@ -771,7 +771,9 @@ Occupied building windows keep their own offsets.
 The renderer projects forward, lateral and vertical distances through
 the model rotation at the recorded facing, using 256 leptons per cell.
 A matching visible line begins at that flash. A frame-local copy joins
-successive segments by tick, weapon and endpoint. The displacement fades
+successive segments by tick, weapon, launcher ID and endpoint (#1413).
+This keeps two shots on separate paths even if their centres coincide
+after both launchers have been destroyed. The displacement fades
 linearly with distance travelled, including the remaining distance to a
 visible target. The line tip and body share one offset and impact has
 none. The first visible segment records the slot and facing. When it

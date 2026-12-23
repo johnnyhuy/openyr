@@ -189,7 +189,8 @@ impl crate::session::Session {
     /// Use the same clamped homing step as the heading. A turn on the next
     /// tick replaces this estimate. Only the simulation can deliver a hit.
     pub fn projectile_frame(&self, p: &Projectile) -> Option<ProjectileFrame> {
-        let source = p.origin?.weapon?;
+        let origin = p.origin?;
+        let source = origin.weapon?;
         let sight = self.sight();
         if !sight.point(p.x, p.y) {
             return None;
@@ -205,9 +206,13 @@ impl crate::session::Session {
                 position = to;
             }
         }
-        let tip = self
-            .particle_sources
-            .trail(source, from, position, self.sim.tick());
+        let tip = self.particle_sources.trail(
+            source,
+            Some(origin.shooter),
+            from,
+            position,
+            self.sim.tick(),
+        );
         let mut shot = ProjectileFrame {
             offset: (0., 0.),
             source,

@@ -2,7 +2,7 @@
 use super::{
     history::History,
     muzzle::{distance, Muzzles},
-    DamageSmoke, Trail, MAX_SMOKE, MAX_TRAILS,
+    DamageSmoke, Joint, Trail, MAX_SMOKE, MAX_TRAILS,
 };
 use crate::visibility::Sight;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,6 @@ use rocking::{Rock, MAX_ROCKS};
 
 const INVALID: &str = "invalid saved particle or vehicle impact history";
 type Point = (Fix, Fix);
-type Joint = (u64, u64, Point);
 // Leave room in the u16 save block when smoke, lines and impacts are all full.
 const MAX_LAUNCHES: usize = 128;
 
@@ -47,7 +46,7 @@ struct Faded(BTreeMap<Joint, Option<TrailLaunch>>);
 
 impl Faded {
     fn advance(&mut self, t: &Trail) {
-        let key = (t.born.saturating_add(1), t.source, t.to);
+        let key = t.next();
         let launch = t.launch.map(|mut launch| {
             let TrailLaunch(_, _, _, _, _, travelled) = &mut launch;
             *travelled += distance(t.from, t.to);
@@ -63,13 +62,14 @@ impl Faded {
         if self.0.is_empty() {
             return;
         }
-        let key = |t: &Trail| (t.born, t.source, t.from);
+
         // Neither a merge nor a fork identifies a unique continuation.
         let mut unique = BTreeMap::new();
         for (i, t) in trails.iter().enumerate() {
-            if let Some(Some(launch)) = self.0.get(&key(t)) {
+            let key = t.start().predecessor(&self.0);
+            if let Some(Some(launch)) = self.0.get(&key) {
                 unique
-                    .entry(key(t))
+                    .entry(key)
                     .and_modify(|v| *v = None)
                     .or_insert(Some((i, *launch)));
             }
@@ -92,11 +92,19 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
-    pub(crate) fn trail(&self, source: u64, from: Point, to: Point, born: u64) -> Option<Trail> {
+    pub(crate) fn trail(
+        &self,
+        source: u64,
+        shooter: Option<u32>,
+        from: Point,
+        to: Point,
+        born: u64,
+    ) -> Option<Trail> {
         if from == to {
             return None;
         }
         Some(Trail {
+            shooter,
             launch: None,
             offsets: Default::default(),
             source,
@@ -248,13 +256,20 @@ impl Particles {
             });
         }
         for event in events {
-            let Event::ProjectileMoved { from, to, origin } = *event else {
+            let Event::ProjectileMoved {
+                from,
+                to,
+                origin:
+                    Some(yr_sim::ShotOrigin {
+                        weapon: Some(source),
+                        shooter,
+                        ..
+                    }),
+            } = *event
+            else {
                 continue;
             };
-            let Some(source) = origin.and_then(|o| o.weapon) else {
-                continue;
-            };
-            let Some(trail) = sources.trail(source, from, to, tick) else {
+            let Some(trail) = sources.trail(source, Some(shooter), from, to, tick) else {
                 continue;
             };
             if !visible(sight, from) || !visible(sight, to) {
@@ -296,12 +311,20 @@ impl Particles {
             .filter(|p| visible(sight, (p.x, p.y)))
             .map(|p| Puff(p.born, p.emitter, p.kind, (p.x, p.y)))
             .collect::<Vec<_>>();
+        let mut previous = 0;
         let trails = self
             .trails
             .iter()
             .filter(|t| visible(sight, t.from) && visible(sight, t.to))
-            .map(|t| Segment(t.born, t.source, t.from, t.to, t.launch))
-            .collect::<Vec<_>>();
+            .map(|t| {
+                let start = match t.shooter {
+                    Some(id) => Emission::Shot(t.born.checked_sub(previous).ok_or(INVALID)?, id),
+                    None => Emission::Legacy(t.born),
+                };
+                previous = t.born;
+                Ok(Segment(start, t.source, t.from, t.to, t.launch))
+            })
+            .collect::<Result<Vec<_>, &str>>()?;
         let rocks: Vec<_> = self
             .rocks
             .values()
@@ -368,9 +391,18 @@ impl Particles {
                 particle: profile.spec.particle.clone(),
             });
         }
-        let mut last = 0;
+        let mut last = 0u64;
         let mut launches = 0;
-        for Segment(born, source, from, to, launch) in trails {
+        for Segment(start, source, from, to, launch) in trails {
+            let (born, shooter) = match start {
+                Emission::Legacy(born) => (born, None),
+                Emission::Shot(delta, id) => {
+                    if id == 0 || id >= sight.sim.next_id_peek() || (last != 0 && delta >= 255) {
+                        return Err(INVALID.into());
+                    }
+                    (last.checked_add(delta).ok_or(INVALID)?, Some(id))
+                }
+            };
             if let Some(TrailLaunch(kind, _, mode, secondary, _, travelled)) = launch {
                 launches += 1;
                 if launches > MAX_LAUNCHES
@@ -395,7 +427,7 @@ impl Particles {
                 return Err(INVALID.into());
             }
             last = born;
-            let Some(mut trail) = sources.trail(source, from, to, born) else {
+            let Some(mut trail) = sources.trail(source, shooter, from, to, born) else {
                 continue;
             };
             if trail.color(tick).is_some() && visible(sight, from) && visible(sight, to) {
@@ -428,9 +460,19 @@ struct Saved(
 );
 #[derive(Serialize, Deserialize)]
 struct Puff(u64, u32, u16, Point);
+// New records give the tick advance since the previous visible segment,
+// starting from zero. After the first record it always fits in one byte
+// because every line has faded by age 255.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Emission {
+    Legacy(u64),
+    Shot(u64, u32),
+}
+
 #[derive(Serialize, Deserialize)]
 struct Segment(
-    u64,
+    Emission,
     u64,
     Point,
     Point,

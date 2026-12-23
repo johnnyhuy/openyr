@@ -228,6 +228,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         .trails
         .push(yr_app::effects::Trail {
             launch: None,
+            shooter: None,
             offsets: Default::default(),
             source: 0,
             from: (
