@@ -388,11 +388,17 @@ impl SkirmishAi {
             if u.target.is_some() || u.attack.is_some() || u.guard.is_some() {
                 continue;
             }
-            let nearest = targets.iter().min_by_key(|(target, (x, y))| {
-                let dx = i64::from(x.raw()) - i64::from(u.x.raw());
-                let dy = i64::from(y.raw()) - i64::from(u.y.raw());
-                (dx * dx + dy * dy, *target)
-            });
+            let reach = sim
+                .armament(u)
+                .map(|(mode, w)| sim.targeting(u, mode, w.range));
+            let nearest = targets
+                .iter()
+                .filter(|(_, pos)| !reach.as_ref().is_some_and(|check| check(*pos).too_close))
+                .min_by_key(|(target, (x, y))| {
+                    let dx = i64::from(x.raw()) - i64::from(u.x.raw());
+                    let dy = i64::from(y.raw()) - i64::from(u.y.raw());
+                    (dx * dx + dy * dy, *target)
+                });
             if let Some(&(_, (x, y))) = nearest {
                 // Attack-move preserves self-defence along the route. An
                 // idle unit near a building directly targets it to finish it.

@@ -702,14 +702,30 @@ on the same target can bypass it. Each slot starts its own regeneration
 timer on release. With the target nine cells away, the naval launches
 now occur at ticks 1, 2, 81 and 82, and the single launches at 1 and 401.
 These are engine measurements. The exact gap and start of regeneration
-still need independent calibration. The separate minimum range problem
-is tracked in #1406.
+still need independent calibration.
 
 For the second muzzle and missile, apply SecondSpawnOffset in model
 coordinates before projection. BSUB specifies a shift of -70 on its
 forward axis. In the absence of that setting, the renderer mirrors the
 lateral axis of the first point. That symmetry is provisional. Damage
 and visibility continue to use the ground position.
+
+## Minimum firing distance
+
+The installed launcher test (#1406) reads MinimumRange from the selected
+weapon. It records five cells for V3 and eight for DRED, VLAD and the
+land weapon on BSUB. Each test issues three orders on level ground. One
+cell inside the limit, the unit holds fire. At the limit and one cell
+beyond it, the first missile leaves on the order tick. The primary
+torpedo on water has its own limits.
+
+OpenYR compares squared distances in leptons at the inner edge and
+retains the existing distance check at the outer edge. A close order
+leaves an existing order intact. If a target moves too close, the unit
+drops the attack on its next acquisition pass. A check after movement
+also prevents a release on that same tick. Missiles already in flight
+continue. The exact inner rounding and response to a closing target
+still need independent observation.
 
 ## Configured firing points
 

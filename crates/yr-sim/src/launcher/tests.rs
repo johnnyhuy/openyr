@@ -55,6 +55,7 @@ pub(super) fn launch_with(ground: Ground, x: i32, text: &str) -> Sim {
     terrain.cell_mut(x as u16, 2).unwrap().ground = ground;
     sim.set_terrain(terrain);
     sim.configure_launchers(&["Skiff".into()], &rules);
+    sim.configure_minimum_ranges(&["Skiff".into()], &rules);
     let spawn = |x, kind, weapon| Command::Spawn {
         kind,
         x: Fix::from_int(x),
@@ -415,4 +416,156 @@ fn follow_up_rechecks_the_target_position_and_weapon() {
         assert_eq!(sim.units[0].shots, 1);
         assert_eq!(sim.projectiles.len(), 1);
     }
+}
+
+#[test]
+fn inner_limit_is_inclusive_and_belongs_to_the_selected_weapon() {
+    let rules = DUAL.replace("Range=12", "Range=12\nMinimumRange=5");
+    for (x, allowed, fired) in [
+        (6, false, 0),
+        (7, true, 1),
+        (8, true, 1),
+        (14, true, 1),
+        (15, true, 0),
+    ] {
+        let sim = launch_with(Ground::Clear, x, &rules);
+        let u = &sim.units[0];
+        assert_eq!(sim.can_attack_target(u, 2), allowed, "x={x}");
+        assert_eq!(u.attack.is_some(), allowed);
+        assert_eq!(u.shots, fired);
+        if !allowed {
+            assert_eq!(u.target, None);
+        }
+    }
+    let water = launch_with(Ground::Water, 5, &rules);
+    assert!(water.projectiles[0].launch.is_none());
+
+    let mut land = launch_with(Ground::Clear, 6, &rules);
+    land.units[1].y = Fix::from_int(6);
+    for offset in [-1, 0, 1] {
+        land.units[1].x = Fix::from_int(5) + Fix::from_raw(offset);
+        assert_eq!(land.can_attack_target(&land.units[0], 2), offset >= 0);
+    }
+    let fractional = rules.replace("MinimumRange=5", "MinimumRange=5.5");
+    let mut sim = launch_with(Ground::Clear, 7, &fractional);
+    for raw in [127, 128, 129] {
+        sim.units[1].x = Fix::from_int(7) + Fix::from_raw(raw);
+        assert_eq!(sim.can_attack_target(&sim.units[0], 2), raw >= 128);
+    }
+}
+
+#[test]
+fn close_enemy_cannot_mask_an_eligible_target_or_replace_an_order() {
+    let rules = DUAL.replace("Range=12", "Range=12\nMinimumRange=5");
+    let mut sim = launch_with(Ground::Clear, 5, &rules);
+    sim.step(&[
+        Command::AssignOwner {
+            id: 2,
+            owner: crate::OWNER_ENEMY,
+        },
+        Command::Spawn {
+            kind: 1,
+            x: Fix::from_int(9),
+            y: Fix::from_int(2),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 3,
+            owner: crate::OWNER_ENEMY,
+        },
+    ]);
+    assert_eq!(sim.units[0].attack, Some(3));
+    assert_eq!(sim.units[0].shots, 1);
+    sim.step(&[Command::Attack { id: 1, target: 2 }]);
+    assert_eq!(sim.units[0].attack, Some(3));
+    sim.units[2].x = Fix::from_int(6);
+    sim.step(&[]);
+    assert_eq!(sim.units[0].attack, None);
+    assert_eq!(sim.units[0].target, None);
+    sim.units[1].x = Fix::from_int(10);
+    sim.step(&[]);
+    assert_eq!(sim.units[0].attack, Some(2));
+}
+
+#[test]
+fn entering_the_inner_radius_on_release_cancels_only_the_follow_up() {
+    let rules = paired().replace("Range=12", "Range=12\nMinimumRange=5");
+    let mut sim = launch_with(Ground::Clear, 7, &rules);
+    sim.units[1].loco = Loco::Track;
+    sim.units[1].speed = Fix::ONE;
+    for _ in 0..3 {
+        sim.step(&[]);
+    }
+    let bytes = sim.save_bytes().unwrap();
+    let mut restored = Sim::from_save_bytes(&bytes).unwrap();
+    sim.step(&[]);
+    assert_eq!(sim.units[0].shots, 2);
+    restored.step(&[Command::Move {
+        id: 2,
+        x: Fix::from_int(6),
+        y: Fix::from_int(2),
+    }]);
+    assert!(restored.units[1].x < Fix::from_int(7));
+    assert_eq!(restored.units[0].shots, 1);
+    assert!(restored.units[0].slot_ready(true));
+    assert!(!restored.units[0].slot_ready(false));
+    for _ in 0..20 {
+        restored.step(&[]);
+    }
+    assert_eq!(restored.units[1].hp, 65);
+    assert_eq!(restored.units[0].attack, None);
+    assert_eq!(restored.units[0].shots, 1);
+}
+
+#[test]
+fn old_matches_keep_unrestricted_release_and_their_original_hash() {
+    let shots = |min: &str| {
+        launch_with(
+            Ground::Clear,
+            15,
+            &DUAL.replace("Range=12", &format!("Range=12\nMinimumRange={min}")),
+        )
+    };
+    let old = launch(Ground::Clear, 15);
+    for value in ["0", "-1", "bad", "13", "99999999"] {
+        let other = shots(value);
+        assert_eq!(old.save_bytes().unwrap(), other.save_bytes().unwrap());
+        assert_eq!(old.state_hash(), other.state_hash());
+    }
+    let limited = shots("5");
+    assert_ne!(old.state_hash(), limited.state_hash());
+    assert_eq!(
+        old.setup_fingerprint_bytes().unwrap(),
+        limited.setup_fingerprint_bytes().unwrap()
+    );
+    for (sim, expected) in [(old, 1), (limited, 0)] {
+        let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        assert_eq!(copy.state_hash(), sim.state_hash());
+        copy.units[1].x = Fix::from_int(5);
+        copy.step(&[]);
+        assert_eq!(copy.units[0].shots, expected);
+        assert_eq!(copy.units[0].target, None);
+    }
+}
+
+#[test]
+fn a_mobile_launcher_closes_on_a_distant_target_but_stops_when_it_gets_too_close() {
+    let rules = DUAL.replace("Range=12", "Range=12\nMinimumRange=5");
+    let mut sim = launch_with(Ground::Clear, 16, &rules);
+    sim.units[0].speed = Fix::ONE;
+    sim.units[0].loco = Loco::Track;
+    sim.terrain.as_mut().unwrap().cell_mut(2, 2).unwrap().ground = Ground::Clear;
+    sim.step(&[]);
+    let x = sim.units[0].x;
+    assert!(x > Fix::from_int(2));
+    sim.units[1].x = x + Fix::from_int(4);
+    sim.step(&[]);
+    let u = &sim.units[0];
+    assert_eq!(u.x, x);
+    assert_eq!((u.attack, u.target, u.shots), (None, None, 0));
+    assert!(u.path.is_empty());
 }

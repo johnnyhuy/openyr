@@ -846,6 +846,7 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         let mut sim = yr_sim::Sim::new(3);
         sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 8));
         sim.configure_launchers(&kinds, &rules);
+        sim.configure_minimum_ranges(&kinds, &rules);
         let spawn_unit = |kind, x, weapon| Command::Spawn {
             kind,
             x: Fix::from_int(x),
@@ -856,23 +857,45 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
             armor: 4,
             weapon,
         };
-        sim.step(&[
-            spawn_unit(
-                0,
-                2,
-                yr_sim::WeaponSpec::trigger(&rules, unit.primary.as_ref().unwrap()),
-            ),
-            Command::AssignOwner {
-                id: 1,
-                owner: OWNER_PLAYER,
-            },
-            spawn_unit(1, 11, None),
-            Command::AssignOwner {
-                id: 2,
-                owner: OWNER_PLAYER,
-            },
-            Command::Attack { id: 1, target: 2 },
-        ]);
+        let launch_at = |x| {
+            [
+                spawn_unit(
+                    0,
+                    2,
+                    yr_sim::WeaponSpec::trigger(&rules, unit.primary.as_ref().unwrap()),
+                ),
+                Command::AssignOwner {
+                    id: 1,
+                    owner: OWNER_PLAYER,
+                },
+                spawn_unit(1, x, None),
+                Command::AssignOwner {
+                    id: 2,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Attack { id: 1, target: 2 },
+            ]
+        };
+        let minimum = if spawn == "V3ROCKET" { 5 } else { 8 };
+        assert_eq!(
+            weapon.minimum_range.unwrap().to_leptons(),
+            i64::from(minimum) * 256
+        );
+        for distance in [minimum - 1, minimum, minimum + 1] {
+            let mut probe = sim.clone();
+            probe.step(&launch_at(2 + distance));
+            let shooter = &probe.units()[0];
+            let eligible = distance >= minimum;
+            assert_eq!(probe.can_attack_target(shooter, 2), eligible);
+            assert_eq!(shooter.shots, u32::from(eligible));
+            assert_eq!(probe.projectiles().len(), usize::from(eligible));
+            assert_eq!(probe.units()[1].hp, 1000);
+            println!(
+                "BOUNDARY {} {distance} {eligible} {}",
+                unit.id, shooter.shots
+            );
+        }
+        sim.step(&launch_at(11));
         assert_eq!(sim.units()[1].hp, 1000);
         assert_eq!(sim.projectiles()[0].origin.unwrap().weapon, Some(source));
         assert_eq!(

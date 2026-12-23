@@ -202,6 +202,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     sim.engineers.hash(&mut h);
     sim.transports.hash(&mut h);
     sim.launchers.hash(&mut h);
+    sim.minimum_ranges.hash(&mut h);
     if !sim.garrisons.empty() {
         h.write_u64(0x484f_5354);
         h.write_u64(sim.garrisons.types.len() as u64);

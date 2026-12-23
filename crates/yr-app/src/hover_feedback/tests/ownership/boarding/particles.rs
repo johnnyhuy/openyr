@@ -803,3 +803,47 @@ fn paired_launches_have_separate_arrivals_and_resume_between_shots() {
     assert_eq!(launches, [2, 9, 58, 65]);
     assert_eq!(hits, [44, 51]);
 }
+
+#[test]
+fn launcher_ignores_a_close_order_until_the_target_clears_the_minimum() {
+    let rules = SPAWNED.replace("Range=10", "Range=10\nMinimumRange=5");
+    let scene = || rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=80,0,95\n", &rules);
+    let mut app = scene();
+    let target = fire(&mut app, &rules);
+    let source = target - 1;
+    let proof = std::env::var_os("OPENYR_RANGE_PROOF");
+    let mut timeline = Vec::new();
+    for index in 0..42 {
+        if index == 8 {
+            app.pending.push(Command::Move {
+                id: target,
+                x: Fix::from_int(19),
+                y: Fix::from_int(15),
+            });
+        }
+        if index == 13 {
+            app.pending.push(Command::Attack { id: source, target });
+        }
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        let shooter = s.sim.units().iter().find(|u| u.id == source).unwrap();
+        let victim = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        let eligible = s.sim.can_attack_target(shooter, target);
+        let tick = s.sim.tick();
+        timeline.push((eligible, shooter.shots, victim.hp));
+        if let Some(dir) = &proof {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &appearance::paint(&app));
+            std::fs::write(PathBuf::from(dir).join(format!("{index:02}.png")), png).unwrap();
+            println!(
+                "LIMIT {index} {tick} {eligible} {} {} {} {}",
+                shooter.shots,
+                victim.hp,
+                victim.x.raw(),
+                victim.y.raw()
+            );
+        }
+    }
+    assert!(timeline[..8].iter().all(|row| *row == (false, 0, 400)));
+    assert_eq!(timeline[13], (true, 1, 400));
+    assert_eq!(timeline.last(), Some(&(true, 1, 320)));
+}

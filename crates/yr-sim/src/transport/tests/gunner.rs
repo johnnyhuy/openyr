@@ -17,7 +17,9 @@ fn setup(patch: &str) -> Sim {
     let rules = Rules::load(&ini, &IniFile::default());
     let mut s = Sim::new(42);
     s.set_terrain(TerrainGrid::new(0, 0, 24, 24));
-    s.configure_transports(&["Van".into(), "Courier".into(), "Fitter".into()], &rules);
+    let kinds = ["Van".into(), "Courier".into(), "Fitter".into()];
+    s.configure_transports(&kinds, &rules);
+    s.configure_minimum_ranges(&kinds, &rules);
     spawn(&mut s, 0, (10, 10));
     s.units[0].weapon = WeaponSpec::from_rules(&rules, "Launcher");
     s
@@ -210,4 +212,23 @@ fn gunner_cancels_old_targets_on_boarding_and_cannot_finish_a_repair_after_exit(
     s.step(&[repair]);
     assert_ne!(s.units[0].attack, Some(target));
     assert_eq!(s.ground_unit(target).unwrap().hp, 40);
+}
+
+#[test]
+fn minimum_range_switches_with_the_passenger_and_survives_reload() {
+    let mut s = setup("[Riveter]\nMinimumRange=4");
+    let courier = spawn(&mut s, 1, (9, 10));
+    let target = spawn(&mut s, 0, (12, 10));
+    assert!(s.can_attack_target(&s.units[0], target));
+    s.step(&[board(courier)]);
+    assert_eq!(s.passengers(1).len(), 1);
+    assert!(!s.can_attack_target(&s.units[0], target));
+    let mut s = resume(&s);
+    s.step(&[Command::Attack { id: 1, target }]);
+    assert_eq!(s.units[0].shots, 0);
+    s.step(&[UNLOAD]);
+    for _ in 0..32 {
+        s.step(&[]);
+    }
+    assert!(s.can_attack_target(&s.units[0], target));
 }
