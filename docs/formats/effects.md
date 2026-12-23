@@ -1193,8 +1193,22 @@ position replaces the estimate. If the sample or step endpoint leaves
 sight, the body stays at its last visible simulation position for that
 interval. The renderer skips a shot whose current position is hidden.
 
-A configured line extends from the current position to the displayed
-body. That short segment exists for one draw. Only completed steps enter
+Ordinary projectiles already move once on the firing tick (#1463). If
+the shot survives that step, start its first display interval at the
+visible firing point and finish at the next predicted position. This
+covers up to two steps in one interval so the next tick joins at the
+same point for a stationary target. Clip the first line to the body
+until then. A shot that hits on the firing tick has no surviving body.
+Spawned missiles retain their separate lift and motor sequence.
+
+Use the first connected segment or a firing cue from the same tick.
+Without a matching mount, a visible line starts at its ground anchor.
+Check that a step from that point towards the visible target reaches
+the saved position before drawing the release. A later round from the
+same gun must not restart an older one.
+
+After the first interval a configured line extends from the current
+position to the displayed body for one draw. Only completed steps enter
 the trail history. Loading starts on the saved tick and pause retains
 the last displayed fraction. Headless tick renders, damage, impacts,
 trailer emissions and the flight model are unchanged. This is a local
