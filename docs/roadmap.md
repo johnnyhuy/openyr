@@ -607,6 +607,11 @@ Johnny on 2026-10-31.
       without snapping to intermediate terrain (#1421). Check elevated
       launchers, a fading trail, visibility, reload and all four spawned
       missile launchers. Obstacle collisions and arc calibration remain open.
+- [x] Keep rockets short of a retreating target until the final approach
+      (#1468). Check grid waypoints, long flights, impact timing and
+      the displayed hit when a unit stops.
+- [ ] Check the last rocket segment when a unit stops on the damage
+      tick (#1471). The last flight sample can end short of the hit.
 - [x] Join consecutive rocket positions across turns and changes in
       flight time (#1467). Check closing, retreating and crossing targets,
       movement past the forecast window, trail tips and untrailed rounds.

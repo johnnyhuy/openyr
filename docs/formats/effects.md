@@ -1206,7 +1206,7 @@ two display intervals each cover 90. If the shot needs more than 16
 intervals, catch up over the first eight and resume ordinary sampling.
 
 A change of course can put contact outside that window (#1467). Keep the
-two most recent visible movements of the target. Estimate contact time
+last visible movements of the target. Estimate contact time
 by continuing the observed movement on a copy. When the forecast changes,
 draw from the last predicted endpoint to the new one, even if one of
 them is already at cruising speed. Interpolate the range used for muzzle
@@ -1217,6 +1217,19 @@ is one step from contact, finish at the pose where the impact will start.
 For moving targets with more than a step left, share at least half a
 step across the forecast to limit a surge if contact comes early. This
 cannot anticipate a sudden stop or a new order.
+
+Reaching the current aim can be a tick early when the target retreats
+(#1468). Check whether the same homing step would reach the target if
+its visible motion continued. If it would miss, leave half the visible
+distance for the next interval. Use the last two strides to distinguish
+a short move into a cell centre from slower travel. Retain one extra
+pose to repeat that estimate at the start of the next interval.
+
+In the three-cell test with weapon speed 70, the target starts moving
+at 48 leptons per tick after launch. The three display intervals went
+from 384, 429 and 47 leptons to 384, 302 and 173. Damage stays on step
+three. If the target stops on step two, the last flight sample can end
+short. The impact and trail meet the unit on that tick (#1471).
 
 Clip the last line to the body until it passes the saved position,
 then extend the line for that draw only. A fading line carries the
