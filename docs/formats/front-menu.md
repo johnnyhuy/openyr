@@ -275,7 +275,10 @@ open in #96.
 The redraw clock carries fractional ticks and processes at most 250 ms of
 elapsed time per redraw (#877). Excess time from a stall is discarded. Menus
 and match results clear the clock, so the next live tick starts from a fresh
-interval. Captured WAV duration and sidebar estimates use the selected rate.
+interval. A paused move or turn keeps its last displayed pose on resume.
+The renderer finishes the remaining part of that move or turn during
+the fresh interval. The next tick restores normal interpolation (#1392).
+Captured WAV duration and sidebar estimates use the selected rate.
 Menus schedule updates at 60 Hz. A live match uses the monitor rate up
 to 240 Hz, falling back to 60 Hz for an absent rate or one below 48 Hz.
 Window creation, movement, scale changes and focus recovery sample the

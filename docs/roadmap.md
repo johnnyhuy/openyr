@@ -1575,6 +1575,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [ ] Identify the cause of the intermittent 159 ms pan stall (#1342).
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
+- [x] Resume a paused move or turn from the displayed pose without
+      rewinding the body or its clickable pixels (#1392).
 - [x] Use the selected speed for redraw pacing, capture and estimates (#877).
       Authored checks cover exact 10/15/30/60 Hz pacing, bounded redraw stalls,
       pause and result handling, saved-speed WAV duration and sidebar tooltips

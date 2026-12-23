@@ -73,6 +73,9 @@ impl App {
         self.view.dirty = true;
     }
     pub(super) fn reset_menu_clock(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.animations.restart_interval();
+        }
         self.accum = Duration::ZERO;
         self.last_tick = Instant::now();
         self.view.dirty = true;
