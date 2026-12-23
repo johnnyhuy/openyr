@@ -4,6 +4,7 @@ mod air;
 mod blast;
 mod burst;
 mod defence;
+mod empty_rack;
 mod fog;
 mod grade;
 mod height;

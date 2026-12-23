@@ -739,8 +739,53 @@ descent uses travelled and remaining visible distance. Sight and depth
 use the ground point. Projection uses only observed destinations.
 After lift, accelerated shots point along the visible path even when
 the next step rounds to zero. The speed and acceleration conversions,
-trajectory and delay still need runtime measurements. Interception,
-elite upgrades and reload art are open.
+trajectory and delay still need runtime measurements. Interception and
+elite upgrades remain open.
+
+## Missile racks and launchers
+
+The installed rules and art give four vehicles a separately spawned
+missile. Three set `NoSpawnAlt=yes` and have a second VXL and HVA pair
+with `WO` appended to the image stem. BSUB has neither. DEST and CDEST
+also have the flag and paired art, but their spawn is an aircraft.
+
+| Vehicle | Payload | Slots | Replenishment in ticks | Empty model |
+| --- | --- | ---: | ---: | --- |
+| V3 | V3ROCKET | 1 | 400 | V3WO |
+| DRED | DMISL | 2 | 80 | DREDWO |
+| VLAD | DMISL | 2 | 80 | VLADWO |
+| BSUB | CMISL | 2 | 80 | None |
+
+OpenYR uses the saved timers to switch the body and its shadow on
+release of the last missile. A pending second shot still counts as
+loaded. The first slot to replenish brings back the loaded model.
+The weapon cooldown can end at a different time. The exact visual
+switch point in the original game has not been measured.
+
+The installed launcher test fires at a stationary target nine cells
+away. With one volley starting at tick 1 the empty interval is ticks
+1 through 400 for V3 and 2 through 80 for DRED and VLAD. The sprite
+test alternates loaded and empty requests at 16 headings per vehicle
+with a one-model cache. All three optional models differ at every
+heading. BSUB keeps the same body.
+
+The other missile weapons use ordinary projectile references. A scan
+of 559 types and 261 firing references, including numbered, occupied
+and elite slots, grouped the following launchers by projectile.
+
+| Projectile | Firing types |
+| --- | --- |
+| AAHeatSeeker | APOC, NASAM |
+| AAHeatSeeker2 | GGI (deployed), FV (normal and passenger weapon), CAOUTP |
+| MedusaProjectile | AEGIS |
+| AirToGroundMissile | ORCA, BEAG, BPLN |
+
+Some unrelated weapons reuse missile art. HORNET, ASW and PDPLANE
+include bombs, collisions or a drop. WEEDGUY has a cluster weapon
+and a separate launch trigger. A shared image does not tell us
+whether a hit rocks a vehicle. Of the four spawned launchers and
+the ten ordinary loadouts above, only V3 sets `Rocker=yes` on its
+impact warhead. The installed blast test checks nearby tanks too.
 
 ## Missile pitch and contact
 

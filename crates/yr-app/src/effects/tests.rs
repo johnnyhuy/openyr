@@ -1012,6 +1012,20 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         let mut fired = vec![active.tick()];
         let mut arrivals = Vec::new();
         let single = spawn == "V3ROCKET";
+        // Stop after one volley so the first ready slot is visible
+        // instead of immediately firing again.
+        let mut reload = sim.clone();
+        assert_eq!(reload.missile_rack_empty(&reload.units()[0]), single);
+        if !single {
+            reload.step(&[]);
+        }
+        reload.step(&[Command::Stop { id: 1 }]);
+        let ready = if single { 401 } else { 81 };
+        while reload.tick() < ready {
+            assert!(reload.missile_rack_empty(&reload.units()[0]));
+            reload.step(&[]);
+        }
+        assert!(!reload.missile_rack_empty(&reload.units()[0]));
         let stop = if single { 402 } else { 83 };
         for tick in 2..=stop + hit {
             active.step(if tick == stop {

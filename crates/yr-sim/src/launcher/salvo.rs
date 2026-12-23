@@ -122,6 +122,20 @@ pub(crate) enum Release {
     FollowUp,
 }
 
+impl crate::Sim {
+    /// A pending follow-up still occupies its slot. The first ready slot
+    /// restores the loaded appearance even if the weapon is on cooldown.
+    pub fn missile_rack_empty(&self, unit: &Unit) -> bool {
+        !unit.slot_ready(false)
+            && self
+                .launchers
+                .0
+                .get(&unit.kind)
+                .and_then(|launcher| launcher.rack)
+                .is_some_and(|spec| !spec.paired() || !unit.slot_ready(true))
+    }
+}
+
 impl Unit {
     pub(crate) fn cancel_salvo(&mut self) {
         self.burst = None;

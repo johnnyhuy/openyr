@@ -1168,6 +1168,7 @@ impl App {
             /// Rules id + sim facing + owner, when art may exist.
             art: Option<(String, u8, u8)>,
             passenger: Option<&'a str>,
+            empty_rack: bool,
             tilt: [i8; 2],
             turret: Option<u8>,
             animation: yr_render::sprites::InfantryAnimation,
@@ -1192,6 +1193,7 @@ impl App {
                 let unit = yr_render::sprites::UnitAppearance {
                     kind: id,
                     passenger: self.passenger,
+                    empty_rack: self.empty_rack,
                     tilt: self.tilt,
                     turret: self.turret,
                 };
@@ -1332,6 +1334,7 @@ impl App {
                         .then(|| selected_owner_col(self.session.as_ref(), display_owner)),
                     art: kind.cloned().map(|id| (id, 0, display_owner)),
                     passenger: None,
+                    empty_rack: false,
                     tilt: [0; 2],
                     turret: None,
                     animation: Default::default(),
@@ -1398,6 +1401,7 @@ impl App {
                         .and_then(|p| session.kinds.get(usize::from(p.kind)))
                         .map(String::as_str),
                     animation: session.animations.get(u.id),
+                    empty_rack: sim.missile_rack_empty(u),
                     tilt: session.vehicle_tilt(u.id),
                     turret: session.animations.turret_pose(u),
                     building: None,
@@ -1434,6 +1438,7 @@ impl App {
                     fallback: None,
                     art: Some((death.kind.clone(), death.facing, death.owner)),
                     passenger: None,
+                    empty_rack: false,
                     tilt: [0; 2],
                     turret: None,
                     animation: Default::default(),
