@@ -1233,6 +1233,18 @@ short. The final trail covers the remaining distance on the damage
 tick. In five such cases the last body position fell within 0.054
 native pixels of that segment (#1471).
 
+On a long pursuit, a short stride into a cell centre can bring contact
+inside the 16-step forecast for one tick (#1473). After the first eight
+steps, check how far a retreating target would get if it continued its
+last full stride. If that puts it beyond the remaining flight budget,
+keep cruising towards the visible target. This changes only the distance
+drawn. It does not read the target's next order.
+
+In the eight-cell test at speed 40, intervals 9 to 11 covered 160, 50
+and 269 leptons before the change. Each now covers about 160. At speed
+20 from three cells the same intervals went from 78, 27 and 132 to 78,
+79 and 81. Damage still lands on steps 17 and 20 respectively.
+
 Clip the last line to the body until it passes the saved position,
 then extend the line for that draw only. A fading line carries the
 distance of expired steps. Estimate its age from that distance and

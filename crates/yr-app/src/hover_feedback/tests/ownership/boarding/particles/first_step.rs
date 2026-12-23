@@ -540,3 +540,78 @@ fn stopping_on_the_incoming_tick_still_hits_the_displayed_target() {
     }
     assert!(saved == snapshot::encode(s).unwrap());
 }
+
+#[test]
+fn pursuing_rockets_keep_cruising_through_a_short_waypoint_step() {
+    let proof = std::env::var_os("OPENYR_WAYPOINT_PROOF");
+    for (range, speed, hit) in [(8, 40, 17), (3, 20, 20)] {
+        let (mut app, target) = moving_target(range, speed, 48);
+        app.center_world_at((17.75, 10.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+        let mut distances = Vec::new();
+        let mut last = None;
+        for step in 0..=hit {
+            if step == 1 {
+                app.pending.push(Command::Move {
+                    id: target,
+                    x: Fix::from_int(29),
+                    y: Fix::from_int(10),
+                });
+            }
+            app.tick_session();
+            let sim = &app.session.as_ref().unwrap().sim;
+            if step == hit {
+                assert!(sim.projectiles().is_empty());
+                assert_eq!(sim.units().iter().find(|u| u.id == target).unwrap().hp, 320);
+                break;
+            }
+            if !(8..=10).contains(&step) {
+                continue;
+            }
+            let aim = sim.target_pos(target).unwrap();
+            let hash = sim.state_hash();
+            let mut start = None;
+            for part in 0..=8 {
+                let s = app.session.as_mut().unwrap();
+                s.present_motion(part as f32 / 8.);
+                let (shots, lines) = s.flight_layer();
+                let f = &shots[0];
+                let (x, y) = f.position;
+                let end = f.tip.as_ref().or_else(|| lines.last()).unwrap();
+                assert_eq!((end.to, end.offsets[1]), (f.position, f.offset));
+                if part == 0 {
+                    if let Some(prev) = last {
+                        assert_eq!(prev, f.position);
+                    }
+                    start = Some((x, y));
+                }
+                if part == 8 {
+                    let (a, b) = start.unwrap();
+                    distances.push(((x - a).raw() as f32).hypot((y - b).raw() as f32));
+                }
+                last = Some(f.position);
+                assert_eq!(s.sim.state_hash(), hash);
+                if let Some(dir) = proof.as_ref().filter(|_| range == 8) {
+                    let frame = (step - 8) * 9 + part;
+                    eprintln!(
+                        "WAYPOINT {frame} {step} {part} {} {} {} {} {hash:016x}",
+                        x.raw(),
+                        y.raw(),
+                        aim.0.raw(),
+                        aim.1.raw()
+                    );
+                    let rgba = appearance::paint(&app);
+                    let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &rgba);
+                    std::fs::write(PathBuf::from(dir).join(format!("{frame:02}.png")), png)
+                        .unwrap();
+                }
+            }
+        }
+        // The target's stride shortens to (24, 8) to finish a grid leg.
+        // The rocket is already cruising, within lepton rounding.
+        let stride = (speed * 4) as f32;
+        assert!(
+            distances.iter().all(|d| (d - stride).abs() <= 2.),
+            "{distances:?}"
+        );
+    }
+}
