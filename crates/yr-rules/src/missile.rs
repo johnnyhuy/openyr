@@ -10,6 +10,8 @@ pub struct Missile {
     pub warhead: String,
     pub damage: i64,
     pub speed: i64,
+    /// Positive aircraft speed units gained per horizontal flight tick.
+    pub acceleration: Option<super::Decimal>,
     pub pause: u16,
     pub rise: u16,
     pub altitude: u16,
@@ -98,6 +100,8 @@ impl Missile {
                 .get_i64(&format!("{key}Damage"))
                 .filter(|n| *n > 0)?,
             speed: body.speed.filter(|v| *v > 0)?,
+            acceleration: super::dec(Some(general), &format!("{key}Acceleration"))
+                .filter(|v| *v > super::Decimal::ZERO),
             pause: ticks("PauseFrames")?,
             rise: ticks("TiltFrames")?,
             altitude: ticks("Altitude")?,
@@ -121,7 +125,23 @@ mod tests {
         assert_eq!(weapon.impact_warhead(), Some("Pop"));
         let m = weapon.missile.unwrap();
         assert_eq!(m.image, "Glider");
+        assert_eq!(m.acceleration, None);
         assert_eq!((m.damage, m.speed, m.pause, m.rise), (120, 17, 0, 15));
+    }
+
+    #[test]
+    fn acceleration_is_optional_and_belongs_to_the_selected_profile() {
+        let read = |value: &str| {
+            let ini = RULES.replace(
+                "[General]",
+                &format!("[General]\nOtherAcceleration=7\nPodRocketAcceleration={value}"),
+            );
+            load(&ini).missile.unwrap().acceleration
+        };
+        assert_eq!(read(".4").unwrap().units(), 400_000);
+        for value in ["0", "-1", "bad", "99999999999999999999"] {
+            assert_eq!(read(value), None);
+        }
     }
 
     #[test]

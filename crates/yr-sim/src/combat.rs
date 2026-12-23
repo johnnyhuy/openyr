@@ -11,6 +11,9 @@ use yr_rules::{Armor, Decimal, Rules};
 /// Armour classes are indexed by `yr_rules::Armor::ALL` order.
 pub const ARMOR_COUNT: usize = 11;
 
+/// Number of leptons per tick represented by one speed unit.
+pub(crate) const SPEED_SCALE: i64 = 4;
+
 /// Match the bounded velocity domain accepted by simulation snapshots.
 pub(crate) const MAX_PROJECTILE_SPEED: i32 = 1 << 24;
 
@@ -72,7 +75,7 @@ impl WeaponSpec {
         // pending original timing observation. One Fix backing unit is one
         // lepton; from_int would multiply the velocity by another 256.
         let projectile_speed = if let Some(m) = missile {
-            Fix::from_raw(m.speed.checked_mul(4)?.try_into().ok()?)
+            Fix::from_raw(m.speed.checked_mul(SPEED_SCALE)?.try_into().ok()?)
         } else {
             match w.projectile.as_deref() {
                 None => Fix::ZERO,
@@ -81,7 +84,8 @@ impl WeaponSpec {
                     if p.inviso == Some(true) {
                         Fix::ZERO
                     } else {
-                        let raw = i32::try_from(w.speed.unwrap_or(0).checked_mul(4)?).ok()?;
+                        let raw =
+                            i32::try_from(w.speed.unwrap_or(0).checked_mul(SPEED_SCALE)?).ok()?;
                         if !(0..=MAX_PROJECTILE_SPEED).contains(&raw) {
                             return None;
                         }

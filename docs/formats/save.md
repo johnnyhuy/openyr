@@ -192,12 +192,21 @@ the new field. Loading a save leaves the file untouched.
 Matches with separate missile payloads (#1400) save a launcher table by
 unit kind. Its delay, secondary selection and effective weapon contribute
 to the state hash. A flight stores the remaining launch ticks and the
-initial point, kind and heading. Only the countdown affects future motion.
+initial point, kind and heading. The countdown affects future motion.
 Loading rejects a countdown beyond its profile, a missile that moved before
 release, or an inconsistent weapon, speed or raw payload damage. The
 setup fingerprint retains the original trigger. Older matches without
 the table keep their previous firing behaviour. Older builds cannot read
 snapshots containing the new fields.
+
+A launcher with positive acceleration (#1403) also saves its capped
+rate in millionths of a lepton per tick squared. Each such flight saves
+speed and two signed travel remainders at the same precision. The rate,
+launch kind, speed and remainders contribute to the state hash. The loader
+checks that the flight matches its profile, speed stays at zero through
+lift and then follows the rate up to the cap, and each remainder is
+smaller than a lepton. Older constant-speed flights omit these fields
+and keep their previous timing and hashes.
 
 Applied projectile damage has a different bound from raw weapon damage (#424).
 The accepted raw damage limit is +/-2,147,483,647 and the accepted verse limit

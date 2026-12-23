@@ -300,8 +300,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
         if let Some(launch) = p.launch {
-            h.write_u64(u64::from_be_bytes(*b"FLIGHT01"));
-            h.write_u64(launch.remaining.into());
+            launch.hash(&mut h);
         }
     }
     h.write_u64(sim.ai_players().len() as u64);

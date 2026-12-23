@@ -123,8 +123,21 @@ impl Session {
             })
             .find(|(weapon, _)| *weapon == shot.source)
             .map_or((0., 0.), |(_, p)| p);
-        if launch.remaining > 0 {
-            // Keep the launch heading until a non-zero horizontal step exists.
+        let target = self.sight().target_position(target_id);
+        // Early steps can round to zero on one or both axes. Aim along the
+        // remaining path when visible so rounding cannot flick the body.
+        if launch.has_motor() && launch.remaining == 0 {
+            if let Some(to) = target {
+                let aim = (
+                    (to.0 - shot.position.0).raw(),
+                    (to.1 - shot.position.1).raw(),
+                );
+                if aim != (0, 0) {
+                    shot.motion = Some(aim);
+                }
+            }
+        }
+        if launch.remaining > 0 || (launch.has_motor() && shot.motion == Some((0, 0))) {
             let angle = f32::from(launch.facing) * std::f32::consts::TAU / 256.;
             shot.motion = Some((
                 (angle.sin() * 256.).round() as i32,
@@ -140,7 +153,7 @@ impl Session {
         // A smooth top joins vertical lift to the descending arc.
         let lift = lift * (2. - lift);
         let travelled = distance(launch.start, shot.position);
-        let fraction = self.sight().target_position(target_id).map_or(1., |to| {
+        let fraction = target.map_or(1., |to| {
             let left = distance(shot.position, to);
             if travelled == 0. {
                 1.
