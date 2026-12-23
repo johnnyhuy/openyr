@@ -716,8 +716,23 @@ Both values must be in the range zero to one. A missing or invalid
 pair leaves the previous pose and anchor intact. Lift uses the same
 easing as altitude. Over the first altitude of horizontal travel, capped
 at half the visible path, the pitch blends into the tangent of the
-quadratic descent. This estimate uses the flight curve relative to the
-ground. It does not include the terrain gradient.
+flight path. The path adds a quadratic arc to a straight line between
+the launch and destination heights (#1428).
+
+For progress `p`, horizontal length `L`, configured altitude `h` and
+endpoint rise `r`, the slope is `(r - 2hp) / L`. Convert the rise from
+15 native pixels per level to leptons using the projected lift of one
+vertical lepton. Intermediate terrain affects the ground anchor only.
+The angle is an estimate for a straight flight. Turns still use the
+current position and remaining distance.
+
+In a side view with four levels between endpoints, the earlier pitch
+was -11 degrees in both directions at step 22. The revised pitch was
++11 degrees uphill and -30 downhill. After the launch turn, 207 samples
+across uphill, downhill and level flights came within half a degree of
+the path measured from neighbouring display positions. All three hit
+on step 36. The four installed launcher profiles also passed checks
+with each endpoint raised separately and a ridge between them.
 
 When a target disappears, the display keeps its last observed position
 while at least one incoming shot remains in view (#1426). Shots towards
@@ -734,9 +749,10 @@ Without an observed destination the display can still use the launch
 bearing or an unambiguous visible trail segment for direction.
 
 In an authored test the spotter disappears at step 28. Previously the
-missile jumped from -23 to +90 degrees. It now continues to -25 degrees
-and reaches -43 degrees on step 43. All 42 sampled poses agree with
-the visible-target control and damage still arrives on step 44.
+missile snapped upright. With the two-level rise included it continues
+from -13 to -15 degrees and reaches -36 degrees on step 43. All 42
+sampled poses agree with the visible-target control and damage still
+arrives on step 44.
 
 The renderer rotates each limb and its translation before lighting
 and camera projection. The pose cache includes pitch in whole degrees.

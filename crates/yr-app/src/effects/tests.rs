@@ -823,6 +823,23 @@ fn check_missile_height(
     assert_eq!(raised.nose_fraction, flat.nose_fraction);
     assert_eq!(raised.offset.0, flat.offset.0);
     assert!((raised.offset.1 - 30. - flat.offset.1).abs() < 0.001);
+
+    // The four installed launchers all cross this strip after lift.
+    // Alter only the endpoints and keep the shot itself in the same cell.
+    let mut grid = display.sim.terrain().unwrap().clone();
+    grid.cell_mut(11, 2).unwrap().height = 4;
+    display.sim.set_terrain(grid.clone());
+    let uphill = display.projectile_frame(shot).unwrap();
+    grid.cell_mut(11, 2).unwrap().height = 0;
+    grid.cell_mut(2, 2).unwrap().height = 4;
+    display.sim.set_terrain(grid);
+    let downhill = display.projectile_frame(shot).unwrap();
+    assert!(downhill.pitch < flat.pitch && flat.pitch < uphill.pitch);
+    for frame in [uphill, downhill] {
+        assert_eq!(frame.position, flat.position);
+        assert_eq!(frame.motion, flat.motion);
+        assert_eq!(frame.nose_fraction, flat.nose_fraction);
+    }
     true
 }
 

@@ -123,11 +123,15 @@ pub(super) fn distance(a: Position, b: Position) -> f32 {
     delta(a.0, b.0).hypot(delta(a.1, b.1))
 }
 
+// Elevations are stored in 256ths of a level. One level lifts the
+// ground by 15 native pixels.
+const HEIGHT_SCALE: f32 = 15. / 256.;
+
 /// The compositor already subtracts the local terrain lift. Replace that
 /// lift with the grade between the two endpoints, preserving any weapon arc.
 fn grade(start: u32, end: u32, beneath: u32, remaining: f32) -> f32 {
     let lift = end as f32 + (start as f32 - end as f32) * remaining;
-    (beneath as f32 - lift) * (15. / 256.)
+    (beneath as f32 - lift) * HEIGHT_SCALE
 }
 
 #[derive(Clone, Copy)]
@@ -148,23 +152,23 @@ impl Flight {
         }
     }
 
-    fn angle(self, lift: f32, travelled: f32, remaining: Option<f32>) -> i8 {
+    fn angle(self, lift: f32, travelled: f32, remaining: Option<f32>, ground_rise: f32) -> i8 {
         let Some([initial, raised]) = self.pitch else {
             return 0;
         };
         let Some(left) = remaining.filter(|_| travelled > 0.) else {
             return (initial + (raised - initial) * lift).round() as i8;
         };
-        // The altitude curve is h * (1 - progress^2). Its tangent gives
-        // the angle of descent. Ease from the launch pose over at most one
-        // altitude of travel, finishing before the midpoint of short shots.
+        // Altitude above the line between the endpoints is h * (1 - p^2).
+        // Add the slope of that line before taking the angle of the tangent.
+        // Ease out of the launch pose by the midpoint even for short shots.
         let length = travelled + left;
         let height = f32::from(self.altitude);
-        let gradient = -2. * height * (travelled / length) / length;
-        let dive = gradient.atan().to_degrees();
+        let gradient = (ground_rise - 2. * height * (travelled / length)) / length;
+        let tangent = gradient.atan().to_degrees();
         let turn = (travelled / height.max(1.).min(length * 0.5)).min(1.);
         let blend = turn * turn * (3. - 2. * turn);
-        (raised + (dive - raised) * blend).round() as i8
+        (raised + (tangent - raised) * blend).round() as i8
     }
 }
 
@@ -305,12 +309,12 @@ impl Session {
         } else {
             ((f32::from(rise - launch.remaining) + phase) / f32::from(rise)).min(1.)
         };
-        let peak = yr_render::firing_offset(0, [0, 0, altitude as i16]).1;
+        let lift_per_lepton = -yr_render::firing_offset(0, [0, 0, 1]).1;
+        let peak = -f32::from(altitude) * lift_per_lepton;
         // A smooth top joins vertical lift to the descending arc.
         let lift = lift * (2. - lift);
         let travelled = distance(launch.start, shot.position);
         let remaining = target.map(|to| distance(shot.position, to));
-        shot.pitch = flight.angle(lift, travelled, remaining);
         let fraction = remaining.map_or(1., |left| {
             if travelled == 0. {
                 1.
@@ -325,15 +329,17 @@ impl Session {
             start.0 * fraction,
             (start.1 + (peak - start.1) * lift) * fraction * (2. - fraction),
         );
+        let mut ground_rise = 0.;
         if let Some(to) = target {
             let grid = self.sim.terrain();
-            shot.offset.1 += grade(
-                elevation(grid, launch.start),
-                elevation(grid, to),
-                elevation(grid, shot.position),
-                fraction,
-            );
+            let from = elevation(grid, launch.start);
+            let end = elevation(grid, to);
+            shot.offset.1 += grade(from, end, elevation(grid, shot.position), fraction);
+            // Convert screen lift back to the same world units as altitude.
+            // The terrain directly under the shot only affects the anchor.
+            ground_rise = (end as f32 - from as f32) * HEIGHT_SCALE / lift_per_lepton;
         }
+        shot.pitch = flight.angle(lift, travelled, remaining, ground_rise);
         Some(())
     }
 
