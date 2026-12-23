@@ -189,6 +189,16 @@ this change. Earlier worker refinery layouts retain their original setup
 fingerprint on load and restart (#890). SplitMix saves cannot carry the table. Older readers reject
 the new field. Loading a save leaves the file untouched.
 
+Matches with separate missile payloads (#1400) save a launcher table by
+unit kind. Its delay, secondary selection and effective weapon contribute
+to the state hash. A flight stores the remaining launch ticks and the
+initial point, kind and heading. Only the countdown affects future motion.
+Loading rejects a countdown beyond its profile, a missile that moved before
+release, or an inconsistent weapon, speed or raw payload damage. The
+setup fingerprint retains the original trigger. Older matches without
+the table keep their previous firing behaviour. Older builds cannot read
+snapshots containing the new fields.
+
 Applied projectile damage has a different bound from raw weapon damage (#424).
 The accepted raw damage limit is +/-2,147,483,647 and the accepted verse limit
 is +/-1,000,000,000 millionths. Their product divided by one million permits

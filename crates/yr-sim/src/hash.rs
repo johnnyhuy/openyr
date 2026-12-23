@@ -198,6 +198,7 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
     }
     sim.engineers.hash(&mut h);
     sim.transports.hash(&mut h);
+    sim.launchers.hash(&mut h);
     if !sim.garrisons.empty() {
         h.write_u64(0x484f_5354);
         h.write_u64(sim.garrisons.types.len() as u64);
@@ -298,6 +299,10 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_u64(u64::from(p.target));
         h.write_i64(p.damage);
         h.write_i64(i64::from(p.speed.raw()));
+        if let Some(launch) = p.launch {
+            h.write_u64(u64::from_be_bytes(*b"FLIGHT01"));
+            h.write_u64(launch.remaining.into());
+        }
     }
     h.write_u64(sim.ai_players().len() as u64);
     for ai in sim.ai_players() {
@@ -404,6 +409,7 @@ mod tests {
     fn projectile_payload_and_queued_specs_change_hashes() {
         let mut sim = Sim::new(1);
         sim.projectiles.push(Projectile {
+            launch: None,
             origin: None,
             x: Fix::ZERO,
             y: Fix::ZERO,

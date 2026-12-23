@@ -40,7 +40,18 @@ impl WeaponSpec {
     /// Resolve a rules weapon (by ID) against all armour classes.
     /// `None` when data is incomplete or outside the native weapon-field domain.
     pub fn from_rules(rules: &Rules, weapon_id: &str) -> Option<WeaponSpec> {
+        Self::resolve(rules, weapon_id, true)
+    }
+
+    /// Keep a unit's original trigger in its setup and production records.
+    /// Per-kind launch profiles replace it when selecting a target.
+    pub fn trigger(rules: &Rules, weapon_id: &str) -> Option<Self> {
+        Self::resolve(rules, weapon_id, false)
+    }
+
+    fn resolve(rules: &Rules, weapon_id: &str, payload: bool) -> Option<Self> {
         let w = rules.weapons.get(weapon_id)?;
+        let missile = w.missile.as_ref().filter(|_| payload);
         if !w.defined {
             return None;
         }
@@ -48,7 +59,11 @@ impl WeaponSpec {
         if range.units() < 0 || !(0..=i64::from(MAX_WEAPON_RANGE)).contains(&range.to_leptons()) {
             return None;
         }
-        let warhead = w.warhead.as_ref().and_then(|id| rules.warheads.get(id))?;
+        let warhead = rules.warheads.get(if payload {
+            w.impact_warhead()?
+        } else {
+            w.warhead.as_deref()?
+        })?;
         let mut verses = [Decimal::ZERO; ARMOR_COUNT];
         for (i, armor) in Armor::ALL.iter().enumerate() {
             verses[i] = warhead.verse(*armor);
@@ -56,18 +71,22 @@ impl WeaponSpec {
         // Four raw leptons/tick per weapon Speed unit is the native policy,
         // pending original timing observation. One Fix backing unit is one
         // lepton; from_int would multiply the velocity by another 256.
-        let projectile_speed = match w.projectile.as_deref() {
-            None => Fix::ZERO,
-            Some(id) => {
-                let p = rules.projectiles.get(id).filter(|p| p.defined)?;
-                if p.inviso == Some(true) {
-                    Fix::ZERO
-                } else {
-                    let raw = i32::try_from(w.speed.unwrap_or(0).checked_mul(4)?).ok()?;
-                    if !(0..=MAX_PROJECTILE_SPEED).contains(&raw) {
-                        return None;
+        let projectile_speed = if let Some(m) = missile {
+            Fix::from_raw(m.speed.checked_mul(4)?.try_into().ok()?)
+        } else {
+            match w.projectile.as_deref() {
+                None => Fix::ZERO,
+                Some(id) => {
+                    let p = rules.projectiles.get(id).filter(|p| p.defined)?;
+                    if p.inviso == Some(true) {
+                        Fix::ZERO
+                    } else {
+                        let raw = i32::try_from(w.speed.unwrap_or(0).checked_mul(4)?).ok()?;
+                        if !(0..=MAX_PROJECTILE_SPEED).contains(&raw) {
+                            return None;
+                        }
+                        Fix::from_raw(raw)
                     }
-                    Fix::from_raw(raw)
                 }
             }
         };
@@ -79,7 +98,7 @@ impl WeaponSpec {
                 .count()
                 == 1)
                 .then(|| w.source_id()),
-            damage: w.damage?,
+            damage: missile.map(|m| m.damage).or(w.damage)?,
             rof_ticks: u32::try_from(w.rof.unwrap_or(0).max(0)).ok()?,
             range: cells_to_leptons(range),
             projectile_speed,

@@ -18,6 +18,7 @@ type Point = (Fix, Fix);
 #[derive(Default)]
 pub(crate) struct Sources {
     pub(super) muzzles: super::muzzle::Muzzles,
+    pub(super) flights: BTreeMap<u64, (u16, u16)>,
     weights: BTreeMap<u16, f64>,
     rockers: BTreeMap<u64, f64>,
     direct: f64,
@@ -92,9 +93,13 @@ impl Sources {
             if !seen.insert(source) {
                 out.trails.remove(&source);
                 out.rockers.remove(&source);
+                out.flights.remove(&source);
                 continue;
             }
-            if let Some(wh) = w.warhead.as_deref().and_then(|id| ini.section(id)) {
+            if let Some(flight) = &w.missile {
+                out.flights.insert(source, (flight.rise, flight.altitude));
+            }
+            if let Some(wh) = w.impact_warhead().and_then(|id| ini.section(id)) {
                 if wh.get_bool("Rocker") == Some(true) {
                     let cells = wh
                         .get_f64("CellSpread")

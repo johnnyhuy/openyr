@@ -101,6 +101,60 @@ impl Path {
 }
 
 impl Session {
+    /// The horizontal step and arrival remain authoritative. Only the sprite rises.
+    pub(crate) fn place_missile(
+        &self,
+        launch: yr_sim::Launch,
+        target_id: u32,
+        phase: f32,
+        shot: &mut ProjectileFrame,
+    ) -> Option<()> {
+        let sources = &self.particle_sources;
+        let &(rise, altitude) = sources.flights.get(&shot.source)?;
+        if launch.remaining > rise {
+            return None;
+        }
+        let start = [false, true]
+            .into_iter()
+            .filter_map(|secondary| {
+                sources
+                    .muzzles
+                    .point(launch.kind, launch.facing, None, secondary)
+            })
+            .find(|(weapon, _)| *weapon == shot.source)
+            .map_or((0., 0.), |(_, p)| p);
+        if launch.remaining > 0 {
+            // Keep the launch heading until a non-zero horizontal step exists.
+            let angle = f32::from(launch.facing) * std::f32::consts::TAU / 256.;
+            shot.motion = Some((
+                (angle.sin() * 256.).round() as i32,
+                (-angle.cos() * 256.).round() as i32,
+            ));
+        }
+        let lift = if rise == 0 {
+            1.
+        } else {
+            ((f32::from(rise - launch.remaining) + phase) / f32::from(rise)).min(1.)
+        };
+        let peak = yr_render::firing_offset(0, [0, 0, altitude as i16]).1;
+        // A smooth top joins vertical lift to the descending arc.
+        let lift = lift * (2. - lift);
+        let travelled = distance(launch.start, shot.position);
+        let fraction = self.sight().target_position(target_id).map_or(1., |to| {
+            let left = distance(shot.position, to);
+            if travelled == 0. {
+                1.
+            } else {
+                left / (left + travelled)
+            }
+        });
+        shot.offset = (
+            start.0 * fraction,
+            (start.1 + (peak - start.1) * lift) * fraction * (2. - fraction),
+        );
+        Some(())
+    }
+
     /// Interpolate the launch displacement over connected visible segments.
     /// The last segment reaches the impact unshifted. Only frame-local
     /// copies get offsets, so a saved flight can be redrawn with fresh art.
@@ -133,6 +187,10 @@ impl Session {
             let Some(mut shot) = self.projectile_frame(p) else {
                 continue;
             };
+            if p.launch.is_some() {
+                shots.push(shot);
+                continue;
+            }
             let from = (p.x, p.y);
             let key = (tick.saturating_add(1), shot.source, from);
             if let Some((id, target)) = ends

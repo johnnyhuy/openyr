@@ -587,8 +587,11 @@ Johnny on 2026-10-31.
       for flashes and visible connected missile lines (#1399). Check
       reload, launcher loss, turns and arrival without moving the
       simulation. Turret pivots and absolute launch heights remain open.
-- [ ] Resolve spawned missile payloads separately from invisible launcher
-      commands (#1400). Check impact timing, warhead selection and reload.
+- [x] Resolve spawned missile payloads separately from invisible launcher
+      commands (#1400). Check impact timing, warhead selection, reload,
+      target loss, launcher loss, fog and primary fire on water.
+- [ ] Measure launch cadence and flight profiles, including salvos,
+      intercepts, acceleration, pitch and elite damage.
 - [x] Initial configured missile line trails (#208, #102): actual movement
       segments, including arrival, use DRAGON/MEDUSA color and decrement
       settings in bounded transient world-depth history. Turning, shooter

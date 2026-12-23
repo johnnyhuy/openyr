@@ -196,6 +196,9 @@ fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
             format!("[DART]\nUseLineTrail=yes\nLineTrailColor=15,100,140\nLineTrailColorDecrement=12\n{art}").into_bytes(),
         ));
     }
+    if !line && !art.is_empty() {
+        assets.push(("ARTMD.INI".into(), art.as_bytes().to_vec()));
+    }
     let mut session = session_with_files(rules, rules, assets);
     session.sim.set_ai(None);
     app.sprites = Some(std::cell::RefCell::new(appearance::van_bank_with(
@@ -222,7 +225,7 @@ fn fire(app: &mut App, weapon_rules: &str) -> u32 {
         &IniFile::parse(&format!("[VehicleTypes]\n0=MTNK\n{weapon_rules}")),
         &IniFile::default(),
     );
-    let weapon = yr_sim::WeaponSpec::from_rules(&rules, "Rocket").unwrap();
+    let weapon = yr_sim::WeaponSpec::trigger(&rules, "Rocket").unwrap();
     let spawn = |x, y, weapon| Command::Spawn {
         kind,
         x: Fix::from_int(x),
@@ -536,4 +539,94 @@ fn firing_point_moves_the_flash_and_line_together_and_survives_reload() {
     assert!(blue
         .iter()
         .any(|&(x, y)| x.abs_diff(153) < 3 && y.abs_diff(274) < 3));
+}
+
+const SPAWNED: &str = "[AircraftTypes]\n1=Parcel\n[General]\nParcelType=Parcel\nParcelDamage=80\nParcelPauseFrames=2\nParcelTiltFrames=4\nParcelAltitude=256\n[CombatDamage]\nParcelWarhead=Blast\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\nSpawns=Parcel\n[Rocket]\nSpawner=yes\nDamage=1\nROF=240\nRange=10\nProjectile=Order\nWarhead=Trigger\n[Order]\nInviso=yes\n[Trigger]\nRocker=no\n[Parcel]\nMissileSpawn=yes\nSpeed=18\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+
+#[test]
+fn spawned_payload_waits_flies_and_rocks_the_target_once() {
+    let scene = || rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=80,0,95\n", SPAWNED);
+    let mut app = scene();
+    let target = fire(&mut app, SPAWNED);
+    let proof = std::env::var_os("OPENYR_PAYLOAD_PROOF");
+    let mut results = Vec::new();
+    let mut restored = scene();
+    for i in 0..44 {
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        let u = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        let frame = appearance::paint(&app);
+        if let Some(dir) = &proof {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{i:02}.png")), png).unwrap();
+        }
+        if i == 2 || i == 12 {
+            let save = snapshot::encode(s).unwrap();
+            let mut other = restored.session.take().unwrap();
+            snapshot::restore(&mut other, &save).unwrap();
+            restored.install_session(other);
+        } else if i > 2 {
+            restored.tick_session();
+        }
+        if i >= 2 {
+            let other = restored.session.as_ref().unwrap();
+            assert_eq!(s.sim.state_hash(), other.sim.state_hash());
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+            assert!(
+                frame == appearance::paint(&restored),
+                "restored at frame {i}"
+            );
+        }
+        let flights = s.sim.projectiles();
+        let shot = s.flight_layer().0.into_iter().next();
+        let lift = shot.as_ref().map_or(0., |f| f.offset.1);
+        println!(
+            "PAYLOAD {} {} {} {} {:.2} {:?}",
+            s.sim.tick(),
+            u.hp,
+            flights.len(),
+            flights.first().map_or(0, |p| p.x.raw()),
+            lift,
+            s.vehicle_tilt(target)
+        );
+        results.push((u.hp, flights.len(), lift, s.vehicle_tilt(target)));
+    }
+    assert_eq!(
+        results[0].0, 400,
+        "the launch command must not damage the target"
+    );
+    assert_eq!(results[0].1, 1);
+    assert!(results[5].2 < -30.);
+    let hit = results.iter().position(|r| r.0 < 400).unwrap();
+    assert_eq!(hit, 21);
+    assert!(results[..hit].iter().all(|r| r.1 == 1 && r.3 == [0; 2]));
+    assert!(results[hit..].iter().all(|r| r.0 == 320 && r.1 == 0));
+    assert_ne!(results[hit + 2].3, [0; 2]);
+    assert_eq!(results.last().unwrap().3, [0; 2]);
+}
+
+#[test]
+fn spawned_payload_is_hidden_during_pause_and_outside_sight() {
+    let mut app = rocket_with_art(false, "", SPAWNED);
+    fire(&mut app, SPAWNED);
+    app.tick_session();
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.projectiles().len(), 1);
+    assert!(s.flight_layer().0.is_empty());
+    for _ in 0..10 {
+        app.tick_session();
+    }
+    let s = app.session.as_mut().unwrap();
+    s.sim.enable_exploration(vec![1; s.kinds.len()]);
+    s.explored_terrain_fog = true;
+    let p = s.sim.projectiles()[0];
+    assert!(s.sight().point(p.x, p.y));
+    let (dx, dy) = s.sim.projectile_motion(&p).unwrap();
+    assert!(!s.sight().point(p.x + dx, p.y + dy));
+    s.present_motion(0.8);
+    assert_eq!(s.flight_layer().0[0].position, (p.x, p.y));
+    app.tick_session();
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.projectiles().len(), 1);
+    assert!(s.flight_layer().0.is_empty());
 }

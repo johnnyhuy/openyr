@@ -231,6 +231,7 @@ fn garrison_ordered_exit_uses_the_opening_or_loses_every_occupant() {
 fn next_hit(sim: &mut Sim, damage: i64) {
     let (x, y) = sim.buildings[0].centre();
     sim.projectiles.push(crate::Projectile {
+        launch: None,
         x,
         y,
         damage,
