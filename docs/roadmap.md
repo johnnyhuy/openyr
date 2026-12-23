@@ -626,6 +626,9 @@ Johnny on 2026-10-31.
 - [x] Handle paired missile releases and separate slot replenishment
       (#1404). Recheck the target before the second shot and preserve the
       firing point, pending order and timers across reload.
+- [x] Show the empty vehicle model while every missile slot is recharging
+      (#1458). Check the first replenished slot, cancelled pairs, saved
+      volleys and optional art across all four missile launchers.
 - [x] Fire configured bursts of travelling rounds from ordinary weapon
       slots (#1437). Check passenger changes, cancellation, impacts,
       alternating muzzles and mid-burst saves. Spacing is provisional.
