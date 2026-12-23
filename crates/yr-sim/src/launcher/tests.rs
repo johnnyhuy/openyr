@@ -55,6 +55,7 @@ pub(super) fn launch_with(ground: Ground, x: i32, text: &str) -> Sim {
     terrain.cell_mut(x as u16, 2).unwrap().ground = ground;
     sim.set_terrain(terrain);
     sim.configure_launchers(&["Skiff".into()], &rules);
+    sim.configure_bursts(&["Skiff".into()], &rules);
     sim.configure_minimum_ranges(&["Skiff".into()], &rules);
     let spawn = |x, kind, weapon| Command::Spawn {
         kind,
@@ -568,4 +569,29 @@ fn a_mobile_launcher_closes_on_a_distant_target_but_stops_when_it_gets_too_close
     assert_eq!(u.x, x);
     assert_eq!((u.attack, u.target, u.shots), (None, None, 0));
     assert!(u.path.is_empty());
+}
+
+#[test]
+fn a_water_burst_cannot_skip_the_land_launchers_reload() {
+    let rules = paired().replace("ROF=90", "ROF=90\nBurst=2");
+    let mut water = launch_with(Ground::Water, 5, &rules);
+    assert!(water.has_projectile_burst(0, None, false));
+    assert!(!water.has_projectile_burst(0, None, true));
+    let mut change = water.clone();
+    water.step(&[]);
+    assert_eq!(water.units[0].shots, 2);
+    assert!(water.projectiles.iter().all(|p| p.launch.is_none()));
+    change.units[1].x = Fix::from_int(6);
+    change.step(&[]);
+    assert_eq!(change.units[0].shots, 1);
+    assert_eq!(change.units[0].cooldown, 89);
+    assert!(change.units[0].burst.is_none());
+    let mut land = launch_with(Ground::Clear, 6, &rules);
+    for _ in 0..3 {
+        land.step(&[]);
+    }
+    assert_eq!(land.units[0].shots, 1);
+    land.step(&[]);
+    assert_eq!(land.units[0].shots, 2);
+    assert!(land.projectiles[1].launch.unwrap().second);
 }

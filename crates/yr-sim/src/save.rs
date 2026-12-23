@@ -83,8 +83,10 @@ impl Sim {
         setup.transports = Default::default();
         setup.launchers = Default::default();
         setup.minimum_ranges = Default::default();
+        setup.bursts = Default::default();
         for unit in &mut setup.units {
             unit.rack = None;
+            unit.burst = None;
             unit.landing = None;
             unit.exit_from = None;
             unit.rollout = None;
@@ -271,6 +273,7 @@ impl Sim {
         )?;
         for u in self.units.iter().chain(self.contained_units()) {
             self.launchers.validate_rack(u, self.next_id)?;
+            self.validate_burst(u)?;
             require(
                 u.turret_aim
                     .is_none_or(|aim| self.has_turret(u) && u.facing != aim),
@@ -501,6 +504,7 @@ impl Sim {
         self.validate_transports()?;
         self.launchers.validate()?;
         self.minimum_ranges.validate()?;
+        self.bursts.validate()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

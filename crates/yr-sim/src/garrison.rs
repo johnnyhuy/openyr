@@ -422,6 +422,7 @@ impl Sim {
         u.target = Some(centre(dest));
         u.path = path.into();
         u.blocked = 0;
+        u.burst = None;
         u.attack = None;
         u.guard = None;
     }

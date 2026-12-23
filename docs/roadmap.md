@@ -626,6 +626,11 @@ Johnny on 2026-10-31.
 - [x] Handle paired missile releases and separate slot replenishment
       (#1404). Recheck the target before the second shot and preserve the
       firing point, pending order and timers across reload.
+- [x] Fire configured bursts of travelling rounds from ordinary weapon
+      slots (#1437). Check passenger changes, cancellation, impacts,
+      alternating muzzles and mid-burst saves. Spacing is provisional.
+- [ ] Resolve elite numbered and occupied weapon references without
+      changing the active slot on ordinary units (#1438).
 - [x] Pitch spawned voxel missiles through lift and descent (#1423).
       Bring the model nose to the visible endpoint (#1424). Check the
       four launcher profiles, simultaneous shots, sight and reload.

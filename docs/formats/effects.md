@@ -824,6 +824,31 @@ side of the visibility update the change was zero in all five moving
 cases. The longest retreat also crossed a nine-tick gap in coverage.
 The missile stayed hidden throughout the gap.
 
+## Bursts of travelling rounds
+
+The installed rules specify `Burst=2` on eight ordinary projectile slots
+across five types (#1437). These are both APOC slots, FV primary and
+numbered slots 1 and 17, and the primary weapons of BPLN, BSUB and
+CAOUTP. This is a count of configured slots. The simulation test fires
+the empty and occupied FV using their own selected weapon, and exercises
+the APOC and BPLN primaries in a controlled ground fixture. It does not
+establish air targeting or building orders.
+
+OpenYR releases one travelling round per tick and counts the full reload
+from the last release. The interval within a burst is provisional.
+The next round requires the same target and slot, a valid firing order
+and a fresh range check. Even rounds use the alternate firing point.
+Each round has its own movement, trail, firing event and impact. In the
+authored scene the two hits land on steps 15 and 16 even after the
+shooter is removed. A four-round test fires on steps 0, 1, 2 and 3,
+then starts the next burst at step 12 with a nine-tick reload.
+
+Fresh matches store the counts by kind and slot, separately from art
+identifiers. Pending rounds save the target, slot and number fired.
+Saves without the table keep the old single-shot behaviour. Counts
+outside 2 to 255, instant weapons and repair tools do not queue rounds.
+Spawned missiles still use their own racks.
+
 ## Paired releases
 
 The installed profiles in the repeated fire test have three launchers

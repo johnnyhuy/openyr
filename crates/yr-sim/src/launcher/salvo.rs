@@ -124,6 +124,7 @@ pub(crate) enum Release {
 
 impl Unit {
     pub(crate) fn cancel_salvo(&mut self) {
+        self.burst = None;
         if let Some(rack) = self.rack.as_mut() {
             rack.pending = None;
         }
