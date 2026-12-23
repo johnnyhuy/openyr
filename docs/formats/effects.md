@@ -925,6 +925,44 @@ also prevents a release on that same tick. Missiles already in flight
 continue. The exact inner rounding and response to a closing target
 still need independent observation.
 
+## Air and ground targets
+
+OpenYR reads `AA` and `AG` from the projectile for the selected firing
+slot (#1443). For a defined projectile the defaults are ground enabled
+and air disabled. Those defaults are a working interpretation. A unit
+using flying locomotion counts as an air target. Buildings and other
+units, including ships, count as ground targets. Landed aircraft and
+changes of altitude are outside this test.
+
+The installed scan visits 559 types and tries an aircraft order for 109
+types with a resolved, positive-damage primary. Five switch from a
+ground primary to a dedicated air-only secondary.
+
+| Type | Secondary | Projectile |
+| --- | --- | --- |
+| APOC | MammothTusk | AAHeatSeeker |
+| FLAKT | FlakGuyAAGun | FlakProj |
+| HTK | FlakTrackAAGun | FlakProj |
+| HYD | FlakWeapon | FlakProj |
+| YTNK | AAGattling | Invisible4 |
+
+The attack cursor, automatic defence, AI, pursuit and firing use the
+same slot permissions. A numbered gunner, a deployed soldier or a
+building occupant keeps its own weapon. An air-capable secondary that
+also targets ground does not give an undeployed soldier a free switch.
+Older saves without permissions keep their previous selection rules.
+
+`cargo test -p yr-sim --test retail -- retail_air_selection --nocapture`
+checks the orders at three cells. These are controlled weapon checks,
+including building weapons on a test unit. They do not establish that a
+building can acquire targets by itself.
+
+`cargo test -p yr-app --bin openyr -- particles::air --nocapture` checks
+both releases and their sound cues on an installed map. APOC fires
+MammothTusk against the flying target and 120mmx against the ground
+target. The authored test changes only the target's movement class.
+It compares both simulations and frames after reloading between shots.
+
 ## Rocket and missile sources in the installed rules
 
 The base rules list 65 infantry, 80 vehicles, 12 aircraft and 402 distinct

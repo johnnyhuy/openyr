@@ -1,7 +1,7 @@
 //! Ground damage from a travelling round. The saved firing slot survives
 //! the loss of the shooter and never depends on a presentation identifier.
 use crate::{
-    combat::{slot, ARMOR_COUNT, PRIMARY, SECONDARY},
+    combat::{slot, ARMOR_COUNT, OCCUPANT},
     hash::Hasher,
     save::{require, SaveError, MAX_PROJECTILE_DAMAGE},
     terrain::Loco,
@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use yr_rules::{Decimal, Rules};
 
-const OCCUPANT: u8 = 66;
 const MAX_RADIUS: i64 = 256 * LEPTONS_PER_CELL as i64;
 const SCALE: i64 = Decimal::ONE.units();
 
@@ -97,16 +96,7 @@ impl Sim {
                 continue;
             };
             let mut slots = BTreeMap::new();
-            for (index, name) in [(PRIMARY, &t.primary), (SECONDARY, &t.secondary)]
-                .into_iter()
-                .filter_map(|(index, id)| Some((index, id.as_ref()?)))
-                .chain(
-                    t.weapons
-                        .iter()
-                        .filter(|(n, _)| **n < PRIMARY)
-                        .map(|(&n, id)| (n, id)),
-                )
-            {
+            for (index, name) in crate::combat::slots(t) {
                 if let Some(p) = Profile::load(rules, name, None) {
                     slots.insert(index, p);
                 }

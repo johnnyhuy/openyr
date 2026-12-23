@@ -1599,6 +1599,7 @@ fn setup_profile(
     if shared_forces && match_rules == MatchRules::Current {
         sim.configure_minimum_ranges(&kinds, rules);
         sim.configure_bursts(&kinds, rules);
+        sim.configure_target_rules(&kinds, rules);
     }
     if use_turn_rates {
         let rates = kinds
