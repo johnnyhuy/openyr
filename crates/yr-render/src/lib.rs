@@ -18,7 +18,7 @@ pub use boundary::{
 mod buildings;
 pub mod depth;
 mod effects;
-pub use effects::{DamageSmokeSpec, SmokeProfile};
+pub use effects::{DamageSmokeSpec, ImpactList, SmokeProfile};
 mod lighting;
 pub use lighting::MapLighting;
 mod colours;

@@ -191,8 +191,9 @@ one-shot playback and terrain-height anchoring. The impact starts at age zero
 on its arrival tick and pauses with the simulation. Loading resumes recent
 visible impacts and preserves in-flight shot origins. The exact anchor, depth,
 normal lighting and cadence remain provisional, as above. Random EMEffect
-selection is omitted; water-cell detonation/splash, special warhead overrides,
-impact sounds, craters and scorch are not implemented in this slice.
+selection is omitted. The same band now selects the animation's
+[impact sound](audio.md#impact-sounds-1447). Water-cell splashes, special
+warhead overrides, craters and scorch remain open.
 
 Ordinary infantry `Die1`/`Die2` sequences now use the lethal shot's explicit
 warhead selector and retain victim art and owner outside the sim. Their

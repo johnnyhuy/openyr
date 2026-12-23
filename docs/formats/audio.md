@@ -693,6 +693,49 @@ event order, including repeated effects on the same tick (#502). Unit
 responses and EVA announcements retain their own cooldowns. The offline
 cue log records submissions before the mixer applies limits.
 
+## Impact sounds (#1447)
+
+A weapon's `Report` plays when it fires. At contact the animation can
+have a separate `Report` in `ARTMD.INI`. Both the image and sound use
+the fired weapon's impact warhead and the same 25-point bands of damage
+before armour. Each impact submits one effect even when several nearby
+units take damage. Two arrivals on the same tick submit two effects.
+The normal mixer limits still apply.
+
+The match prepares a report for each band when loading its effects.
+A missing entry stays silent and retains its place. Missing sources,
+ambiguous weapon identifiers, non-positive damage, random EM effects
+and reports longer than 128 bytes are skipped. No sprite draw or surviving
+launcher is required. A saved flight can still play its report on arrival.
+Reconstructing an impact that already happened does not play it again.
+
+OpenYR checks the impact point against local battlefield sight and pans
+the sound from that point even if the victim dies. The app uses the same
+camera balance as other battlefield effects. Exact timing, attenuation
+and audibility in the original game still need observation.
+
+On EB1 the installed rules gave 261 distinct weapon references across
+559 types, counting each weapon once per type. Of those, 71 selected a
+report at their configured damage. All nine distinct reports resolved
+to playable samples. The 27 references on the 17 types using missile
+trails or spawned missiles include bombs, collision and transport slots.
+The inventory checks configuration. Slot availability depends on the order.
+
+| Firing weapon | Animation | Report |
+| --- | --- | --- |
+| V3Launcher, DredLauncher, CruiseLauncher | TWLT070 | Explosion09 |
+| MammothTusk, Medusa, RedEye2 | EXPLOSML | Explosion13 |
+| HoverMissile | XGRYSML2 | Explosion13 |
+| HoverMissileE | XGRYMED1 | Explosion15 |
+| Maverick | S_CLSN58 | Explosion14 |
+
+Run the installed inventory and the authored stereo checks with these commands.
+
+```sh
+cargo test --release --locked -p yr-app --lib -- retail_impact_audio --nocapture
+cargo test --release --locked -p yr-app --bin openyr -- impact_audio --nocapture
+```
+
 ## Pitch variation (#604)
 
 Retail `SOUNDMD.INI` describes `FShift` as a percentage change from the

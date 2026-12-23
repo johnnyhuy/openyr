@@ -98,6 +98,7 @@ pub(crate) struct Sources {
     pub(super) flights: BTreeMap<u64, super::muzzle::Flight>,
     weights: BTreeMap<u16, f64>,
     rockers: BTreeMap<u64, Blast>,
+    reports: BTreeMap<u64, yr_render::ImpactList<String>>,
     destruction: BTreeMap<u16, (u64, i64)>,
     direct: f64,
     smoke: BTreeMap<u16, SmokeProfile>,
@@ -105,6 +106,13 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
+    pub(crate) fn impact_report(&self, origin: yr_sim::ShotOrigin) -> Option<&str> {
+        self.reports
+            .get(&origin.weapon?)?
+            .get(origin.damage)
+            .map(String::as_str)
+    }
+
     pub(crate) fn trail(
         &self,
         source: u64,
@@ -183,12 +191,26 @@ impl Sources {
             if !seen.insert(source) {
                 out.trails.remove(&source);
                 out.rockers.remove(&source);
+                out.reports.remove(&source);
                 out.flights.remove(&source);
                 continue;
             }
             if let Some(flight) = &w.missile {
                 out.flights
                     .insert(source, super::muzzle::Flight::new(flight));
+            }
+            // The payload can differ from the invisible launcher order.
+            if let Some(reports) =
+                w.impact_warhead()
+                    .and_then(|id| ini.section(id))
+                    .and_then(|wh| {
+                        yr_render::ImpactList::load(wh, |name| {
+                            let report = art.value(name, "Report")?.trim();
+                            (!report.is_empty() && report.len() <= 128).then(|| report.to_owned())
+                        })
+                    })
+            {
+                out.reports.insert(source, reports);
             }
             if let Some(blast) = Blast::load(w, ini, rules) {
                 out.rockers.insert(source, blast);

@@ -6,6 +6,7 @@ mod burst;
 mod fog;
 mod grade;
 mod height;
+mod impact_audio;
 mod pitch;
 
 const RULES: &str = "[AudioVisual]\nConditionYellow=50%\n[MTNK]\nDamageParticleSystems=Steam\n\
