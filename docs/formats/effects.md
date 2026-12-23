@@ -761,8 +761,7 @@ In the retreat test the missile passes the old position on step 43 and
 the target reappears on step 58. The old prediction moved backwards by
 up to 27 leptons along X. All 320 samples of the two missile profiles,
 trailed rocket and shell now hold or move forward. The earlier position
-still supplies a range estimate for the arc. The height changes by 3.43
-native pixels when the target returns in this test (#1431).
+still supplies a range estimate for the arc.
 
 In an authored test the spotter disappears at step 28. Previously the
 missile snapped upright. With the two-level rise included it continues
@@ -786,6 +785,28 @@ The authored 32-unit test body loses its launcher on step 1. On step
 at x=436. With pitch and nose alignment it reaches x=430. Damage still
 arrives on step 44. A separate fractional sample at the end of a
 shorter flight checks the impact point before the damage tick.
+
+## Missile height when a target returns
+
+If the target moves out of sight, replacing the range and elevation
+together can change the height at a single map position (#1431).
+On return, the renderer immediately steers towards the visible target.
+It samples both arcs at the same position and blends the firing offset,
+pitch and nose displacement. The blend uses `t * t * (3 - 2 * t)` over
+six ticks, shortened when the visible distance and current motion put
+impact closer. Six ticks is a display estimate.
+
+The renderer matches a visible missile across a step by its target,
+origin and unambiguous movement event. A new shot cannot inherit a blend
+just by sharing a target. Losing the missile ends the blend. Saves can
+carry the old aim and elapsed ticks by projectile index in `arcs`.
+Previous steps and arcs share the 32-record limit, with steps first.
+
+In the pursuit test, the height change from step 57.75 to step 58
+fell from 3.43 to 0.24 native pixels. At the same map position either
+side of the visibility update the change was zero in all five moving
+cases. The longest retreat also crossed a nine-tick gap in coverage.
+The missile stayed hidden throughout the gap.
 
 ## Paired releases
 

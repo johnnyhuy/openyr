@@ -9,6 +9,7 @@ use yr_sim::{Building, Event, Fix, Sim};
 
 mod aims;
 pub(crate) use aims::Course;
+pub(super) use aims::ARC_TICKS;
 mod shells;
 
 #[derive(Serialize, Deserialize)]
@@ -20,6 +21,8 @@ struct WithFlights<C> {
     aims: Vec<aims::Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     legs: Vec<aims::Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    arcs: Vec<aims::ArcRecord>,
 }
 
 const HISTORY_TICKS: u64 = 120;
@@ -468,12 +471,13 @@ impl History {
         let cues: Vec<_> = self.recent(sim.tick()).collect();
         let shells = self.shells.save(sim);
         let aims = self.aims.save();
-        if !shells.is_empty() || !aims.is_empty() {
+        if !shells.is_empty() || !aims.is_empty() || !self.aims.arcs.is_empty() {
             return serde_json::to_vec(&WithFlights {
                 cues,
                 shells,
                 aims,
                 legs: self.aims.legs.clone(),
+                arcs: self.aims.arcs.clone(),
             })
             .map_err(|e| e.to_string());
         }
@@ -496,16 +500,15 @@ impl History {
         let (cues, mut shells, aims) = if bytes.first() == Some(&b'{') {
             let saved: WithFlights<VecDeque<Cue>> =
                 serde_json::from_slice(bytes).map_err(|_| INVALID)?;
-            let shells = if saved.shells.is_empty() && !saved.aims.is_empty() {
-                shells::Shells::default()
-            } else {
-                shells::Shells::restore(sim, kinds, saved.shells)?
-            };
-            (
-                saved.cues,
-                shells,
-                aims::Aims::restore(sight, saved.aims, saved.legs)?,
-            )
+            let shells =
+                if saved.shells.is_empty() && (!saved.aims.is_empty() || !saved.arcs.is_empty()) {
+                    shells::Shells::default()
+                } else {
+                    shells::Shells::restore(sim, kinds, saved.shells)?
+                };
+            let mut aims = aims::Aims::restore(sight, saved.aims, saved.legs)?;
+            aims.restore_arcs(sight, saved.arcs)?;
+            (saved.cues, shells, aims)
         } else {
             let cues: VecDeque<Cue> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
             if cues.is_empty() {

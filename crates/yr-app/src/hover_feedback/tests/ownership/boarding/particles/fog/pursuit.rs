@@ -1,14 +1,18 @@
 use super::*;
 
 fn advance(app: &mut App, id: u32, step: usize) {
+    move_and_spot(app, id, step, (21, 13));
+}
+
+fn move_and_spot(app: &mut App, id: u32, step: usize, goal: (i32, i32)) {
     match step {
         1 => app.pending.push(Command::Remove { id: id - 1 }),
         18 => {
             app.pending.push(Command::Remove { id: id + 2 });
             app.pending.push(Command::Move {
                 id,
-                x: Fix::from_int(21),
-                y: Fix::from_int(13),
+                x: Fix::from_int(goal.0),
+                y: Fix::from_int(goal.1),
             });
         }
         28 | 36 | 58 => {
@@ -16,7 +20,7 @@ fn advance(app: &mut App, id: u32, step: usize) {
             let (x, y) = match step {
                 28 => (18, 16),
                 36 => (19, 15),
-                _ => (21, 13),
+                _ => goal,
             };
             spot(app, x, y);
             app.pending.push(Command::AssignOwner {
@@ -103,7 +107,9 @@ fn visible_flight_past_a_lost_target_never_points_or_slides_backwards() {
                     assert!(hidden, "early sight on {index}");
                 } else if index >= 58 {
                     assert!(!hidden);
-                    compare(&app, &open);
+                    if body.unwrap().launch.is_none() || index >= 64 {
+                        compare(&app, &open);
+                    }
                 }
             }
             let mut prior = None;
@@ -111,8 +117,8 @@ fn visible_flight_past_a_lost_target_never_points_or_slides_backwards() {
                 let s = app.session.as_mut().unwrap();
                 s.present_motion(fraction);
                 // During loss of sight, the known range still sets the
-                // altitude. On reacquisition use the visible control on
-                // every redraw, even if that corrects the height estimate.
+                // altitude. On return, steering follows the visible target
+                // immediately while the two height estimates converge.
                 if name == "missile" && (43..58).contains(&index) {
                     let f = &s.flight_layer().0[0];
                     let (x, y) = (
@@ -139,7 +145,14 @@ fn visible_flight_past_a_lost_target_never_points_or_slides_backwards() {
                             );
                         }
                     }
-                    compare(&app, &open);
+                    if body.unwrap().launch.is_some() {
+                        let frame = &s.flight_layer().0[0];
+                        let other = &open.session.as_ref().unwrap().flight_layer().0[0];
+                        assert_eq!(frame.position, other.position);
+                        assert_eq!(frame.motion, other.motion);
+                    } else {
+                        compare(&app, &open);
+                    }
                 } else if let Some(p) = visible_shot.filter(|p| hidden && p.x >= Fix::from_int(18))
                 {
                     let (shots, _) = s.flight_layer();
@@ -258,3 +271,5 @@ fn pursuit_reloads_without_reading_hidden_orders_and_clears_on_sight_change() {
         assert!(!has_leg(&diverted));
     }
 }
+
+mod recovery;

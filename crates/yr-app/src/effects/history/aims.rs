@@ -9,18 +9,32 @@ pub(super) type Record = (u32, Point);
 // Shared u16 byte budget with the effect cues and shell origins.
 pub(super) const MAX_AIMS: usize = 64;
 pub(super) const MAX_LEGS: usize = 32;
+// Observed steps and returning arcs share the same per-shot budget.
+pub(super) type ArcRecord = (u32, Point, u8);
+pub(in crate::effects) const ARC_TICKS: u8 = 6;
+
+struct Incoming {
+    target: u32,
+    shot: yr_sim::ShotOrigin,
+    from: Point,
+    aim: Point,
+    age: u8,
+}
 
 #[derive(Default)]
 pub(super) struct Aims {
     targets: Vec<Record>,
     // Index in the ordered projectile list and start of its last visible leg.
     pub(super) legs: Vec<Record>,
+    pub(super) arcs: Vec<ArcRecord>,
+    incoming: Vec<Incoming>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Course {
     pub endpoint: Point,
     pub observed_step: Option<Point>,
+    pub previous_arc: Option<(Point, u8)>,
 }
 
 fn passed(from: Point, to: Point, aim: Point) -> bool {
@@ -40,25 +54,26 @@ impl Session {
     pub(crate) fn flight_course(&self, shot: &Projectile) -> Option<Course> {
         let id = shot.target_id();
         let sight = self.sight();
-        if let Some(endpoint) = sight.target_position(id) {
-            return Some(Course {
-                endpoint,
-                observed_step: None,
-            });
-        }
         let aims = &self.effect_history.aims;
-        let endpoint = aims.position(id)?;
+        let matches = |i: u32| {
+            self.sim.projectiles().get(i as usize).is_some_and(|p| {
+                p.origin == shot.origin && p.target_id() == id && (p.x, p.y) == (shot.x, shot.y)
+            })
+        };
+        let visible = sight.target_position(id);
+        let endpoint = visible.or_else(|| aims.position(id))?;
         let observed_step = aims.legs.iter().find_map(|&(i, from)| {
-            let p = self.sim.projectiles().get(i as usize)?;
-            (p.origin == shot.origin
-                && p.target_id() == id
-                && (p.x, p.y) == (shot.x, shot.y)
-                && sight.point(from.0, from.1))
-            .then(|| (shot.x - from.0, shot.y - from.1))
+            (visible.is_none() && matches(i) && sight.point(from.0, from.1))
+                .then(|| (shot.x - from.0, shot.y - from.1))
         });
+        let previous_arc = aims
+            .arcs
+            .iter()
+            .find_map(|&(i, aim, age)| matches(i).then_some((aim, age)));
         Some(Course {
             endpoint,
             observed_step,
+            previous_arc,
         })
     }
 }
@@ -72,27 +87,51 @@ impl Aims {
     // Capture before commands move the target or remove a spotter. Sort by
     // target so a volley shares one observation and one record in the save.
     pub(super) fn observe(&mut self, sight: Sight<'_>) {
+        self.incoming.clear();
         if sight.sim.exploration_sight().is_none() {
             return;
         }
-        for p in sight.sim.projectiles() {
-            let id = p.target_id();
-            if self.targets.len() == MAX_AIMS {
-                break;
-            }
+        for (index, p) in sight.sim.projectiles().iter().enumerate() {
             if !visible(sight, p) {
                 continue;
             }
-            if let Err(i) = self.targets.binary_search_by_key(&id, |v| v.0) {
-                if let Some(point) = sight.target_position(id) {
+            let id = p.target_id();
+            let target = sight.target_position(id);
+            if let Some(point) = target.filter(|_| self.targets.len() < MAX_AIMS) {
+                if let Err(i) = self.targets.binary_search_by_key(&id, |v| v.0) {
                     self.targets.insert(i, (id, point));
                 }
+            }
+            // Indices can change as other shots land. Follow only a missile
+            // already visible before the update, never a new volley member.
+            if p.launch.is_none() || self.incoming.len() == MAX_LEGS {
+                continue;
+            }
+            let previous = self.arcs.iter().find(|r| r.0 as usize == index);
+            let (aim, age) = match previous {
+                Some(&(_, aim, age)) if age + 1 < ARC_TICKS => (aim, age + 1),
+                _ if target.is_none() => {
+                    let Some(aim) = self.position(id) else {
+                        continue;
+                    };
+                    (aim, 0)
+                }
+                _ => continue,
+            };
+            if let Some(shot) = p.origin {
+                self.incoming.push(Incoming {
+                    target: id,
+                    shot,
+                    from: (p.x, p.y),
+                    aim,
+                    age,
+                });
             }
         }
     }
 
-    // Visible targets need no history. For lost targets keep only those
-    // still tracked by a shot in view. Reuse the buffer across ticks.
+    // Visible targets supply their own aim. Retain a hidden target's
+    // last known position only while a shot is in view.
     fn retain_hidden(&mut self, sight: Sight<'_>) {
         self.targets.retain(|&(id, _)| {
             sight.target_position(id).is_none()
@@ -109,7 +148,8 @@ impl Aims {
     pub(super) fn update(&mut self, sight: Sight<'_>, events: &[Event]) {
         self.retain_hidden(sight);
         self.legs.clear();
-        if self.targets.is_empty() {
+        self.arcs.clear();
+        if self.targets.is_empty() && self.incoming.is_empty() {
             return;
         }
         let mut arrivals = BTreeMap::new();
@@ -131,14 +171,13 @@ impl Aims {
                 .or_insert(Some(from));
         }
         for (i, p) in sight.sim.projectiles().iter().enumerate() {
-            let Some(aim) = self.position(p.target_id()) else {
-                continue;
-            };
-            let Some(yr_sim::ShotOrigin {
-                shooter,
-                weapon: Some(weapon),
-                ..
-            }) = p.origin
+            let Some(
+                shot @ yr_sim::ShotOrigin {
+                    shooter,
+                    weapon: Some(weapon),
+                    ..
+                },
+            ) = p.origin
             else {
                 continue;
             };
@@ -146,17 +185,62 @@ impl Aims {
             let Some(Some(from)) = arrivals.get(&(shooter, weapon, to)).copied() else {
                 continue;
             };
-            if passed(from, to, aim)
-                && valid_point(from)
-                && sight.point(from.0, from.1)
-                && sight.point(to.0, to.1)
-            {
+            if !valid_point(from) || !sight.point(from.0, from.1) || !sight.point(to.0, to.1) {
+                continue;
+            }
+            let id = p.target_id();
+            let hidden = self.position(id);
+            if self.legs.len() < MAX_LEGS && hidden.is_some_and(|aim| passed(from, to, aim)) {
                 self.legs.push((i as u32, from));
-                if self.legs.len() == MAX_LEGS {
-                    break;
-                }
+            }
+            if p.launch.is_none() || self.arcs.len() == MAX_LEGS {
+                continue;
+            }
+            let mut candidates = self
+                .incoming
+                .iter()
+                .filter(|old| old.shot == shot && old.target == id && old.from == from);
+            let Some(old) = candidates.next() else {
+                continue;
+            };
+            if candidates.next().is_none()
+                && (old.age > 0 || sight.target_position(id).is_some_and(|aim| aim != old.aim))
+            {
+                self.arcs.push((i as u32, old.aim, old.age));
             }
         }
+        // Direction takes priority when a volley fills the shared budget.
+        self.arcs.truncate(MAX_LEGS - self.legs.len());
+    }
+
+    pub(super) fn restore_arcs(
+        &mut self,
+        sight: Sight<'_>,
+        arcs: Vec<ArcRecord>,
+    ) -> Result<(), String> {
+        if arcs.len() > MAX_LEGS - self.legs.len() {
+            return Err(INVALID.into());
+        }
+        let mut previous = None;
+        for (i, aim, age) in arcs {
+            let p = sight.sim.projectiles().get(i as usize).ok_or(INVALID)?;
+            if previous.is_some_and(|last| last >= i)
+                || age >= ARC_TICKS
+                || !valid_point(aim)
+                || p.launch.is_none()
+                || p.origin.and_then(|o| o.weapon).is_none()
+            {
+                return Err(INVALID.into());
+            }
+            previous = Some(i);
+            if visible(sight, p)
+                && (self.position(p.target_id()).is_some()
+                    || sight.target_position(p.target_id()).is_some())
+            {
+                self.arcs.push((i, aim, age));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn save(&self) -> Vec<Record> {
@@ -188,7 +272,7 @@ impl Aims {
         }
         let mut out = Self {
             targets: saved,
-            legs: Vec::new(),
+            ..Self::default()
         };
         let mut previous = None;
         for (i, from) in legs {
