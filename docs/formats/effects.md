@@ -575,11 +575,18 @@ The response is an estimate. The initial scale in 1/256 radians is six
 times the square root of damage divided by weight, capped at 64 after
 applying the direct coefficient or linear distance falloff. The default
 weight is one. A damped sine reverses every six ticks and ends at tick
-18 after the hit. Display frames sample fractional ticks. A second hit
-restarts the response. At most 64 vehicles retain motion, which expires
-on loss of sight. Saves with active motion add a third list to the particle
-history for the tick, vehicle, weapon and tilt. Older two-list histories
-still load. Older readers cannot read the extra list.
+18 after the hit. Display frames sample fractional ticks. At most 64
+vehicles retain motion, which expires on loss of sight.
+
+A second hit used to reset the vehicle to level. OpenYR now samples the
+existing lean and angular velocity at contact (#1409). The lean sets the
+cosine term of the new swing. The sine term carries the velocity, with a
+correction for restarting the decay, plus the new impulse. Opposite
+impulses on the same tick cancel before applying the angular limit.
+The authored two-shot test records the same lean of [26, -26] with and
+without the second hit at tick 26. By tick 27 the paired hits give
+[37, -37] and the single hit gives [20, -20]. These are measurements of
+the renderer. The physical constants remain estimates.
 
 ## Directional missile bodies
 

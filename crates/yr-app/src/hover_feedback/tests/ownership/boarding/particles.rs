@@ -544,6 +544,79 @@ fn firing_point_moves_the_flash_and_line_together_and_survives_reload() {
 const SPAWNED: &str = "[AircraftTypes]\n1=Parcel\n[General]\nParcelType=Parcel\nParcelDamage=80\nParcelPauseFrames=2\nParcelTiltFrames=4\nParcelAltitude=256\n[CombatDamage]\nParcelWarhead=Blast\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\nSpawns=Parcel\n[Rocket]\nSpawner=yes\nDamage=1\nROF=240\nRange=10\nProjectile=Order\nWarhead=Trigger\n[Order]\nInviso=yes\n[Trigger]\nRocker=no\n[Parcel]\nMissileSpawn=yes\nSpeed=18\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
 
 #[test]
+fn overlapping_missiles_preserve_the_lean_at_contact_and_across_reload() {
+    let pair = SPAWNED
+        .replace(
+            "Spawns=Parcel",
+            "Spawns=Parcel\nSpawnsNumber=2\nSpawnRegenRate=90\nSpawnReloadRate=3",
+        )
+        .replace("ROF=240", "ROF=240\nBurst=2");
+    let scene = |rules: &str| rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=80,0,95\n", rules);
+    let mut app = scene(&pair);
+    let target = fire(&mut app, &pair);
+    let mut single = scene(SPAWNED);
+    assert_eq!(fire(&mut single, SPAWNED), target);
+    let mut restored = scene(&pair);
+    let proof = std::env::var_os("OPENYR_OVERLAP_PROOF");
+    let mut samples = Vec::new();
+    let mut hits = Vec::new();
+    let mut hp = 400;
+    for index in 0..44 {
+        app.tick_session();
+        single.tick_session();
+        let s = app.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        let u = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        assert_eq!((u.x, u.y), (Fix::from_int(18), Fix::from_int(16)));
+        if u.hp != hp {
+            assert_eq!(hp - u.hp, 80);
+            hp = u.hp;
+            hits.push(tick);
+        }
+        let lean = s.vehicle_tilt(target);
+        let reference = single.session.as_ref().unwrap().vehicle_tilt(target);
+        samples.push((lean, reference));
+        let frame = appearance::paint(&app);
+        if hits.len() == 2 {
+            if hits[1] == tick {
+                let bytes = snapshot::encode(s).unwrap();
+                let mut other = restored.session.take().unwrap();
+                snapshot::restore(&mut other, &bytes).unwrap();
+                restored.install_session(other);
+            } else {
+                restored.tick_session();
+            }
+            let other = restored.session.as_ref().unwrap();
+            assert_eq!(s.sim.state_hash(), other.sim.state_hash());
+            assert_eq!(lean, other.vehicle_tilt(target));
+            assert!(frame == appearance::paint(&restored), "tick {tick}");
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+        }
+        if let Some(dir) = &proof {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{index:02}.png")), png).unwrap();
+            println!(
+                "OVERLAP {index} {tick} {hp} {} {} {} {} {:016x}",
+                lean[0],
+                lean[1],
+                reference[0],
+                reference[1],
+                s.sim.state_hash()
+            );
+        }
+    }
+    assert_eq!(hits, [23, 26]);
+    let (at_contact, untouched) = samples[24];
+    assert_ne!(untouched, [0; 2]);
+    assert_eq!(
+        at_contact, untouched,
+        "the second impact cannot teleport the body back to level"
+    );
+    assert_ne!(samples[25].0, samples[25].1);
+    assert_eq!(samples[42].0, [0; 2]);
+}
+
+#[test]
 fn spawned_payload_waits_flies_and_rocks_the_target_once() {
     let scene = || rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=80,0,95\n", SPAWNED);
     let mut app = scene();

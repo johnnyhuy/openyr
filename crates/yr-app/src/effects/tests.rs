@@ -880,6 +880,49 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
             missile.pause + missile.rise
         );
         sim.drain_events();
+        // Fire a second copy three ticks later, then remove both launchers.
+        // Only warheads with rocking enabled may carry a lean through contact.
+        let mut double = sim.clone();
+        let mut body = Particles::default();
+        double.step(&[Command::Destroy { id: 1 }]);
+        double.step(&[]);
+        double.step(&[
+            spawn_unit(
+                0,
+                2,
+                yr_sim::WeaponSpec::trigger(&rules, unit.primary.as_ref().unwrap()),
+            ),
+            Command::AssignOwner {
+                id: 3,
+                owner: OWNER_PLAYER,
+            },
+            Command::Attack { id: 3, target: 2 },
+        ]);
+        double.step(&[Command::Destroy { id: 3 }]);
+        assert_eq!(double.projectiles().len(), 2);
+        while double.tick() < hit + 3 {
+            double.step(&[]);
+            let events = double.drain_events();
+            body.update(
+                &sources,
+                crate::visibility::Sight::new(&double, true),
+                &events,
+            );
+        }
+        assert!(double.projectiles().is_empty());
+        assert_eq!(double.units()[0].hp, 1000 - 2 * spec.damage_against(4));
+        let contact = body.vehicle_tilt(2, hit + 3, 0.);
+        let next = body.vehicle_tilt(2, hit + 4, 0.);
+        println!(
+            "DOUBLE {} {hit} {} {contact:?} {next:?} {}",
+            unit.id,
+            hit + 3,
+            double.units()[0].hp
+        );
+        assert_eq!(contact != [0; 2], rocker);
+        assert_eq!(next != [0; 2], rocker);
+        assert_eq!(body.vehicle_tilt(2, hit + 21, 0.), [0; 2]);
+
         // Leave the launcher active to measure the gap between consecutive
         // shots and between volleys. Stop before a third order can fire.
         let mut active = sim.clone();
