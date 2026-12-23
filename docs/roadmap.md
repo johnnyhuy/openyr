@@ -1591,6 +1591,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (`docs/macos-app.md`).
 - [x] Allow release owners to select Developer ID signing for ZIP builds (#923).
 - [x] Check that the launcher and engine target the same Mac architecture before signing a ZIP build (#929).
+- [x] Build macOS ZIP executables in private Cargo target and build directories (#1482).
+      Two-worktree fixtures verify that a shared Cargo cache cannot supply a
+      stale engine or launcher.
 - [ ] Sign, notarise and verify a downloadable macOS build in Finder (#685).
       Publish it with the game-data setup steps and corresponding source.
 - [x] Preserve occupied files when remembering the game-data folder (#362,

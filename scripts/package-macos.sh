@@ -32,13 +32,25 @@ if [ "$#" -gt 1 ] || [ "${1:-}" = --sign ]; then
     exit 2
 fi
 
-"$cargo_bin" build --locked --release -p yr-app --bin openyr --bin launch-openyr
+app=${1:-"$target_dir/OpenYR.app"}
+if [ -n "$archive_dir" ]; then
+    mkdir -p -- "$archive_dir"
+    archive_dir=$(CDPATH= cd -- "$archive_dir" && pwd)
+    staging=$(mktemp -d "$archive_dir/.openyr-package.XXXXXXXX")
+    trap 'rm -rf -- "$staging"' EXIT
+    trap 'exit 1' HUP INT TERM
+    app="$staging/OpenYR.app"
+    # A shared intermediate build directory can also supply stale executables.
+    target_dir="$staging/target"
+    export CARGO_BUILD_BUILD_DIR="$target_dir"
+fi
+
+"$cargo_bin" build --locked --release --target-dir "$target_dir" -p yr-app --bin openyr --bin launch-openyr
 package_id=$("$cargo_bin" pkgid --locked -p yr-app)
 version=${package_id##*#}
 version=${version##*@}
 binary="$target_dir/release/openyr"
 launcher="$target_dir/release/launch-openyr"
-app=${1:-"$target_dir/OpenYR.app"}
 if [ -n "$archive_dir" ]; then
     arch=$(lipo -archs "$binary")
     case "$arch" in
@@ -50,17 +62,11 @@ if [ -n "$archive_dir" ]; then
         printf 'Expected %s for launch-openyr, found %s.\n' "$arch" "$launcher_arch" >&2
         exit 1
     fi
-    mkdir -p -- "$archive_dir"
-    archive_dir=$(CDPATH= cd -- "$archive_dir" && pwd)
     archive="$archive_dir/OpenYR-$version-macos-$arch.zip"
     if [ -d "$archive" ]; then
         printf 'Archive path is a directory: %s\n' "$archive" >&2
         exit 1
     fi
-    staging=$(mktemp -d "$archive_dir/.openyr-package.XXXXXXXX")
-    trap 'rm -rf -- "$staging"' EXIT
-    trap 'exit 1' HUP INT TERM
-    app="$staging/OpenYR.app"
 fi
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
