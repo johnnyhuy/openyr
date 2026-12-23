@@ -159,7 +159,7 @@ impl Shells {
                 || last.is_some_and(|j| i <= j)
                 || usize::from(kind) >= kinds
                 || mode.is_some_and(|m| m >= 64 || secondary)
-                || follow_up
+                || (follow_up && !sim.has_projectile_burst(kind, mode, secondary))
                 || !travelled.is_finite()
                 || travelled <= 0.
                 || travelled > sim.tick() as f32 * 24_000_000.

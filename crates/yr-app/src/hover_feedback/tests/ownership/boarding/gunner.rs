@@ -158,22 +158,38 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
             yr_app::audio::AudioScene::capture(root, map, &s, capture.0.to_str().unwrap()).unwrap();
         s.sim.drain_events();
         let mut fired = vec![];
+        let mut follow_ups = vec![];
+        let paired = passenger == "GGI";
         for step in 0..260 {
             s.step(if step == 0 {
                 std::slice::from_ref(&command)
             } else {
                 &[]
             });
-            if passenger == "GGI" && step == 16 {
+            if paired && step == 16 {
                 let (shots, lines) = s.flight_layer();
-                assert_eq!(lines.len(), 16);
-                assert_eq!(shots.len(), 1);
-                assert_eq!(shots[0].offset, lines.last().unwrap().offsets[1]);
-                assert_ne!(shots[0].offset, (0., 0.));
-                println!("FV weapon 17 at step 17 {:?}", shots[0].offset);
+                assert_eq!(lines.len(), 32);
+                assert_eq!(shots.len(), 2);
+                assert_ne!(shots[0].position, shots[1].position);
+                for shot in &shots {
+                    let mut tips = lines.iter().filter(|line| {
+                        line.born == s.sim.tick()
+                            && line.shooter == Some(host)
+                            && line.source == shot.source
+                            && line.to == shot.position
+                    });
+                    assert_eq!(shot.offset, tips.next().unwrap().offsets[1]);
+                    assert!(tips.next().is_none());
+                    assert_ne!(shot.offset, (0., 0.));
+                }
             }
             let events = s.sim.drain_events();
             audio.update(&s, &events);
+            if paired && step < 2 {
+                let mut loaded = mobile_opening::match_on_map(root, map, Country::America, 10);
+                snapshot::restore(&mut loaded, &snapshot::encode(&s).unwrap()).unwrap();
+                assert_eq!(loaded.sim.state_hash(), s.sim.state_hash());
+            }
             if step == 0 {
                 if let Some(path) = std::env::var_os("OPENYR_GUNNER_PRIVATE") {
                     let path = PathBuf::from(path);
@@ -181,13 +197,17 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
                     snapshot::save(&s, &path.join(format!("{passenger}.oyrsave"))).unwrap();
                 }
             }
-            if events.contains(&Event::Fired {
-                follow_up: false,
+            let shot = |follow_up| Event::Fired {
+                follow_up,
                 secondary: false,
                 shooter: host,
                 target,
                 mode: Some(mode),
-            }) {
+            };
+            if events.contains(&shot(true)) {
+                follow_ups.push(s.sim.tick());
+            }
+            if events.contains(&shot(false)) {
                 fired.push(s.sim.tick());
                 if fired.len() == if repair { 3 } else { 2 } {
                     break;
@@ -196,18 +216,26 @@ fn retail_gunner_uses_the_loaded_weapon_and_report() {
         }
         audio.finish().unwrap();
         let cues = std::fs::read_to_string(capture.0.join("audio-cues.tsv")).unwrap();
-        assert!(
-            cues.contains(report) && !cues.contains("SeawolfAttack"),
+        let reports = cues.lines().filter(|line| line.contains(report)).count();
+        assert_eq!(
+            reports,
+            fired.len() + follow_ups.len(),
             "{passenger} {cues}"
         );
+        assert!(!cues.contains("SeawolfAttack"), "{passenger} {cues}");
         println!(
-            "{passenger} {name} {report} ticks {fired:?} HP {}",
+            "{passenger} {name} {report} ticks {fired:?} follow-ups {follow_ups:?} cues {reports} HP {}",
             target_hp(&s)
         );
         assert_eq!(fired.len(), if repair { 3 } else { 2 });
+        if paired {
+            assert_eq!(follow_ups, [fired[0] + 1]);
+        } else {
+            assert!(follow_ups.is_empty());
+        }
         assert!(fired
             .windows(2)
-            .all(|p| p[1] - p[0] == u64::from(active(&s).rof_ticks)));
+            .all(|p| p[1] - p[0] == u64::from(active(&s).rof_ticks) + u64::from(paired)));
         if repair {
             assert_eq!(target_hp(&s), 200);
         } else {

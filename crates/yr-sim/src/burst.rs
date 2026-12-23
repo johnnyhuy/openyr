@@ -1,0 +1,184 @@
+//! Ordinary weapons can fire several travelling rounds before the reload.
+//! Keep the count with the gameplay slot. Art source IDs stay presentation-only.
+use crate::{
+    hash::Hasher,
+    save::{require, SaveError},
+    Fix, Sim, Unit, WeaponSpec,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use yr_rules::Rules;
+
+// Numbered gunner slots use indices 0..64.
+const PRIMARY: u8 = 64;
+const SECONDARY: u8 = 65;
+
+fn slot(mode: Option<u8>, secondary: bool) -> u8 {
+    mode.unwrap_or(if secondary { SECONDARY } else { PRIMARY })
+}
+
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Bursts(BTreeMap<u16, BTreeMap<u8, u8>>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Pending {
+    target: u32,
+    slot: u8,
+    fired: u8,
+}
+
+impl Pending {
+    pub(crate) fn hash(self, h: &mut Hasher) {
+        h.write_u64(u64::from_be_bytes(*b"NEXTSHOT"));
+        h.write_u64(self.target.into());
+        h.write_u64(self.slot.into());
+        h.write_u64(self.fired.into());
+    }
+
+    fn matches(self, target: u32, slot: u8) -> bool {
+        self.target == target && self.slot == slot
+    }
+}
+
+pub(crate) fn travelling(w: WeaponSpec) -> bool {
+    w.damage > 0 && w.rof_ticks > 0 && w.projectile_speed > Fix::ZERO
+}
+
+impl Sim {
+    /// Configure only fresh matches. Existing saves with no burst table
+    /// continue to fire single shots.
+    pub fn configure_bursts(&mut self, kinds: &[String], rules: &Rules) {
+        let mut table = BTreeMap::new();
+        for (i, name) in kinds.iter().enumerate() {
+            let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(name)) else {
+                continue;
+            };
+            let mut slots = BTreeMap::new();
+            let mut add = |slot, name: &str| {
+                let Some(w) = rules.weapons.get(name) else {
+                    return;
+                };
+                let Some(count) = w.burst.and_then(|n| u8::try_from(n).ok()) else {
+                    return;
+                };
+                if count >= 2
+                    && w.missile.is_none()
+                    && WeaponSpec::trigger(rules, name).is_some_and(travelling)
+                {
+                    slots.insert(slot, count);
+                }
+            };
+            if let Some(name) = &t.primary {
+                add(PRIMARY, name);
+            }
+            if let Some(name) = &t.secondary {
+                add(SECONDARY, name);
+            }
+            for (&mode, id) in &t.weapons {
+                if mode < PRIMARY {
+                    add(mode, id);
+                }
+            }
+            if !slots.is_empty() {
+                table.insert(kind, slots);
+            }
+        }
+        self.bursts = Bursts(table);
+    }
+
+    /// Validate alternate firing points in restored effect history, even
+    /// if the shooter has since been destroyed or changed passengers.
+    pub fn has_projectile_burst(&self, kind: u16, mode: Option<u8>, secondary: bool) -> bool {
+        mode.is_none_or(|m| !secondary && m < PRIMARY)
+            && self.bursts.count(kind, slot(mode, secondary)) > 1
+    }
+
+    pub(crate) fn validate_burst(&self, u: &Unit) -> Result<(), SaveError> {
+        let Some(next) = u.burst else { return Ok(()) };
+        require(
+            self.armament(u).is_some_and(|(mode, w)| {
+                let selected = slot(mode, u.stance.is_some());
+                travelling(w)
+                    && u.cooldown == w.rof_ticks
+                    && u.attack == Some(next.target)
+                    && next.target != u.id
+                    && (1..self.next_id).contains(&next.target)
+                    && next.slot == selected
+                    && (1..self.bursts.count(u.kind, selected)).contains(&next.fired)
+                    && u.shots >= u32::from(next.fired)
+            }),
+            "invalid pending burst",
+        )
+    }
+}
+
+impl Bursts {
+    pub(crate) fn empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn count(&self, kind: u16, slot: u8) -> u8 {
+        self.0
+            .get(&kind)
+            .and_then(|s| s.get(&slot))
+            .copied()
+            .unwrap_or(1)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), SaveError> {
+        require(
+            self.0.values().all(|slots| {
+                !slots.is_empty()
+                    && slots
+                        .iter()
+                        .all(|(&slot, &count)| slot <= SECONDARY && count >= 2)
+            }),
+            "invalid projectile burst profile",
+        )
+    }
+
+    pub(crate) fn hash(&self, h: &mut Hasher) {
+        if self.empty() {
+            return;
+        }
+        h.write_u64(u64::from_be_bytes(*b"BURST001"));
+        h.write_u64(self.0.len() as u64);
+        for (&kind, slots) in &self.0 {
+            h.write_u64(kind.into());
+            h.write_u64(slots.len() as u64);
+            for (&slot, &count) in slots {
+                h.write_u64(slot.into());
+                h.write_u64(count.into());
+            }
+        }
+    }
+
+    /// A pending round can bypass reload only on the very next firing
+    /// phase, for the same target and slot. All normal range checks apply.
+    pub(crate) fn round(
+        &self,
+        u: &Unit,
+        mode: Option<u8>,
+        target: u32,
+        pending: Option<Pending>,
+    ) -> Option<(bool, Option<Pending>)> {
+        let slot = slot(mode, u.stance.is_some());
+        let count = self.count(u.kind, slot);
+        let fired = match pending {
+            Some(p) if p.matches(target, slot) && p.fired < count => p.fired + 1,
+            Some(_) => return None,
+            None => 1,
+        };
+        let next = (fired < count && target != u.id).then_some(Pending {
+            target,
+            slot,
+            fired,
+        });
+        Some((fired.is_multiple_of(2), next))
+    }
+}
+
+#[cfg(test)]
+mod tests;

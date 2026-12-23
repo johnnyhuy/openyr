@@ -157,6 +157,7 @@ impl Sim {
         }
         for unit in &mut self.units {
             if unit.attack == Some(building.id) {
+                unit.burst = None;
                 unit.attack = None;
                 unit.target = None;
                 unit.path.clear();
@@ -179,6 +180,7 @@ impl Sim {
         self.units.retain(|unit| unit.enslaver != Some(building_id));
         for unit in &mut self.units {
             if unit.attack.is_some_and(|id| gone.contains(&id)) {
+                unit.burst = None;
                 unit.attack = None;
                 unit.target = None;
                 unit.path.clear();

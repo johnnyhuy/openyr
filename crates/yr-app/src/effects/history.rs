@@ -277,7 +277,11 @@ impl Cue {
                     ..
                 } => {
                     usize::from(kind) < kinds
-                        && mode.is_none_or(|m| !secondary && !follow_up && m < 64)
+                        && mode.is_none_or(|m| {
+                            !secondary
+                                && m < 64
+                                && (!follow_up || sim.has_projectile_burst(kind, mode, false))
+                        })
                 }
                 Source::VehicleDestroyed { kind } | Source::InfantryDeath { kind, .. } => {
                     usize::from(kind) < kinds

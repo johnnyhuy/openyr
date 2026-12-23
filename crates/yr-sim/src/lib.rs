@@ -29,6 +29,7 @@ mod stance;
 pub use stance::{FiringStance, InfantryPhase};
 mod transport;
 use deployment::YardOrder;
+mod burst;
 mod native;
 pub mod path;
 mod primary;
@@ -346,7 +347,7 @@ pub enum Event {
         deploying: bool,
     },
     Fired {
-        /// A second missile uses the same weapon and its own firing point.
+        /// Select the alternate firing point for this round.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         follow_up: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -533,6 +534,8 @@ pub struct Unit {
     pub cooldown: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rack: Option<Box<launcher::Rack>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    burst: Option<burst::Pending>,
     pub attack: Option<u32>,
     /// Attack-move destination: resume towards it once no hostile is in range.
     guard: Option<(Fix, Fix)>,
@@ -661,6 +664,8 @@ pub struct Sim {
     launchers: launcher::Launchers,
     #[serde(default, skip_serializing_if = "reach::MinimumRanges::empty")]
     minimum_ranges: reach::MinimumRanges,
+    #[serde(default, skip_serializing_if = "burst::Bursts::empty")]
+    bursts: burst::Bursts,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -744,6 +749,7 @@ impl Sim {
             projectiles: Vec::new(),
             launchers: Default::default(),
             minimum_ranges: Default::default(),
+            bursts: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -870,6 +876,7 @@ impl Sim {
                         weapon,
                         cooldown: 0,
                         rack: None,
+                        burst: None,
                         attack: None,
                         guard: None,
                         shots: 0,
@@ -1020,6 +1027,9 @@ impl Sim {
                         continue;
                     }
                     if let Some(u) = self.interrupt_unit(id) {
+                        if u.attack != Some(target) {
+                            u.burst = None;
+                        }
                         u.attack = Some(target);
                         u.guard = None;
                     } else if self.can_order_garrison_attack(id, target) {
@@ -1028,6 +1038,7 @@ impl Sim {
                 }
                 Command::AttackMove { id, x, y } => {
                     if let Some(u) = self.interrupt_unit(id).filter(|u| u.stance.is_none()) {
+                        u.burst = None;
                         u.attack = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
@@ -1055,6 +1066,7 @@ impl Sim {
                     let (x, y) = group_moves.get(&(id, (x, y))).copied().unwrap_or((x, y));
                     let clear_route = self.vehicle_turn_rates.is_some();
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
+                        u.burst = None;
                         u.attack = None;
                         u.guard = None;
                         if clear_route && u.target != Some((x, y)) {
@@ -1680,9 +1692,11 @@ impl Sim {
     fn fire_phase(&mut self) {
         let mut shots = Shots::default();
         for i in 0..self.units.len() {
-            let Some(release) = self.units[i].firing_slot() else {
+            let pending = self.units[i].burst.take();
+            let release = self.units[i].firing_slot();
+            if pending.is_none() && release.is_none() {
                 continue;
-            };
+            }
             let u = &self.units[i];
             let Some(enemy_id) = u.attack else { continue };
             if u.walking_out() {
@@ -1706,7 +1720,19 @@ impl Sim {
                 continue;
             }
             let launcher = reach.launcher.copied();
-            let second = matches!(release, launcher::Release::FollowUp);
+            let second = matches!(release, Some(launcher::Release::FollowUp));
+            let (alternate, next) = if launcher.is_none() && burst::travelling(w) {
+                let Some(round) = self.bursts.round(u, mode, enemy_id, pending) else {
+                    continue;
+                };
+                round
+            } else if pending.is_some() {
+                // Losing the passenger or switching to the missile rack
+                // cannot spend a round reserved for a different weapon.
+                continue;
+            } else {
+                (second, None)
+            };
             let rack = launcher.and_then(|l| l.rack);
             if (rack.is_some() && enemy_id == u.id)
                 || (second && !rack.is_some_and(|r| r.paired()))
@@ -1723,7 +1749,7 @@ impl Sim {
             let u = &self.units[i];
             let w = launcher.map_or(w, |l| l.weapon);
             self.events.push(Event::Fired {
-                follow_up: second,
+                follow_up: alternate,
                 secondary: u.stance.is_some() || launcher.is_some_and(|l| l.secondary),
                 shooter: u.id,
                 target: enemy_id,
@@ -1749,6 +1775,7 @@ impl Sim {
                 );
             }
             let u = &mut self.units[i];
+            u.burst = next;
             u.shots += 1;
             u.cooldown = w.rof_ticks;
             if let Some(spec) = rack {
@@ -2018,6 +2045,7 @@ impl Sim {
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {
+                    u.burst = None;
                     u.attack = None;
                     u.target = None;
                     u.path.clear();
@@ -2190,6 +2218,7 @@ impl Sim {
             weapon: s.weapon,
             cooldown: 0,
             rack: None,
+            burst: None,
             attack: None,
             guard: None,
             shots: 0,

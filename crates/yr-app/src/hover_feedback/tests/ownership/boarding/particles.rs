@@ -1,6 +1,7 @@
 use super::*;
 
 mod blast;
+mod burst;
 mod fog;
 mod grade;
 mod height;

@@ -20,6 +20,7 @@ fn setup(patch: &str) -> Sim {
     let kinds = ["Van".into(), "Courier".into(), "Fitter".into()];
     s.configure_transports(&kinds, &rules);
     s.configure_minimum_ranges(&kinds, &rules);
+    s.configure_bursts(&kinds, &rules);
     spawn(&mut s, 0, (10, 10));
     s.units[0].weapon = WeaponSpec::from_rules(&rules, "Launcher");
     s
@@ -231,4 +232,35 @@ fn minimum_range_switches_with_the_passenger_and_survives_reload() {
         s.step(&[]);
     }
     assert!(s.can_attack_target(&s.units[0], target));
+}
+
+#[test]
+fn a_projectile_burst_cannot_transfer_between_passenger_and_base_slots() {
+    for loaded in [false, true] {
+        let mut s = setup(
+            "[Launcher]\nBurst=2\nSpeed=12\nProjectile=Tip\n\
+            [Riveter]\nBurst=2\nSpeed=12\nProjectile=Tip\n[Tip]\nImage=Dart",
+        );
+        let courier = spawn(&mut s, 1, (9, 10));
+        let target = spawn(&mut s, 0, (13, 10));
+        if loaded {
+            s.step(&[board(courier)]);
+        }
+        s.step(&[Command::Attack { id: 1, target }]);
+        assert_eq!(s.units[0].shots, 1);
+        let mut same = resume(&s);
+        same.step(&[]);
+        assert_eq!(same.units[0].shots, 2);
+        assert_eq!(same.projectiles().len(), 2);
+        assert!(same.drain_events().iter().any(|e| matches!(e,
+            Event::Fired {follow_up:true, mode,..} if *mode==loaded.then_some(2))));
+        s.step(&[if loaded { UNLOAD } else { board(courier) }]);
+        assert_eq!(s.units[0].shots, 1);
+        assert!(s.units[0].burst.is_none());
+        assert_eq!(s.projectiles().len(), 1);
+        if !loaded {
+            assert_eq!(s.passengers(1).len(), 1);
+        }
+        resume(&s);
+    }
 }

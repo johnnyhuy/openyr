@@ -220,3 +220,114 @@ fn retail_garrison_damage_and_reload_follow_each_occupant() {
         assert_eq!(sim.occupants(1)[0].shots, 2);
     }
 }
+
+#[test]
+fn retail_projectile_bursts_include_the_passenger_selected_missile() {
+    use yr_sim::{terrain::Loco, TerrainGrid, OWNER_PLAYER};
+    let Some(dir) = retail_directory() else {
+        return;
+    };
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let rules = Rules::load(
+        &fs.read_ini("RULESMD.INI").unwrap(),
+        &fs.read_ini("ARTMD.INI").unwrap(),
+    );
+    let kinds: Vec<_> = rules.technos().map(|t| t.id.clone()).collect();
+    let kind = |name: &str| kinds.iter().position(|s| s == name).unwrap() as u16;
+    let mut base = Sim::new(99);
+    base.set_terrain(TerrainGrid::new(0, 0, 24, 24));
+    base.configure_transports(&kinds, &rules);
+    base.configure_minimum_ranges(&kinds, &rules);
+    base.configure_launchers(&kinds, &rules);
+    base.configure_bursts(&kinds, &rules);
+    let mut active = Vec::new();
+    for t in rules.technos() {
+        let k = kind(&t.id);
+        for (mode, secondary) in [(None, false), (None, true)]
+            .into_iter()
+            .chain(t.weapons.keys().map(|&m| (Some(m), false)))
+        {
+            if base.has_projectile_burst(k, mode, secondary) {
+                active.push((t.id.as_str(), mode, secondary));
+            }
+        }
+    }
+    active.sort();
+    assert_eq!(
+        active,
+        [
+            ("APOC", None, false),
+            ("APOC", None, true),
+            ("BPLN", None, false),
+            ("BSUB", None, false),
+            ("CAOUTP", None, false),
+            ("FV", None, false),
+            ("FV", Some(0), false),
+            ("FV", Some(16), false),
+        ]
+    );
+    let spawn = |k, x, loco, weapon| Command::Spawn {
+        kind: kind(k),
+        x: Fix::from_int(x),
+        y: Fix::from_int(10),
+        loco,
+        speed: Fix::ONE,
+        hp: 4000,
+        armor: 3,
+        weapon,
+    };
+    for (name, crew, slot, weapon) in [
+        ("FV", false, None, "HoverMissile"),
+        ("FV", true, Some(16), "CRMissileLauncher"),
+        ("APOC", false, None, "120mmx"),
+        ("BPLN", false, None, "Maverick3"),
+    ] {
+        let mut sim = base.clone();
+        let primary = rules.techno(name).unwrap().primary.as_deref().unwrap();
+        sim.step(&[
+            spawn(name, 10, Loco::Track, WeaponSpec::trigger(&rules, primary)),
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            spawn("MTNK", 14, Loco::Track, None),
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_PLAYER,
+            },
+        ]);
+        if crew {
+            sim.step(&[
+                spawn("GGI", 9, Loco::Foot, None),
+                Command::AssignOwner {
+                    id: 3,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Board { id: 3, carrier: 1 },
+            ]);
+            assert_eq!(sim.passengers(1).len(), 1);
+        }
+        let spec = WeaponSpec::from_rules(&rules, weapon).unwrap();
+        assert_eq!(sim.unit_weapon(&sim.units()[0]), Some(spec));
+        sim.step(&[Command::Attack { id: 1, target: 2 }]);
+        assert_eq!(sim.projectiles().len(), 1);
+        let mut sim = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        sim.step(&[]);
+        assert!(sim
+            .drain_events()
+            .iter()
+            .any(|e| matches!(e,Event::Fired{shooter:1,follow_up:true,mode,..} if *mode==slot)));
+        assert_eq!(sim.projectiles().len(), 2);
+        assert!(sim
+            .projectiles()
+            .iter()
+            .all(|p| p.origin.unwrap().weapon == spec.source));
+        for _ in 1..spec.rof_ticks {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.units()[0].shots, 2);
+        assert_eq!(sim.units()[1].hp, 4000 - 2 * spec.damage_against(3));
+        sim.step(&[]);
+        assert_eq!(sim.units()[0].shots, 3);
+    }
+}
