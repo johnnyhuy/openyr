@@ -63,6 +63,29 @@ struct Overlap {
     missing: Vec<usize>,
 }
 
+/// Choose once per viewport. Colour and shroud use the same source columns.
+enum RowCopy<'a> {
+    Spans(&'a [Span]),
+    Indexed { start: usize, columns: Vec<usize> },
+}
+
+impl RowCopy<'_> {
+    fn copy<T: Copy>(&self, source: &[T], row: &mut [T]) {
+        match self {
+            Self::Spans(spans) => {
+                for span in *spans {
+                    row[span.new.clone()].copy_from_slice(&source[span.old.clone()]);
+                }
+            }
+            Self::Indexed { start, columns } => {
+                for (pixel, &old) in row[*start..].iter_mut().zip(columns) {
+                    *pixel = source[old];
+                }
+            }
+        }
+    }
+}
+
 fn sample(origin: f64, pixel: usize, zoom: f32) -> i32 {
     // A ground edge at m starts at round((m - origin) * zoom), just
     // like a sprite anchored there. Find the last edge before the
@@ -116,6 +139,20 @@ impl Overlap {
             destination,
             missing,
         })
+    }
+
+    fn row_copy(&self) -> RowCopy<'_> {
+        // Fractional movement at 110% can split a row into hundreds of
+        // short runs. Use one lookup per cached pixel for dense rows.
+        // Keep bulk copies for long runs and gaps inside the overlap.
+        let cached = self.destination.len() - self.missing.len();
+        let start = self.spans[0].new.start;
+        if self.spans.len() > cached / 16 && self.spans.last().unwrap().new.end - start == cached {
+            let columns = self.spans.iter().flat_map(|s| s.old.clone()).collect();
+            RowCopy::Indexed { start, columns }
+        } else {
+            RowCopy::Spans(&self.spans)
+        }
     }
 
     fn source(&self, new: usize) -> Option<usize> {
@@ -237,6 +274,9 @@ impl TerrainFrame {
         let all: Vec<_> = (0..width).collect();
         let previous = self.pixels.as_chunks::<4>().0;
         let colours = map.rgba.as_chunks::<4>().0;
+        let reuse = overlap
+            .as_ref()
+            .map(|(xs, ys)| (xs.row_copy(), ys, &xs.missing));
         for (sy, row) in frame
             .as_chunks_mut::<4>()
             .0
@@ -252,19 +292,18 @@ impl TerrainFrame {
                 continue;
             }
             let offset = my as usize * mw as usize;
-            let cached = overlap
-                .as_ref()
-                .and_then(|(xs, ys)| ys.source(sy).map(|old_y| (xs, old_y * width)));
-            let redraw = if let Some((xs, old)) = cached {
-                for span in &xs.spans {
-                    let src = old + span.old.start..old + span.old.end;
-                    row[span.new.clone()].copy_from_slice(&previous[src.clone()]);
-                    if let (Some(mask), Some(saved)) = (&mut shroud, &self.shroud) {
-                        mask[sy * width + span.new.start..sy * width + span.new.end]
-                            .copy_from_slice(&saved[src]);
-                    }
+            let cached = reuse.as_ref().and_then(|(copy, ys, missing)| {
+                ys.source(sy).map(|old_y| (copy, old_y * width, *missing))
+            });
+            let redraw = if let Some((copy, old, missing)) = cached {
+                copy.copy(&previous[old..old + width], row);
+                if let (Some(mask), Some(saved)) = (&mut shroud, &self.shroud) {
+                    copy.copy(
+                        &saved[old..old + width],
+                        &mut mask[sy * width..(sy + 1) * width],
+                    );
                 }
-                &xs.missing
+                missing
             } else {
                 &all
             };
@@ -510,6 +549,31 @@ mod tests {
         }
         assert!(repeated && holes);
         assert!(view(0., 1.).overlap(&view(100., 1.)).is_none());
+    }
+
+    #[test]
+    fn row_copy_keeps_repeated_samples_and_leaves_missing_columns_untouched() {
+        let size = 1280;
+        let source: Vec<_> = (0..size).map(|i| i + 1).collect();
+        for (before, after, zoom, indexed) in [
+            (10., 15., 1., false),
+            (10., 13.21, 1.1, true),
+            (13.21, 10., 1.1, true),
+            (10., 13.21, 1. / 1.2, false),
+        ] {
+            let axis = Overlap::axis((before, zoom), (after, zoom), size).unwrap();
+            let copy = axis.row_copy();
+            assert_eq!(
+                matches!(copy, RowCopy::Indexed { .. }),
+                indexed,
+                "{before} {after} {zoom}"
+            );
+            let mut row = vec![0; size as usize];
+            copy.copy(&source, &mut row);
+            for (x, &value) in row.iter().enumerate() {
+                assert_eq!(value, axis.source(x).map_or(0, |old| source[old]));
+            }
+        }
     }
 
     #[test]

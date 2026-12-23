@@ -120,3 +120,33 @@ The longest steady pan in the paired runs took 38.16 ms elapsed and 4.00 ms
 on the calling thread. That gap alone cannot distinguish scheduling delays
 from waits. Neither earlier outlier above 130 ms recurred. Their cause
 remains open in #1342.
+
+## Fractional diagonal scrolling (#1445)
+
+In a 1280 x 800 release run at 110% zoom, a horizontal pan reused each
+cached row in one or two runs. A diagonal pan at the same speed needed
+232 or 233 because the columns that repeated changed from frame to
+frame. Copying each run separately meant hundreds of small copies for
+both terrain and shroud on every row.
+
+When the cached destination is contiguous and the average run is shorter
+than 16 pixels, the renderer now builds one source column list for the
+viewport. Every cached row uses that list for both colour and shroud.
+Longer runs and rows with internal gaps keep the slice copies. Newly
+exposed pixels still go through normal shading.
+
+Repeat the paired benchmark above and compare frames 1 through 119 of
+the diagonal stage separately. Frame zero includes a zoom change. Over
+five pairs against a3e168bd on macOS, median elapsed time across the 595
+diagonal frames fell from 5.41 to 4.16 ms. The 95th percentile fell from
+5.71 to 4.48 ms. Median thread CPU fell from 5.40 to 4.16 ms. Horizontal
+pans at the same zoom took 3.51 ms on both builds. All 4,800 frame hashes
+and unit poses matched. Neither run set reproduced the earlier 159 ms
+stall. This benchmark measures simulation and drawing before presentation.
+
+In separate seven-second Metal window runs on a 100 Hz display, median
+draw time after the first half second fell from 5.80 to 4.79 ms. The
+earlier build presented 99.42 frames per second and the updated one
+presented 99.57. Both missed some refreshes. One interval on the updated
+build covered three refreshes. These runs measure one machine and do
+not establish a frame rate guarantee.
