@@ -610,6 +610,7 @@ Johnny on 2026-10-31.
 - [x] Join consecutive rocket positions across turns and changes in
       flight time (#1467). Check closing, retreating and crossing targets,
       movement past the forecast window, trail tips and untrailed rounds.
+      Bound the display age of a restored untrailed shell (#1470).
       Exact original trajectories and speed changes remain open.
 - [x] Spread the firing step across short rocket flights (#1465).
       Check the trail join, moving targets, repeated launches and reload.

@@ -28,6 +28,18 @@ struct Shell {
     leg: Option<(u64, Point)>,
 }
 
+impl Shell {
+    fn advance(&mut self, from: Point, step: f32) {
+        let TrailLaunch(_, _, _, _, _, travelled, _) = &mut self.launch;
+        let age = self.leg.map_or_else(
+            || (*travelled / step).round() as u64,
+            |(age, _)| age.saturating_add(1),
+        );
+        self.leg = Some((age, from));
+        *travelled += step;
+    }
+}
+
 impl From<TrailLaunch> for Shell {
     fn from(launch: TrailLaunch) -> Self {
         Self { launch, leg: None }
@@ -114,12 +126,7 @@ impl Shells {
             if step == 0. {
                 continue;
             }
-            let TrailLaunch(_, _, _, _, _, travelled, _) = &mut shell.launch;
-            let age = shell
-                .leg
-                .map_or_else(|| (*travelled / step).round() as u64, |(age, _)| age + 1);
-            shell.leg = Some((age, from));
-            *travelled += step;
+            shell.advance(from, step);
             moved
                 .entry(Key(shot.shooter, source, to))
                 .and_modify(|path| *path = None)
@@ -196,6 +203,19 @@ impl Shells {
 mod tests {
     use super::*;
     use yr_sim::{Command, WeaponSpec};
+
+    #[test]
+    fn shell_display_age_stays_at_its_limit_after_another_step() {
+        let launch = TrailLaunch(0, 64, None, false, false, 256., None);
+        let (from, next) = ((Fix::ZERO, Fix::ZERO), (Fix::ONE, Fix::ZERO));
+        let mut shell = Shell::from(launch);
+        shell.advance(from, 256.);
+        assert_eq!(shell.leg, Some((1, from)));
+        shell.leg = Some((u64::MAX, from));
+        shell.advance(next, 256.);
+        assert_eq!(shell.leg, Some((u64::MAX, next)));
+        assert_eq!(shell.launch.5, 768.);
+    }
 
     #[test]
     fn saved_shells_require_distinct_live_rounds_and_bounded_launches() {

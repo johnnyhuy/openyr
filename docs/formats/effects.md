@@ -1225,7 +1225,9 @@ the surviving step length. Without a matching mount, use the observed
 ground anchor of a line with a firing cue. A live untrailed shell keeps
 its most recent visible leg and age in memory. After loading, require a
 unique firing pose that reproduces the saved position and path length
-until a new leg arrives. Ambiguous paths use ordinary sampling.
+until a new leg arrives. Ambiguous paths use ordinary sampling. If a
+restored shell age reaches its integer limit, later steps keep that age
+and continue to use the cruising path (#1470).
 
 A shot that hits on the firing tick has no surviving body. Spawned
 missiles retain their separate lift and motor sequence. Only completed
