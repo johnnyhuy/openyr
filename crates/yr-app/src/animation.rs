@@ -364,6 +364,10 @@ impl UnitAnimations {
         self.has_motion && self.phase.replace(phase) != Some(phase)
     }
 
+    pub(crate) fn display_phase(&self) -> Option<f32> {
+        self.phase
+    }
+
     pub fn pose(&self, u: &yr_sim::Unit) -> ((f32, f32), u8) {
         let current = (u.x.raw() as f32 / 256.0, u.y.raw() as f32 / 256.0);
         let Some((phase, state)) = self.phase.zip(self.units.get(&u.id)) else {

@@ -199,6 +199,11 @@ impl Flight {
     }
 }
 
+struct LineEnd {
+    trail: usize,
+    path: Option<usize>,
+}
+
 struct Path {
     origin: (f32, f32),
     length: f32,
@@ -242,6 +247,95 @@ fn bearing(facing: u8) -> (i32, i32) {
 }
 
 impl Session {
+    // A firing tick has already moved an ordinary round once. Include
+    // that leg in the first display interval and meet the normal prediction
+    // at its end, even when damage is due on the very next tick.
+    fn release_sample(
+        &self,
+        p: &yr_sim::Projectile,
+        leg: Option<&Trail>,
+        path: Option<&Path>,
+        aim: Position,
+    ) -> Option<(Position, Position)> {
+        let phase = self.animations.display_phase()?;
+        let start = match (leg, path) {
+            (Some(line), Some(_)) => {
+                let TrailLaunch(_, _, _, _, _, prior, _) = line.launch?;
+                if prior != 0. {
+                    return None;
+                }
+                line.from
+            }
+            _ => {
+                let point = self
+                    .effect_history
+                    .firing_point(&self.sim, p.origin?.shooter)?;
+                if leg.is_some_and(|line| line.from != point)
+                    || path.is_some_and(|path| path.length != distance(point, (p.x, p.y)))
+                {
+                    return None;
+                }
+                point
+            }
+        };
+        let sight = self.sight();
+        if sight.target_position(p.target_id())? != aim || !sight.point(start.0, start.1) {
+            return None;
+        }
+        // The same launcher may have older rounds in flight. Only a
+        // first step can be replayed exactly from this firing point.
+        let mut fresh = *p;
+        (fresh.x, fresh.y) = start;
+        let (dx, dy) = self.sim.projectile_motion_towards(&fresh, aim);
+        if (start.0 + dx, start.1 + dy) != (p.x, p.y) {
+            return None;
+        }
+        let (dx, dy) = self.sim.projectile_motion_towards(p, aim);
+        let end = (p.x + dx, p.y + dy);
+        if !sight.point(end.0, end.1) {
+            return None;
+        }
+        let sample = |a: Fix, b: Fix| {
+            let delta = f64::from(b.raw()) - f64::from(a.raw());
+            Fix::from_raw((f64::from(a.raw()) + delta * f64::from(phase)).round() as i32)
+        };
+        let at = (sample(start.0, end.0), sample(start.1, end.1));
+        sight.point(at.0, at.1).then_some((start, at))
+    }
+
+    fn place_round(
+        &self,
+        p: &yr_sim::Projectile,
+        shot: &mut ProjectileFrame,
+        target: Position,
+        path: Option<&mut Path>,
+        leg: Option<&mut Trail>,
+    ) {
+        let from = (p.x, p.y);
+        let release = self.release_sample(p, leg.as_deref(), path.as_deref(), target);
+        if let Some((_, at)) = release {
+            shot.position = at;
+            shot.tip = None;
+            if let Some(line) = leg {
+                // Only the part already flown belongs in this frame.
+                line.to = at;
+            }
+        }
+        let Some(path) = path else { return };
+        let height = |p| elevation(self.sim.terrain(), p);
+        let travelled = path.length;
+        path.length += distance(from, target);
+        path.end = height(target);
+        let along = match release {
+            Some((start, at)) => distance(start, at),
+            None => travelled + distance(from, shot.position),
+        };
+        shot.offset = path.offset(along, height(shot.position));
+        if let Some(tip) = &mut shot.tip {
+            tip.offsets = [path.offset(travelled, height(from)), shot.offset];
+        }
+    }
+
     pub(crate) fn place_shell(&self, p: &yr_sim::Projectile, shot: &mut ProjectileFrame) {
         let launch = self.effect_history.shells.launch(p);
         let Some(to) = shot.course.map(|c| c.endpoint) else {
@@ -268,20 +362,11 @@ impl Session {
             });
             return;
         };
-        let Some(mut path) = launch.and_then(|launch| {
+        if let Some(mut path) = launch.and_then(|launch| {
             Path::from_launch(launch, &self.particle_sources.muzzles, shot.source)
-        }) else {
-            return;
-        };
-        let from = (p.x, p.y);
-        let grid = self.sim.terrain();
-        let travelled = path.length;
-        path.length += distance(from, to);
-        path.end = elevation(grid, to);
-        shot.offset = path.offset(
-            travelled + distance(from, shot.position),
-            elevation(grid, shot.position),
-        );
+        }) {
+            self.place_round(p, shot, to, Some(&mut path), None);
+        }
     }
 
     /// The horizontal step and arrival remain authoritative. Only the sprite rises.
@@ -396,8 +481,9 @@ impl Session {
         let height = |p| elevation(self.sim.terrain(), p);
         let mut trails = self.particles.trails.clone();
         let mut paths: Vec<Path> = Vec::new();
-        let mut ends = BTreeMap::new();
+        let mut ends = BTreeMap::<Joint, Option<LineEnd>>::new();
         let mut legs = Vec::new();
+        let tick = self.sim.tick();
         for (i, t) in trails.iter().enumerate() {
             if t.raised() {
                 continue;
@@ -406,23 +492,31 @@ impl Session {
                 Path::from_launch(launch, &self.particle_sources.muzzles, t.source)
             }) {
                 paths.push(launch);
-                paths.len() - 1
-            } else if let Some(Some(id)) = ends.remove(&t.start().predecessor(&ends)) {
-                id
+                Some(paths.len() - 1)
+            } else if let Some(id) = ends
+                .remove(&t.start().predecessor(&ends))
+                .flatten()
+                .and_then(|end| end.path)
+            {
+                Some(id)
+            } else if t.born == tick && self.animations.display_phase().is_some() {
+                // A visible line can identify a release even if the art
+                // has no matching mount. Keep its original ground offset.
+                None
             } else {
                 continue;
             };
-            let start = paths[path].length;
-            paths[path].length += distance(t.from, t.to);
-            // The last leg also supplies the impact height once the body is gone.
-            paths[path].end = height(t.to);
-            legs.push((i, path, start, paths[path].length));
+            if let Some(id) = path {
+                let start = paths[id].length;
+                paths[id].length += distance(t.from, t.to);
+                paths[id].end = height(t.to);
+                legs.push((i, id, start, paths[id].length));
+            }
             // Two shots from the same launcher can still be ambiguous.
             ends.entry(t.next())
                 .and_modify(|id| *id = None)
-                .or_insert(Some(path));
+                .or_insert(Some(LineEnd { trail: i, path }));
         }
-        let tick = self.sim.tick();
         let mut shots = Vec::new();
         for p in self.sim.projectiles() {
             let Some(mut shot) = self.projectile_frame(p) else {
@@ -440,30 +534,34 @@ impl Session {
                 p.origin.map(|o| o.shooter),
             )
             .predecessor(&ends);
-            if let Some((id, target)) = ends
+            if let Some((end, target)) = ends
                 .remove(&key)
                 .flatten()
                 .zip(shot.course.map(|c| c.endpoint))
             {
-                let path = &mut paths[id];
-                let start = path.length;
-                path.length += distance(from, target);
-                path.end = height(target);
-                shot.offset =
-                    path.offset(start + distance(from, shot.position), height(shot.position));
-                if let Some(tip) = &mut shot.tip {
-                    tip.offsets = [path.offset(start, height(from)), shot.offset];
-                }
+                self.place_round(
+                    p,
+                    &mut shot,
+                    target,
+                    end.path.map(|id| &mut paths[id]),
+                    Some(&mut trails[end.trail]),
+                );
             }
             shots.push(shot);
         }
         for (i, id, start, end) in legs {
             let leg = &mut trails[i];
+            let end = if start == 0. && leg.born == tick {
+                distance(leg.from, leg.to)
+            } else {
+                end
+            };
             leg.offsets = [
                 paths[id].offset(start, height(leg.from)),
                 paths[id].offset(end, height(leg.to)),
             ];
         }
+        trails.retain(|t| t.from != t.to);
         (shots, trails)
     }
 }

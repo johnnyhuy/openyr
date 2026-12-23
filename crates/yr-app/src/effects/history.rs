@@ -575,6 +575,24 @@ impl History {
 }
 
 impl History {
+    /// A shell or a line without a known mount still has a visible firing cue.
+    pub(super) fn firing_point(&self, sim: &Sim, shooter: u32) -> Option<(Fix, Fix)> {
+        let now = sim.tick();
+        if self.cues.back()?.born != now {
+            return None;
+        }
+        let (kind, _, pos) = firing_pose(sim, shooter)?;
+        self.cues
+            .iter()
+            .rev()
+            .take_while(|cue| cue.born == now)
+            .any(|cue| {
+                (cue.x, cue.y) == pos
+                    && matches!(cue.source, Source::Unit { kind: k, .. } if k == kind)
+            })
+            .then_some(pos)
+    }
+
     /// A later segment can cross the same cell. Match on the firing tick
     /// and weapon as well, and leave ambiguous launches at ground level.
     pub(super) fn trail_launch(
