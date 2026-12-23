@@ -270,7 +270,7 @@ fn direction_frame(dx: i32, dy: i32, directions: Directions) -> usize {
     (phase * 32.0 / std::f64::consts::TAU).round() as usize % 32
 }
 
-type VoxelKey = (u64, u16, Vec<usize>);
+type VoxelKey = (u64, u16, i8, Vec<usize>);
 
 #[derive(Default)]
 pub(crate) struct Projectiles {
@@ -279,7 +279,7 @@ pub(crate) struct Projectiles {
     frames: HashMap<(u64, usize), Option<Sprite>>,
     order: VecDeque<(u64, usize)>,
     voxel_models: HashMap<u64, Option<crate::voxels::VoxelModel>>,
-    voxel_frames: HashMap<VoxelKey, Option<Sprite>>,
+    voxel_frames: HashMap<VoxelKey, Option<(Sprite, [f32; 2])>>,
     voxel_order: VecDeque<VoxelKey>,
     anim_pal: Option<Palette>,
     anim_pal_tried: bool,
@@ -299,8 +299,9 @@ impl Projectiles {
         self.get_at(fs, rules, art, pal, source, motion, 0)
     }
 
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
-    pub fn get_at(
+    fn get_at(
         &mut self,
         fs: &AssetFs,
         rules: &Rules,
@@ -310,6 +311,22 @@ impl Projectiles {
         motion: Option<(i32, i32)>,
         tick: u64,
     ) -> Option<&Sprite> {
+        self.get_posed_at(fs, rules, art, pal, source, motion, 0, tick)
+            .map(|(s, _)| s)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_posed_at(
+        &mut self,
+        fs: &AssetFs,
+        rules: &Rules,
+        art: &IniFile,
+        pal: &Palette,
+        source: u64,
+        motion: Option<(i32, i32)>,
+        pitch: i8,
+        tick: u64,
+    ) -> Option<(&Sprite, [f32; 2])> {
         if !self.bodies.contains_key(&source) {
             // Missing/unsupported sources occupy bounded history too. Evict
             // them rather than permanently hiding later valid projectile art.
@@ -327,7 +344,7 @@ impl Projectiles {
         }
         let body = self.bodies.get(&source)?.as_ref()?;
         if let Some(stem) = body.voxel_image.clone() {
-            return self.get_voxel(fs, source, &stem, motion, tick, pal);
+            return self.get_voxel(fs, source, &stem, (motion, pitch), tick, pal);
         }
         let frame = body.frame(motion, tick)?;
         let key = (source, frame);
@@ -365,7 +382,7 @@ impl Projectiles {
             self.order.push_back(key);
             self.frames.insert(key, sprite);
         }
-        self.frames.get(&key)?.as_ref()
+        self.frames.get(&key)?.as_ref().map(|s| (s, [0.; 2]))
     }
 
     fn get_voxel(
@@ -373,10 +390,10 @@ impl Projectiles {
         fs: &AssetFs,
         source: u64,
         stem: &str,
-        motion: Option<(i32, i32)>,
+        (motion, pitch): (Option<(i32, i32)>, i8),
         tick: u64,
         pal: &Palette,
-    ) -> Option<&Sprite> {
+    ) -> Option<(&Sprite, [f32; 2])> {
         let facing = Body::voxel_facing(motion);
         // Resolve poses before borrowing the model cache mutably below.
         let poses = {
@@ -387,11 +404,11 @@ impl Projectiles {
                 .as_ref()?;
             model.frames_at(tick)
         };
-        let key: VoxelKey = (source, facing, poses);
+        let key: VoxelKey = (source, facing, pitch.clamp(-90, 90), poses);
         if !self.voxel_frames.contains_key(&key) {
             let sprite = self.voxel_models.get(&source).and_then(|m| {
                 m.as_ref().and_then(|model| {
-                    crate::voxels::animated_sprite_unremapped(model, facing, &key.2, pal)
+                    crate::voxels::animated_sprite_unremapped(model, facing, key.2, &key.3, pal)
                 })
             });
             if self.voxel_frames.len() >= MAX_FRAMES {
@@ -402,7 +419,10 @@ impl Projectiles {
             self.voxel_order.push_back(key.clone());
             self.voxel_frames.insert(key.clone(), sprite);
         }
-        self.voxel_frames.get(&key)?.as_ref()
+        self.voxel_frames
+            .get(&key)?
+            .as_ref()
+            .map(|(s, nose)| (s, *nose))
     }
 }
 
@@ -780,9 +800,10 @@ mod tests {
             ];
             for motion in motions {
                 let facing = Body::voxel_facing(motion);
-                let expected = crate::voxels::animated_sprite_unremapped(
+                let (expected, _) = crate::voxels::animated_sprite_unremapped(
                     &model,
                     facing,
+                    0,
                     &model.frames_at(0),
                     &pal,
                 )

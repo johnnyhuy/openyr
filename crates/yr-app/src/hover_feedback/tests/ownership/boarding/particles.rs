@@ -1,6 +1,7 @@
 use super::*;
 
 mod height;
+mod pitch;
 
 const RULES: &str = "[AudioVisual]\nConditionYellow=50%\n[MTNK]\nDamageParticleSystems=Steam\n\
     Primary=Marker\n[Marker]\nDamage=5\nROF=90\nRange=10\nSpeed=17\n\

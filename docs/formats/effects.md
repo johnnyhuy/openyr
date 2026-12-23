@@ -698,6 +698,45 @@ the next step rounds to zero. The speed and acceleration conversions,
 trajectory and delay still need runtime measurements. Interception,
 elite upgrades and reload art are open.
 
+## Missile pitch and contact
+
+The installed General section gives the following pairs of
+`PitchInitial` and `PitchFinal` values. Each corresponding art section
+declares a voxel body. Across all three models the long axis runs along
+local X, with the narrow end at positive X.
+
+| Profile | Launchers | Initial | Final |
+| --- | --- | ---: | ---: |
+| V3Rocket | V3 | 0.21 | 0.5 |
+| DMisl | DRED, VLAD | 0 | 0.5 |
+| CMisl | BSUB | 1 | 1 |
+
+OpenYR interprets one as a quarter turn above horizontal (#1423).
+Both values must be in the range zero to one. A missing or invalid
+pair leaves the previous pose and anchor intact. Lift uses the same
+easing as altitude. Over the first altitude of horizontal travel, capped
+at half the visible path, the pitch blends into the tangent of the
+quadratic descent. This estimate uses the flight curve relative to the
+ground. It does not include the terrain gradient. A hidden destination
+supplies neither the descent angle nor the distance to contact.
+
+The renderer rotates each limb and its translation before lighting
+and camera projection. The pose cache includes pitch in whole degrees.
+To locate the nose, it projects the model's forward axis and finds the
+foremost voxel centres along that axis, including depth (#1424). Their
+mean screen position gives the tip displacement. At launch the firing
+point anchors the body. The visible fraction travelled shifts the anchor
+towards the nose so the tip reaches the destination on arrival. The
+renderer uses model geometry for this distance. The meaning of the
+separate `BodyLength` field, angle units and turn rates still need
+independent measurements.
+
+The authored 32-unit test body loses its launcher on step 1. On step
+43 the rightmost red tip pixel used to reach x=491, past the target
+at x=436. With pitch and nose alignment it reaches x=430. Damage still
+arrives on step 44. A separate fractional sample at the end of a
+shorter flight checks the impact point before the damage tick.
+
 ## Paired releases
 
 The installed profiles in the repeated fire test have three launchers

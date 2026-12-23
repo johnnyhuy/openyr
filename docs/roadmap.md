@@ -621,6 +621,9 @@ Johnny on 2026-10-31.
 - [x] Handle paired missile releases and separate slot replenishment
       (#1404). Recheck the target before the second shot and preserve the
       firing point, pending order and timers across reload.
+- [x] Pitch spawned voxel missiles through lift and descent (#1423).
+      Bring the model nose to the visible endpoint (#1424). Check the
+      four launcher profiles, simultaneous shots, sight and reload.
 - [ ] Calibrate launch spacing, regeneration, interception, acceleration
       units, pitch and elite damage against runtime observations.
 - [x] Enforce minimum launch distance on acquisition, approach and each

@@ -196,3 +196,47 @@ fn positive_source_churn_reconstructs_evicted_body_pixels_and_clocks() {
         println!("{image}: 150 valid sources and reconstruction preserve pixels, anchors, facing and clocks within 128 sources/64 frames");
     }
 }
+
+#[test]
+fn pitch_rotates_the_authored_translation_and_survives_cache_eviction() {
+    let (fs, rules, art, pal) = fixture(1, "VOXEL");
+    let source = rules.weapons.get("G0").unwrap().source_id();
+    let mut cache = Projectiles::default();
+    // The one voxel is translated three units forward on animation frame 1.
+    let mut sample = |pitch: i8| {
+        let (s, nose) = cache
+            .get_posed_at(&fs, &rules, &art, &pal, source, Some((1, -1)), pitch, 2)
+            .unwrap();
+        (signature(s), nose)
+    };
+    let up = sample(90);
+    let flat = sample(0);
+    let down = sample(-90);
+    assert!(flat.1[0] > 2.99 && flat.1[1].abs() < 0.001, "{:?}", flat.1);
+    assert!(up.1[0].abs() < 0.001 && up.1[1] < -2.5);
+    assert!(down.1[0].abs() < 0.001 && down.1[1] > 2.5);
+    assert_ne!(up.0, down.0);
+    for pitch in -90..=90 {
+        sample(pitch);
+    }
+    assert_eq!(flat, sample(0));
+    assert_eq!(up, sample(90));
+    assert_eq!(down, sample(-90));
+    bounds(&cache);
+}
+
+#[test]
+fn sheets_ignore_voxel_pitch() {
+    let (fs, rules, art, pal) = fixture(1, "ROTATING");
+    let source = rules.weapons.get("G0").unwrap().source_id();
+    let mut cache = Projectiles::default();
+    let mut sample = |pitch| {
+        let (sprite, nose) = cache
+            .get_posed_at(&fs, &rules, &art, &pal, source, Some((1, 0)), pitch, 1)
+            .unwrap();
+        assert_eq!(nose, [0.; 2]);
+        signature(sprite)
+    };
+    assert_eq!(sample(-80), sample(80));
+    assert!(cache.voxel_frames.is_empty());
+}

@@ -18,6 +18,7 @@ pub(crate) use shadow::VehicleCoverage;
 #[derive(Clone, Copy)]
 pub(crate) enum VoxelStyle {
     Filtered,
+    Missile { pitch: i8 },
     Vehicle { shadow: Option<usize> },
 }
 
@@ -44,7 +45,7 @@ impl VoxelStyle {
     pub(crate) fn shadow_limb(self) -> Option<usize> {
         match self {
             Self::Vehicle { shadow } => shadow,
-            Self::Filtered => None,
+            Self::Filtered | Self::Missile { .. } => None,
         }
     }
 }
@@ -289,14 +290,15 @@ pub(crate) fn sprite(
 pub(crate) fn animated_sprite_unremapped(
     model: &VoxelModel,
     facing: u16,
+    pitch: i8,
     frames: &[usize],
     pal: &Palette,
-) -> Option<crate::sprites::Sprite> {
-    animated_sprite(
+) -> Option<(crate::sprites::Sprite, [f32; 2])> {
+    sprite_with_nose(
         model,
         facing,
         frames,
-        VoxelPaint::plain(pal, None, VoxelStyle::Filtered),
+        VoxelPaint::plain(pal, None, VoxelStyle::Missile { pitch }),
     )
 }
 
@@ -308,6 +310,15 @@ pub(crate) fn animated_sprite(
     frames: &[usize],
     paint: VoxelPaint<'_>,
 ) -> Option<crate::sprites::Sprite> {
+    sprite_with_nose(model, facing, frames, paint).map(|(sprite, _)| sprite)
+}
+
+fn sprite_with_nose(
+    model: &VoxelModel,
+    facing: u16,
+    frames: &[usize],
+    paint: VoxelPaint<'_>,
+) -> Option<(crate::sprites::Sprite, [f32; 2])> {
     let projected = projected_points(
         model,
         facing,
@@ -344,6 +355,10 @@ pub(crate) fn animated_sprite(
     if w > MAX_SPRITE_SIDE || h > MAX_SPRITE_SIDE {
         return None;
     }
+    let nose = match paint.style {
+        VoxelStyle::Missile { pitch } => projected.nose(facing, pitch),
+        _ => [0.; 2],
+    };
     let (w, h, ax, ay) = (w as u32, h as u32, -min[0] as i32, -min[1] as i32);
     let mut rgba = vec![0; w as usize * h as usize * 4];
     raster(
@@ -365,7 +380,7 @@ pub(crate) fn animated_sprite(
             }
         }
     }
-    Some(crate::sprites::Sprite { w, h, ax, ay, rgba })
+    Some((crate::sprites::Sprite { w, h, ax, ay, rgba }, nose))
 }
 
 fn finite_transform(m: &Transform) -> bool {
@@ -502,6 +517,34 @@ struct Projected {
 }
 
 impl Projected {
+    // Projection preserves lengths in three dimensions. Use depth as well
+    // as screen position to find the front of a foreshortened body. Average
+    // the front plane so a blunt nose does not alternate between corners.
+    fn nose(&self, facing: u16, pitch: i8) -> [f32; 2] {
+        let (sin, cos) = f32::from(pitch).to_radians().sin_cos();
+        let axis = Projection::new(facing).apply([cos, 0., sin]);
+        let along = |p: &[f32; 3]| p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2];
+        let front = self
+            .points
+            .iter()
+            .map(|(p, _, _)| along(p))
+            .fold(0., f32::max);
+        if !(0.0..=MAX_SPRITE_SIDE).contains(&front) || front == 0. {
+            return [0.; 2];
+        }
+        let mut count = 0.;
+        let mut centre = [0.; 2];
+        for (p, _, _) in &self.points {
+            if along(p) >= front - 0.001 {
+                count += 1.;
+                for i in 0..2 {
+                    centre[i] += (p[i] - centre[i]) / count;
+                }
+            }
+        }
+        centre
+    }
+
     fn fixed(points: Vec<Point>) -> Self {
         Self {
             points,
@@ -595,6 +638,20 @@ fn tilted(mut pose: Transform, tilt: [i8; 2], projection: Projection) -> Transfo
     pose
 }
 
+// Model +X points towards the nose. Rotate the full authored pose,
+// including limb translations, about the model origin before camera yaw.
+fn pitched(mut pose: Transform, pitch: i8) -> Transform {
+    if pitch != 0 {
+        let (sin, cos) = f32::from(pitch).to_radians().sin_cos();
+        for col in 0..4 {
+            let (x, z) = (pose[0][col], pose[2][col]);
+            pose[0][col] = x * cos - z * sin;
+            pose[2][col] = x * sin + z * cos;
+        }
+    }
+    pose
+}
+
 fn projected_points(
     model: &VoxelModel,
     facing: u16,
@@ -618,7 +675,10 @@ fn projected_points(
                     projected.phase = phase;
                 }
             }
-            let m = tilted(m, tilt, projection);
+            let m = match style {
+                VoxelStyle::Missile { pitch } => pitched(m, pitch),
+                _ => tilted(m, tilt, projection),
+            };
             let light = lighting::Lighting::new(&m, projection);
             let mut rows = lighting::VehicleRows::new(&light, style, limb.normals_mode);
             for (voxel_index, v) in limb.voxels.iter().enumerate() {
@@ -1043,6 +1103,32 @@ mod tests {
         l = limb("body");
         l.scale = -1.;
         assert!(model_point(&l, &IDENTITY, &l.voxels[0]).is_none());
+    }
+
+    #[test]
+    fn projected_nose_follows_the_foremost_plane_across_headings_and_pitch() {
+        for facing in 0..256 {
+            for pitch in [-90i8, -35, 0, 27, 90] {
+                let (sin, cos) = f32::from(pitch).to_radians().sin_cos();
+                let points =
+                    [[20., -2., 0.], [20., 2., 0.], [0., 0., 0.], [18., 0., 8.]].map(|[x, y, z]| {
+                        (
+                            project([cos * x - sin * z, y, sin * x + cos * z], facing),
+                            1,
+                            0,
+                        )
+                    });
+                let nose = Projected::fixed(points.to_vec()).nose(facing, pitch);
+                let expected = project([cos * 20., 0., sin * 20.], facing);
+                for i in 0..2 {
+                    assert!((nose[i] - expected[i]).abs() < 0.001);
+                }
+            }
+        }
+        for end in [-1., 0., MAX_SPRITE_SIDE + 1.] {
+            let p = Projected::fixed(vec![(project([end, 0., 0.], 0), 1, 0)]);
+            assert_eq!(p.nose(0, 0), [0.; 2]);
+        }
     }
 
     #[test]

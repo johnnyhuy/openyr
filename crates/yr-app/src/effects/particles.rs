@@ -95,7 +95,7 @@ impl Faded {
 #[derive(Default)]
 pub(crate) struct Sources {
     pub(super) muzzles: super::muzzle::Muzzles,
-    pub(super) flights: BTreeMap<u64, (u16, u16)>,
+    pub(super) flights: BTreeMap<u64, super::muzzle::Flight>,
     weights: BTreeMap<u16, f64>,
     rockers: BTreeMap<u64, f64>,
     direct: f64,
@@ -183,7 +183,8 @@ impl Sources {
                 continue;
             }
             if let Some(flight) = &w.missile {
-                out.flights.insert(source, (flight.rise, flight.altitude));
+                out.flights
+                    .insert(source, super::muzzle::Flight::new(flight));
             }
             if let Some(wh) = w.impact_warhead().and_then(|id| ini.section(id)) {
                 if wh.get_bool("Rocker") == Some(true) {

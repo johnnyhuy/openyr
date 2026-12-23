@@ -757,13 +757,28 @@ impl SpriteBank {
         motion: Option<(i32, i32)>,
         tick: u64,
     ) -> Option<&Sprite> {
-        self.projectiles.get_at(
+        self.get_projectile_posed_at(source, motion, 0, tick)
+            .map(|(s, _)| s)
+    }
+
+    /// Pitch is measured in degrees above the horizontal and applies
+    /// only to voxel bodies. The second result is the projected nose relative
+    /// to the sprite origin. Sprite sheets return a zero displacement.
+    pub fn get_projectile_posed_at(
+        &mut self,
+        source: u64,
+        motion: Option<(i32, i32)>,
+        pitch: i8,
+        tick: u64,
+    ) -> Option<(&Sprite, [f32; 2])> {
+        self.projectiles.get_posed_at(
             &self.vfs,
             &self.rules,
             &self.art_ini,
             &self.unit_pal,
             source,
             motion,
+            pitch,
             tick,
         )
     }

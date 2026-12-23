@@ -819,6 +819,8 @@ fn check_missile_height(
     display.sim.set_terrain(grid);
     let raised = display.projectile_frame(shot).unwrap();
     assert_eq!(raised.position, flat.position);
+    assert_eq!(raised.pitch, flat.pitch);
+    assert_eq!(raised.nose_fraction, flat.nose_fraction);
     assert_eq!(raised.offset.0, flat.offset.0);
     assert!((raised.offset.1 - 30. - flat.offset.1).abs() < 0.001);
     true
@@ -933,7 +935,9 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         sim.drain_events();
         // Fire a second copy three ticks later, then remove both launchers.
         // Only warheads with rocking enabled may carry a lean through contact.
+        display.particle_sources = sources;
         let mut double = sim.clone();
+        let mut saw_distinct_poses = false;
         let mut body = Particles::default();
         double.step(&[Command::Destroy { id: 1 }]);
         double.step(&[]);
@@ -954,13 +958,24 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         while double.tick() < hit + 3 {
             double.step(&[]);
             let events = double.drain_events();
+            if !saw_distinct_poses && double.projectiles().len() == 2 {
+                display.sim = double.clone();
+                let mut shots = double
+                    .projectiles()
+                    .iter()
+                    .filter_map(|p| display.projectile_frame(p));
+                if let (Some(a), Some(b)) = (shots.next(), shots.next()) {
+                    saw_distinct_poses = a.pitch != b.pitch;
+                }
+            }
             body.update(
-                &sources,
+                &display.particle_sources,
                 crate::visibility::Sight::new(&double, true),
                 &events,
             );
         }
         assert!(double.projectiles().is_empty());
+        assert!(saw_distinct_poses);
         assert_eq!(double.units()[0].hp, 1000 - 2 * spec.damage_against(4));
         let contact = body.vehicle_tilt(2, hit + 3, 0.);
         let next = body.vehicle_tilt(2, hit + 4, 0.);
@@ -1011,11 +1026,40 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
             1000 - spec.damage_against(4) * fired.len() as i64
         );
         sim.step(&[Command::Destroy { id: 1 }]);
-        display.particle_sources = sources;
         let mut crossings = 0;
         let mut steps = Vec::new();
+        let mut pitches = Vec::new();
+        let expected = match spawn {
+            "V3ROCKET" => [210_000, 500_000],
+            "DMISL" => [0, 500_000],
+            "CMISL" => [1_000_000, 1_000_000],
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            missile.pitch.unwrap().map(yr_rules::Decimal::units),
+            expected
+        );
+        let raised = if spawn == "CMISL" { 90 } else { 45 };
         for _ in 0..250 {
             let p = &sim.projectiles()[0];
+            display.sim = sim.clone();
+            let launch = p.launch.unwrap();
+            let frame = display.projectile_frame(p);
+            if launch.remaining > missile.rise {
+                assert!(frame.is_none());
+            } else {
+                let frame = frame.unwrap();
+                if launch.remaining > 0 {
+                    assert!((0..=raised).contains(&frame.pitch));
+                    assert_eq!(frame.nose_fraction, 0.);
+                }
+                let (sprite, nose) = bank
+                    .get_projectile_posed_at(source, frame.motion, frame.pitch, sim.tick())
+                    .unwrap();
+                assert!(sprite.rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
+                assert!(nose.iter().all(|v| v.is_finite()));
+                pitches.push(frame.pitch);
+            }
             if check_missile_height(&mut display, &sim, p) {
                 crossings += 1;
             }
@@ -1038,6 +1082,15 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         assert!(sim.projectiles().is_empty());
         assert!(crossings > 0, "{}", unit.id);
         println!("GRADE {} {crossings}", unit.id);
+        assert_eq!(pitches.iter().max(), Some(&raised));
+        assert!(pitches.last().unwrap() < &-25);
+        println!(
+            "PITCH {} {} samples, first {} raised {raised} last {}",
+            unit.id,
+            pitches.len(),
+            pitches[0],
+            pitches.last().unwrap()
+        );
         assert_eq!(steps[..4], first);
         assert_eq!(steps.iter().max(), Some(&spec.projectile_speed.raw()));
         assert_eq!(steps.iter().sum::<i32>(), 9 * Fix::ONE.raw());
