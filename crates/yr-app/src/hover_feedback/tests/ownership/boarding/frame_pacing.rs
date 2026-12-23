@@ -451,3 +451,52 @@ fn stationary_vehicle_does_not_slip_against_the_ground_during_a_pan() {
     }
     assert_eq!(drift, 0);
 }
+
+#[test]
+fn follow_keeps_the_moving_body_on_one_pixel_in_an_odd_viewport() {
+    let (mut app, id) = timed_route(144);
+    let (w, h) = (805, 601);
+    app.frame_size = (w, h);
+    app.camera.follow = Some(id);
+    app.pointer.inside = false;
+    let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut frame = vec![0; (w * h * 4) as usize];
+    let mut previous = None;
+    let mut shifts = 0;
+    let mut last_x = 0.;
+    let proof = std::env::var_os("OPENYR_FOLLOW_PROOF");
+    for i in 0..=220 {
+        let sample = app.frame_sample(app.next_frame).unwrap();
+        app.present_match_frame(sample);
+        // Sample the straight leg after the turn, including the rounding
+        // boundary at frames 86 and 87. Proof runs capture the whole leg.
+        if i < 84 || (proof.is_none() && ![86, 87, 88, 220].contains(&i)) {
+            continue;
+        }
+        let s = app.session.as_ref().unwrap();
+        let unit = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        let ((x, _), _) = s.animations.pose(unit);
+        assert!(x > last_x);
+        last_x = x;
+
+        app.draw_frame(&mut frame, w, h, sample, &mut terrain);
+        let hits = app.object_hits.borrow();
+        let mut body = Vec::new();
+        for y in 230..360 {
+            for x in 245..390 {
+                if hits.at(&app, (f64::from(x), f64::from(y))) == Some(id) {
+                    body.push((x, y));
+                }
+            }
+        }
+        assert!(!body.is_empty());
+        if let Some(dir) = &proof {
+            println!("FOLLOW {i} {x} {:?} {}", body[0], body.len());
+            let png = yr_render::png::encode_rgba(w, h, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{i:03}.png")), png).unwrap();
+        }
+        shifts += usize::from(previous.as_ref().is_some_and(|prior| prior != &body));
+        previous = Some(body);
+    }
+    assert_eq!(shifts, 0);
+}

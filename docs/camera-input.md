@@ -205,11 +205,18 @@ follow`. Entry and toggle-off report `Following unit` and `Follow stopped`
 through the existing two-second feedback channel.
 
 Entry cancels old gestures, type/team press timing and placement/service/
-attack-move modes. Each redraw after simulation advancement centers the target's
-current raw subcell ground position with terrain lift, excluding sidebar width
-and applying the existing raster bounds. Zoom is retained. Stationary updates
-need no new composition; no simulation commands, RNG use, save fields or
-encoding changes are introduced. Following is transient interface state.
+attack-move modes. Each redraw centres the displayed unit position, including
+terrain lift, in the area left of the sidebar. Follow retains the current
+zoom. Stationary updates need no new composition. Following is transient
+interface state and leaves simulation commands, RNG and saves unchanged.
+
+For an odd width or height, Follow aims at the middle pixel on that axis
+(#1388). A half-pixel target could round in either direction as the unit
+moved, shifting the sprite and its clickable pixels together. Map bounds
+still use the full visible area. The authored van test checks the same body
+pixels during straight travel at 1.5x zoom in an 805 x 601 window. Set
+`OPENYR_FOLLOW_PROOF` to an existing directory to capture frames 84 to 220
+from `follow_keeps_the_moving_body_on_one_pixel_in_an_odd_viewport`.
 
 F respects focused/deliberate/nonrepeat, tracked modifier and ongoing-match
 routing, and cannot interrupt a held keyboard pan. Menu text editing retains F.
@@ -224,7 +231,7 @@ automatically after cancellation or a load/menu transition.
 
 The key and following behavior are documented by the manual. Target choice,
 toggle/cancellation policy, exact centering/bounds, guards and notices are native
-choices pending original-game observation. Authored checks cover nine moving
+choices pending original-game observation. Authored checks cover sixteen moving
 layout/zoom sequences, subcell/height/bounds cases, sixty cancellation cases,
 eleven guards, mixed selection and actual sidebar/READY/assigned-team behavior.
 Each camera update preserves complete post-step Session bytes, selection,

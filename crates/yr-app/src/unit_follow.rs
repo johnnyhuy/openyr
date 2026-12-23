@@ -78,11 +78,15 @@ impl App {
         };
         let before = (self.view.cam_x, self.view.cam_y);
         let dirty = self.view.dirty;
+        // Aim at the middle pixel. An odd span puts the geometric centre
+        // on a rounding boundary, so fractional motion can flip the sprite
+        // between two pixels. Keep the full viewport for the bounds below.
+        let width = size.0.saturating_sub(SIDEBAR_W);
         self.view.center_on_ground(
             map,
             self.session.as_ref().and_then(|s| s.sim.terrain()),
             cell,
-            (size.0.saturating_sub(SIDEBAR_W), size.1),
+            (width & !1, size.1 & !1),
         );
         self.bound_camera(size);
         self.view.dirty = dirty || before != (self.view.cam_x, self.view.cam_y);
