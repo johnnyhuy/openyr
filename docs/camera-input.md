@@ -6,11 +6,17 @@ releasing the modifier alone cannot restart the held arrow. A key release or
 fresh press restores normal panning. Control and Shift keep their existing
 camera behavior. Pointer pan, edge-scroll and simulation policies are unchanged.
 
-Arrow keys and optional edge scrolling move the world camera at 600 framebuffer
-pixels per second, divided by world zoom. Diagonal movement has the same speed
-as movement along one axis. Redraw timestamps drive this presentation state;
-simulation ticks, RNG and match saves are unchanged. The first redraw establishes
-the clock, and a single delayed redraw contributes at most 100 milliseconds.
+At the default scroll setting, arrow keys and optional edge scrolling move
+the world camera at 600 framebuffer pixels per second, divided by world zoom.
+Diagonal movement has the same speed as movement along one axis. Redraw
+timestamps drive this presentation state. Simulation ticks, RNG and match
+saves are unchanged. The first redraw establishes the clock, and a single
+delayed redraw contributes at most 100 milliseconds.
+
+Long pans retain fractional map coordinates between redraws (#1390). Terrain
+and sprite anchors use the same position. At 120 Hz and 1.5x zoom, the camera
+moves five screen pixels per frame even far from the map origin. Recentring
+or reaching a map edge resets the affected axis.
 
 The Controls page in both the front menu and paused match offers an edge-scroll
 toggle. It starts off and persists in the existing interface preferences file.

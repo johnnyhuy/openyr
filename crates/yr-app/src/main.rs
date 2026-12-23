@@ -1199,15 +1199,23 @@ impl App {
         if let Some(session) = &self.session {
             let sim = &session.sim;
             let zoom = self.view.zoom;
-            let to_win = |cx: f32, cy: f32| {
-                let (mx, my) = yr_app::interaction::ground_point(map, sim.terrain(), (cx, cy));
-                ((mx - self.view.cam_x) * zoom, (my - self.view.cam_y) * zoom)
+            let (cam_x, cam_y) = self.camera.origin(&self.view);
+            let project = |cx: f32, cy: f32| {
+                let (x, y) = yr_app::interaction::ground_point(map, sim.terrain(), (cx, cy));
+                (
+                    camera::project(x, cam_x, zoom),
+                    camera::project(y, cam_y, zoom),
+                )
+            };
+            let to_win = |cx, cy| {
+                let (x, y) = project(cx, cy);
+                (x as f32, y as f32)
             };
             // Round before applying each sprite's canvas offset. Keep
             // geometric centres precise until selection vertices are known.
             let sprite_anchor = |cx, cy| {
-                let (x, y) = to_win(cx, cy);
-                (x.round(), y.round())
+                let (x, y) = project(cx, cy);
+                (x.round() as f32, y.round() as f32)
             };
             // Remains sit under live objects and never enter the object hit map.
             if let Some(bank) = &self.sprites {

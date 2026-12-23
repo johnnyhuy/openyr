@@ -45,7 +45,7 @@ pub(super) struct TerrainFrame {
 #[derive(PartialEq)]
 struct Viewport {
     size: (u32, u32),
-    camera: (f32, f32, f32),
+    camera: (f64, f64, f32),
     shades: Option<Vec<CellKnowledge>>,
     edges: Vec<Option<PreparedBoundary>>,
 }
@@ -63,17 +63,17 @@ struct Overlap {
     missing: Vec<usize>,
 }
 
-fn sample(origin: f32, pixel: usize, zoom: f32) -> i32 {
+fn sample(origin: f64, pixel: usize, zoom: f32) -> i32 {
     // A ground edge at m starts at round((m - origin) * zoom), just
     // like a sprite anchored there. Find the last edge before the
     // pixel's right half-step. An exact tie starts the next pixel.
-    let end = pixel as f32 + 0.5;
-    let edge = (origin + end / zoom).round().max(0.);
-    edge as i32 - i32::from((edge - origin) * zoom >= end)
+    let end = pixel as f64 + 0.5;
+    let edge = (origin + end / f64::from(zoom)).round().max(0.);
+    edge as i32 - i32::from(super::camera::project(edge as f32, origin, zoom) >= end)
 }
 
 impl Overlap {
-    fn axis((before, old_zoom): (f32, f32), (after, zoom): (f32, f32), size: u32) -> Option<Self> {
+    fn axis((before, old_zoom): (f64, f32), (after, zoom): (f64, f32), size: u32) -> Option<Self> {
         // Both sample sequences are ordered. Zoom can project a single
         // map pixel to a different number of screen pixels after a pan.
         let size = size as usize;
@@ -189,9 +189,10 @@ impl TerrainFrame {
                 view[slot] = CellKnowledge::Unexplored;
             }
         }
+        let (cam_x, cam_y) = app.camera.origin(&app.view);
         let key = Viewport {
             size,
-            camera: (app.view.cam_x, app.view.cam_y, app.view.zoom),
+            camera: (cam_x, cam_y, app.view.zoom),
             shades,
             edges: app.prepared_boundaries(map, explored_terrain_fog),
         };
@@ -231,7 +232,7 @@ impl TerrainFrame {
             .as_ref()
             .map(|_| vec![127u8; frame.len() / 4]);
         let columns: Vec<_> = (0..width)
-            .map(|x| sample(app.view.cam_x, x, app.view.zoom))
+            .map(|x| sample(cam_x, x, app.view.zoom))
             .collect();
         let all: Vec<_> = (0..width).collect();
         let previous = self.pixels.as_chunks::<4>().0;
@@ -242,7 +243,7 @@ impl TerrainFrame {
             .chunks_exact_mut(fw.max(1) as usize)
             .enumerate()
         {
-            let my = sample(app.view.cam_y, sy, app.view.zoom);
+            let my = sample(cam_y, sy, app.view.zoom);
             if !(0..mh).contains(&my) {
                 row.fill(BORDER);
                 if let Some(mask) = &mut shroud {
@@ -429,14 +430,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn directly_positioned_zoom_out_keeps_the_original_half_pixel_edge() {
+        // Three map pixels project to 2.5 screen pixels at this zoom.
+        let zoom = 1. / 1.2;
+        assert_eq!(crate::camera::project(8195., 8192., zoom).round(), 3.);
+        assert_eq!(sample(8192., 2, zoom), 8194);
+        assert_eq!(sample(8192., 3, zoom), 8196);
+    }
+
+    #[test]
     fn terrain_edges_start_at_the_rounded_ground_anchor() {
         for zoom in [0.25, 1. / 1.2, 1., 1.1, 1.2, 1.5, 2., 4.] {
-            for origin in [-1.5, -0.5, -0.25, 0., 0.5, 2.34375, 2444.25] {
+            for origin in [
+                -1.5,
+                -0.5,
+                -0.25,
+                0.,
+                0.5,
+                2.34375,
+                2444.25,
+                8192. + 10. / 3.,
+            ] {
                 for pixel in 0..320 {
                     let map = sample(origin, pixel, zoom);
-                    let edge = |m: i32| ((m as f32 - origin) * zoom).round();
-                    assert!(map == -1 || edge(map) <= pixel as f32);
-                    assert!(edge(map + 1) > pixel as f32);
+                    let edge = |m: i32| crate::camera::project(m as f32, origin, zoom).round();
+                    assert!(map == -1 || edge(map) <= pixel as f64);
+                    assert!(edge(map + 1) > pixel as f64);
                 }
             }
         }

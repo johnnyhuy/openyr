@@ -1564,6 +1564,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       scrolling diagonally at fractional zoom (#1339).
 - [x] Keep stationary sprites and their clickable pixels aligned with
       terrain during fractional camera movement at six zoom levels (#1341).
+- [x] Keep arrow and edge scrolling steady during long pans at fractional
+      zoom, including reversals and recentring near map bounds (#1390).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Record paired wall and thread CPU times by pan stage and frame in
