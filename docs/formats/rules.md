@@ -168,7 +168,13 @@ still on the way.
   402 buildings from 403 entries.
 - A listed type without a section exists with engine defaults. Retail has 6:
   `YDUM`, `APACHE`, `CASYDN01`, `CATIME`, `CALA02`, `CALOND02`.
-- Weapons are registered from firing slots, including `OccupyWeapon`.
+- Weapons are registered from firing slots. `WeaponN` and `EliteWeaponN`
+  use separate sparse tables with the same `WeaponCount` limit. OpenYR
+  accepts slots 1 to 64 and stores them from zero. A missing ordinary
+  slot stays empty even if the elite slot exists. The same separation
+  applies to `OccupyWeapon` and `EliteOccupyWeapon`.
+- The registry keeps the first spelling of each weapon ID, ignoring
+  ASCII case. The rules inspector shows every slot that refers to it.
   Resolve `DeathWeapon` references afterwards so destruction-only weapons
   cannot change slot order or supply an owner for a spawned missile.
 - **Warheads** come from `[Warheads]` plus any referenced by weapons. 5 retail
@@ -252,9 +258,15 @@ complete snapshots and continued state with baseline production code.
 ## Retail known answers (tests in `crates/yr-rules/tests/retail.rs`)
 
 - The installed rules resolve 65 infantry, 80 vehicles, 12 aircraft,
-  402 buildings, 196 weapons, 116 warheads and 38 projectiles. Including
+  402 buildings, 204 weapons, 116 warheads and 39 projectiles. Including
   destruction adds seven weapons and one projectile. Every referenced
   weapon section exists and every armour value parses.
+- The installed `RULESMD.INI` has 30 numbered elite slots across `FV`
+  (17), `SREF` (1), `YTNK` (6) and `YAGGUN` (6). Three infantry types
+  (`E1`, `E2` and `INIT`) specify elite garrison weapons. Together these
+  slots add eight weapon definitions and the `SuperCometP` projectile
+  (#1438). Check with `mix-dump rules <gamedir> FV SREF YTNK YAGGUN E1 E2 INIT`.
+  Promotion and rank-dependent firing remain unverified.
 - `HTNK` (UI "Rhino Heavy Tank" from `RA2MD.CSF`): 400 HP, heavy armor,
   900 credits. `120mm`: damage 90, ROF 65, range 5.75 cells (1,472 leptons).
 - `[General] AISafeDistance=20`, the gather ring for script action 53.

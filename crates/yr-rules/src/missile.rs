@@ -139,6 +139,14 @@ mod tests {
     }
 
     #[test]
+    fn elite_slots_resolve_their_own_launcher_and_reject_conflicting_payloads() {
+        let elite = RULES.replace("Primary=Launch", "WeaponCount=2\nEliteWeapon2=Launch");
+        assert_eq!(load(&elite).missile.unwrap().aircraft, "Package");
+        let conflict = elite.replace("Spawns=package", "Spawns=Other");
+        assert!(load(&conflict).missile.is_none());
+    }
+
+    #[test]
     fn pitch_requires_two_bounded_values_on_the_selected_profile() {
         let read = |fields: &str| {
             let ini = RULES.replace(

@@ -375,19 +375,21 @@ fn techno(
         ("Secondary", &t.secondary),
         ("ElitePrimary", &t.elite_primary),
         ("EliteSecondary", &t.elite_secondary),
+        ("OccupyWeapon", &t.occupy_weapon),
+        ("EliteOccupyWeapon", &t.elite_occupy_weapon),
     ];
-    let numbered: Vec<(String, Option<String>)> = t
-        .weapons
-        .iter()
-        .map(|(&i, w)| (format!("Weapon{}", i + 1), Some(w.clone())))
-        .collect();
-    let all = slots
-        .iter()
-        .map(|(k, v)| (k.to_string(), (*v).clone()))
-        .chain(numbered);
-    for (slot, w) in all {
-        let Some(w) = w else { continue };
-        let Some(weapon) = rules.weapons.get(&w) else {
+    let named = slots
+        .into_iter()
+        .filter_map(|(slot, w)| Some((slot.to_owned(), w.as_ref()?)));
+    let numbered = [("Weapon", &t.weapons), ("EliteWeapon", &t.elite_weapons)]
+        .into_iter()
+        .flat_map(|(prefix, slots)| {
+            slots
+                .iter()
+                .map(move |(&i, w)| (format!("{prefix}{}", i + 1), w))
+        });
+    for (slot, w) in named.chain(numbered) {
+        let Some(weapon) = rules.weapons.get(w) else {
             continue;
         };
         writeln!(

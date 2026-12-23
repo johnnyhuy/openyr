@@ -93,6 +93,32 @@ fn gunner_modes_do_not_slide_over_missing_slots_or_arm_ordinary_carriers() {
 }
 
 #[test]
+fn elite_slots_neither_fill_a_gap_nor_replace_a_passengers_weapon() {
+    for (mode, damage) in [(1, 1), (2, 7)] {
+        let base = format!("[Courier]\nIFVMode={mode}");
+        let mut ordinary = setup(&base);
+        let mut extra = setup(&format!(
+            "{base}\n[Van]\nEliteWeapon2=Rocket\nEliteWeapon3=Rocket\n\
+             [Rocket]\nDamage=50\nRange=9\nMinimumRange=4\nROF=8\nBurst=2\nSpeed=12\n\
+             Projectile=Tip\nWarhead=Test\n[Tip]\nImage=Dart"
+        ));
+        for s in [&mut ordinary, &mut extra] {
+            let courier = spawn(s, 1, (9, 10));
+            let target = spawn(s, 0, (12, 10));
+            s.step(&[board(courier)]);
+            assert_eq!(s.passengers(1).len(), 1);
+            assert_eq!(s.unit_weapon(&s.units[0]).unwrap().damage, damage);
+            let hp = s.ground_unit(target).unwrap().hp;
+            s.step(&[Command::Attack { id: 1, target }]);
+            assert_eq!(s.ground_unit(target).unwrap().hp, hp - damage);
+            assert!(s.projectiles().is_empty());
+        }
+        assert_eq!(ordinary.state_hash(), extra.state_hash());
+        assert_eq!(ordinary.save_bytes().unwrap(), extra.save_bytes().unwrap());
+    }
+}
+
+#[test]
 fn gunner_repair_follows_a_friendly_vehicle_and_stops_at_full_health() {
     let mut s = setup("");
     let id = spawn(&mut s, 2, (9, 10));

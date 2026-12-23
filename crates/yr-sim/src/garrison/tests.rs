@@ -670,6 +670,12 @@ fn response_needs_permission_a_resolved_weapon_and_an_enemy_in_view() {
             0,
         ),
         ("yes", "[Foot]\nOccupyWeapon=none\n", 1),
+        ("yes", "[Foot]\nEliteOccupyWeapon=Outside\n", 12),
+        (
+            "yes",
+            "[Foot]\nOccupyWeapon=none\nEliteOccupyWeapon=Inside\n",
+            1,
+        ),
     ] {
         let mut sim = house(2, OWNER_NEUTRAL);
         window_rules(&mut sim, enabled, extra);
