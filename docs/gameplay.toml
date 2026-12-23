@@ -1,0 +1,61 @@
+[[scenario]]
+scope = "Reversal, pose and visible pick mask through a tick 51 simulation reload"
+state = "implemented"
+groups = ["movement", "animation", "rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "authored_route_matches_each_tick_with_uneven_refresh_and_sim_reload"
+
+[[scenario]]
+scope = "Pause and resume during a visible stride"
+state = "implemented"
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "resuming_a_move_keeps_the_drawn_body_and_clickable_pixels_on_course"
+
+[[scenario]]
+scope = "Reversal cadence at 60, 120 and 144 Hz, pending external calibration"
+state = "approximate"
+groups = ["movement", "animation"]
+target = "yr-app --bin openyr"
+test = "display_cadence_interpolates_a_reversal_without_changing_travel_time"
+
+[[scenario]]
+scope = "Seed 42 projectile launch and impact event sequence"
+state = "implemented"
+groups = ["combat", "replay", "save-load", "determinism"]
+target = "yr-sim --test projectile_damage"
+test = "authored_flight_repeats_ordered_events_across_reload"
+
+[[scenario]]
+scope = "Order acknowledgement and two departures with synthetic PCM"
+state = "implemented"
+groups = ["audio"]
+target = "yr-app --lib"
+test = "movement_audio_separates_the_order_from_two_actual_departures"
+
+[[scenario]]
+scope = "Engine sound across a saved route"
+state = "implemented"
+groups = ["audio", "save-load"]
+target = "yr-app --lib"
+test = "movement_audio_does_not_restart_after_loading_an_active_route"
+
+[[scenario]]
+scope = "Lepton distance for the recorded input pairs only"
+state = "verified"
+evidence = "docs/formats/native-kernels.md"
+groups = ["combat"]
+target = "yr-sim --lib"
+test = "lepton_distance_matches_executed_retail_results"
+
+[[scenario]]
+scope = "Original replay command stream"
+state = "missing"
+issue = 689
+
+[[scenario]]
+scope = "Exposed factory rollout pixels and click targets after reload"
+state = "implemented"
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload"

@@ -139,3 +139,47 @@ fn snapshot_damage_bounds_keep_applied_and_raw_fields_distinct() {
         assert!(Sim::from_save_bytes(&legacy).is_ok());
     }
 }
+
+#[test]
+fn authored_flight_repeats_ordered_events_across_reload() {
+    use yr_sim::Event;
+    let mut reference = flight("1000", "100%");
+    let mut replay = flight("1000", "100%");
+    let mut order = Vec::new();
+    for tick in 1..=10 {
+        if tick == 2 {
+            assert!(!replay.projectiles().is_empty());
+            replay = Sim::from_save_bytes(&replay.save_bytes().unwrap()).unwrap();
+        }
+        let events = reference.drain_events();
+        assert_eq!(events, replay.drain_events(), "tick {tick} ordered events");
+        for event in events {
+            match event {
+                Event::Fired { .. } => order.push("launch"),
+                Event::Hit {
+                    target: 2,
+                    damage: 1000,
+                    ..
+                } => order.push("hit"),
+                Event::FatalHit { target: 2, .. } => order.push("fatal"),
+                Event::Died { id: 2 } => order.push("removed"),
+                _ => continue,
+            }
+            assert_eq!(
+                order.last(),
+                ["launch", "hit", "fatal", "removed"].get(order.len() - 1),
+                "tick {tick} event order"
+            );
+        }
+        let hp = |sim: &Sim| sim.units().iter().find(|u| u.id == 2).map(|u| u.hp);
+        assert_eq!(hp(&reference), hp(&replay), "tick {tick} target hp");
+        assert_eq!(
+            reference.state_hash(),
+            replay.state_hash(),
+            "tick {tick} simulation"
+        );
+        reference.step(&[]);
+        replay.step(&[]);
+    }
+    assert_eq!(order.len(), 4, "tick 10 incomplete event sequence");
+}

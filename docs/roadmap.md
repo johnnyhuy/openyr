@@ -13,6 +13,9 @@ Johnny on 2026-10-31.
 
 ## M0: Research and repo (baseline done)
 
+- [x] Check authored gameplay across refresh schedules and saves (#1478).
+      Track independent observations separately in `docs/gameplay.toml`.
+
 - [x] Publish the workspace repository URL in Cargo metadata for all eight
       crate and tool packages (#701).
 

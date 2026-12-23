@@ -689,3 +689,63 @@ fn repeated_pauses_keep_the_turn_and_restart_the_simulation_interval() {
         assert!(app.pending.is_empty());
     }
 }
+
+#[test]
+fn authored_route_matches_each_tick_with_uneven_refresh_and_sim_reload() {
+    let (mut reference, id) = timed_route(60);
+    let (mut replay, other) = timed_route(144);
+    assert_eq!(id, other);
+    let start = reference.last_tick;
+    let alternate = replay.last_tick;
+    let initial = reference.session.as_ref().unwrap().sim.tick();
+    let interval = GameSpeed::VeryFast.tick();
+    for tick in 1..=100 {
+        let elapsed = interval * tick;
+        reference.present_match_frame(start + elapsed);
+        // Extra uneven wakes, with a common observation at each tick boundary.
+        replay.present_match_frame(alternate + elapsed - interval / (2 + tick % 5));
+        replay.present_match_frame(alternate + elapsed);
+        let a = reference.session.as_ref().unwrap();
+        let b = replay.session.as_mut().unwrap();
+        if tick == 51 {
+            b.sim = yr_sim::Sim::from_save_bytes(&b.sim.save_bytes().unwrap()).unwrap();
+        }
+        for s in [a, &*b] {
+            assert_eq!(s.sim.tick(), initial + u64::from(tick), "tick {tick} clock");
+        }
+        let u = a.sim.units().iter().find(|u| u.id == id).unwrap();
+        let v = b.sim.units().iter().find(|u| u.id == id).unwrap();
+        assert_eq!(u.x, v.x, "tick {tick} x");
+        assert_eq!(u.y, v.y, "tick {tick} y");
+        assert_eq!(
+            a.animations.pose(u),
+            b.animations.pose(v),
+            "tick {tick} pose"
+        );
+        assert_eq!(
+            a.sim.state_hash(),
+            b.sim.state_hash(),
+            "tick {tick} simulation"
+        );
+        if matches!(tick, 32 | 51 | 52 | 80 | 96) {
+            let observe = |app: &App| {
+                let frame = appearance::paint(app);
+                let hits = app.object_hits.borrow();
+                let mut pixels = Vec::new();
+                for y in 235..355 {
+                    for x in 0..(SIZE.0 - SIDEBAR_W) {
+                        if hits.at(app, (f64::from(x), f64::from(y))) == Some(id) {
+                            pixels.push((x, y));
+                        }
+                    }
+                }
+                assert!(!pixels.is_empty(), "tick {tick} missing body");
+                (frame, pixels)
+            };
+            let (frame, pixels) = observe(&reference);
+            let (other_frame, other_pixels) = observe(&replay);
+            assert!(frame == other_frame, "tick {tick} RGBA");
+            assert!(pixels == other_pixels, "tick {tick} pick mask");
+        }
+    }
+}
