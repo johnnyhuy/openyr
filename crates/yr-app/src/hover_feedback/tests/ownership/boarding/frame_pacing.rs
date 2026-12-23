@@ -592,3 +592,100 @@ fn follow_keeps_the_moving_body_on_one_pixel_in_an_odd_viewport() {
     }
     assert_eq!(shifts, 0);
 }
+
+#[test]
+fn resuming_a_move_keeps_the_drawn_body_and_clickable_pixels_on_course() {
+    let (mut app, id) = timed_route(120);
+    app.session.as_mut().unwrap().match_config.speed = GameSpeed::Fast;
+    app.selected.clear();
+    app.pointer.inside = false;
+    let start = app.last_tick;
+    let period = app.display_period;
+    let proof = std::env::var_os("OPENYR_RESUME_PROOF");
+    let draw = |app: &App, index: i32| {
+        let rgba = appearance::paint(app);
+        let hits = app.object_hits.borrow();
+        let mut pixels = Vec::new();
+        for y in 235..355 {
+            for x in 80..370 {
+                if hits.at(app, (f64::from(x), f64::from(y))) == Some(id) {
+                    pixels.push((x, y));
+                }
+            }
+        }
+        assert!(!pixels.is_empty());
+        if let Some(dir) = &proof {
+            println!("RESUME {index} {} {}", pixels[0].0, pixels.len());
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &rgba);
+            std::fs::write(PathBuf::from(dir).join(format!("{index}.png")), png).unwrap();
+        }
+        (rgba, pixels)
+    };
+    // Four redraws per step. Pause three quarters through a straight stride.
+    for i in 0..=195 {
+        app.present_match_frame(start + period * i);
+        if proof.is_some() && (192..195).contains(&i) {
+            draw(&app, i as i32 - 195);
+        }
+    }
+    let (image, body) = draw(&app, 0);
+    let state = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    press_key(&mut app, KeyCode::Escape);
+    assert_eq!(app.menu.page, Page::Pause);
+    app.present_match_frame(app.last_tick + Duration::from_secs(60));
+    press_key(&mut app, KeyCode::Escape);
+    assert_eq!(app.menu.page, Page::Closed);
+    let resume = app.last_tick;
+    app.present_match_frame(resume);
+    let (after, resumed) = draw(&app, 1);
+    assert_eq!(body[0], resumed[0]);
+    assert!(body == resumed && image == after);
+    assert!(state == snapshot::encode(app.session.as_ref().unwrap()).unwrap());
+    let mut x = body[0].0;
+    for i in 1..=8 {
+        app.present_match_frame(resume + period * i);
+        let (_, pixels) = draw(&app, i as i32 + 1);
+        assert!((0..=2).contains(&(pixels[0].0 - x)));
+        x = pixels[0].0;
+    }
+    assert!(x > body[0].0);
+}
+
+#[test]
+fn repeated_pauses_keep_the_turn_and_restart_the_simulation_interval() {
+    for speed in GameSpeed::ALL {
+        let (mut app, id) = timed_route(120);
+        app.session.as_mut().unwrap().match_config.speed = speed;
+        let tick = speed.tick();
+        let pose = |app: &App| {
+            let s = app.session.as_ref().unwrap();
+            let unit = s.sim.units().iter().find(|u| u.id == id).unwrap();
+            (s.sim.tick(), s.animations.pose(unit).1, unit.facing)
+        };
+        for _ in 0..8 {
+            app.present_match_frame(app.last_tick + tick);
+        }
+        let (step, start, goal) = pose(&app);
+        assert_ne!(start, goal);
+        app.present_match_frame(app.last_tick + tick / 2);
+        let mut turned = pose(&app);
+        assert_ne!(turned.1, start);
+        app.pending.push(Command::Stop { id });
+        for _ in 0..2 {
+            press_key(&mut app, KeyCode::Escape);
+            app.present_match_frame(app.last_tick + Duration::from_secs(60));
+            press_key(&mut app, KeyCode::Escape);
+            assert_eq!(app.accum, Duration::ZERO);
+            app.present_match_frame(app.last_tick);
+            assert_eq!(pose(&app), turned);
+            assert_eq!(app.pending, [Command::Stop { id }]);
+            app.present_match_frame(app.last_tick + tick / 2);
+            turned = pose(&app);
+            assert_eq!(turned.0, step);
+        }
+        app.present_match_frame(app.last_tick + (tick - tick / 2));
+        let (next, heading, _) = pose(&app);
+        assert_eq!((next, heading), (step + 1, goal));
+        assert!(app.pending.is_empty());
+    }
+}

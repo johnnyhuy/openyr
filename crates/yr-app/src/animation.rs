@@ -158,6 +158,7 @@ struct Observation {
 pub struct UnitAnimations {
     units: BTreeMap<u32, Observation>,
     phase: Option<f32>,
+    interval_start: f32,
     has_motion: bool,
     tick: Option<u64>,
 }
@@ -178,6 +179,7 @@ impl UnitAnimations {
         let consecutive = self.tick.is_some_and(|t| t.checked_add(1) == Some(tick));
         self.tick = Some(tick);
         self.phase = None;
+        self.interval_start = 0.;
         self.has_motion = false;
         for u in sim.units() {
             let position = (u.x, u.y);
@@ -232,10 +234,16 @@ impl UnitAnimations {
         self.units.retain(|_, state| state.seen_at == tick);
     }
 
+    /// When the clock restarts mid-tick, interpolate only the remaining
+    /// distance and turn. The next simulation step resets this fraction.
+    pub fn restart_interval(&mut self) {
+        self.interval_start = self.phase.unwrap_or(0.);
+    }
+
     /// Live redraws share the same fractional tick for art, picking and follow.
     /// Headless snapshots use the exact simulation pose until this is called.
     pub fn present(&mut self, fraction: f32) -> bool {
-        let phase = fraction.clamp(0.0, 1.0);
+        let phase = self.interval_start + (1. - self.interval_start) * fraction.clamp(0., 1.);
         self.has_motion && self.phase.replace(phase) != Some(phase)
     }
 
