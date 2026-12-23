@@ -37,6 +37,11 @@ def digest(path):
     return result.hexdigest()
 
 
+def require_executable(path):
+    if not path.is_file() or (os.name == "posix" and not os.access(path, os.X_OK)):
+        raise ProofError(f"not an executable file: {path}")
+
+
 def cargo_binary():
     if os.environ.get("CARGO"):
         return os.environ["CARGO"]
@@ -79,9 +84,11 @@ def build(repo, output, package="yr-app", binary="openyr"):
                     raise ProofError("Cargo failed; no proof receipt was issued")
         if artifact is None or not artifact.is_relative_to(target) or not artifact.is_file():
             raise ProofError("Cargo did not report the requested isolated executable")
+        require_executable(artifact)
         if source(repo)["tree"] != before["tree"]:
             raise ProofError("source changed during the build; no proof receipt was issued")
         shutil.copy2(artifact, output / "program")
+        require_executable(output / "program")
     receipt = {"format": "openyr-proof-build-v1", "source": before,
                "package": package, "binary": binary, "profile": "release",
                "cargo": version, "command": command,
@@ -106,6 +113,7 @@ def verify(repo, path):
             raise ProofError("source tree differs from the proof build")
         # The program location is fixed, never supplied by receipt contents.
         program = path.resolve().parent / "program"
+        require_executable(program)
         if program.stat().st_size != receipt["bytes"] or digest(program) != receipt["sha256"]:
             raise ProofError("executable differs from the proof build")
     except (KeyError, TypeError, ValueError) as error:

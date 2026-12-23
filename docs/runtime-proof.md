@@ -35,6 +35,8 @@ inside that target and copies it to `<output>/program`. It removes its temporary
 target after copying; other worktrees and their build caches are untouched.
 Compiler diagnostics and `cargo.jsonl` remain available if a build fails. Failed
 builds and source changes during compilation produce no receipt.
+On POSIX systems, both the Cargo artifact and the copy must be executable
+by the worker before the build issues a receipt (#1476).
 
 `receipt.json` records the Git commit/tree, Cargo version, package/binary,
 release build command, and the copied program's byte size and SHA256. `verify`
@@ -42,6 +44,7 @@ and `run` require a clean checkout whose tree matches the receipt, then check
 the program's size and hash. `run` executes that verified copy and forwards
 its exit status, never selecting `target/release/openyr`. The receipt's program
 location is fixed beside the receipt. Receipt reads are capped at 64 KiB.
+Removing execute permission from the copy also causes verification to fail.
 
 The tree comparison permits a later commit with identical source, including a
 proof-removal commit after the temporary branch-proof fallback. It rejects

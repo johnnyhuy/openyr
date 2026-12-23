@@ -118,6 +118,48 @@ class ProofBuildTests(unittest.TestCase):
             with self.assertRaisesRegex(proof.ProofError, "invalid proof receipt"):
                 proof.verify(self.a, path)
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX execute permissions")
+    def test_non_executable_cargo_artifact_issues_no_receipt(self):
+        cargo = self.root / "fixture-cargo"
+        cargo.write_text("""#!/usr/bin/env python3
+import json
+from pathlib import Path
+import sys
+
+if sys.argv[1:] == ["--version"]:
+    print("cargo fixture")
+    sys.exit(0)
+artifact = Path(sys.argv[sys.argv.index("--target-dir") + 1]) / "program"
+artifact.write_bytes(b"incomplete executable")
+artifact.chmod(0o644)
+print(json.dumps({
+    "reason": "compiler-artifact",
+    "target": {"name": "proof-fixture", "kind": ["bin"]},
+    "executable": str(artifact),
+}))
+""")
+        cargo.chmod(0o755)
+        with patch.object(proof, "cargo_binary", return_value=str(cargo)):
+            with self.assertRaisesRegex(proof.ProofError, "not an executable file"):
+                self.build(self.a, "non-executable")
+        output = self.root / "non-executable"
+        self.assertTrue((output / "cargo.jsonl").is_file())
+        self.assertFalse((output / "program").exists())
+        self.assertFalse((output / "receipt.json").exists())
+        self.assertFalse(list(output.glob("target-*")))
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX execute permissions")
+    def test_verify_rejects_non_executable_copy_with_unchanged_bytes(self):
+        receipt = self.build(self.a, "proof")
+        program = proof.verify(self.a, receipt)
+        original = program.read_bytes()
+        program.chmod(0o644)
+        self.assertEqual(program.read_bytes(), original)
+        with self.assertRaisesRegex(proof.ProofError, "not an executable file"):
+            proof.verify(self.a, receipt)
+        program.chmod(0o755)
+        self.assertEqual(proof.verify(self.a, receipt), program)
+
 
 if __name__ == "__main__":
     unittest.main()
