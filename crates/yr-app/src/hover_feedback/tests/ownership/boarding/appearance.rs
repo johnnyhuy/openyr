@@ -8,6 +8,14 @@ pub(super) fn van_bank() -> yr_render::sprites::SpriteBank {
 
 pub(super) fn van_bank_with(
     extra_rules: &str,
+    files: Vec<(String, Vec<u8>)>,
+) -> yr_render::sprites::SpriteBank {
+    van_bank_with_art(extra_rules, "", files)
+}
+
+pub(super) fn van_bank_with_art(
+    extra_rules: &str,
+    extra_art: &str,
     mut files: Vec<(String, Vec<u8>)>,
 ) -> yr_render::sprites::SpriteBank {
     let mut pal = vec![0u8; 768];
@@ -110,7 +118,10 @@ pub(super) fn van_bank_with(
             "RULESMD.INI".into(),
             [rules.as_slice(), extra_rules.as_bytes()].concat(),
         ),
-        ("ARTMD.INI".into(), art.to_vec()),
+        (
+            "ARTMD.INI".into(),
+            [art.as_slice(), extra_art.as_bytes()].concat(),
+        ),
     ]);
     let fs = AssetFs::from_files(files);
     let map = MapFile::parse(

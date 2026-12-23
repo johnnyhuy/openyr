@@ -56,28 +56,18 @@ impl Shells {
             else {
                 continue;
             };
-            let units = sim.units();
-            let Ok(i) = units.binary_search_by_key(&shooter, |u| u.id) else {
+            let Some((kind, facing, pos)) = super::firing_pose(sim, shooter) else {
                 continue;
             };
-            let u = &units[i];
-            let Some(weapon) = sources.muzzles.source(u.kind, mode, secondary) else {
+            let Some(weapon) = sources.muzzles.source(kind, mode, secondary) else {
                 continue;
             };
             if sources.trails.contains_key(&weapon) || sources.flights.contains_key(&weapon) {
                 continue;
             }
-            let key = Key(shooter, weapon, (u.x, u.y));
-            let launch = TrailLaunch(
-                u.kind,
-                u.weapon_facing(),
-                mode,
-                secondary,
-                follow_up,
-                0.,
-                None,
-            )
-            .at(sim.terrain(), (u.x, u.y));
+            let key = Key(shooter, weapon, pos);
+            let launch = TrailLaunch(kind, facing, mode, secondary, follow_up, 0., None)
+                .at(sim.terrain(), pos);
             // A returning round and a new one may occupy the same point.
             if previous.insert(key, launch).is_some() {
                 previous.remove(&key);

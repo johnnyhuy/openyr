@@ -85,6 +85,8 @@ pub struct TechnoType {
     pub strength: Option<i64>,
     /// Building `Power=` (positive produces, negative drains).
     pub power: Option<i64>,
+    /// Powered weapons require a functioning grid even if the site drains no power.
+    pub powered: Option<bool>,
     pub armor: Option<Armor>,
     pub cost: Option<i64>,
     pub engineer: Option<bool>,
@@ -1011,6 +1013,7 @@ fn load_techno(
         build_category: string(sec, "BuildCat"),
         strength: int(sec, "Strength"),
         power: int(sec, "Power"),
+        powered: sec.and_then(|s| s.get_bool("Powered")),
         armor: armor.flatten(),
         cost: int(sec, "Cost"),
         engineer: sec.and_then(|x| x.get_bool("Engineer")),

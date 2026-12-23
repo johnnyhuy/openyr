@@ -398,9 +398,9 @@ fn frame_orders(
     };
     let selected_building = selected_building(sim, selected);
     if let Some(id) = selected_building {
-        if let Some(target) =
-            enemy_at_pointer().filter(|&target| sim.can_order_garrison_attack(id, target))
-        {
+        if let Some(target) = enemy_at_pointer().filter(|&target| {
+            sim.can_order_garrison_attack(id, target) || sim.can_order_defence_attack(id, target)
+        }) {
             let mut action = Action::new(Kind::Attack);
             action.commands.push(Command::Attack { id, target });
             return action;
@@ -787,6 +787,65 @@ mod tests {
         ));
         let plain = orders(&sim, &[2].into(), (4, 2), false, false);
         assert_eq!(plain.cursor, Kind::Move);
+    }
+
+    #[test]
+    fn missile_defence_cursor_and_orders_share_air_and_grid_checks() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[BuildingTypes]\n0=Post\n1=Grid\n[Post]\nPrimary=Dart\nPowered=yes\n\
+                 [Dart]\nProjectile=Seeker\nRange=6\nROF=90\nDamage=10\nSpeed=20\nWarhead=Hit\n\
+                 [Seeker]\nAA=yes\nAG=no\n[Hit]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%",
+            ),
+            &Default::default(),
+        );
+        let kinds = ["Post".into(), "Grid".into()];
+        let mut sim = Sim::new(21);
+        sim.set_terrain(TerrainGrid::new(0, 0, 12, 10));
+        sim.configure_target_rules(&kinds, &rules);
+        sim.configure_defences(&kinds, &rules);
+        let site = |kind, x, power| Command::PlaceBuilding {
+            kind,
+            x,
+            y: 2,
+            w: 1,
+            h: 1,
+            hp: 500,
+            armor: 0,
+            power,
+            owner: OWNER_PLAYER,
+            role: Role::Combat,
+        };
+        sim.step(&[site(0, 2, -25), site(1, 0, 100)]);
+        for (id, y, loco) in [(3, 2, Loco::Fly), (4, 4, Loco::Track)] {
+            sim.step(&[
+                Command::Spawn {
+                    kind: 2,
+                    x: Fix::from_int(6),
+                    y: Fix::from_int(y),
+                    loco,
+                    speed: Fix::ZERO,
+                    hp: 1000,
+                    armor: 0,
+                    weapon: None,
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: yr_sim::OWNER_ENEMY,
+                },
+            ]);
+        }
+        let click = |sim: &Sim, y| orders(sim, &[1].into(), (6, y), false, false);
+        let air = click(&sim, 2);
+        assert_eq!(air.cursor, Kind::Attack);
+        assert_eq!(air.commands, [Command::Attack { id: 1, target: 3 }]);
+        assert!(click(&sim, 4).commands.is_empty());
+        sim.step(&air.commands);
+        assert_eq!(sim.defence_attack_order(1), Some(3));
+        sim.step(&[Command::Destroy { id: 2 }]);
+        assert_ne!(click(&sim, 2).cursor, Kind::Attack);
+        assert!(click(&sim, 2).commands.is_empty());
+        assert_eq!(sim.defence_attack_order(1), None);
     }
 
     #[test]

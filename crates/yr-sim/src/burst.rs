@@ -30,6 +30,10 @@ impl Pending {
         h.write_u64(self.fired.into());
     }
 
+    pub(crate) fn target(self) -> u32 {
+        self.target
+    }
+
     fn matches(self, target: u32, slot: u8) -> bool {
         self.target == target && self.slot == slot
     }
@@ -149,22 +153,26 @@ impl Bursts {
         }
     }
 
+    pub(crate) fn valid_primary(&self, kind: u16, p: Pending) -> bool {
+        p.slot == PRIMARY && (1..self.count(kind, PRIMARY)).contains(&p.fired)
+    }
+
     /// A pending round can bypass reload only on the very next firing
     /// phase, for the same target and slot. All normal range checks apply.
     pub(crate) fn round(
         &self,
-        u: &Unit,
+        (kind, id): (u16, u32),
         slot: u8,
         target: u32,
         pending: Option<Pending>,
     ) -> Option<(bool, Option<Pending>)> {
-        let count = self.count(u.kind, slot);
+        let count = self.count(kind, slot);
         let fired = match pending {
             Some(p) if p.matches(target, slot) && p.fired < count => p.fired + 1,
             Some(_) => return None,
             None => 1,
         };
-        let next = (fired < count && target != u.id).then_some(Pending {
+        let next = (fired < count && target != id).then_some(Pending {
             target,
             slot,
             fired,

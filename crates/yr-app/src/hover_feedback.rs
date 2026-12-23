@@ -33,11 +33,12 @@ impl App {
                     && session.sim.unit_weapon(u).is_some_and(|w| w.damage > 0)
             })
             .filter_map(|u| u.attack)
-            .chain(
-                self.selected
-                    .iter()
-                    .filter_map(|&id| session.sim.garrison_attack_order(id)),
-            )
+            .chain(self.selected.iter().filter_map(|&id| {
+                session
+                    .sim
+                    .garrison_attack_order(id)
+                    .or_else(|| session.sim.defence_attack_order(id))
+            }))
             .filter(|id| {
                 session
                     .sim

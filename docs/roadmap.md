@@ -979,6 +979,10 @@ Johnny on 2026-10-31.
 - [x] Honour projectile air and ground permissions during orders, defence,
       pursuit and bursts. Use the dedicated air weapon for its own range,
       firing points, reports and cooldown (#1443).
+- [x] Fire travelling primary weapons from owned buildings (#1449).
+      Check automatic fire, orders, target restrictions, supply, bursts,
+      muzzle positions, sounds and reload. Instant weapons and special
+      tower abilities still need separate checks.
 - [x] Apply travelling projectile blast damage once per nearby ground unit
       or building, including spawned payloads and occupied firing slots (#1441).
 - [ ] Measure the distance curve, rounding and building footprint rules (#19).
