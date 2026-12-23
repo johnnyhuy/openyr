@@ -17,6 +17,7 @@ type Point = (Fix, Fix);
 
 #[derive(Default)]
 pub(crate) struct Sources {
+    pub(super) muzzles: super::muzzle::Muzzles,
     weights: BTreeMap<u16, f64>,
     rockers: BTreeMap<u64, f64>,
     direct: f64,
@@ -30,6 +31,7 @@ impl Sources {
             return None;
         }
         Some(Trail {
+            offsets: Default::default(),
             source,
             from,
             to,
@@ -57,6 +59,9 @@ impl Sources {
         for (i, id) in kinds.iter().enumerate() {
             if i.is_multiple_of(64) && cancelled() {
                 return Err("Particle setup cancelled".into());
+            }
+            if let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(id)) {
+                out.muzzles.register(kind, t, rules, art);
             }
             if rules
                 .techno(id)

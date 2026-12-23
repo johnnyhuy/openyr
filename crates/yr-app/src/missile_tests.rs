@@ -86,6 +86,15 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
         let tick = session.sim.tick();
         let hash = session.sim.state_hash();
         let save = yr_app::snapshot::encode(session).unwrap();
+        let (shots, lines) = session.flight_layer();
+        let lift = shots[0].offset;
+        assert_eq!(lines.last().unwrap().offsets[1], lift);
+        assert_ne!(
+            lift,
+            (0., 0.),
+            "missing retained launch point at direction {direction}"
+        );
+        println!("LAUNCH {direction} {:?} {:?}", lines[0].offsets[0], lift);
         let frame = compose(&app);
         assert_eq!(compose(&app), frame);
         // A fresh renderer must still draw the saved flight after missing
@@ -174,6 +183,10 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
             // body and the line together, even after losing the launcher.
             let frame = s.projectile_frame(&p).unwrap();
             let line = frame.tip.unwrap();
+            let (shown, trails) = s.flight_layer();
+            let tip = shown[0].tip.as_ref().unwrap();
+            assert_eq!(tip.offsets[0], trails.last().unwrap().offsets[1]);
+            assert_eq!(tip.offsets[1], shown[0].offset);
             assert_eq!(line.from, (p.x, p.y));
             assert_eq!(line.to, frame.position);
             let half = |d: Fix| Fix::from_raw((d.raw() + d.raw().signum()) / 2);

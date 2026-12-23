@@ -171,6 +171,10 @@ fn particles_resume_on_the_same_pixels_and_expire_without_redraws() {
 
 const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
 fn rocket_scene(line: bool) -> App {
+    rocket_with_art(line, "", ROCKET)
+}
+
+fn rocket_with_art(line: bool, art: &str, rules: &str) -> App {
     let (mut app, _, _) = scene(SIZE);
     prepare_scene(&mut app);
     let mut files = steam();
@@ -189,14 +193,13 @@ fn rocket_scene(line: bool) -> App {
     if line {
         assets.push((
             "ARTMD.INI".into(),
-            b"[DART]\nUseLineTrail=yes\nLineTrailColor=15,100,140\nLineTrailColorDecrement=12\n"
-                .to_vec(),
+            format!("[DART]\nUseLineTrail=yes\nLineTrailColor=15,100,140\nLineTrailColorDecrement=12\n{art}").into_bytes(),
         ));
     }
-    let mut session = session_with_files(ROCKET, ROCKET, assets);
+    let mut session = session_with_files(rules, rules, assets);
     session.sim.set_ai(None);
     app.sprites = Some(std::cell::RefCell::new(appearance::van_bank_with(
-        ROCKET, files,
+        rules, files,
     )));
     app.install_session(session);
     app.selected.clear();
@@ -207,12 +210,16 @@ fn rocket_scene(line: bool) -> App {
 }
 
 fn launch_rocket(app: &mut App) -> u32 {
+    fire(app, ROCKET)
+}
+
+fn fire(app: &mut App, weapon_rules: &str) -> u32 {
     let s = app.session.as_ref().unwrap();
     let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
     let source = s.sim.next_id_peek();
     let target = source + 1;
     let rules = yr_rules::Rules::load(
-        &IniFile::parse(&format!("[VehicleTypes]\n0=MTNK\n{ROCKET}")),
+        &IniFile::parse(&format!("[VehicleTypes]\n0=MTNK\n{weapon_rules}")),
         &IniFile::default(),
     );
     let weapon = yr_sim::WeaponSpec::from_rules(&rules, "Rocket").unwrap();
@@ -457,4 +464,76 @@ fn a_flight_sample_never_extends_the_line_into_fog() {
     let s = app.session.as_mut().unwrap();
     s.present_motion(0.75);
     assert!(s.projectile_frame(&s.sim.projectiles()[0]).is_none());
+}
+
+#[test]
+fn firing_point_moves_the_flash_and_line_together_and_survives_reload() {
+    let rules = ROCKET.replace("Speed=18", "Speed=64\nAnim=PUFF");
+    let scene = || rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);
+    let mut app = scene();
+    let target = fire(&mut app, &rules);
+    let proof = std::env::var_os("OPENYR_MUZZLE_PROOF");
+    let mut measured = None;
+    for i in 0..5 {
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        let frame = appearance::paint(&app);
+        if let Some(dir) = &proof {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{i:02}.png")), png).unwrap();
+        }
+        if i == 0 {
+            let u = s.sim.units().iter().find(|u| u.id == target - 1).unwrap();
+            let p = s.sim.projectiles()[0];
+            let a = app
+                .effects
+                .active
+                .iter()
+                .find(|e| e.name == "PUFF")
+                .unwrap();
+            println!("FIRE facing={} pos=({}, {}) flash=({}, {}) projectile=({}, {}) tick={} hash={:016x}",u.facing,u.x.raw(),u.y.raw(),a.x.raw(),a.y.raw(),p.x.raw(),p.y.raw(),s.sim.tick(),s.sim.state_hash());
+            let mut white = Vec::new();
+            let mut blue = Vec::new();
+            for y in 230..340 {
+                for x in 20..200 {
+                    let [r, g, b, _] = frame.as_chunks::<4>().0[y * 800 + x];
+                    if r >= 230 && g >= 233 && b >= 242 {
+                        white.push((x, y));
+                    }
+                    if b >= 175 && g >= 145 && r < 100 {
+                        blue.push((x, y));
+                    }
+                }
+            }
+            let bounds =
+                |pts: &Vec<(usize, usize)>| (pts.iter().min().copied(), pts.iter().max().copied());
+            println!("FLASH {:?}", bounds(&white));
+            measured = Some((white, blue));
+        }
+        let (shots, lines) = s.flight_layer();
+        assert!(lines.windows(2).all(|p| p[0].offsets[1] == p[1].offsets[0]));
+        let end = lines.last().unwrap().offsets[1];
+        if i < 4 {
+            assert_eq!(shots[0].offset, end);
+            assert!(end.0 > 0. && end.1 < 0.);
+        } else {
+            assert!(shots.is_empty());
+            assert_eq!(end, (0., 0.));
+        }
+        if i == 1 {
+            let save = snapshot::encode(s).unwrap();
+            let mut other = scene();
+            let mut session = other.session.take().unwrap();
+            snapshot::restore(&mut session, &save).unwrap();
+            other.install_session(session);
+            assert!(frame == appearance::paint(&other));
+        }
+    }
+    let (white, blue) = measured.unwrap();
+    assert!(white
+        .iter()
+        .any(|&(x, y)| x.abs_diff(126) < 8 && y.abs_diff(271) < 8));
+    assert!(blue
+        .iter()
+        .any(|&(x, y)| x.abs_diff(153) < 3 && y.abs_diff(274) < 3));
 }

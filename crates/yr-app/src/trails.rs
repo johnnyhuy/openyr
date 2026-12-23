@@ -39,21 +39,25 @@ pub fn draw(frame: &mut [u8], trail: &Trail, tick: u64, view: View<'_>) {
         return;
     }
     let (cam_x, cam_y, zoom) = camera;
-    let project = |p: (yr_sim::Fix, yr_sim::Fix)| {
+    let scale = f64::from(zoom / map.scale.max(1) as f32);
+    let project = |p: (yr_sim::Fix, yr_sim::Fix), (dx, dy): (f32, f32)| {
         let (x, y) = ground_point(
             map,
             terrain,
             (p.0.raw() as f32 / 256.0, p.1.raw() as f32 / 256.0),
         );
-        (f64::from((x - cam_x) * zoom), f64::from((y - cam_y) * zoom))
+        (
+            f64::from((x - cam_x) * zoom) + f64::from(dx) * scale,
+            f64::from((y - cam_y) * zoom) + f64::from(dy) * scale,
+        )
     };
     raster(
         frame,
         size,
         viewport_width,
-        project(trail.from),
-        project(trail.to),
-        f64::from(zoom / map.scale.max(1) as f32),
+        project(trail.from, trail.offsets[0]),
+        project(trail.to, trail.offsets[1]),
+        scale,
         [r, g, b],
     );
 }

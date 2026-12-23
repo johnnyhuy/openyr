@@ -35,6 +35,7 @@ pub mod sprites;
 mod terrain_art;
 pub use terrain_art::TerrainArt;
 mod voxels;
+pub use voxels::firing_offset;
 
 use std::collections::HashMap;
 #[cfg(test)]

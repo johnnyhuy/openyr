@@ -77,6 +77,15 @@ pub(crate) fn unit_rotation(heading: u8) -> u16 {
     u16::from(heading.wrapping_sub(64 + 32))
 }
 
+/// Project forward, lateral and height from the firing pose into native
+/// pixels. One cell occupies 256 leptons along either horizontal map axis.
+pub fn firing_offset(facing: u8, offset: [i16; 3]) -> (f32, f32) {
+    let scale = crate::HALF_W as f32 * std::f32::consts::SQRT_2 / 256.;
+    let local = offset.map(|d| f32::from(d) * scale);
+    let [x, y, _] = Projection::new(unit_rotation(facing)).apply(local);
+    (x, y)
+}
+
 impl VoxelModel {
     /// Bound the initial pose at every heading before removing a map unit
     /// from the background. Include the ground anchor in the model bounds.

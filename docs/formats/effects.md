@@ -68,13 +68,13 @@ damage remain unverified.
 
 ## Presentation policy
 
-`Event::Fired` selects muzzle art from the shooter's actual type/Primary.
+`Event::Fired` selects muzzle art from the shooter's type and weapon slot.
 `Event::Died` selects destruction art from the destroyed type. Before each
 tick the app remembers entity types and positions, preserving effects from
 an entity that fires and dies during that same tick. Surviving entities use
 their current poses. Single effects use the entity's ground position
-with the map's actual terrain-height lift. Barrel/infantry muzzle offsets
-and art-specific layer overrides still need original-game observation.
+with the map's actual terrain-height lift. A configured muzzle can shift
+the drawn pixels independently of this ground anchor (#1399).
 Ground-position effects and cannon bodies now join units, buildings and
 infantry death clips in the footprint painter order (#204). A rear effect
 therefore passes behind a foreground body instead of painting through it.
@@ -642,6 +642,29 @@ state/motion JSON and an in-flight save, all outside git. Independent source
 checks compare all 32 DRAGON and 32 MEDUSA canvases and verify anchors, empty
 halves, cache bounds and reconstruction after eviction. Synthetic cases reject
 hostile dimensions/counts and unsupported layouts before canvas decoding.
+
+## Configured firing points
+
+The installed rules map MTNK to the GTNK art section. Its
+`PrimaryFireFLH` is `150,0,100`. GGI has a separate secondary point.
+FV specifies `64,48,180` on both `Weapon1FLH` and `Weapon17FLH`. These
+are field observations from RULESMD.INI and ARTMD.INI, not measurements
+of a rendered frame. The app resolves the firing slot before looking up
+its point. A primary with no point can use weapon one only when both
+slots name the same weapon. Missing or invalid triples, including an
+axis beyond 4096 leptons in magnitude, leave the pixels at ground level.
+Occupied building windows keep their own offsets.
+
+The renderer projects forward, lateral and vertical distances through
+the model rotation at the recorded facing, using 256 leptons per cell.
+A matching visible line begins at that flash. A frame-local copy joins
+successive segments by tick, weapon and endpoint. The displacement fades
+linearly with distance travelled, including the remaining distance to a
+visible target. The line tip and body share one offset and impact has
+none. A missing launch cue or broken chain leaves subsequent segments
+at ground level. Shots without a line only get the flash adjustment.
+This estimate does not model the turret pivot, a ballistic arc or
+changes of stance. Lateral sign and original flight height remain open.
 
 ## Display frames between flight steps
 

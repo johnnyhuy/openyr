@@ -117,7 +117,11 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
             app.effects.active = effects;
             let mut old_overlay = baseline.clone();
             let mask = building_mask(&app);
-            let mut paint = |name: &str, sprite: &yr_render::sprites::Sprite, x: Fix, y: Fix| {
+            let mut paint = |name: &str,
+                             sprite: &yr_render::sprites::Sprite,
+                             x: Fix,
+                             y: Fix,
+                             offset: (f32, f32)| {
                 seen.insert(name.to_owned());
                 let mut alone = baseline.clone();
                 let (mx, my) = yr_app::interaction::ground_point(
@@ -126,8 +130,8 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
                     (x.raw() as f32 / 256.0, y.raw() as f32 / 256.0),
                 );
                 let (wx, wy) = (
-                    (mx - app.view.cam_x) * app.view.zoom,
-                    (my - app.view.cam_y) * app.view.zoom,
+                    (mx - app.view.cam_x + offset.0) * app.view.zoom,
+                    (my - app.view.cam_y + offset.1) * app.view.zoom,
                 );
                 blit_sprite(
                     &mut alone,
@@ -162,12 +166,12 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
                     .and_then(|o| o.weapon)
                     .and_then(|s| bank.get_projectile(s))
                 {
-                    paint("120MM", sprite, p.x, p.y);
+                    paint("120MM", sprite, p.x, p.y, (0., 0.));
                 }
             }
             for e in &app.effects.active {
                 if let Some(sprite) = bank.get_effect(&e.name, tick - e.born) {
-                    paint(&e.name, sprite, e.x, e.y);
+                    paint(&e.name, sprite, e.x, e.y, e.offset);
                 }
             }
             drop(bank);
@@ -223,6 +227,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         .particles
         .trails
         .push(yr_app::effects::Trail {
+            offsets: Default::default(),
             source: 0,
             from: (
                 Fix::from_int(i32::from(cx) + 2),
@@ -290,6 +295,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     };
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        offset: (0., 0.),
         window: None,
         name: "S_CLSN22".into(),
         x,
@@ -336,6 +342,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     // Missing optional art must never fall back to a diamond or hide a body.
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        offset: (0., 0.),
         window: None,
         name: "NO_SUCH_OPTIONAL_EFFECT".into(),
         foundation: None,
