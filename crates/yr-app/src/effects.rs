@@ -149,37 +149,44 @@ pub struct Effect {
 }
 
 impl Effect {
-    pub fn display_position(&self, session: Option<&Session>) -> (Fix, Fix) {
-        let site = (self.x, self.y);
-        match (session, self.impact_target) {
-            (Some(s), Some(id)) => s.impact_point(self.born, id, site),
-            _ => site,
-        }
+    pub fn display_position(&self, session: Option<&Session>) -> (f32, f32) {
+        impact_position(session, self.born, self.impact_target, (self.x, self.y))
     }
 }
 
-impl Session {
-    /// Meet a visible survivor at its displayed position on the hit tick.
-    /// Once that interval ends, leave the blast at the original site.
-    fn impact_point(&self, born: u64, target: u32, site: (Fix, Fix)) -> (Fix, Fix) {
-        if born != self.sim.tick() {
-            return site;
-        }
-        let sight = self.sight();
-        let Some(crate::visibility::Contact::Unit(u)) = sight.contact(target) else {
-            return site;
-        };
-        if (u.x, u.y) != site || !sight.point(site.0, site.1) {
-            return site;
-        }
-        let ((x, y), _) = self.animations.pose(u);
-        let lepton = |v: f32| Fix::from_raw((v * 256.).round() as i32);
-        let point = (lepton(x), lepton(y));
-        if sight.point(point.0, point.1) {
-            point
-        } else {
-            site
-        }
+impl Trail {
+    pub fn display_end(&self, session: Option<&Session>) -> (f32, f32) {
+        impact_position(session, self.born, self.impact_target, self.to)
+    }
+}
+
+/// Keep the exact pose through depth sorting. Rounding down by even a
+/// fraction of a lepton can put a hit behind its own vehicle.
+fn impact_position(
+    session: Option<&Session>,
+    born: u64,
+    target: Option<u32>,
+    site: (Fix, Fix),
+) -> (f32, f32) {
+    let world = (site.0.raw() as f32 / 256., site.1.raw() as f32 / 256.);
+    let Some((s, id)) = session.zip(target) else {
+        return world;
+    };
+    if born != s.sim.tick() {
+        return world;
+    }
+    let sight = s.sight();
+    let Some(crate::visibility::Contact::Unit(u)) = sight.contact(id) else {
+        return world;
+    };
+    if (u.x, u.y) != site || !sight.point(site.0, site.1) {
+        return world;
+    }
+    let ((x, y), _) = s.animations.pose(u);
+    if sight.cell(x.floor() as i32, y.floor() as i32) {
+        (x, y)
+    } else {
+        world
     }
 }
 

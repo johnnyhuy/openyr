@@ -1209,26 +1209,27 @@ impl App {
         let mut ghost: Vec<(f32, f32)> = Vec::new();
         let mut ghost_ok = false;
         let cell_half = 30.0 / map.scale.max(1) as f32 * self.view.zoom;
+        let grid = self.session.as_ref().and_then(|s| s.sim.terrain());
+        let zoom = self.view.zoom;
+        let (cam_x, cam_y) = self.camera.origin(&self.view);
+        let project = |cx: f32, cy: f32| {
+            let (x, y) = yr_app::interaction::ground_point(map, grid, (cx, cy));
+            (
+                camera::project(x, cam_x, zoom),
+                camera::project(y, cam_y, zoom),
+            )
+        };
+        // Round before applying each sprite's canvas offset. Keep
+        // geometric centres precise until selection vertices are known.
+        let sprite_anchor = |cx, cy| {
+            let (x, y) = project(cx, cy);
+            (x.round() as f32, y.round() as f32)
+        };
         if let Some(session) = &self.session {
             let sim = &session.sim;
-            let zoom = self.view.zoom;
-            let (cam_x, cam_y) = self.camera.origin(&self.view);
-            let project = |cx: f32, cy: f32| {
-                let (x, y) = yr_app::interaction::ground_point(map, sim.terrain(), (cx, cy));
-                (
-                    camera::project(x, cam_x, zoom),
-                    camera::project(y, cam_y, zoom),
-                )
-            };
             let to_win = |cx, cy| {
                 let (x, y) = project(cx, cy);
                 (x as f32, y as f32)
-            };
-            // Round before applying each sprite's canvas offset. Keep
-            // geometric centres precise until selection vertices are known.
-            let sprite_anchor = |cx, cy| {
-                let (x, y) = project(cx, cy);
-                (x.round() as f32, y.round() as f32)
             };
             // Remains sit under live objects and never enter the object hit map.
             if let Some(bank) = &self.sprites {
@@ -1450,7 +1451,7 @@ impl App {
             Entity(usize),
             Projectile(&'a yr_app::animation::ProjectileFrame),
             Effect(&'a yr_app::effects::Effect),
-            Trail(&'a yr_app::effects::Trail),
+            Trail(&'a yr_app::effects::Trail, (f32, f32)),
             Smoke(&'a yr_app::effects::DamageSmoke),
         }
         let mut world: Vec<_> = markers
@@ -1482,18 +1483,24 @@ impl App {
                     in_sight(trail.from.0, trail.from.1) && in_sight(trail.to.0, trail.to.1)
                 })
                 .map(|trail| {
+                    let end = trail.display_end(self.session.as_ref());
+                    // Preserve whole-lepton depth ties for existing segments.
+                    // Only the live endpoint may lie between leptons.
+                    let middle = |from: Fix, to: Fix, displayed: f32| {
+                        if displayed == to.raw() as f32 / 256. {
+                            ((i64::from(from.raw()) + i64::from(to.raw())) / 2) as f32 / 256.
+                        } else {
+                            (from.raw() as f32 / 256. + displayed) * 0.5
+                        }
+                    };
                     (
-                        point(
-                            Fix::from_raw(
-                                ((i64::from(trail.from.0.raw()) + i64::from(trail.to.0.raw())) / 2)
-                                    as i32,
-                            ),
-                            Fix::from_raw(
-                                ((i64::from(trail.from.1.raw()) + i64::from(trail.to.1.raw())) / 2)
-                                    as i32,
-                            ),
-                        ),
-                        WorldArt::Trail(trail),
+                        yr_render::depth::Footprint {
+                            x: middle(trail.from.0, trail.to.0, end.0),
+                            y: middle(trail.from.1, trail.to.1, end.1),
+                            w: 0.,
+                            h: 0.,
+                        },
+                        WorldArt::Trail(trail, end),
                     )
                 }),
         );
@@ -1513,7 +1520,7 @@ impl App {
                         effect.foundation.map_or_else(
                             || {
                                 let (x, y) = effect.display_position(self.session.as_ref());
-                                point(x, y)
+                                yr_render::depth::Footprint { x, y, w: 0., h: 0. }
                             },
                             |foundation| yr_render::depth::Footprint {
                                 x: f32::from(foundation.cell.0),
@@ -1608,10 +1615,11 @@ impl App {
         for &index in &order {
             let (footprint, art) = world[index];
             let WorldArt::Entity(index) = art else {
-                if let WorldArt::Trail(trail) = art {
+                if let WorldArt::Trail(trail, end) = art {
                     yr_app::trails::draw(
                         frame,
                         trail,
+                        end,
                         tick,
                         yr_app::trails::View {
                             size: (fw, fh),
@@ -1668,25 +1676,28 @@ impl App {
                             (8.0 + tick.saturating_sub(p.born).min(240) as f32) * k,
                             (0., 0.),
                         ),
-                        WorldArt::Entity(_) | WorldArt::Trail(_) => unreachable!(),
+                        WorldArt::Entity(_) | WorldArt::Trail(..) => unreachable!(),
                     };
                     if let Some(sprite) = sprite {
                         let window = match art {
                             WorldArt::Effect(e) => e.window,
                             _ => None,
                         };
-                        let (mx, my) = yr_app::interaction::ground_point(
-                            map,
-                            self.session.as_ref().and_then(|s| s.sim.terrain()),
-                            position,
-                        );
+                        let (ax, ay) = if matches!(art, WorldArt::Effect(e)
+                            if e.impact_target.is_some() && e.foundation.is_none())
+                        {
+                            sprite_anchor(position.0, position.1)
+                        } else {
+                            let (mx, my) = yr_app::interaction::ground_point(map, grid, position);
+                            ((mx - self.view.cam_x) * zoom, (my - self.view.cam_y) * zoom)
+                        };
                         blit_sprite(
                             frame,
                             fw,
                             fh,
                             sprite,
-                            (mx - self.view.cam_x) * self.view.zoom + dx * k,
-                            (my - self.view.cam_y) * self.view.zoom - rise + dy * k,
+                            ax + dx * k,
+                            ay - rise + dy * k,
                             k,
                             SpritePass::Effect(
                                 map.lighting.as_deref().filter(|_| window.is_none()),

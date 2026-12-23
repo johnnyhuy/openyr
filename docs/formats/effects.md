@@ -172,7 +172,11 @@ projectile under the current combat model.
 
 Between ticks a moving unit is still approaching its current position.
 For the arrival tick only, draw the hit and sort it at the visible
-survivor's displayed position rounded to the nearest lepton (#1460).
+survivor's exact displayed position (#1460). Keep the fractional
+coordinates through the visibility and depth checks. A fraction of
+a lepton can put the effect behind the vehicle. Project the hit with
+the same camera origin as the vehicle and round the screen anchor
+before applying the sprite offset.
 A final line segment uses the same endpoint when the shooter, weapon
 and both ends of the last step identify it uniquely. Resolve trajectory
 offsets before adjusting the displayed endpoint. After that tick the
@@ -186,9 +190,11 @@ rocking and the flight model keep their original inputs.
 
 In the crossing test the target travels 45 leptons along each axis
 on tick 28. At twice the native scale the earlier hit appeared 10.55
-pixels ahead at the beginning of that tick. The largest difference
-over eight samples after rounding is 0.12 pixels. These measurements
-describe the OpenYR presentation clock.
+pixels ahead at the beginning of that tick. Rounding to the nearest
+lepton hid the blast on samples 3, 6 and 8. The test removes the
+effect and compares the actual frame with and without it. With the
+shared pose the blast changes 268 pixels on each of eight samples.
+These measurements describe the OpenYR presentation clock.
 
 Weapon identities use case-insensitive FNV-1a over the rules ID. Both creation
 and lookup reject ambiguous IDs rather than assigning another weapon's art.

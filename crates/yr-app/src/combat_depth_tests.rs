@@ -248,9 +248,11 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         });
     let actual = compose(&app);
     let mut overlay = baseline.clone();
+    let trail = &app.session.as_ref().unwrap().particles.trails[0];
     yr_app::trails::draw(
         &mut overlay,
-        &app.session.as_ref().unwrap().particles.trails[0],
+        trail,
+        trail.display_end(app.session.as_ref()),
         tick,
         yr_app::trails::View {
             size: (WIN_W, WIN_H),

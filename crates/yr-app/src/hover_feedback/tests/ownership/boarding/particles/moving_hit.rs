@@ -1,5 +1,9 @@
 use super::*;
 
+fn cells((x, y): (Fix, Fix)) -> (f32, f32) {
+    (x.raw() as f32 / 256., y.raw() as f32 / 256.)
+}
+
 fn crossing(rules: &str, line: bool) -> (App, u32) {
     let mut app = rocket_with_art(line, "", rules);
     let target = fire_between(&mut app, rules, (15, 19), (17, 15));
@@ -38,8 +42,11 @@ fn moving_hit_meets_the_vehicle_on_every_display_sample() {
             hit = Some(index);
             assert_eq!(s.sim.tick(), 28);
             let effect = impact(&app, target);
-            assert_eq!(effect.display_position(Some(s)), site);
-            assert_eq!(s.flight_layer().1.last().unwrap().to, site);
+            assert_eq!(effect.display_position(Some(s)), cells(site));
+            assert_eq!(
+                s.flight_layer().1.last().unwrap().display_end(Some(s)),
+                cells(site)
+            );
         }
         let tick = s.sim.tick();
         let saved = snapshot::encode(s).unwrap();
@@ -51,20 +58,18 @@ fn moving_hit_meets_the_vehicle_on_every_display_sample() {
             if hit == Some(index) {
                 let (_, trails) = s.flight_layer();
                 let t = trails.iter().find(|t| t.born == tick).unwrap();
-                let gap = (
-                    t.to.0.raw() as f32 - x * 256.,
-                    t.to.1.raw() as f32 - y * 256.,
-                );
+                let end = t.display_end(Some(s));
+                let gap = (end.0 - x, end.1 - y);
                 let effect = app
                     .effects
                     .active
                     .iter()
                     .find(|e| e.impact_target == Some(target))
                     .unwrap();
-                assert_eq!(effect.display_position(Some(s)), t.to);
+                assert_eq!(effect.display_position(Some(s)), end);
                 if part == 0 {
                     assert_eq!(gap, (0., 0.));
-                    assert_ne!(t.to, site);
+                    assert_ne!(end, cells(site));
                 }
                 if proof.is_some() {
                     eprintln!("GAP {part} {x} {y} {gap:?}");
@@ -80,7 +85,7 @@ fn moving_hit_meets_the_vehicle_on_every_display_sample() {
                     .find(|e| e.impact_target == Some(target))
                     .unwrap();
                 assert_ne!((e.x, e.y), site);
-                assert_eq!(e.display_position(Some(s)), (e.x, e.y));
+                assert_eq!(e.display_position(Some(s)), cells((e.x, e.y)));
             }
             if let Some(dir) = &proof {
                 let frame = appearance::paint(&app);
@@ -98,10 +103,7 @@ fn moving_hit_meets_the_vehicle_on_every_display_sample() {
         }
     }
     assert_eq!(gaps.len(), 8);
-    assert!(
-        gaps.iter().all(|(x, y)| x.abs() <= 0.5 && y.abs() <= 0.5),
-        "{gaps:?}"
-    );
+    assert!(gaps.iter().all(|&gap| gap == (0., 0.)), "{gaps:?}");
 }
 
 #[test]
@@ -126,16 +128,19 @@ fn moving_hit_stays_at_contact_through_pause_and_resumes_at_the_world_site() {
         let saved = snapshot::encode(s).unwrap();
         s.present_motion(0.25);
         let displayed = effect.display_position(Some(s));
-        assert_ne!(displayed, site);
+        assert_ne!(displayed, cells(site));
         if line {
-            assert_eq!(s.flight_layer().1.last().unwrap().to, displayed);
+            assert_eq!(
+                s.flight_layer().1.last().unwrap().display_end(Some(s)),
+                displayed
+            );
         }
         s.animations.restart_interval();
         assert!(!s.present_motion(0.));
         assert_eq!(effect.display_position(Some(s)), displayed);
         assert!(snapshot::encode(s).unwrap() == saved);
         s.present_motion(1.);
-        assert_eq!(effect.display_position(Some(s)), site);
+        assert_eq!(effect.display_position(Some(s)), cells(site));
 
         let mut loaded = rocket_with_art(line, "", rules);
         let mut session = loaded.session.take().unwrap();
@@ -143,7 +148,7 @@ fn moving_hit_stays_at_contact_through_pause_and_resumes_at_the_world_site() {
         loaded.install_session(session);
         assert_eq!(
             impact(&loaded, target).display_position(loaded.session.as_ref()),
-            site
+            cells(site)
         );
         // Reload begins at the simulation pose. Compare matching fractions
         // as the vehicle also rocks between display samples.
@@ -179,14 +184,110 @@ fn moving_hit_does_not_follow_a_lost_or_destroyed_target() {
         let s = app.session.as_mut().unwrap();
         s.present_motion(0.);
         if !fatal {
-            assert_ne!(effect.display_position(Some(s)), site);
+            assert_ne!(effect.display_position(Some(s)), cells(site));
             s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
             s.sim.enable_exploration(vec![0; s.kinds.len()]);
             s.explored_terrain_fog = true;
             assert!(!s.sight().point(site.0, site.1));
         }
         assert!(s.sight().contact(target).is_none());
-        assert_eq!(effect.display_position(Some(s)), site);
-        assert_eq!(s.flight_layer().1.last().unwrap().to, site);
+        assert_eq!(effect.display_position(Some(s)), cells(site));
+        assert_eq!(
+            s.flight_layer().1.last().unwrap().display_end(Some(s)),
+            cells(site)
+        );
     }
+}
+
+#[test]
+fn moving_hit_keeps_the_whole_blast_in_front_of_its_vehicle() {
+    let (mut app, target) = crossing(ROCKET, true);
+    for _ in 0..16 {
+        app.tick_session();
+    }
+    let i = app
+        .effects
+        .active
+        .iter()
+        .position(|e| e.impact_target == Some(target))
+        .unwrap();
+    let mut counts = Vec::new();
+    for sample in 0..8 {
+        app.session
+            .as_mut()
+            .unwrap()
+            .present_motion(sample as f32 / 8.);
+        let frame = appearance::paint(&app);
+        let effect = app.effects.active.remove(i);
+        let plain = appearance::paint(&app);
+        app.effects.active.insert(i, effect);
+        counts.push(
+            frame
+                .chunks_exact(4)
+                .zip(plain.chunks_exact(4))
+                .filter(|(a, b)| a != b)
+                .count(),
+        );
+    }
+    eprintln!("BLAST_PIXELS {counts:?}");
+    assert!(
+        counts[0] > 0 && counts.iter().all(|&n| n == counts[0]),
+        "{counts:?}"
+    );
+}
+
+#[test]
+fn moving_hit_stays_on_one_pixel_relative_to_the_unit_during_a_pan() {
+    let (mut app, target) = crossing(ROCKET, false);
+    for _ in 0..16 {
+        app.tick_session();
+    }
+    let s = app.session.as_mut().unwrap();
+    s.present_motion(0.375);
+    let u = s.sim.units().iter().find(|u| u.id == target).unwrap();
+    let centre = s.animations.pose(u).0;
+    let (x, y) =
+        yr_app::interaction::ground_point(app.map.as_ref().unwrap(), s.sim.terrain(), centre);
+    let i = app
+        .effects
+        .active
+        .iter()
+        .position(|e| e.impact_target == Some(target))
+        .unwrap();
+    let mut slips = 0;
+    for zoom in [1., 1.1, 1.2, 1.5, 2., 1. / 1.2] {
+        let mut reference = None;
+        app.view.zoom = zoom;
+        for offset in [0., 0.25, 0.5, 0.75, 1., 2.34375, -0.25, -0.5, -0.75, 0.] {
+            app.view.cam_x = x - (300. + offset) / zoom;
+            app.view.cam_y = y - (300. - offset) / zoom;
+            let frame = appearance::paint(&app);
+            let effect = app.effects.active.remove(i);
+            let plain = appearance::paint(&app);
+            app.effects.active.insert(i, effect);
+            let hits = app.object_hits.borrow();
+            let first = |is_body: bool| {
+                (240..360)
+                    .find_map(|py| {
+                        (240..360)
+                            .find(|&px| {
+                                let idx = (py * SIZE.0 as i32 + px) as usize * 4;
+                                if is_body {
+                                    hits.at(&app, (px as f64, py as f64)) == Some(target)
+                                } else {
+                                    frame[idx..idx + 4] != plain[idx..idx + 4]
+                                }
+                            })
+                            .map(|px| (px, py))
+                    })
+                    .unwrap()
+            };
+            let body = first(true);
+            let hit = first(false);
+            let relative = (hit.0 - body.0, hit.1 - body.1);
+            slips += usize::from(*reference.get_or_insert(relative) != relative);
+        }
+    }
+    eprintln!("PAN_SLIPS {slips}/60");
+    assert_eq!(slips, 0);
 }

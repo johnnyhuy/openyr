@@ -566,8 +566,9 @@ Johnny on 2026-10-31.
       moving the ground anchor. Check repeated hits, sight, pause and
       save continuation. Force and damping still need calibration.
 - [x] Keep a direct impact and its last trail segment on the displayed
-      vehicle during the hit tick (#1460). Check a crossing target,
-      simultaneous arrivals, lost sight, a lethal hit, pause and reload.
+      vehicle during the hit tick (#1460). Check blast visibility across
+      redraws, camera pans at six zoom levels, simultaneous arrivals,
+      lost sight, a lethal hit, pause and reload.
 - [x] Honour the configured response at the blast radius (#1434).
       Check halfway, at the edge and one lepton outside.
 - [x] Rock nearby vehicles on a visible fatal hit when the destroyed
