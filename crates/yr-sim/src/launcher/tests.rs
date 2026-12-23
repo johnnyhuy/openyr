@@ -107,6 +107,7 @@ fn saved_land_missile_cannot_lose_its_blast_or_use_the_water_weapon() {
 #[test]
 fn dual_weapon_range_and_flight_use_the_same_target_class() {
     let mut water = launch(Ground::Water, 5);
+    assert!(!water.attack_uses_secondary(1, 2));
     assert!(water.projectiles[0].launch.is_none());
     assert!(water.drain_events().iter().any(|e| matches!(
         e,
@@ -123,6 +124,10 @@ fn dual_weapon_range_and_flight_use_the_same_target_class() {
 
     let mut land = launch(Ground::Clear, 10);
     let p = land.projectiles[0];
+    assert!(land.attack_uses_secondary(1, 2));
+    assert!(!land.attack_uses_secondary(1, 999));
+    assert_eq!(land.missile_source(0, true), p.origin.unwrap().weapon);
+    assert_eq!(land.missile_source(0, false), None);
     assert_eq!(land.units[1].hp, 100);
     assert_eq!(p.launch.unwrap().remaining, 4);
     assert_eq!(land.projectile_motion(&p), Some((Fix::ZERO, Fix::ZERO)));

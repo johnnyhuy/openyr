@@ -1358,6 +1358,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Play the report of the selected impact animation at the visible
       contact point. Check all weapon references, including spawned
       payloads, removal of the launcher, splash damage and reload (#1447).
+- [x] Play each visible missile release from its launcher. Use the missile
+      sound when the weapon has no report (#1453). Check paired releases,
+      cancellation, explicit silence and loading a flight in progress.
+- [x] Acknowledge direct attacks with the selected weapon's voice (#1454).
+      Check the submarine against land and water, group orders, fallback
+      and attack-move.
 - [x] Show and cycle playable normal themes in match Controls (#697).
       An authored shared-mixer capture checks exact track cues, skipped
       entries and unchanged match bytes (`docs/formats/audio.md`).

@@ -34,10 +34,13 @@ fn fixture(path: &std::path::Path, rules: &str) {
 fn impact_audio_follows_the_round_after_launcher_loss_and_reload() {
     let proof = std::env::var_os("OPENYR_IMPACT_AUDIO_PROOF").map(PathBuf::from);
     for (name, weapon) in [("rocket", ROCKET), ("missile", SPAWNED)] {
-        let rules = weapon
-            .replace("[Rocket]", "[Rocket]\nReport=Departure")
-            .replace("AnimList=PUFF", "AnimList=Small,PUFF")
-            .replace("[Trigger]", "[Trigger]\nAnimList=Small");
+        let rules = if name == "missile" {
+            weapon.replace("[Parcel]", "[Parcel]\nAuxSound1=Departure")
+        } else {
+            weapon.replace("[Rocket]", "[Rocket]\nReport=Departure")
+        }
+        .replace("AnimList=PUFF", "AnimList=Small,PUFF")
+        .replace("[Trigger]", "[Trigger]\nAnimList=Small");
         let inputs = PreferenceDirectory::new();
         fixture(&inputs.0, &rules);
         let scene = || {
@@ -125,6 +128,9 @@ fn impact_audio_follows_the_round_after_launcher_loss_and_reload() {
                 .samples
         };
         let (whole, tail) = (pcm(&out), pcm(&resume.0));
+        if name == "missile" {
+            assert!(whole[2] > whole[3] && whole[3] > 0);
+        }
         assert!(whole.ends_with(&tail));
         // The first four steps precede the save. The landing sample starts
         // at zero, then both channels become audible on the next frame.
@@ -236,4 +242,86 @@ fn instant_impact_audio_survives_a_fatal_hit_on_the_left_of_the_field() {
     copy.audio.take().unwrap().finish().unwrap();
     let log = fs::read_to_string(replay.0.join("audio-cues.tsv")).unwrap();
     assert!(!log.contains("\tEffect\tContact\t"), "{log}");
+}
+
+#[test]
+fn missile_launch_audio_respects_reports_and_cancelled_releases() {
+    let missile = SPAWNED.replace("[Parcel]", "[Parcel]\nAuxSound1=Departure");
+    let pair = missile
+        .replace(
+            "Spawns=Parcel",
+            "Spawns=Parcel\nSpawnsNumber=2\nSpawnRegenRate=90\nSpawnReloadRate=3",
+        )
+        .replace("ROF=240", "ROF=240\nBurst=2");
+    let hear = |rules: &str, cancel| {
+        let mut app = rocket_with_art(false, ART, rules);
+        let target = fire(&mut app, rules);
+        let dir = PreferenceDirectory::new();
+        fixture(&dir.0, rules);
+        let root = dir.0.to_str().unwrap();
+        app.audio =
+            Some(AudioScene::capture(root, "", app.session.as_ref().unwrap(), root).unwrap());
+        app.tick_session();
+        if cancel {
+            app.pending.push(Command::Destroy { id: target });
+        }
+        for _ in 0..4 {
+            app.tick_session();
+        }
+        app.audio.take().unwrap().finish().unwrap();
+        fs::read_to_string(dir.0.join("audio-cues.tsv"))
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains("\tEffect\t"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let first = "2\tEffect\tDeparture\tleaving";
+    assert_eq!(hear(&pair, false), [first, "5\tEffect\tDeparture\tleaving"]);
+    assert_eq!(hear(&pair, true), [first]);
+    let override_report = |name: &str| {
+        hear(
+            &missile.replace("[Rocket]", &format!("[Rocket]\nReport={name}")),
+            false,
+        )
+    };
+    assert_eq!(
+        override_report("WrongBand"),
+        ["2\tEffect\tWrongBand\twrong"]
+    );
+    assert!(override_report("").is_empty());
+    assert!(hear(
+        &missile.replace("MissileSpawn=yes", "MissileSpawn=no"),
+        false
+    )
+    .is_empty());
+}
+
+#[test]
+fn hidden_launcher_keeps_its_release_silent() {
+    let rules = SPAWNED.replace("[Parcel]", "[Parcel]\nAuxSound1=Departure");
+    let mut app = rocket_with_art(false, ART, &rules);
+    let shooter = fire(&mut app, &rules) - 1;
+    for command in &mut app.pending {
+        if let Command::AssignOwner { id, owner } = command {
+            if *id == shooter {
+                *owner = yr_sim::OWNER_ENEMY;
+            }
+        }
+    }
+    let s = app.session.as_mut().unwrap();
+    s.sim.enable_exploration(vec![0; s.kinds.len()]);
+    let dir = PreferenceDirectory::new();
+    fixture(&dir.0, &rules);
+    let root = dir.0.to_str().unwrap();
+    app.audio = Some(AudioScene::capture(root, "", s, root).unwrap());
+    app.tick_session();
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.projectiles().len(), 1);
+    assert!(!s
+        .sight()
+        .unit(s.sim.units().iter().find(|u| u.id == shooter).unwrap()));
+    app.audio.take().unwrap().finish().unwrap();
+    let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    assert!(!log.contains("Departure"), "{log}");
 }

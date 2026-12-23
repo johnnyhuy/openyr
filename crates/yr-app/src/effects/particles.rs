@@ -99,6 +99,7 @@ pub(crate) struct Sources {
     weights: BTreeMap<u16, f64>,
     rockers: BTreeMap<u64, Blast>,
     reports: BTreeMap<u64, yr_render::ImpactList<String>>,
+    launch_sounds: BTreeMap<u64, String>,
     destruction: BTreeMap<u16, (u64, i64)>,
     direct: f64,
     smoke: BTreeMap<u16, SmokeProfile>,
@@ -106,6 +107,10 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
+    pub(crate) fn launch_sound(&self, source: u64) -> Option<&str> {
+        self.launch_sounds.get(&source).map(String::as_str)
+    }
+
     pub(crate) fn impact_report(&self, origin: yr_sim::ShotOrigin) -> Option<&str> {
         self.reports
             .get(&origin.weapon?)?
@@ -193,9 +198,17 @@ impl Sources {
                 out.rockers.remove(&source);
                 out.reports.remove(&source);
                 out.flights.remove(&source);
+                out.launch_sounds.remove(&source);
                 continue;
             }
             if let Some(flight) = &w.missile {
+                if let Some(name) = ini
+                    .value(&flight.aircraft, "AuxSound1")
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty() && name.len() <= 128)
+                {
+                    out.launch_sounds.insert(source, name.to_owned());
+                }
                 out.flights
                     .insert(source, super::muzzle::Flight::new(flight));
             }

@@ -140,13 +140,22 @@ impl Unit {
 }
 
 impl Sim {
+    fn secondary_for_target(&self, u: &Unit, target: u32) -> Option<bool> {
+        let (mode, w) = self.armament(u).filter(|(_, w)| w.damage > 0)?;
+        let t = self.target_info(target)?;
+        let r = self.targeting(u, mode, &w)(t.pos, t.air)?;
+        (!r.too_close && (u.stance.is_none() || r.in_range)).then_some(r.secondary)
+    }
+
     pub fn can_attack_target(&self, u: &Unit, target: u32) -> bool {
-        let Some((mode, w)) = self.armament(u).filter(|(_, w)| w.damage > 0) else {
-            return false;
-        };
-        self.target_info(target)
-            .and_then(|t| self.targeting(u, mode, &w)(t.pos, t.air))
-            .is_some_and(|r| !r.too_close && (u.stance.is_none() || r.in_range))
+        self.secondary_for_target(u, target).is_some()
+    }
+
+    /// Use the same target and range checks for order feedback as for aiming.
+    pub fn attack_uses_secondary(&self, id: u32, target: u32) -> bool {
+        self.ground_unit(id)
+            .and_then(|u| self.secondary_for_target(u, target))
+            == Some(true)
     }
 
     pub(super) fn set_stance(&mut self, id: u32, stance: Option<FiringStance>) {
