@@ -1,7 +1,7 @@
 //! A deployed soldier keeps the same identity, health and primary cooldown.
 use crate::{
-    garrison::stop_entry, hash::Hasher, terrain::Loco, weapon_reaches, Command, Event, Fix, Role,
-    Sim, Unit, WeaponSpec, OWNER_PLAYER,
+    garrison::stop_entry, hash::Hasher, terrain::Loco, Command, Event, Fix, Role, Sim, Unit,
+    WeaponSpec, OWNER_PLAYER,
 };
 use serde::{Deserialize, Serialize};
 
@@ -141,13 +141,13 @@ impl Unit {
 
 impl Sim {
     pub fn can_attack_target(&self, u: &Unit, target: u32) -> bool {
-        let Some(w) = self.unit_weapon(u).filter(|w| w.damage > 0) else {
+        let Some((mode, w)) = self.armament(u).filter(|(_, w)| w.damage > 0) else {
             return false;
         };
-        u.stance.is_none()
-            || self.target_pos(target).is_some_and(|(x, y)| {
-                weapon_reaches(x - u.x, y - u.y, w.range, self.rng.is_legacy())
-            })
+        self.target_pos(target).is_some_and(|to| {
+            let reach = self.targeting(u, mode, w.range)(to);
+            !reach.too_close && (u.stance.is_none() || reach.in_range)
+        })
     }
 
     pub(super) fn set_stance(&mut self, id: u32, stance: Option<FiringStance>) {
@@ -185,7 +185,7 @@ mod tests {
     fn rules(firing: &str) -> Rules {
         Rules::load(
             &IniFile::parse("[InfantryTypes]\n0=Scout\n[Scout]\nDeployer=yes\nDeployFire=yes\nPrimary=Gun\nSecondary=Rifle\n\
-                [Gun]\nRange=1\nROF=3\nDamage=1\nWarhead=Test\n[Rifle]\nRange=4\nROF=4\nDamage=12\nWarhead=Test\n\
+                [Gun]\nRange=1\nROF=3\nDamage=1\nWarhead=Test\n[Rifle]\nRange=4\nMinimumRange=2\nROF=4\nDamage=12\nWarhead=Test\n\
                 [Test]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%"),
             &IniFile::parse(&format!("[Scout]\nSequence=Post\n[Post]\nDeploy=0,3,0\nDeployed=3,1,1\nDeployedFire={firing}\nUndeploy=19,2,0"))
         )
@@ -210,6 +210,7 @@ mod tests {
         let rules = rules("11,1,1");
         let spec = FiringStance::from_rules(&rules, "Scout", 0).unwrap();
         let mut sim = Sim::new(42);
+        sim.configure_minimum_ranges(&["Scout".into()], &rules);
         let spawn = |x, weapon| Command::Spawn {
             kind: 0,
             x: Fix::from_int(x),
@@ -232,6 +233,9 @@ mod tests {
                 owner: OWNER_ENEMY,
             },
         ]);
+        sim.units[1].x = Fix::from_int(3);
+        assert!(sim.can_attack_target(&sim.units[0], 2));
+        sim.units[1].x = Fix::from_int(6);
         let deploy = sim.units[0].stance_order(spec).unwrap();
         assert!(sim.units[1].stance_order(spec).is_none());
         sim.step(&[deploy]);
@@ -246,6 +250,11 @@ mod tests {
         let attack = Command::Attack { id: 1, target: 2 };
         assert_eq!(sim.units[0].shots, 1);
         assert_eq!(sim.units[1].hp, 88);
+        sim.units[1].x = Fix::from_int(3);
+        assert!(!sim.can_attack_target(&sim.units[0], 2));
+        sim.units[1].x = Fix::from_int(4);
+        assert!(sim.can_attack_target(&sim.units[0], 2));
+        sim.units[1].x = Fix::from_int(6);
         sim.step(&[
             attack,
             Command::Move {

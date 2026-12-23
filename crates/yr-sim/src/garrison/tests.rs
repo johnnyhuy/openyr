@@ -642,10 +642,10 @@ fn window_rules(sim: &mut Sim, enabled: &str, extra: &str) {
         [Test]\nVerses=100%,50%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n"
     ));
     data.merge_from(&IniFile::parse(extra));
-    sim.configure_garrison_fire(
-        &["Office".into(), "Foot".into(), "Other".into()],
-        &yr_rules::Rules::load(&data, &IniFile::parse("")),
-    );
+    let kinds = ["Office".into(), "Foot".into(), "Other".into()];
+    let rules = yr_rules::Rules::load(&data, &IniFile::default());
+    sim.configure_garrison_fire(&kinds, &rules);
+    sim.configure_minimum_ranges(&kinds, &rules);
 }
 
 #[test]
@@ -1092,3 +1092,17 @@ fn group_entry_repeat_click_does_not_restart_a_final_step() {
 mod exits;
 
 mod arrival;
+
+#[test]
+fn occupant_minimum_is_measured_from_the_nearest_wall() {
+    let mut sim = house(2, OWNER_NEUTRAL);
+    window_rules(&mut sim, "yes", "[Inside]\nMinimumRange=1");
+    let id = spawn(&mut sim, (7, 9), 1, OWNER_PLAYER);
+    let near = spawn(&mut sim, (10, 8), 2, OWNER_ENEMY);
+    let far = spawn(&mut sim, (12, 8), 2, OWNER_ENEMY);
+    step_across_save(&mut sim, &[enter(id)]);
+    assert!(!sim.can_order_garrison_attack(1, near));
+    assert!(sim.can_order_garrison_attack(1, far));
+    assert_eq!(sim.ground_unit(near).unwrap().hp, 40);
+    assert_eq!(sim.ground_unit(far).unwrap().hp, 28);
+}

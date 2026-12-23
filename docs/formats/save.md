@@ -217,6 +217,14 @@ the weapon and first slot timers. The flight and muzzle cue also record
 the second firing point for presentation. Old profiles without these
 fields keep firing on the weapon timer alone.
 
+Current shared-force matches with positive weapon minimums save a sparse
+table by unit kind (#1406). Primary, secondary, occupant and numbered weapon limits
+are in leptons. Numbered slots use the same zero-based indices as
+passenger modes. A non-empty table enters the state hash and stays
+outside the legacy setup fingerprint. Loading an older match leaves
+the table empty and keeps its previous range checks. Empty entries,
+unsupported slot numbers and out-of-bounds distances fail validation.
+
 Applied projectile damage has a different bound from raw weapon damage (#424).
 The accepted raw damage limit is +/-2,147,483,647 and the accepted verse limit
 is +/-1,000,000,000 millionths. Their product divided by one million permits

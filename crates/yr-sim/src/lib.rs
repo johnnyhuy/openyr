@@ -33,6 +33,7 @@ mod native;
 pub mod path;
 mod primary;
 pub mod production;
+mod reach;
 mod rng;
 mod routes;
 pub use routes::Routes;
@@ -642,6 +643,8 @@ pub struct Sim {
     projectiles: Vec<Projectile>,
     #[serde(default, skip_serializing_if = "launcher::Launchers::empty")]
     launchers: launcher::Launchers,
+    #[serde(default, skip_serializing_if = "reach::MinimumRanges::empty")]
+    minimum_ranges: reach::MinimumRanges,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -724,6 +727,7 @@ impl Sim {
             terrain: None,
             projectiles: Vec::new(),
             launchers: Default::default(),
+            minimum_ranges: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -988,7 +992,11 @@ impl Sim {
                 Command::Attack { id, target } => {
                     if self.is_repair_carrier(id)
                         || self.ground_unit(id).is_some_and(|u| {
-                            u.stance.is_some() && !self.can_attack_target(u, target)
+                            if u.stance.is_some() {
+                                !self.can_attack_target(u, target)
+                            } else {
+                                self.too_close(u, target)
+                            }
                         })
                     {
                         continue;
@@ -1073,6 +1081,7 @@ impl Sim {
         // order of any kind) engages the nearest hostile in weapon range.
         // Pursuit then follows the normal attack rules below.
         for i in 0..self.units.len() {
+            self.clear_close_target(i);
             let u = &self.units[i];
             if u.role != Role::Combat
                 || u.deploying()
@@ -1140,12 +1149,7 @@ impl Sim {
             };
             let (ex, ey) = (e.0, e.1);
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            let range = self
-                .launchers
-                .get(&self.units[i], mode)
-                .filter(|l| l.targets(self, e))
-                .map_or(w.range, |l| l.weapon.range);
-            if weapon_reaches(dx, dy, range, legacy) {
+            if self.targeting(&self.units[i], mode, w.range)(e).in_range {
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
@@ -1229,18 +1233,15 @@ impl Sim {
             return None;
         }
         let (mode, w) = self.armament(me).filter(|(_, w)| w.damage > 0)?;
-        let launcher = self.launchers.get(me, mode);
         let legacy = self.rng.is_legacy();
+        let reach = self.targeting(me, mode, w.range);
         let mut best: Option<(i64, u32)> = None;
         let mut consider = |id: u32, owner: u8, x: Fix, y: Fix| {
             if owner == me.owner || owner == OWNER_NEUTRAL {
                 return;
             }
             let (dx, dy) = (x - me.x, y - me.y);
-            let range = launcher
-                .filter(|l| l.targets(self, (x, y)))
-                .map_or(w.range, |l| l.weapon.range);
-            if !weapon_reaches(dx, dy, range, legacy) {
+            if !reach((x, y)).in_range {
                 return;
             }
             let d = if legacy {
@@ -1674,10 +1675,11 @@ impl Sim {
             else {
                 continue;
             };
-            let launcher = self
-                .launchers
-                .get(u, mode)
-                .filter(|l| l.targets(self, (ex, ey)));
+            let reach = self.targeting(u, mode, w.range)((ex, ey));
+            if !reach.in_range {
+                continue;
+            }
+            let launcher = reach.launcher.copied();
             let second = matches!(release, launcher::Release::FollowUp);
             let rack = launcher.and_then(|l| l.rack);
             if (rack.is_some() && enemy_id == u.id)
@@ -1687,10 +1689,6 @@ impl Sim {
                 continue;
             }
             let w = launcher.map_or(w, |l| l.weapon);
-            let (dx, dy) = (ex - u.x, ey - u.y);
-            if !weapon_reaches(dx, dy, w.range, self.rng.is_legacy()) {
-                continue;
-            }
             self.events.push(Event::Fired {
                 follow_up: second,
                 secondary: u.stance.is_some() || launcher.is_some_and(|l| l.secondary),

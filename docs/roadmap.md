@@ -598,7 +598,7 @@ Johnny on 2026-10-31.
       firing point, pending order and timers across reload.
 - [ ] Calibrate launch spacing, regeneration, interception, acceleration
       units, pitch and elite damage against runtime observations.
-- [ ] Enforce minimum launch distance on acquisition, approach and each
+- [x] Enforce minimum launch distance on acquisition, approach and each
       release, including targets that move too close (#1406).
 - [x] Initial configured missile line trails (#208, #102): actual movement
       segments, including arrival, use DRAGON/MEDUSA color and decrement

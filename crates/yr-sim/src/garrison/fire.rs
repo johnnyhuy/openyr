@@ -203,10 +203,10 @@ impl Sim {
         let group = self.occupants(host);
         self.building_controller(b) == OWNER_PLAYER
             && group.iter().any(|u| {
-                rules.weapons.get(&u.kind).is_some_and(|w| {
-                    self.garrison_target(b, OWNER_PLAYER, w, Some(target))
-                        .is_some()
-                })
+                rules
+                    .weapons
+                    .get(&u.kind)
+                    .is_some_and(|w| self.garrison_target(b, u, w, Some(target)).is_some())
             })
     }
 
@@ -235,10 +235,12 @@ impl Sim {
     fn garrison_target(
         &self,
         b: &Building,
-        owner: u8,
+        shooter: &crate::Unit,
         w: &WeaponSpec,
         order: Option<u32>,
     ) -> Option<(u32, u8)> {
+        let owner = shooter.owner;
+        let minimum = self.minimum_ranges.occupant(shooter.kind);
         let candidate = |id, side, x: Fix, y: Fix, armor| {
             if side == owner
                 || side == OWNER_NEUTRAL
@@ -265,7 +267,9 @@ impl Sim {
                 return None;
             }
             let distance = dx * dx + dy * dy;
-            (distance <= i64::from(w.range.raw()).pow(2)).then_some((distance, id, armor))
+            (minimum.pow(2)..=i64::from(w.range.raw()).pow(2))
+                .contains(&distance)
+                .then_some((distance, id, armor))
         };
         if let Some(id) = order {
             if let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id) {
@@ -326,7 +330,7 @@ impl Sim {
                     let slot = (next + n) % group.len();
                     let u = &group[slot];
                     let w = rules.weapons.get(&u.kind)?;
-                    let (target, armor) = self.garrison_target(b, u.owner, w, order)?;
+                    let (target, armor) = self.garrison_target(b, u, w, order)?;
                     Some((slot, w, target, armor))
                 })
             };

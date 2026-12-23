@@ -82,6 +82,7 @@ impl Sim {
         setup.engineers = Default::default();
         setup.transports = Default::default();
         setup.launchers = Default::default();
+        setup.minimum_ranges = Default::default();
         for unit in &mut setup.units {
             unit.rack = None;
             unit.landing = None;
@@ -487,6 +488,7 @@ impl Sim {
         self.validate_engineers()?;
         self.validate_transports()?;
         self.launchers.validate()?;
+        self.minimum_ranges.validate()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp

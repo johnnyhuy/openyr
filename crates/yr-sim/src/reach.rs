@@ -1,0 +1,214 @@
+//! Inner firing limits for the weapon selected against this target.
+//! Match setup supplies the kind indices, as it does for missile profiles.
+//! Keeping the table in the match preserves earlier saves with no inner limit.
+use crate::{
+    combat::MAX_WEAPON_RANGE,
+    hash::Hasher,
+    launcher::Launcher,
+    save::{require, SaveError},
+    weapon_reaches, Fix, Sim, Unit,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use yr_rules::Rules;
+
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct MinimumRanges(BTreeMap<u16, Limits>);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Limits {
+    primary: i32,
+    secondary: i32,
+    occupant: i32,
+    numbered: BTreeMap<u8, i32>,
+}
+
+impl MinimumRanges {
+    fn load(kinds: &[String], rules: &Rules) -> Self {
+        let limit = |id: &String| {
+            let w = rules.weapons.get(id)?;
+            let min = w.minimum_range?.to_leptons();
+            let max = w.range?.to_leptons().min(i64::from(MAX_WEAPON_RANGE));
+            (1..=max).contains(&min).then_some(min as i32)
+        };
+        let mut table = BTreeMap::new();
+        for (kind, id) in kinds.iter().enumerate() {
+            let (Ok(kind), Some(t)) = (u16::try_from(kind), rules.techno(id)) else {
+                continue;
+            };
+            let entry = Limits {
+                primary: t.primary.as_ref().and_then(limit).unwrap_or(0),
+                secondary: t.secondary.as_ref().and_then(limit).unwrap_or(0),
+                occupant: t
+                    .occupy_weapon
+                    .as_ref()
+                    .or(t.primary.as_ref())
+                    .and_then(limit)
+                    .unwrap_or(0),
+                numbered: t
+                    .weapons
+                    .iter()
+                    .filter_map(|(&slot, id)| (slot < 64).then_some((slot, limit(id)?)))
+                    .collect(),
+            };
+            if entry != Limits::default() {
+                table.insert(kind, entry);
+            }
+        }
+        Self(table)
+    }
+
+    pub fn empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn validate(&self) -> Result<(), SaveError> {
+        require(
+            self.0.values().all(|entry| {
+                [entry.primary, entry.secondary, entry.occupant]
+                    .into_iter()
+                    .all(|n| (0..=MAX_WEAPON_RANGE).contains(&n))
+                    && entry
+                        .numbered
+                        .iter()
+                        .all(|(&slot, n)| slot < 64 && (1..=MAX_WEAPON_RANGE).contains(n))
+                    && *entry != Limits::default()
+            }),
+            "invalid minimum range",
+        )
+    }
+
+    pub fn hash(&self, h: &mut Hasher) {
+        if self.empty() {
+            return;
+        }
+        h.write_u64(u64::from_be_bytes(*b"MINRANGE"));
+        h.write_u64(self.0.len() as u64);
+        for (&kind, entry) in &self.0 {
+            h.write_u64(kind.into());
+            for n in [entry.primary, entry.secondary, entry.occupant] {
+                h.write_i64(n.into());
+            }
+            h.write_u64(entry.numbered.len() as u64);
+            for (&mode, &n) in &entry.numbered {
+                h.write_u64(mode.into());
+                h.write_i64(n.into());
+            }
+        }
+    }
+
+    pub fn occupant(&self, kind: u16) -> i64 {
+        self.0.get(&kind).map_or(0, |entry| entry.occupant.into())
+    }
+}
+
+pub(crate) struct Reach<'a> {
+    pub launcher: Option<&'a Launcher>,
+    pub too_close: bool,
+    pub in_range: bool,
+}
+
+impl Limits {
+    fn minimum(&self, mode: Option<u8>, secondary: bool) -> i32 {
+        if let Some(mode) = mode {
+            self.numbered.get(&mode).copied().unwrap_or(0)
+        } else if secondary {
+            self.secondary
+        } else {
+            self.primary
+        }
+    }
+}
+
+impl Sim {
+    /// Install after the setup fingerprint. Historical match profiles
+    /// and snapshots without this table retain maximum-only checks.
+    pub fn configure_minimum_ranges(&mut self, kinds: &[String], rules: &Rules) {
+        self.minimum_ranges = MinimumRanges::load(kinds, rules);
+    }
+
+    /// Look up the available slots once per shooter. A dual-weapon
+    /// launcher still selects its slot separately for every candidate.
+    pub(crate) fn targeting<'a>(
+        &'a self,
+        u: &'a Unit,
+        mode: Option<u8>,
+        range: Fix,
+    ) -> impl Fn((Fix, Fix)) -> Reach<'a> + Copy + 'a {
+        let launchers = self.launchers.get(u, mode);
+        let limits = self.minimum_ranges.0.get(&u.kind);
+        move |to| {
+            let launcher = launchers.filter(|l| l.targets(self, to));
+            let secondary = u.stance.is_some() || launcher.is_some_and(|l| l.secondary);
+            let minimum = limits.map_or(0, |l| l.minimum(mode, secondary));
+            let maximum = launcher.map_or(range, |l| l.weapon.range);
+            let (dx, dy) = (to.0 - u.x, to.1 - u.y);
+            // The boundary is inclusive, even at a fractional cell.
+            let too_close = minimum > 0
+                && dx.raw().unsigned_abs() < minimum as u32
+                && dy.raw().unsigned_abs() < minimum as u32
+                && crate::dist2(dx, dy) < i64::from(minimum).pow(2);
+            Reach {
+                launcher,
+                too_close,
+                in_range: !too_close && weapon_reaches(dx, dy, maximum, self.rng.is_legacy()),
+            }
+        }
+    }
+
+    pub(crate) fn too_close(&self, u: &Unit, target: u32) -> bool {
+        self.minimum_ranges.0.contains_key(&u.kind)
+            && self.armament(u).is_some_and(|(mode, w)| {
+                self.target_pos(target)
+                    .is_some_and(|pos| self.targeting(u, mode, w.range)(pos).too_close)
+            })
+    }
+
+    /// Release a stale attack before acquisition so a guard can resume
+    /// its route or choose another hostile in the same tick.
+    pub(crate) fn clear_close_target(&mut self, index: usize) {
+        let u = &self.units[index];
+        if u.attack.is_some_and(|id| self.too_close(u, id)) {
+            let u = &mut self.units[index];
+            u.attack = None;
+            u.target = None;
+            u.drive_turn = None;
+            u.path.clear();
+            u.cancel_salvo();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_rejects_empty_or_unbounded_firing_limits() {
+        for limits in [
+            Limits::default(),
+            Limits {
+                primary: -1,
+                ..Default::default()
+            },
+            Limits {
+                secondary: MAX_WEAPON_RANGE + 1,
+                ..Default::default()
+            },
+            Limits {
+                numbered: [(64, 256)].into(),
+                ..Default::default()
+            },
+            Limits {
+                numbered: [(0, 0)].into(),
+                ..Default::default()
+            },
+        ] {
+            let mut sim = Sim::new(1);
+            sim.minimum_ranges.0.insert(1, limits);
+            assert!(sim.save_bytes().is_err());
+        }
+    }
+}

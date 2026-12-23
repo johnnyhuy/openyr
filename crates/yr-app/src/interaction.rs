@@ -789,6 +789,50 @@ mod tests {
     }
 
     #[test]
+    fn attack_cursor_and_mixed_selection_exclude_launchers_inside_the_minimum() {
+        let rules = yr_rules::Rules::load(
+            &yr_formats::IniFile::parse(
+                "[VehicleTypes]\n0=Van\n[Van]\nPrimary=Dart\n\
+                [Dart]\nRange=6\nMinimumRange=3\nROF=30\nDamage=1\nWarhead=Hit\n[Hit]",
+            ),
+            &yr_formats::IniFile::default(),
+        );
+        let mut sim = Sim::new(1);
+        sim.set_terrain(TerrainGrid::new(0, 0, 8, 6));
+        sim.configure_minimum_ranges(&["Van".into()], &rules);
+        let weapon = yr_sim::WeaponSpec::from_rules(&rules, "Dart").unwrap();
+        for x in [1, 4, 6] {
+            let id = sim.next_id_peek();
+            sim.step(&[
+                Command::Spawn {
+                    kind: 0,
+                    x: Fix::from_int(x),
+                    y: Fix::from_int(2),
+                    loco: Loco::Track,
+                    speed: Fix::ONE,
+                    hp: 100,
+                    armor: 0,
+                    weapon: (x != 6).then_some(weapon),
+                },
+                Command::AssignOwner {
+                    id,
+                    owner: if x == 6 {
+                        yr_sim::OWNER_ENEMY
+                    } else {
+                        OWNER_PLAYER
+                    },
+                },
+            ]);
+        }
+        let near = orders(&sim, &[2].into(), (6, 2), false, false);
+        assert_eq!(near.cursor, Kind::Blocked);
+        assert!(near.commands.is_empty());
+        let both = orders(&sim, &[1, 2].into(), (6, 2), false, false);
+        assert_eq!(both.cursor, Kind::Attack);
+        assert_eq!(both.commands, [Command::Attack { id: 1, target: 3 }]);
+    }
+
+    #[test]
     fn same_resolver_selects_and_filters_click_commands_by_ownership_weapon_and_route() {
         let sim = scene();
         let armed = [1].into();
