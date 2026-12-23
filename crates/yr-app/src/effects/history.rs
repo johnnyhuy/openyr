@@ -575,22 +575,41 @@ impl History {
 }
 
 impl History {
-    /// A shell or a line without a known mount still has a visible firing cue.
-    pub(super) fn firing_point(&self, sim: &Sim, shooter: u32) -> Option<(Fix, Fix)> {
-        let now = sim.tick();
-        if self.cues.back()?.born != now {
-            return None;
-        }
-        let (kind, _, pos) = firing_pose(sim, shooter)?;
+    pub(super) fn fired_at(&self, tick: u64, point: (Fix, Fix)) -> bool {
+        let first = self.cues.partition_point(|c| c.born < tick);
+        self.cues
+            .range(first..)
+            .take_while(|c| c.born == tick)
+            .any(|c| (c.x, c.y) == point && matches!(c.source, Source::Unit { .. }))
+    }
+
+    /// Only try recent poses from this gun. A shell has a saved path
+    /// length but no line recording its previous position.
+    pub(super) fn shell_starts(
+        &self,
+        tick: u64,
+        launch: super::TrailLaunch,
+    ) -> impl Iterator<Item = (u64, (Fix, Fix))> + '_ {
+        let super::TrailLaunch(kind, facing, mode, secondary, follow_up, ..) = launch;
         self.cues
             .iter()
             .rev()
-            .take_while(|cue| cue.born == now)
-            .any(|cue| {
-                (cue.x, cue.y) == pos
-                    && matches!(cue.source, Source::Unit { kind: k, .. } if k == kind)
+            .take_while(move |cue| tick.saturating_sub(cue.born) < super::muzzle::LAUNCH_TICKS)
+            .filter_map(move |cue| {
+                let Source::Unit {
+                    kind: k,
+                    facing: f,
+                    mode: m,
+                    secondary: s,
+                    follow_up: b,
+                    ..
+                } = cue.source
+                else {
+                    return None;
+                };
+                ((kind, facing, mode, secondary, follow_up) == (k, f, m, s, b))
+                    .then_some((tick - cue.born, (cue.x, cue.y)))
             })
-            .then_some(pos)
     }
 
     /// A later segment can cross the same cell. Match on the firing tick

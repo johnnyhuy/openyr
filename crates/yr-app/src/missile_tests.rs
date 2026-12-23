@@ -184,9 +184,20 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
             let frame = s.projectile_frame(&p).unwrap();
             let line = frame.tip.unwrap();
             let (shown, trails) = s.flight_layer();
-            let tip = shown[0].tip.as_ref().unwrap();
-            assert_eq!(tip.offsets[0], trails.last().unwrap().offsets[1]);
-            assert_eq!(tip.offsets[1], shown[0].offset);
+            let last = trails.last().unwrap();
+            let end = if let Some(tip) = &shown[0].tip {
+                assert_eq!((tip.from, tip.offsets[0]), (last.to, last.offsets[1]));
+                tip
+            } else {
+                // The visible part of the recorded line ends at the
+                // body until it crosses the simulation point.
+                assert_eq!(last.born, sim.tick());
+                last
+            };
+            assert_eq!(
+                (end.to, end.offsets[1]),
+                (shown[0].position, shown[0].offset)
+            );
             assert_eq!(line.from, (p.x, p.y));
             assert_eq!(line.to, frame.position);
             let half = |d: Fix| Fix::from_raw((d.raw() + d.raw().signum()) / 2);

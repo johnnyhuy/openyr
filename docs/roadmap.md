@@ -607,10 +607,13 @@ Johnny on 2026-10-31.
       without snapping to intermediate terrain (#1421). Check elevated
       launchers, a fading trail, visibility, reload and all four spawned
       missile launchers. Obstacle collisions and arc calibration remain open.
+- [x] Spread the firing step across short rocket flights (#1465).
+      Check the trail join, moving targets, repeated launches and reload.
+      All 20 loadouts keep their impact ticks in the stationary and
+      crossing tests. Original launch timing remains open.
 - [x] Draw ordinary rockets from the observed firing point on the first
       redraw (#1463). Check 16 travelling loadouts and four with separate
       lift, paired releases, raised ground, fog and save continuation.
-      The first interval can span two steps. Exact launch timing remains open.
 - [x] Sample visible projectile bodies and line tips between live ticks
       (#1397). Check steady flight, homing after launcher loss, sight,
       pause, saved frames and the last step before damage. Original

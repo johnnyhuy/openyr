@@ -1193,26 +1193,34 @@ position replaces the estimate. If the sample or step endpoint leaves
 sight, the body stays at its last visible simulation position for that
 interval. The renderer skips a shot whose current position is hidden.
 
-Ordinary projectiles already move once on the firing tick (#1463). If
-the shot survives that step, start its first display interval at the
-visible firing point and finish at the next predicted position. This
-covers up to two steps in one interval so the next tick joins at the
-same point for a stationary target. Clip the first line to the body
-until then. A shot that hits on the firing tick has no surviving body.
-Spawned missiles retain their separate lift and motor sequence.
+Ordinary projectiles already move once on the firing tick (#1463).
+A surviving shot starts at its observed firing point. Advancing twice
+in that first display interval caused a lurch. For example, a four-cell
+Aegis shot at a stationary target moved 125.8 native pixels and then 8.4.
+Spreading the travel over both intervals gives 67.1 pixels each (#1465).
 
-Use the first connected segment or a firing cue from the same tick.
-Without a matching mount, a visible line starts at its ground anchor.
-Check that a step from that point towards the visible target reaches
-the saved position before drawing the release. A later round from the
-same gun must not restart an older one.
+Predict the remaining steps on a copy of the projectile, using the
+visible aim. Share the last partial step across the display intervals.
+For example, if the simulation travels 80, 80 and 20 leptons, the
+two display intervals each cover 90. If the shot needs more than 16
+intervals, catch up over the first eight and resume ordinary sampling.
+When a target moves, start from the previous visible prediction and
+join the new course at the saved position. A sight gap or reload clears
+the previous target pose.
 
-After the first interval a configured line extends from the current
-position to the displayed body for one draw. Only completed steps enter
-the trail history. Loading starts on the saved tick and pause retains
-the last displayed fraction. Headless tick renders, damage, impacts,
-trailer emissions and the flight model are unchanged. This is a local
-smoothing policy. It does not establish the timing of the original game.
+Clip the last line to the body until it passes the saved position,
+then extend the line for that draw only. A fading line carries the
+distance of expired steps. Estimate its age from that distance and
+the surviving step length. Without a matching mount, use the observed
+ground anchor of a line with a firing cue. For an untrailed shell,
+require one matching firing pose that reproduces the saved position
+and path length. Fall back to ordinary sampling on ambiguous paths.
+
+A shot that hits on the firing tick has no surviving body. Spawned
+missiles retain their separate lift and motor sequence. Only completed
+steps enter the trail history. Pause retains the last displayed
+fraction. Headless tick renders, damage, impacts, trailer emissions
+and the flight model are unchanged. Original timing remains unverified.
 
 ## Configured missile line trails
 

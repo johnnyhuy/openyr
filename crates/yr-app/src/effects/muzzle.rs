@@ -199,12 +199,18 @@ impl Flight {
     }
 }
 
+// Limit prediction to the opening of a flight. On longer runs the
+// ordinary homing sample takes over once the first step has been shared.
+pub(super) const LAUNCH_TICKS: u64 = 16;
+
 struct LineEnd {
+    born: Option<u64>,
     trail: usize,
     path: Option<usize>,
 }
 
 struct Path {
+    clipped: Option<f32>,
     origin: (f32, f32),
     length: f32,
     start: u32,
@@ -222,6 +228,7 @@ impl Path {
             yr_render::firing_offset(facing, pair[usize::from(follow_up)])
         });
         Some(Self {
+            clipped: None,
             origin,
             length,
             start: height.unwrap_or_default(),
@@ -238,6 +245,19 @@ impl Path {
     }
 }
 
+fn point_along(from: Position, to: Position, advance: f32) -> Position {
+    let length = distance(from, to);
+    if advance >= length {
+        return to;
+    }
+    let fraction = f64::from(advance) / f64::from(length);
+    let sample = |a: Fix, b: Fix| {
+        let delta = f64::from(b.raw()) - f64::from(a.raw());
+        Fix::from_raw((f64::from(a.raw()) + delta * fraction).round() as i32)
+    };
+    (sample(from.0, to.0), sample(from.1, to.1))
+}
+
 fn bearing(facing: u8) -> (i32, i32) {
     let angle = f32::from(facing) * std::f32::consts::TAU / 256.;
     (
@@ -247,60 +267,116 @@ fn bearing(facing: u8) -> (i32, i32) {
 }
 
 impl Session {
-    // A firing tick has already moved an ordinary round once. Include
-    // that leg in the first display interval and meet the normal prediction
-    // at its end, even when damage is due on the very next tick.
-    fn release_sample(
+    /// For an untrailed round, only reuse a firing pose if the observed
+    /// distance and the endpoint agree. Discard ambiguous or turning paths.
+    fn shell_leg(
         &self,
         p: &yr_sim::Projectile,
-        leg: Option<&Trail>,
-        path: Option<&Path>,
+        launch: TrailLaunch,
         aim: Position,
-    ) -> Option<(Position, Position)> {
+    ) -> Option<(u64, Position)> {
+        self.animations.display_phase()?;
+        let mut legs = self
+            .effect_history
+            .shell_starts(self.sim.tick(), launch)
+            .filter_map(|(age, start)| {
+                if !self.sight().point(start.0, start.1) {
+                    return None;
+                }
+                let mut probe = *p;
+                let mut at = start;
+                let mut length = 0.;
+                for i in 0..=age {
+                    (probe.x, probe.y) = at;
+                    let (dx, dy) = self.sim.projectile_motion_towards(&probe, aim);
+                    let next = (probe.x + dx, probe.y + dy);
+                    length += distance(at, next);
+                    if i == age && next == (p.x, p.y) && length == launch.5 {
+                        return Some((age, at));
+                    }
+                    at = next;
+                }
+                None
+            });
+        let leg = legs.next()?;
+        legs.next().is_none().then_some(leg)
+    }
+
+    // Split the final (possibly partial) movement between the visible
+    // intervals. Limit prediction to sixteen steps per shot. For a long
+    // flight, finish the correction halfway through that window.
+    fn launch_share(
+        &self,
+        mut probe: yr_sim::Projectile,
+        aim: Position,
+        age: u64,
+    ) -> Option<(Position, f32)> {
+        let mut next = None;
+        let mut cruise = None;
+        for tick in age + 1..=LAUNCH_TICKS {
+            let from = (probe.x, probe.y);
+            let (dx, dy) = self.sim.projectile_motion_towards(&probe, aim);
+            probe.x += dx;
+            probe.y += dy;
+            let to = (probe.x, probe.y);
+            next.get_or_insert(to);
+            if to == aim {
+                return Some((next?, distance(from, to) / tick as f32));
+            }
+            if tick == LAUNCH_TICKS / 2 {
+                cruise = Some(distance(from, to) / tick as f32);
+            }
+        }
+        Some((next?, cruise?))
+    }
+
+    fn launch_sample(
+        &self,
+        p: &yr_sim::Projectile,
+        aim: Position,
+        age: u64,
+        previous: Position,
+    ) -> Option<(Position, bool)> {
         let phase = self.animations.display_phase()?;
-        let start = match (leg, path) {
-            (Some(line), Some(_)) => {
-                let TrailLaunch(_, _, _, _, _, prior, _) = line.launch?;
-                if prior != 0. {
-                    return None;
-                }
-                line.from
-            }
-            _ => {
-                let point = self
-                    .effect_history
-                    .firing_point(&self.sim, p.origin?.shooter)?;
-                if leg.is_some_and(|line| line.from != point)
-                    || path.is_some_and(|path| path.length != distance(point, (p.x, p.y)))
-                {
-                    return None;
-                }
-                point
-            }
-        };
         let sight = self.sight();
-        if sight.target_position(p.target_id())? != aim || !sight.point(start.0, start.1) {
+        if age >= LAUNCH_TICKS
+            || !sight.point(previous.0, previous.1)
+            || sight.target_position(p.target_id())? != aim
+        {
             return None;
         }
-        // The same launcher may have older rounds in flight. Only a
-        // first step can be replayed exactly from this firing point.
-        let mut fresh = *p;
-        (fresh.x, fresh.y) = start;
-        let (dx, dy) = self.sim.projectile_motion_towards(&fresh, aim);
-        if (start.0 + dx, start.1 + dy) != (p.x, p.y) {
+        let here = (p.x, p.y);
+        let (next, share) = self.launch_share(*p, aim, age)?;
+        if !sight.point(next.0, next.1) {
             return None;
         }
-        let (dx, dy) = self.sim.projectile_motion_towards(p, aim);
-        let end = (p.x + dx, p.y + dy);
-        if !sight.point(end.0, end.1) {
-            return None;
-        }
-        let sample = |a: Fix, b: Fix| {
-            let delta = f64::from(b.raw()) - f64::from(a.raw());
-            Fix::from_raw((f64::from(a.raw()) + delta * f64::from(phase)).round() as i32)
+        // A turn can add a tick to the forecast. Start at the previous
+        // visible prediction, then join the new course at the saved point.
+        let start = if let Some(old) = self
+            .animations
+            .visible_move_from(p.target_id())
+            .filter(|_| age > 0)
+        {
+            let mut probe = *p;
+            (probe.x, probe.y) = previous;
+            let (to, prior) = self.launch_share(probe, old, age - 1)?;
+            if !sight.point(to.0, to.1) {
+                return None;
+            }
+            point_along(previous, to, prior * age as f32)
+        } else {
+            point_along(previous, here, share * age as f32)
         };
-        let at = (sample(start.0, end.0), sample(start.1, end.1));
-        sight.point(at.0, at.1).then_some((start, at))
+        let end = point_along(here, next, share * (age + 1) as f32);
+        let first = distance(start, here);
+        let travelled = phase * (first + distance(here, end));
+        let on_line = travelled <= first;
+        let at = if on_line {
+            point_along(start, here, travelled)
+        } else {
+            point_along(here, end, travelled - first)
+        };
+        sight.point(at.0, at.1).then_some((at, on_line))
     }
 
     fn place_round(
@@ -310,22 +386,28 @@ impl Session {
         target: Position,
         path: Option<&mut Path>,
         leg: Option<&mut Trail>,
+        launch: Option<(u64, Position)>,
     ) {
         let from = (p.x, p.y);
-        let mut first_leg = None;
-        if let Some((start, at)) = self.release_sample(p, leg.as_deref(), path.as_deref(), target) {
+        let mut behind = None;
+        if let Some((at, on_line)) =
+            launch.and_then(|(age, prev)| self.launch_sample(p, target, age, prev))
+        {
             shot.position = at;
-            let flown = distance(start, at);
-            if flown <= distance(start, from) {
-                first_leg = Some(flown);
+            if on_line {
+                behind = Some(distance(at, from));
                 shot.tip = None;
                 if let Some(line) = leg {
                     line.to = at;
                 }
-            } else if let Some(tip) = &mut shot.tip {
-                // Keep the join at the saved point once the body passes it.
-                // Combining both lines changes pixel rounding at the next tick.
-                tip.to = at;
+            } else {
+                shot.tip = self.particle_sources.trail(
+                    shot.source,
+                    p.origin.map(|o| o.shooter),
+                    from,
+                    at,
+                    self.sim.tick(),
+                );
             }
         }
         let Some(path) = path else { return };
@@ -333,7 +415,10 @@ impl Session {
         let travelled = path.length;
         path.length += distance(from, target);
         path.end = height(target);
-        let along = first_leg.unwrap_or_else(|| travelled + distance(from, shot.position));
+        path.clipped = behind.map(|d| (travelled - d).max(0.));
+        let along = path
+            .clipped
+            .unwrap_or_else(|| travelled + distance(from, shot.position));
         shot.offset = path.offset(along, height(shot.position));
         if let Some(tip) = &mut shot.tip {
             tip.offsets = [path.offset(travelled, height(from)), shot.offset];
@@ -369,7 +454,8 @@ impl Session {
         if let Some(mut path) = launch.and_then(|launch| {
             Path::from_launch(launch, &self.particle_sources.muzzles, shot.source)
         }) {
-            self.place_round(p, shot, to, Some(&mut path), None);
+            let leg = launch.and_then(|l| self.shell_leg(p, l, to));
+            self.place_round(p, shot, to, Some(&mut path), None, leg);
         }
     }
 
@@ -492,21 +578,26 @@ impl Session {
             if t.raised() {
                 continue;
             }
-            let path = if let Some(launch) = t.launch.and_then(|launch| {
+            let (path, born) = if let Some(launch) = t.launch.and_then(|launch| {
                 Path::from_launch(launch, &self.particle_sources.muzzles, t.source)
             }) {
+                // A fading line carries the distance of the dropped
+                // steps. Recover its age in constant-speed steps, so the
+                // body does not skip ahead when the first segment expires.
+                let step = distance(t.from, t.to);
+                let prior = (launch.length / step).round() as u64;
+                let born = t.born.checked_sub(prior);
                 paths.push(launch);
-                Some(paths.len() - 1)
-            } else if let Some(id) = ends
-                .remove(&t.start().predecessor(&ends))
-                .flatten()
-                .and_then(|end| end.path)
+                (Some(paths.len() - 1), born)
+            } else if let Some(end) = ends.remove(&t.start().predecessor(&ends)).flatten() {
+                (end.path, end.born)
+            } else if self.animations.display_phase().is_some()
+                && tick.saturating_sub(t.born) < LAUNCH_TICKS
+                && t.shooter.is_some()
+                && self.effect_history.fired_at(t.born, t.from)
             {
-                Some(id)
-            } else if t.born == tick && self.animations.display_phase().is_some() {
-                // A visible line can identify a release even if the art
-                // has no matching mount. Keep its original ground offset.
-                None
+                // The observed ground line survives missing mount metadata.
+                (None, Some(t.born))
             } else {
                 continue;
             };
@@ -519,7 +610,11 @@ impl Session {
             // Two shots from the same launcher can still be ambiguous.
             ends.entry(t.next())
                 .and_modify(|id| *id = None)
-                .or_insert(Some(LineEnd { trail: i, path }));
+                .or_insert(Some(LineEnd {
+                    trail: i,
+                    path,
+                    born,
+                }));
         }
         let mut shots = Vec::new();
         for p in self.sim.projectiles() {
@@ -543,20 +638,22 @@ impl Session {
                 .flatten()
                 .zip(shot.course.map(|c| c.endpoint))
             {
+                let launch = end.born.map(|born| (tick - born, trails[end.trail].from));
                 self.place_round(
                     p,
                     &mut shot,
                     target,
                     end.path.map(|id| &mut paths[id]),
                     Some(&mut trails[end.trail]),
+                    launch,
                 );
             }
             shots.push(shot);
         }
         for (i, id, start, end) in legs {
             let leg = &mut trails[i];
-            let end = if start == 0. && leg.born == tick {
-                distance(leg.from, leg.to)
+            let end = if leg.born == tick {
+                paths[id].clipped.unwrap_or(end)
             } else {
                 end
             };
