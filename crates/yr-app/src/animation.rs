@@ -364,6 +364,12 @@ impl UnitAnimations {
         self.has_motion && self.phase.replace(phase) != Some(phase)
     }
 
+    /// The prior pose is reset on a sight gap, teleport or reload.
+    pub(crate) fn visible_move_from(&self, id: u32) -> Option<(Fix, Fix)> {
+        let unit = self.units.get(&id)?;
+        (unit.visible && unit.from.0 != unit.position).then_some(unit.from.0)
+    }
+
     pub(crate) fn display_phase(&self) -> Option<f32> {
         self.phase
     }

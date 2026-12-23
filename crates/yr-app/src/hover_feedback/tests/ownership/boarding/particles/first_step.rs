@@ -167,3 +167,160 @@ fn release_does_not_predict_towards_an_unseen_target() {
         }
     }
 }
+
+#[test]
+fn steady_rounds_share_the_launch_step_across_the_visible_flight() {
+    let proof = std::env::var_os("OPENYR_PACE_PROOF");
+    let mut worst = 0f32;
+    for (speed, ticks) in [(120, 2), (72, 3), (40, 6)] {
+        let rules = ROCKET.replace("Speed=18", &format!("Speed={speed}"));
+        let scene = |line| rocket_with_art(line, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);
+        let mut app = scene(true);
+        let mut plain = scene(false);
+        let target = fire(&mut app, &rules);
+        assert_eq!(fire(&mut plain, &rules), target);
+        let mut restored = scene(true);
+        let mut samples: Vec<(f32, f32)> = Vec::new();
+        for step in 0..=ticks {
+            app.tick_session();
+            plain.tick_session();
+            let s = app.session.as_ref().unwrap();
+            let hp = s.sim.units().iter().find(|u| u.id == target).unwrap().hp;
+            let save = snapshot::encode(s).unwrap();
+            let mut loaded = restored.session.take().unwrap();
+            snapshot::restore(&mut loaded, &save).unwrap();
+            restored.install_session(loaded);
+            assert_eq!(hp, if step == ticks { 320 } else { 400 });
+            let record = |app: &App, frame: i32| {
+                if let Some(dir) = proof.as_ref().filter(|_| speed == 120) {
+                    let pixels = appearance::paint(app);
+                    let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &pixels);
+                    std::fs::write(PathBuf::from(dir).join(format!("{frame:02}.png")), png)
+                        .unwrap();
+                }
+            };
+            if step == ticks {
+                assert!(s.sim.projectiles().is_empty());
+                record(&app, step * 8 + 1);
+                break;
+            }
+            for part in 0..=8 {
+                for game in [&mut app, &mut plain, &mut restored] {
+                    game.session
+                        .as_mut()
+                        .unwrap()
+                        .present_motion(part as f32 / 8.);
+                }
+                let s = app.session.as_ref().unwrap();
+                let (shots, lines) = s.flight_layer();
+                let (shells, _) = plain.session.as_ref().unwrap().flight_layer();
+                let f = &shots[0];
+                assert_eq!(f.position, shells[0].position);
+                assert_eq!(f.offset, shells[0].offset);
+                assert!(save == snapshot::encode(s).unwrap());
+                assert!(appearance::paint(&app) == appearance::paint(&restored));
+                if let Some(end) = f.tip.as_ref().or_else(|| lines.last()) {
+                    assert_eq!((end.to, end.offsets[1]), (f.position, f.offset));
+                }
+                let (x, y) = f.position;
+                let anchor = (
+                    (x - y).raw() as f32 * 30. / 256. + f.offset.0,
+                    (x + y).raw() as f32 * 15. / 256. + f.offset.1,
+                );
+                if part == 0 && step > 0 {
+                    let last = *samples.last().unwrap();
+                    assert!((last.0 - anchor.0).hypot(last.1 - anchor.1) < 0.001);
+                    continue;
+                }
+                let frame = step * 8 + part;
+                record(&app, frame);
+                eprintln!(
+                    "PACE {speed} {frame} {} {} {:016x}",
+                    anchor.0,
+                    anchor.1,
+                    s.sim.state_hash()
+                );
+                samples.push(anchor);
+            }
+        }
+        let (start, end) = (samples[0], samples[samples.len() - 1]);
+        for (i, &(x, y)) in samples.iter().enumerate() {
+            let t = i as f32 / (samples.len() - 1) as f32;
+            let error =
+                (x - start.0 - (end.0 - start.0) * t).hypot(y - start.1 - (end.1 - start.1) * t);
+            worst = worst.max(error);
+        }
+    }
+    assert!(
+        worst < 0.3,
+        "worst distance from a steady path was {worst} pixels"
+    );
+}
+
+#[test]
+fn extending_the_flight_does_not_rewind_a_crossing_shot() {
+    let rules = ROCKET
+        .replace("Speed=18", "Speed=20")
+        .replace("[Dart]", "[Dart]\nAA=yes\nAG=no");
+    let mut app = rocket_with_art(true, "", &rules);
+    let sim = &mut app.session.as_mut().unwrap().sim;
+    sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
+    // Use the supplied speed directly. At 12 leptons a tick the crossing
+    // target adds one extra step to the initial twelve-step forecast.
+    sim.set_vehicle_turn_rates(None);
+    let target = fire_between(&mut app, &rules, (10, 10), (14, 10));
+    for order in &mut app.pending {
+        if let Command::Spawn {
+            speed,
+            loco,
+            weapon: None,
+            ..
+        } = order
+        {
+            *loco = Loco::Fly;
+            *speed = Fix::from_raw(12);
+        }
+    }
+    let mut last = None;
+    for step in 0..=13 {
+        if step == 1 {
+            app.pending.push(Command::Move {
+                id: target,
+                x: Fix::from_int(14),
+                y: Fix::from_int(24),
+            });
+        }
+        app.tick_session();
+        let s = app.session.as_mut().unwrap();
+        if step == 13 {
+            assert!(s.sim.projectiles().is_empty());
+            assert_eq!(
+                s.sim.units().iter().find(|u| u.id == target).unwrap().hp,
+                320
+            );
+            break;
+        }
+        for part in 0..=8 {
+            s.present_motion(part as f32 / 8.);
+            let (shots, lines) = s.flight_layer();
+            assert_eq!(
+                shots.len(),
+                1,
+                "step {step} part {part} target {:?}",
+                s.sim.target_pos(target)
+            );
+            let shot = &shots[0];
+            let (x, y) = shot.position;
+            if let Some((a, b)) = last {
+                assert!(
+                    x >= a && y >= b,
+                    "backwards at {step}.{part}: {a:?},{b:?} to {x:?},{y:?}"
+                );
+            }
+            last = Some((x, y));
+            if let Some(tip) = shot.tip.as_ref().or_else(|| lines.last()) {
+                assert_eq!((tip.to, tip.offsets[1]), (shot.position, shot.offset));
+            }
+        }
+    }
+}

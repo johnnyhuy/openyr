@@ -527,8 +527,14 @@ fn rocket_and_line_advance_on_display_frames_without_changing_impact_time() {
             let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &rgba);
             std::fs::write(PathBuf::from(dir).join(format!("{frame:02}.png")), png).unwrap();
         }
-        if (56..60).contains(&frame) {
-            assert_eq!(body, Some(426 + 2 * (frame as usize - 56)));
+        // A 360-pixel shot has 60 live redraws, including the
+        // interval where the first recorded line expires. The first
+        // cream pixel is two pixels left of the centre at this zoom.
+        if (1..60).contains(&frame) {
+            assert!(
+                body.unwrap().abs_diff(74 + 6 * frame as usize) <= 1,
+                "frame {frame}: {body:?}"
+            );
         }
         if frame == 60 {
             assert!(body.is_none());
