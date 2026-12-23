@@ -59,3 +59,32 @@ state = "implemented"
 groups = ["rendering", "save-load"]
 target = "yr-app --bin openyr"
 test = "factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload"
+
+[[scenario]]
+scope = "Retreating target crosses a short waypoint without changing rocket cruise pacing"
+state = "implemented"
+issue = 1473
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "pursuing_rockets_keep_cruising_through_a_short_waypoint_step"
+
+[[scenario]]
+scope = "Rocket shares the last two visible pursuit intervals"
+state = "implemented"
+issue = 1474
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "long_pursuits_share_the_last_two_intervals"
+
+[[scenario]]
+scope = "Repeated rocket approach corrections include the visible distance still to draw"
+state = "implemented"
+issue = 1474
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "repeated_approaches_include_the_distance_still_to_draw"
+
+[[scenario]]
+scope = "Original rocket pursuit pacing and final approach"
+state = "missing"
+issue = 102
