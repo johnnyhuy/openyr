@@ -127,6 +127,26 @@ impl Path {
 }
 
 impl Session {
+    pub(crate) fn place_shell(&self, p: &yr_sim::Projectile, shot: &mut ProjectileFrame) {
+        let Some((origin, travelled)) = self
+            .effect_history
+            .shells
+            .launch(p)
+            .and_then(|launch| launch.offset(&self.particle_sources.muzzles, shot.source))
+        else {
+            return;
+        };
+        let Some(to) = self.sight().target_position(p.target_id()) else {
+            return;
+        };
+        let from = (p.x, p.y);
+        let path = Path {
+            origin,
+            length: travelled + distance(from, to),
+        };
+        shot.offset = path.offset(travelled + distance(from, shot.position));
+    }
+
     /// The horizontal step and arrival remain authoritative. Only the sprite rises.
     pub(crate) fn place_missile(
         &self,

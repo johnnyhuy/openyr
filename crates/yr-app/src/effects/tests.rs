@@ -1052,3 +1052,103 @@ fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
         );
     }
 }
+
+#[test]
+fn retail_shells_keep_their_firing_point_without_a_line() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let art = fs.read_ini("ARTMD.INI").unwrap();
+    let rules = yr_rules::Rules::load(&ini, &art);
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    let mut session = crate::session::load(dir.to_str().unwrap(), "EB1.MMX", 42).unwrap();
+    let guns = [
+        ("MTNK", [150, 0, 100]),
+        ("HTNK", [150, 0, 100]),
+        ("APOC", [190, 25, 120]),
+        ("TNKD", [200, 0, 55]),
+        ("LTNK", [225, 0, 100]),
+        ("ROBO", [150, 0, 100]),
+        ("HTK", [65, 0, 220]),
+        ("HYD", [65, 0, 180]),
+        ("DEST", [280, 0, 120]),
+        ("CDEST", [285, 0, 130]),
+        ("HOWI", [200, 0, 55]),
+    ];
+    // Map selection normally limits the loaded roster to the chosen sides.
+    session.kinds = guns.iter().map(|(id, _)| id.to_string()).collect();
+    session.particle_sources =
+        particles::Sources::load(&fs, &rules, &ini, &art, &session.kinds, &|| false).unwrap();
+    for (kind, (name, flh)) in guns.into_iter().enumerate() {
+        let kind = kind as u16;
+        let weapon = rules.techno(name).unwrap().primary.as_ref().unwrap();
+        let spec = yr_sim::WeaponSpec::from_rules(&rules, weapon).unwrap();
+        let source = spec.source.unwrap();
+        assert!(bank.get_projectile(source).is_some(), "{name}");
+        assert!(bank.projectile_line_trail(source).is_none());
+        let spawn = |x, y, weapon| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(y),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 4,
+            weapon,
+        };
+        for (dx, dy) in [
+            (4, 0),
+            (3, 3),
+            (0, 4),
+            (-3, 3),
+            (-4, 0),
+            (-3, -3),
+            (0, -4),
+            (3, -3),
+        ] {
+            session.sim = yr_sim::Sim::new(42);
+            session.effect_history = Default::default();
+            session.step(&[
+                spawn(8, 8, Some(spec)),
+                Command::AssignOwner {
+                    id: 1,
+                    owner: OWNER_PLAYER,
+                },
+                spawn(8 + dx, 8 + dy, None),
+                Command::AssignOwner {
+                    id: 2,
+                    owner: OWNER_PLAYER,
+                },
+                Command::Attack { id: 1, target: 2 },
+            ]);
+            let facing = session.sim.units()[0].facing;
+            let offset = yr_render::firing_offset(facing, flh);
+            let (shots, trails) = session.flight_layer();
+            assert!(trails.is_empty());
+            assert_eq!(shots.len(), 1, "{name}");
+            let shot = &shots[0];
+            assert_eq!(shot.source, source);
+            let (x, y) = shot.position;
+            let start = Fix::from_int(8);
+            let end = (Fix::from_int(8 + dx), Fix::from_int(8 + dy));
+            let gone = muzzle::distance((start, start), (x, y));
+            let left = muzzle::distance((x, y), end);
+            let fraction = 1. - gone / (gone + left);
+            assert_eq!(
+                shot.offset,
+                (offset.0 * fraction, offset.1 * fraction),
+                "{name}"
+            );
+            if (dx, dy) == (4, 0) {
+                println!(
+                    "SHELL_SOURCE {name} {weapon} {facing} {:?} {:?}",
+                    offset, shot.offset
+                );
+            }
+        }
+    }
+}

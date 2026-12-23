@@ -86,7 +86,13 @@ fn history_expires_without_a_renderer() {
     assert!(resumed.effect_history.cues.is_empty());
     let bytes = snapshot::encode(&resumed).unwrap();
     assert_ne!(&bytes[8..12], &9u32.to_le_bytes());
-    assert!(History::decode(&serde_json::to_vec(&[unit(1)]).unwrap(), &resumed.sim, 1).is_err());
+    assert!(History::decode(
+        &serde_json::to_vec(&[unit(1)]).unwrap(),
+        resumed.sight(),
+        &resumed.particle_sources,
+        1
+    )
+    .is_err());
 }
 
 #[test]
@@ -178,7 +184,7 @@ fn gunner_flash_keeps_the_launch_mode_across_reload() {
     let invalid = serde_json::to_vec(&[serde_json::json!({"born":1,"x":256,"y":256,
         "source":{"Unit":{"kind":0,"facing":16,"mode":64}}})])
     .unwrap();
-    assert!(History::decode(&invalid, &copy.sim, 1).is_err());
+    assert!(History::decode(&invalid, copy.sight(), &copy.particle_sources, 1).is_err());
 }
 
 #[test]
@@ -324,7 +330,17 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
             },
         })
         .collect();
-    assert!(u16::try_from(serde_json::to_vec(&clips).unwrap().len()).is_ok());
+    let full = WithShells {
+        cues: clips,
+        shells: vec![
+            (
+                u32::MAX,
+                crate::effects::TrailLaunch(u16::MAX, u8::MAX, None, false, false, 1.2345678e22)
+            );
+            shells::MAX_SHELLS
+        ],
+    };
+    assert!(u16::try_from(serde_json::to_vec(&full).unwrap().len()).is_ok());
 }
 
 #[test]

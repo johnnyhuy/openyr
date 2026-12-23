@@ -2760,6 +2760,7 @@ impl Session {
             self.kinds.len(),
             &self.blast_kinds,
             first_event,
+            &self.particle_sources,
         );
         self.particles.update(
             &self.particle_sources,

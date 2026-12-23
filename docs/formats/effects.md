@@ -787,7 +787,22 @@ visible target. The line tip and body share one offset and impact has
 none. The first visible segment records the slot and facing. When it
 fades, the next segment inherits those fields and the accumulated path
 length only if the join is unique. A gap in sight breaks the chain.
-Shots without a line only get the flash adjustment.
+
+Bodies without a line use the same displacement (#1417). For each
+visible step, match the shooter, weapon and start position. Carry the
+launch slot, facing and cumulative distance to the surviving body at
+the endpoint. Discard the record on a sight gap or ambiguous join.
+The current display sample adds only the distance travelled since the
+last tick. A visible target supplies the remaining distance. A hidden
+target contributes no offset. Separate spawned missiles still use
+their lift and descent profile.
+
+The installed test resolves the primary weapons of MTNK, HTNK, APOC,
+TNKD, LTNK, ROBO, HTK, HYD, DEST, CDEST and HOWI. It checks projectile
+art, absence of a line and the first displacement in eight directions.
+In a controlled paired flight, the same shot with and without a line
+stays aligned through a turn, loss of the shooter and reload. The
+simulation still controls the hit on tick 42.
 
 At eight cells a 120-lepton step needs 18 ticks. The GGI secondary and
 the occupied FV still have eight leptons to travel at the end of step
