@@ -169,6 +169,8 @@ pub struct TechnoType {
     pub water_bound: Option<bool>,
     pub primary: Option<String>,
     pub secondary: Option<String>,
+    /// Separate from the weapon slots a unit can fire on command.
+    pub death_weapon: Option<String>,
     /// Lengths of Deploy and Undeploy for a directional secondary weapon.
     pub firing_stance: Option<(u8, u8)>,
     pub elite_primary: Option<String>,
@@ -671,7 +673,7 @@ impl Rules {
         }
 
         // Weapons exist when referenced (there is no weapon type list).
-        let refs: Vec<(String, String)> = TechnoKind::ALL
+        let mut refs: Vec<(String, String)> = TechnoKind::ALL
             .iter()
             .flat_map(|&k| out.registry(k).iter())
             .flat_map(|t| {
@@ -680,6 +682,13 @@ impl Rules {
                     .map(|w| (w.to_string(), t.id.clone()))
             })
             .collect();
+        // Append destruction-only weapons after all firing slots. They
+        // cannot introduce a new owner for a spawned missile.
+        let firing = refs.len();
+        refs.extend(
+            out.technos()
+                .filter_map(|t| Some((t.death_weapon.clone()?, t.id.clone()))),
+        );
         for (index, (w, user)) in refs.iter().enumerate() {
             check_rule_batch(index, cancelled)?;
             if out.weapons.contains(w) {
@@ -696,7 +705,7 @@ impl Rules {
             out.weapons.insert(w, weapon);
         }
 
-        out.resolve_missiles(rules, &refs, cancelled)?;
+        out.resolve_missiles(rules, &refs[..firing], cancelled)?;
 
         // Warheads: the [Warheads] list, then any referenced by weapons.
         let mut warhead_ids = type_list(rules, "Warheads", &mut out.issues);
@@ -1055,6 +1064,7 @@ fn load_techno(
         water_bound: sec.and_then(|x| x.get_bool("WaterBound")),
         primary: reference(sec, "Primary"),
         secondary: reference(sec, "Secondary"),
+        death_weapon: reference(sec, "DeathWeapon"),
         elite_primary: reference(sec, "ElitePrimary"),
         elite_secondary: reference(sec, "EliteSecondary"),
         aimed_turret: sec.and_then(|s| s.get_bool("Turret")) == Some(true)
@@ -1459,6 +1469,21 @@ VShift=10
 ";
 
     const ART: &str = "[HTNK]\nVoxel=yes\nCameo=HTNKICON\n[GTNK]\nVoxel=yes\n";
+
+    #[test]
+    fn destruction_only_weapon_resolves_after_firing_slots() {
+        let ini = IniFile::parse(
+            "[VehicleTypes]\n0=A\n1=B\n[A]\nDeathWeapon=Pulse\n[B]\nPrimary=Gun\n\
+             [Gun]\nDamage=20\n[Pulse]\nDamage=40\nWarhead=Shock\n[Shock]\nCellSpread=2",
+        );
+        let rules = Rules::load(&ini, &IniFile::default());
+        let vehicle = rules.techno("A").unwrap();
+        assert!(vehicle.all_weapons().is_empty());
+        assert_eq!(vehicle.death_weapon.as_deref(), Some("Pulse"));
+        assert_eq!(rules.weapons.iter().next().unwrap().id, "Gun");
+        assert_eq!(rules.weapons.get("Pulse").unwrap().damage, Some(40));
+        assert!(rules.warheads.contains("SHOCK"));
+    }
 
     fn load() -> Rules {
         Rules::load(&IniFile::parse(RULES), &IniFile::parse(ART))

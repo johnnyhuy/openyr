@@ -14,7 +14,7 @@ use yr_rules::{Rules, TechnoKind};
 use yr_sim::{Event, Fix};
 
 mod rocking;
-use rocking::{Rock, MAX_ROCKS};
+use rocking::{Blast, Rock, MAX_ROCKS};
 
 const INVALID: &str = "invalid saved particle or vehicle impact history";
 type Point = (Fix, Fix);
@@ -97,7 +97,8 @@ pub(crate) struct Sources {
     pub(super) muzzles: super::muzzle::Muzzles,
     pub(super) flights: BTreeMap<u64, super::muzzle::Flight>,
     weights: BTreeMap<u16, f64>,
-    rockers: BTreeMap<u64, f64>,
+    rockers: BTreeMap<u64, Blast>,
+    destruction: BTreeMap<u16, (u64, i64)>,
     direct: f64,
     smoke: BTreeMap<u16, SmokeProfile>,
     pub(super) trails: BTreeMap<u64, LineTrail>,
@@ -149,6 +150,9 @@ impl Sources {
             }
             if let (Ok(kind), Some(t)) = (u16::try_from(i), rules.techno(id)) {
                 out.muzzles.register(kind, t, rules, art);
+                if let Some(blast) = rocking::destruction(t, ini, rules) {
+                    out.destruction.insert(kind, blast);
+                }
             }
             if rules
                 .techno(id)
@@ -186,19 +190,15 @@ impl Sources {
                 out.flights
                     .insert(source, super::muzzle::Flight::new(flight));
             }
-            if let Some(wh) = w.impact_warhead().and_then(|id| ini.section(id)) {
-                if wh.get_bool("Rocker") == Some(true) {
-                    let cells = wh
-                        .get_f64("CellSpread")
-                        .filter(|v| v.is_finite() && *v > 0.)
-                        .unwrap_or(0.);
-                    out.rockers.insert(source, cells.min(256.) * 256.);
-                }
+            if let Some(blast) = Blast::load(w, ini, rules) {
+                out.rockers.insert(source, blast);
             }
             if let Some(style) = LineTrail::for_weapon(rules, art, w) {
                 out.trails.insert(source, style);
             }
         }
+        out.destruction
+            .retain(|_, (key, _)| out.rockers.contains_key(key));
         Ok(out)
     }
 }

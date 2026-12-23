@@ -1,7 +1,54 @@
 //! Transient suspension motion. No impulse enters pathfinding or the simulation.
 use super::*;
 use crate::visibility::Contact;
+use yr_rules::{Decimal, TechnoType, WeaponType};
 use yr_sim::terrain::Loco;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Blast {
+    radius: f64,
+    edge: f64,
+}
+
+impl Blast {
+    pub(super) fn load(weapon: &WeaponType, ini: &IniFile, rules: &Rules) -> Option<Self> {
+        let name = weapon.impact_warhead()?;
+        if ini.section(name)?.get_bool("Rocker") != Some(true) {
+            return None;
+        }
+        let wh = rules.warheads.get(name)?;
+        let number = |d: Decimal| d.units() as f64 / Decimal::ONE.units() as f64;
+        Some(Self {
+            radius: number(wh.cell_spread.unwrap_or_default()).clamp(0., 256.) * 256.,
+            edge: number(wh.percent_at_max.unwrap_or_default()).clamp(0., 1.),
+        })
+    }
+
+    fn scale(self, distance: f64) -> Option<f64> {
+        if self.radius <= 0. || distance > self.radius {
+            return None;
+        }
+        Some(1. - (1. - self.edge) * (distance / self.radius))
+    }
+}
+
+// A named payload on its own does not establish a ground explosion.
+// Keep the damage scale local to this object's destruction.
+pub(super) fn destruction(t: &TechnoType, ini: &IniFile, rules: &Rules) -> Option<(u64, i64)> {
+    let name = t.death_weapon.as_deref()?;
+    let section = ini.section(&t.id)?;
+    if section.get_bool("Explodes") != Some(true) {
+        return None;
+    }
+    let multiplier = match section.get("DeathWeaponDamageModifier") {
+        Some(value) => Decimal::parse(value)?,
+        None => Decimal::ONE,
+    };
+    let weapon = rules.weapons.get(name)?;
+    let damage = weapon.damage.filter(|&v| v > 0)?;
+    let scaled = multiplier.mul_int(damage);
+    (scaled > 0).then(|| (weapon.source_id(), scaled))
+}
 
 pub(super) const MAX_ROCKS: usize = 64;
 const SETTLE: u64 = 18;
@@ -118,32 +165,48 @@ impl Particles {
         // blasts cancel regardless of which projectile was processed last.
         let mut hits = BTreeMap::new();
         for event in events {
-            let Event::Impact {
-                target,
-                x,
-                y,
-                origin: Some(origin),
-                flight_from,
-            } = *event
-            else {
+            let (target, centre, weapon, damage, approach) = match *event {
+                Event::Impact {
+                    target,
+                    x,
+                    y,
+                    origin: Some(origin),
+                    flight_from,
+                } => {
+                    let Some(weapon) = origin.weapon else {
+                        continue;
+                    };
+                    (
+                        target,
+                        (x, y),
+                        weapon,
+                        origin.damage,
+                        Some((origin.shooter, flight_from)),
+                    )
+                }
+                // FatalHit identifies the dying object once, even when
+                // several shots arrive together. Selling and removal skip it.
+                Event::FatalHit {
+                    target, kind, x, y, ..
+                } => {
+                    let Some(&(weapon, damage)) = sources.destruction.get(&kind) else {
+                        continue;
+                    };
+                    (target, (x, y), weapon, damage, None)
+                }
+                _ => continue,
+            };
+            let Some(&blast) = sources.rockers.get(&weapon) else {
                 continue;
             };
-            let Some(weapon) = origin.weapon else {
-                continue;
-            };
-            let Some(&radius) = sources.rockers.get(&weapon) else {
-                continue;
-            };
-            let centre = (x, y);
-            if origin.damage <= 0 || !visible(sight, centre) {
+            if damage <= 0 || !visible(sight, centre) {
                 continue;
             }
-            // Shots from one launcher can land together from different sides.
-            // Never infer a hidden approach from another visible flight.
-            let incoming = match flight_from {
-                Some(from) if from != centre => visible(sight, from).then_some(from),
-                _ => sight.target_position(origin.shooter),
-            };
+            // Never substitute the shooter's position for a hidden approach.
+            let incoming = approach.and_then(|(shooter, from)| match from {
+                Some(p) if p != centre => visible(sight, p).then_some(p),
+                _ => sight.target_position(shooter),
+            });
             for u in sight.sim.units() {
                 if u.loco != Loco::Track || u.hp <= 0 {
                     continue;
@@ -151,24 +214,26 @@ impl Particles {
                 let Some(&weight) = sources.weights.get(&u.kind) else {
                     continue;
                 };
-                let (dx, dy, scale) = if u.id == target {
+                let direct = u.id == target;
+                let (dx, dy) = if direct {
                     let Some(from) = incoming else { continue };
-                    let (dx, dy) = relative(centre, from);
-                    (dx, dy, sources.direct)
+                    relative(centre, from)
                 } else {
-                    let (dx, dy) = relative((u.x, u.y), centre);
-                    let distance = dx.hypot(dy);
-                    if distance >= radius {
-                        continue;
-                    }
-                    (dx, dy, 1. - distance / radius)
+                    relative((u.x, u.y), centre)
                 };
                 let length = dx.hypot(dy);
+                let scale = if direct {
+                    sources.direct
+                } else {
+                    let Some(scale) = blast.scale(length) else {
+                        continue;
+                    };
+                    scale
+                };
                 if length == 0. || !sight.unit(u) {
                     continue;
                 }
-                let amplitude =
-                    (6. * (origin.damage as f64 / weight).sqrt() * scale).min(MAX_ANGLE);
+                let amplitude = (6. * (damage as f64 / weight).sqrt() * scale).min(MAX_ANGLE);
                 let tilt = [dx, dy].map(|d| (d * amplitude / length).round() as i8);
                 if tilt == [0, 0] {
                     continue;
