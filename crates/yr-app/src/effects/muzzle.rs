@@ -215,14 +215,9 @@ fn bearing(facing: u8) -> (i32, i32) {
 }
 
 impl Session {
-    pub(crate) fn place_shell(
-        &self,
-        p: &yr_sim::Projectile,
-        target: Option<Position>,
-        shot: &mut ProjectileFrame,
-    ) {
+    pub(crate) fn place_shell(&self, p: &yr_sim::Projectile, shot: &mut ProjectileFrame) {
         let launch = self.effect_history.shells.launch(p);
-        let Some(to) = target else {
+        let Some(to) = shot.course.map(|c| c.endpoint) else {
             // A directional sheet still needs a heading. Use the firing
             // bearing or one unambiguous visible leg, never an unseen turn.
             shot.motion = launch.map(|l| bearing(l.1)).or_else(|| {
@@ -266,10 +261,10 @@ impl Session {
     pub(crate) fn place_missile(
         &self,
         launch: yr_sim::Launch,
-        target: Option<Position>,
         phase: f32,
         shot: &mut ProjectileFrame,
     ) -> Option<()> {
+        let target = shot.course.map(|c| c.endpoint);
         let sources = &self.particle_sources;
         let flight = *sources.flights.get(&shot.source)?;
         let Flight { rise, altitude, .. } = flight;
@@ -287,7 +282,10 @@ impl Session {
             .map_or((0., 0.), |(_, p)| p);
         // Early steps can round to zero on one or both axes. Aim along the
         // remaining path when visible so rounding cannot flick the body.
-        if launch.has_motor() && launch.remaining == 0 {
+        if launch.has_motor()
+            && launch.remaining == 0
+            && shot.course.and_then(|c| c.observed_step).is_none()
+        {
             if let Some(to) = target {
                 let aim = (
                     (to.0 - shot.position.0).raw(),
@@ -394,7 +392,7 @@ impl Session {
             if let Some((id, target)) = ends
                 .remove(&key)
                 .flatten()
-                .and_then(|id| Some((id, self.flight_target(p.target_id())?)))
+                .zip(shot.course.map(|c| c.endpoint))
             {
                 let path = &mut paths[id];
                 let start = path.length;

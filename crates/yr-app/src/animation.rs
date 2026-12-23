@@ -181,6 +181,7 @@ pub struct ProjectileFrame {
     pub position: (Fix, Fix),
     pub motion: Option<(i32, i32)>,
     pub tip: Option<crate::effects::Trail>,
+    pub(crate) course: Option<crate::effects::history::Course>,
 }
 
 impl crate::session::Session {
@@ -206,8 +207,13 @@ impl crate::session::Session {
         if !sight.point(p.x, p.y) {
             return None;
         }
-        let target = self.flight_target(p.target_id());
-        let motion = target.map(|to| self.sim.projectile_motion_towards(p, to));
+        // A passed aim still gives a range estimate for the height and
+        // firing offset. Only the observed leg may supply its direction.
+        let course = self.flight_course(p);
+        let motion = course.map(|c| {
+            c.observed_step
+                .unwrap_or_else(|| self.sim.projectile_motion_towards(p, c.endpoint))
+        });
         let from = (p.x, p.y);
         let mut position = from;
         if let (Some(phase), Some((dx, dy))) = (self.animations.phase, motion) {
@@ -226,6 +232,7 @@ impl crate::session::Session {
             self.sim.tick(),
         );
         let mut shot = ProjectileFrame {
+            course,
             pitch: 0,
             nose_fraction: 0.,
             offset: (0., 0.),
@@ -235,14 +242,9 @@ impl crate::session::Session {
             tip,
         };
         if let Some(launch) = p.launch {
-            self.place_missile(
-                launch,
-                target,
-                self.animations.phase.unwrap_or(0.),
-                &mut shot,
-            )?;
+            self.place_missile(launch, self.animations.phase.unwrap_or(0.), &mut shot)?;
         } else {
-            self.place_shell(p, target, &mut shot);
+            self.place_shell(p, &mut shot);
         }
         Some(shot)
     }

@@ -8,6 +8,7 @@ use yr_render::sprites::SpriteBank;
 use yr_sim::{Building, Event, Fix, Sim};
 
 mod aims;
+pub(crate) use aims::Course;
 mod shells;
 
 #[derive(Serialize, Deserialize)]
@@ -17,6 +18,8 @@ struct WithFlights<C> {
     shells: Vec<(u32, super::TrailLaunch)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     aims: Vec<aims::Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    legs: Vec<aims::Record>,
 }
 
 const HISTORY_TICKS: u64 = 120;
@@ -391,7 +394,7 @@ impl History {
         sources: &super::particles::Sources,
     ) {
         let sim = sight.sim;
-        self.aims.retain_hidden(sight);
+        self.aims.update(sight, &sim.events()[first_event..]);
         self.shells
             .update(sight, sources, &sim.events()[first_event..]);
         while self
@@ -466,8 +469,13 @@ impl History {
         let shells = self.shells.save(sim);
         let aims = self.aims.save();
         if !shells.is_empty() || !aims.is_empty() {
-            return serde_json::to_vec(&WithFlights { cues, shells, aims })
-                .map_err(|e| e.to_string());
+            return serde_json::to_vec(&WithFlights {
+                cues,
+                shells,
+                aims,
+                legs: self.aims.legs.clone(),
+            })
+            .map_err(|e| e.to_string());
         }
         if cues.is_empty() {
             return Ok(Vec::new());
@@ -493,7 +501,11 @@ impl History {
             } else {
                 shells::Shells::restore(sim, kinds, saved.shells)?
             };
-            (saved.cues, shells, aims::Aims::restore(sight, saved.aims)?)
+            (
+                saved.cues,
+                shells,
+                aims::Aims::restore(sight, saved.aims, saved.legs)?,
+            )
         } else {
             let cues: VecDeque<Cue> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
             if cues.is_empty() {

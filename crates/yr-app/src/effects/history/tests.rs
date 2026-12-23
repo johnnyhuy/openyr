@@ -332,6 +332,7 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
         .collect();
     let full = WithFlights {
         cues: clips,
+        legs: vec![(u32::MAX, (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff))); aims::MAX_LEGS],
         aims: vec![(u32::MAX, (Fix::from_raw(0xffffff), Fix::from_raw(0xffffff))); aims::MAX_AIMS],
         shells: vec![
             (

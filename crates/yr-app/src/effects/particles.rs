@@ -211,7 +211,7 @@ pub struct Particles {
     last_tick: Option<u64>,
 }
 
-fn valid_point((x, y): Point) -> bool {
+pub(super) fn valid_point((x, y): Point) -> bool {
     u16::try_from(x.to_int_floor()).is_ok() && u16::try_from(y.to_int_floor()).is_ok()
 }
 

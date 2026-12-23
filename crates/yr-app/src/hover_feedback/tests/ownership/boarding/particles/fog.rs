@@ -1,5 +1,7 @@
 use super::*;
 
+mod pursuit;
+
 fn missile() -> String {
     SPAWNED
         .replace("Image=DART", "Image=BRIG")
