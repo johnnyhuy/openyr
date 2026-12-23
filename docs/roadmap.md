@@ -593,8 +593,13 @@ Johnny on 2026-10-31.
 - [x] Apply configured acceleration after lift and carry fractional travel
       through display sampling and reload (#1403). Check the four launchers
       against a stationary target and keep old saves at constant speed.
-- [ ] Measure launch cadence and flight profiles, including salvos,
-      intercepts, acceleration units, pitch and elite damage.
+- [x] Handle paired missile releases and separate slot replenishment
+      (#1404). Recheck the target before the second shot and preserve the
+      firing point, pending order and timers across reload.
+- [ ] Calibrate launch spacing, regeneration, interception, acceleration
+      units, pitch and elite damage against runtime observations.
+- [ ] Enforce minimum launch distance on acquisition, approach and each
+      release, including targets that move too close (#1406).
 - [x] Initial configured missile line trails (#208, #102): actual movement
       segments, including arrival, use DRAGON/MEDUSA color and decrement
       settings in bounded transient world-depth history. Turning, shooter

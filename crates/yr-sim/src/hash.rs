@@ -147,6 +147,9 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
     h.write_u64(u64::from(u.armor));
     weapon(h, u.weapon);
     h.write_u64(u64::from(u.cooldown));
+    if let Some(rack) = &u.rack {
+        rack.hash(h);
+    }
     h.write_u64(u.attack.map_or(0, u64::from));
     h.write_u64(u64::from(u.shots));
     h.write_u64(u.role as u64);

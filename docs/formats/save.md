@@ -208,6 +208,15 @@ lift and then follows the rate up to the cap, and each remainder is
 smaller than a lepton. Older constant-speed flights omit these fields
 and keep their previous timing and hashes.
 
+For launchers with slot timing (#1404), the profile includes the
+regeneration interval and an optional gap before a second shot. A unit
+with spent slots saves their two countdowns and any pending target and
+wait. These fields affect future simulation and enter the state hash.
+The loader checks the slot limits and that the pending wait agrees with
+the weapon and first slot timers. The flight and muzzle cue also record
+the second firing point for presentation. Old profiles without these
+fields keep firing on the weapon timer alone.
+
 Applied projectile damage has a different bound from raw weapon damage (#424).
 The accepted raw damage limit is +/-2,147,483,647 and the accepted verse limit
 is +/-1,000,000,000 millionths. Their product divided by one million permits

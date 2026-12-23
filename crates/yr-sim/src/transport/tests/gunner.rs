@@ -48,6 +48,7 @@ fn gunner_range_reload_and_exit_follow_admission() {
     let hp = s.ground_unit(target).unwrap().hp;
     s.step(&[]);
     assert!(s.drain_events().contains(&Event::Fired {
+        follow_up: false,
         secondary: false,
         shooter: 1,
         target,

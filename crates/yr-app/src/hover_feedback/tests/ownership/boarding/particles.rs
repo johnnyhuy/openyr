@@ -731,3 +731,75 @@ fn tiny_missile_step_keeps_the_flight_heading() {
     assert!(x > 0);
     assert_eq!(x, -y);
 }
+
+#[test]
+fn paired_launches_have_separate_arrivals_and_resume_between_shots() {
+    let rules = SPAWNED
+        .replace(
+            "Spawns=Parcel",
+            "Spawns=Parcel\nSpawnsNumber=2\nSpawnRegenRate=56\nSpawnReloadRate=7",
+        )
+        .replace("ROF=240", "ROF=20\nBurst=2")
+        .replace(
+            "ParcelType=Parcel",
+            "ParcelType=Parcel\nParcelAcceleration=0.4",
+        );
+    let scene = || {
+        rocket_with_art(
+            false,
+            "[MTNK]\nPrimaryFireFLH=80,0,95\nSecondSpawnOffset=-80,0,0\n",
+            &rules,
+        )
+    };
+    let mut app = scene();
+    let target = fire(&mut app, &rules);
+    let mut restored = scene();
+    let proof = std::env::var_os("OPENYR_SALVO_PROOF");
+    let mut launches = Vec::new();
+    let mut hits = Vec::new();
+    let (mut shots, mut hp) = (0, 400);
+    for index in 0..72 {
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        let shooter = s.sim.units().iter().find(|u| u.id == target - 1).unwrap();
+        let victim = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        if shooter.shots != shots {
+            shots = shooter.shots;
+            launches.push(tick);
+        }
+        if victim.hp != hp {
+            assert_eq!(hp - victim.hp, 80);
+            hp = victim.hp;
+            hits.push(tick);
+        }
+        if index == 3 || index == 19 || index == 51 {
+            let save = snapshot::encode(s).unwrap();
+            let mut other = restored.session.take().unwrap();
+            snapshot::restore(&mut other, &save).unwrap();
+            restored.install_session(other);
+        } else if index > 3 {
+            restored.tick_session();
+        }
+        if index >= 3 {
+            let other = restored.session.as_ref().unwrap();
+            assert_eq!(s.sim.state_hash(), other.sim.state_hash());
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+            assert!(
+                appearance::paint(&app) == appearance::paint(&restored),
+                "tick {tick}"
+            );
+        }
+        if let Some(dir) = &proof {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &appearance::paint(&app));
+            std::fs::write(PathBuf::from(dir).join(format!("{index:02}.png")), png).unwrap();
+            println!(
+                "SALVO {index} {tick} {shots} {hp} {}",
+                s.sim.projectiles().len()
+            );
+        }
+    }
+    println!("ORDER launches {launches:?} hits {hits:?}");
+    assert_eq!(launches, [2, 9, 58, 65]);
+    assert_eq!(hits, [44, 51]);
+}

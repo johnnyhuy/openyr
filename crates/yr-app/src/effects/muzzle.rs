@@ -14,8 +14,14 @@ enum Slot {
     Numbered(u8),
 }
 
+struct FiringPoints {
+    source: u64,
+    first: [i16; 3],
+    second: [i16; 3],
+}
+
 #[derive(Default)]
-pub(super) struct Muzzles(BTreeMap<(u16, Slot), (u64, [i16; 3])>);
+pub(super) struct Muzzles(BTreeMap<(u16, Slot), FiringPoints>);
 
 fn coordinates(value: &str) -> Option<[i16; 3]> {
     let mut parts = value.split(',');
@@ -36,12 +42,26 @@ impl Muzzles {
         let Some(section) = art.section(&t.image) else {
             return;
         };
+        let shift = section.get("SecondSpawnOffset").and_then(coordinates);
         let mut add = |slot, key: &str, weapon: Option<&str>| {
             let Some(offset) = section.get(key).and_then(coordinates) else {
                 return;
             };
             if let Some(weapon) = weapon.and_then(|id| rules.weapons.get(id)) {
-                self.0.insert((kind, slot), (weapon.source_id(), offset));
+                // Prefer an explicit displacement. Otherwise use the other
+                // side of a paired launcher, keeping height and reach.
+                let [front, side, up] = offset;
+                let second = shift.map_or([front, -side, up], |delta| {
+                    std::array::from_fn(|i| offset[i] + delta[i])
+                });
+                self.0.insert(
+                    (kind, slot),
+                    FiringPoints {
+                        source: weapon.source_id(),
+                        first: offset,
+                        second,
+                    },
+                );
             }
         };
         let primary = t.primary.as_deref();
@@ -70,6 +90,7 @@ impl Muzzles {
         facing: u8,
         mode: Option<u8>,
         secondary: bool,
+        follow_up: bool,
     ) -> Option<(u64, (f32, f32))> {
         let slot = match (mode, secondary) {
             (Some(i), false) => Slot::Numbered(i),
@@ -77,8 +98,13 @@ impl Muzzles {
             (None, false) => Slot::Primary,
             (Some(_), true) => return None,
         };
-        let &(source, offset) = self.0.get(&(kind, slot))?;
-        Some((source, yr_render::firing_offset(facing, offset)))
+        let points = self.0.get(&(kind, slot))?;
+        let offset = if follow_up {
+            points.second
+        } else {
+            points.first
+        };
+        Some((points.source, yr_render::firing_offset(facing, offset)))
     }
 }
 
@@ -119,7 +145,7 @@ impl Session {
             .filter_map(|secondary| {
                 sources
                     .muzzles
-                    .point(launch.kind, launch.facing, None, secondary)
+                    .point(launch.kind, launch.facing, None, secondary, launch.second)
             })
             .find(|(weapon, _)| *weapon == shot.source)
             .map_or((0., 0.), |(_, p)| p);
@@ -241,7 +267,7 @@ mod tests {
         bank.register(0, rules.techno("A").unwrap(), &rules, &art);
         bank.register(1, rules.techno("B").unwrap(), &rules, &art);
         let check = |slot, secondary, name, (x, y): (f32, f32)| {
-            let (weapon, (dx, dy)) = bank.point(0, 64, slot, secondary).unwrap();
+            let (weapon, (dx, dy)) = bank.point(0, 64, slot, secondary, false).unwrap();
             assert_eq!(weapon, rules.weapons.get(name).unwrap().source_id());
             assert!((dx - x).abs() < 0.01 && (dy - y).abs() < 0.01);
         };
@@ -249,9 +275,32 @@ mod tests {
         check(Some(0), false, "W", (30., 15.));
         check(None, true, "S", (30., -15.));
         check(Some(2), false, "T", (0., -36.742));
-        assert!(bank.point(0, 64, Some(1), false).is_none());
-        assert!(bank.point(0, 64, Some(0), true).is_none());
-        assert!(bank.point(1, 64, None, false).is_none());
+        assert!(bank.point(0, 64, Some(1), false, false).is_none());
+        assert!(bank.point(0, 64, Some(0), true, false).is_none());
+        assert!(bank.point(1, 64, None, false, false).is_none());
+    }
+
+    #[test]
+    fn paired_muzzles_rotate_the_second_offset_in_model_coordinates() {
+        let ini = IniFile::parse(
+            "[VehicleTypes]\n0=A\n1=B\n[A]\nPrimary=W\n[B]\nSecondary=W\n[W]\nDamage=1",
+        );
+        let art = IniFile::parse("[A]\nPrimaryFireFLH=120,40,70\n[B]\nSecondaryFireFLH=10,15,-20\nSecondSpawnOffset=-60,2,3");
+        let rules = Rules::load(&ini, &art);
+        let mut bank = Muzzles::default();
+        bank.register(0, rules.techno("A").unwrap(), &rules, &art);
+        bank.register(1, rules.techno("B").unwrap(), &rules, &art);
+        for facing in (0..=255).step_by(32) {
+            for (kind, first, second) in [
+                (0, [120, 40, 70], [120, -40, 70]),
+                (1, [10, 15, -20], [-50, 17, -17]),
+            ] {
+                for (next, offset) in [(false, first), (true, second)] {
+                    let (_, got) = bank.point(kind, facing, None, kind == 1, next).unwrap();
+                    assert_eq!(got, yr_render::firing_offset(facing, offset));
+                }
+            }
+        }
     }
 
     #[test]
@@ -308,7 +357,7 @@ mod tests {
                 let offset = art.value(&t.image, field).map(|v| coordinates(v).unwrap());
                 for facing in (0..=255u8).step_by(32) {
                     assert_eq!(
-                        bank.point(kind, facing, mode, secondary),
+                        bank.point(kind, facing, mode, secondary, false),
                         offset.map(|p| (weapon.source_id(), yr_render::firing_offset(facing, p))),
                         "{} {field} {} at {facing}",
                         t.id,

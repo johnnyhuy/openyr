@@ -83,6 +83,7 @@ impl Sim {
         setup.transports = Default::default();
         setup.launchers = Default::default();
         for unit in &mut setup.units {
+            unit.rack = None;
             unit.landing = None;
             unit.exit_from = None;
             unit.rollout = None;
@@ -261,6 +262,7 @@ impl Sim {
             "unit ids not ordered or next id stale",
         )?;
         for u in self.units.iter().chain(self.contained_units()) {
+            self.launchers.validate_rack(u, self.next_id)?;
             require(
                 u.id > 0 && u.id < self.next_id && ids.insert(u.id),
                 "unit ids not ordered or next id stale",

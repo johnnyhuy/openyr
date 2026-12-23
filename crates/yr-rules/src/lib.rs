@@ -150,6 +150,9 @@ pub struct TechnoType {
     pub slave_regen_rate: Option<i64>,
     /// `SlaveReloadRate=`: ticks between releasing slaves.
     pub slave_reload_rate: Option<i64>,
+    pub spawns_number: Option<i64>,
+    pub spawn_regen_rate: Option<i64>,
+    pub spawn_reload_rate: Option<i64>,
     /// `Slaved=`: this infantry type is released by an enslaving structure.
     pub slaved: Option<bool>,
     /// `Storage=`: bails a gatherer carries, or a structure's credit cap.
@@ -1037,6 +1040,9 @@ fn load_techno(
         slaves_number: int(sec, "SlavesNumber"),
         slave_regen_rate: int(sec, "SlaveRegenRate"),
         slave_reload_rate: int(sec, "SlaveReloadRate"),
+        spawns_number: int(sec, "SpawnsNumber"),
+        spawn_regen_rate: int(sec, "SpawnRegenRate"),
+        spawn_reload_rate: int(sec, "SpawnReloadRate"),
         slaved: sec.and_then(|x| x.get_bool("Slaved")),
         storage: int(sec, "Storage"),
         harvest_rate: int(sec, "HarvestRate"),

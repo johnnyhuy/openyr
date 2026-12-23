@@ -297,14 +297,15 @@ impl EffectScene {
                 }
                 continue;
             }
-            let (id, firing, mode, secondary) = match *event {
+            let (id, firing, mode, secondary, follow_up) = match *event {
                 Event::Fired {
                     shooter,
                     mode,
                     secondary,
+                    follow_up,
                     ..
-                } => (shooter, true, mode, secondary),
-                Event::Died { id } => (id, false, None, false),
+                } => (shooter, true, mode, secondary, follow_up),
+                Event::Died { id } => (id, false, None, false, false),
                 _ => continue,
             };
             if !firing {
@@ -356,7 +357,7 @@ impl EffectScene {
                             session
                                 .particle_sources
                                 .muzzles
-                                .point(entity.kind_id, entity.facing, mode, secondary)
+                                .point(entity.kind_id, entity.facing, mode, secondary, follow_up)
                                 .map_or((0., 0.), |(_, p)| p)
                         } else {
                             (0., 0.)

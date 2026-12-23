@@ -1,0 +1,202 @@
+//! Timers belong to the firing unit. Each released missile is independent.
+use super::{Hasher, Launchers, Unit};
+use crate::save::{require, SaveError};
+use serde::{Deserialize, Serialize};
+use std::num::NonZeroU16;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RackSpec {
+    regen: NonZeroU16,
+    second_after: Option<NonZeroU16>,
+}
+
+impl RackSpec {
+    pub fn read(t: &yr_rules::TechnoType, w: &yr_rules::WeaponType) -> Option<Self> {
+        let regen = NonZeroU16::new(u16::try_from(t.spawn_regen_rate?).ok()?)?;
+        // Capacity alone does not request another shot. Keep unsupported
+        // combinations on the ordinary weapon timer.
+        let second_after = match (t.spawns_number?, w.burst.unwrap_or(1)) {
+            (1, 1) => None,
+            (2, 2) => {
+                // One release per firing phase. Zero adds no idle ticks.
+                let gap = u16::try_from(t.spawn_reload_rate?).ok()?;
+                NonZeroU16::new(gap.max(1))
+            }
+            _ => return None,
+        };
+        Some(Self {
+            regen,
+            second_after,
+        })
+    }
+
+    pub fn paired(self) -> bool {
+        self.second_after.is_some()
+    }
+
+    pub fn hash(self, h: &mut Hasher) {
+        h.write_u64(u64::from_be_bytes(*b"RACKSPEC"));
+        h.write_u64(self.regen.get().into());
+        h.write_u64(self.second_after.map_or(0, NonZeroU16::get).into());
+    }
+
+    pub fn release(self, u: &mut Unit, target: u32, second: bool) {
+        let rack = u.rack.get_or_insert_with(Default::default);
+        rack.left[usize::from(second)] = self.regen.get();
+        if !second {
+            rack.pending = self.second_after.map(|gap| Pending {
+                target,
+                wait: gap.get(),
+            });
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pending {
+    target: u32,
+    wait: u16,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Rack {
+    left: [u16; 2],
+    pending: Option<Pending>,
+}
+
+impl Rack {
+    pub fn hash(&self, h: &mut Hasher) {
+        h.write_u64(u64::from_be_bytes(*b"RAILTIME"));
+        for left in self.left {
+            h.write_u64(left.into());
+        }
+        if let Some(next) = self.pending {
+            h.write_u64(u64::from_be_bytes(*b"FOLLOWUP"));
+            h.write_u64(next.target.into());
+            h.write_u64(next.wait.into());
+        }
+    }
+
+    fn valid(&self, spec: RackSpec, next_id: u32, u: &Unit, reload: u32) -> bool {
+        let regen = spec.regen.get();
+        if self.left.iter().any(|&n| n > regen) || (!spec.paired() && self.left[1] != 0) {
+            return false;
+        }
+        let Some(next) = self.pending else {
+            return true;
+        };
+        let Some(gap) = spec.second_after else {
+            return false;
+        };
+        let Some(elapsed) = gap.get().checked_sub(next.wait) else {
+            return false;
+        };
+        (1..next_id).contains(&next.target)
+            && next.target != u.id
+            && next.wait > 0
+            && self.left[0] == regen.saturating_sub(elapsed)
+            && self.left[1] <= next.wait
+            && u.cooldown == reload.saturating_sub(u32::from(elapsed))
+    }
+}
+
+impl Launchers {
+    pub fn validate_rack(&self, u: &Unit, next_id: u32) -> Result<(), SaveError> {
+        let Some(rack) = &u.rack else { return Ok(()) };
+        require(
+            self.0.get(&u.kind).is_some_and(|launcher| {
+                launcher
+                    .rack
+                    .is_some_and(|spec| rack.valid(spec, next_id, u, launcher.weapon.rof_ticks))
+            }),
+            "invalid missile rack",
+        )
+    }
+}
+
+pub(crate) enum Release {
+    First,
+    FollowUp,
+}
+
+impl Unit {
+    pub(crate) fn cancel_salvo(&mut self) {
+        if let Some(rack) = self.rack.as_mut() {
+            rack.pending = None;
+        }
+    }
+
+    /// Count down even while idle. Only a follow-up for the same target
+    /// can bypass the weapon cooldown, and only on its scheduled tick.
+    pub(crate) fn firing_slot(&mut self) -> Option<Release> {
+        self.cooldown = self.cooldown.saturating_sub(1);
+        if let Some(rack) = self.rack.as_mut() {
+            for left in &mut rack.left {
+                *left = left.saturating_sub(1);
+            }
+            if let Some(mut next) = rack.pending.take() {
+                if Some(next.target) == self.attack {
+                    next.wait -= 1;
+                    if next.wait == 0 {
+                        return Some(Release::FollowUp);
+                    }
+                    rack.pending = Some(next);
+                    return None;
+                }
+            }
+            if rack.left == [0; 2] {
+                self.rack = None;
+            }
+        }
+        (self.cooldown == 0).then_some(Release::First)
+    }
+
+    pub(crate) fn slot_ready(&self, second: bool) -> bool {
+        self.rack
+            .as_ref()
+            .is_none_or(|rack| rack.left[usize::from(second)] == 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::launcher::tests::{launch_with, paired};
+    use crate::terrain::Ground;
+
+    #[test]
+    fn charge_and_follow_up_are_hashed_and_checked_on_save() {
+        let original = launch_with(Ground::Clear, 10, &paired());
+        let mut cancelled = original.clone();
+        cancelled.units[0].cancel_salvo();
+        assert_ne!(original.state_hash(), cancelled.state_hash());
+        assert!(cancelled.save_bytes().is_ok());
+        for (left, wait, target) in [
+            ([26, 0], 4, 2),
+            ([24, 0], 4, 2),
+            ([25, 0], 0, 2),
+            ([25, 0], 5, 2),
+            ([25, 0], 4, 3),
+            ([25, 5], 4, 2),
+        ] {
+            let mut invalid = original.clone();
+            let rack = invalid.units[0].rack.as_mut().unwrap();
+            rack.left = left;
+            rack.pending = Some(Pending { target, wait });
+            assert_ne!(original.state_hash(), invalid.state_hash());
+            assert!(invalid.save_bytes().is_err());
+        }
+        let mut single = launch_with(
+            Ground::Clear,
+            10,
+            &paired()
+                .replace("Number=2", "Number=1")
+                .replace("Burst=2", "Burst=1"),
+        );
+        single.projectiles[0].launch.as_mut().unwrap().second = true;
+        assert!(single.save_bytes().is_err());
+    }
+}

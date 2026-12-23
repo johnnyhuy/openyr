@@ -660,7 +660,7 @@ regular payloads. Multiple owners of a weapon must agree on its aircraft.
 Ordinary aircraft spawners do not qualify.
 
 The simulation uses the launcher's range and reload interval. It waits
-the configured pause and tilt counts, then moves one homing shot. A
+the configured pause and tilt counts for each homing shot. A
 secondary launcher is selected for known land targets. Water retains the
 primary. The target's armour scales the payload damage once on launch.
 Only arrival applies it. Losing the target cancels the flight. Losing
@@ -683,7 +683,33 @@ use the ground point. A hidden target cannot supply a projected endpoint.
 After lift, accelerated shots point along the visible path even when
 the next step rounds to zero. The speed and acceleration conversions,
 trajectory and delay still need runtime measurements. Interception,
-elite upgrades, multiple simultaneous launches and reload art are open.
+elite upgrades and reload art are open.
+
+## Paired releases
+
+The installed profiles in the repeated fire test have three launchers
+with both two slots and a two-shot burst (#1404). DRED, VLAD and BSUB
+specify SpawnsNumber 2, Burst 2, SpawnRegenRate 80 and SpawnReloadRate 0.
+V3 has a single slot, no burst and a regeneration interval of 400.
+The earlier implementation applied only the weapon interval. It launched
+the naval shots at ticks 1 and 51, and the single shot at 1, 151 and
+301 when the launcher stayed alive.
+
+OpenYR releases at most one shot per firing phase. A paired launcher
+uses SpawnReloadRate as the gap, with zero allowing the next tick. The
+normal weapon timer restarts after each release. Only the second shot
+on the same target can bypass it. Each slot starts its own regeneration
+timer on release. With the target nine cells away, the naval launches
+now occur at ticks 1, 2, 81 and 82, and the single launches at 1 and 401.
+These are engine measurements. The exact gap and start of regeneration
+still need independent calibration. The separate minimum range problem
+is tracked in #1406.
+
+For the second muzzle and missile, apply SecondSpawnOffset in model
+coordinates before projection. BSUB specifies a shift of -70 on its
+forward axis. In the absence of that setting, the renderer mirrors the
+lateral axis of the first point. That symmetry is provisional. Damage
+and visibility continue to use the ground position.
 
 ## Configured firing points
 

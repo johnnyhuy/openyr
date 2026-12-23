@@ -1,6 +1,7 @@
-//! A launch order arms one delayed flight. The invisible trigger never
+//! Each release arms an independent flight. The invisible trigger never
 //! enters the instant-hit queue. Ordinary shots keep their existing path.
 mod motion;
+mod salvo;
 
 use crate::{
     hash::Hasher,
@@ -9,6 +10,8 @@ use crate::{
     Fix, Projectile, Sim, Unit, WeaponSpec,
 };
 use motion::Motor;
+use salvo::RackSpec;
+pub(crate) use salvo::{Rack, Release};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use yr_rules::{Decimal, Rules};
@@ -23,6 +26,8 @@ pub(crate) struct Launcher {
     pub weapon: WeaponSpec,
     pub secondary: bool,
     pub delay: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) rack: Option<RackSpec>,
     /// Millionths of a lepton per tick squared. Older profiles have no ramp.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     acceleration: Option<i64>,
@@ -36,6 +41,9 @@ pub struct Launch {
     pub facing: u8,
     pub start: (Fix, Fix),
     pub remaining: u16,
+    /// Select the second firing point even if the launcher has since moved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     motor: Option<Motor>,
 }
@@ -72,12 +80,13 @@ impl Launcher {
             .is_some_and(|c| !matches!(c.ground, Ground::Water | Ground::Absent))
     }
 
-    pub fn launch(self, u: &Unit) -> Launch {
+    pub fn launch(self, u: &Unit, second: bool) -> Launch {
         Launch {
             kind: u.kind,
             facing: u.facing,
             start: (u.x, u.y),
             remaining: self.delay,
+            second,
             motor: self.acceleration.map(|_| Motor::default()),
         }
     }
@@ -118,6 +127,9 @@ impl Launchers {
             h.write_u64(entry.delay.into());
             h.write_u64(entry.secondary.into());
             entry.weapon.hash(h);
+            if let Some(spec) = entry.rack {
+                spec.hash(h);
+            }
             if let Some(rate) = entry.acceleration {
                 h.write_u64(u64::from_be_bytes(*b"ACCEL001"));
                 h.write_i64(rate);
@@ -155,6 +167,7 @@ impl Launchers {
                     _ => false,
                 };
                 valid
+                    && (!state.second || spec.rack.is_some_and(RackSpec::paired))
                     && state.remaining <= spec.delay
                     && (state.remaining == 0 || state.start == (p.x, p.y))
                     && p.speed == spec.weapon.projectile_speed
@@ -191,6 +204,7 @@ impl Sim {
                             weapon,
                             secondary,
                             delay: profile.pause.checked_add(profile.rise)?,
+                            rack: RackSpec::read(t, w),
                             acceleration: profile.acceleration.map(|value| {
                                 value
                                     .units()

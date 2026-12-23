@@ -47,7 +47,7 @@ fn launch(ground: Ground, x: i32) -> Sim {
     launch_with(ground, x, DUAL)
 }
 
-fn launch_with(ground: Ground, x: i32, text: &str) -> Sim {
+pub(super) fn launch_with(ground: Ground, x: i32, text: &str) -> Sim {
     let rules = Rules::load(&IniFile::parse(text), &IniFile::default());
     let mut sim = Sim::new(32);
     let mut terrain = TerrainGrid::new(0, 0, 18, 8);
@@ -288,5 +288,131 @@ fn motor_state_is_hashed_and_validated_before_resume() {
         });
         assert_ne!(other.state_hash(), sim.state_hash());
         assert_eq!(other.save_bytes().is_ok(), valid);
+    }
+}
+
+pub(super) fn paired() -> String {
+    DUAL.replace(
+        "Spawns=Package",
+        "Spawns=Package\nSpawnsNumber=2\nSpawnRegenRate=25\nSpawnReloadRate=4",
+    )
+    .replace("ROF=240", "ROF=12\nBurst=2")
+}
+
+#[test]
+fn a_pair_needs_both_the_weapon_order_and_the_slots() {
+    for text in [
+        paired().replace("Burst=2", ""),
+        paired().replace("SpawnsNumber=2", "SpawnsNumber=1"),
+        paired().replace("SpawnRegenRate=25", "SpawnRegenRate=0"),
+        paired().replace("SpawnReloadRate=4", "SpawnReloadRate=-1"),
+        paired().replace("SpawnsNumber=2", "SpawnsNumber=65537"),
+        paired().replace("SpawnRegenRate=25", "SpawnRegenRate=65536"),
+    ] {
+        let mut sim = launch_with(Ground::Clear, 10, &text);
+        assert!(sim.launchers.0[&0].rack.is_none());
+        for _ in 0..11 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.units[0].shots, 1);
+        sim.step(&[]);
+        assert_eq!(sim.units[0].shots, 2);
+    }
+    let mut water = launch_with(Ground::Water, 5, &paired());
+    for _ in 0..89 {
+        water.step(&[]);
+    }
+    assert_eq!(water.units[0].shots, 1);
+    assert!(water.units[0].rack.is_none());
+    water.step(&[]);
+    assert_eq!(water.units[0].shots, 2);
+    assert!(water.projectiles[0].launch.is_none());
+}
+
+#[test]
+fn each_release_has_its_own_flight_and_reload_requires_both_clocks() {
+    for (regen, next) in [(25, 26), (5, 17)] {
+        let text = paired().replace("RegenRate=25", &format!("RegenRate={regen}"));
+        let mut sim = launch_with(Ground::Clear, 10, &text);
+        for _ in 1..next {
+            sim.step(&[]);
+            if sim.tick() == 5 {
+                let a = sim.projectiles[0].launch.unwrap();
+                let b = sim.projectiles[1].launch.unwrap();
+                assert!(!a.second && b.second);
+                assert_eq!((a.remaining, b.remaining), (0, 4));
+            }
+            if sim.tick() < next {
+                assert_eq!(sim.units[0].shots, if sim.tick() < 5 { 1 } else { 2 });
+            }
+            let bytes = sim.save_bytes().unwrap();
+            let other = Sim::from_save_bytes(&bytes).unwrap();
+            assert_eq!(other.state_hash(), sim.state_hash());
+            sim = other;
+        }
+        assert_eq!(sim.units[0].shots, 3);
+    }
+}
+
+#[test]
+fn cancelling_a_pair_neither_retracts_a_live_flight_nor_refunds_a_slot() {
+    for command in [
+        Command::Stop { id: 1 },
+        Command::Destroy { id: 1 },
+        Command::Destroy { id: 2 },
+        Command::Attack { id: 1, target: 3 },
+        Command::Move {
+            id: 1,
+            x: Fix::ONE,
+            y: Fix::ONE,
+        },
+    ] {
+        let mut sim = launch_with(Ground::Clear, 10, &paired());
+        sim.drain_events();
+        sim.step(&[
+            Command::Spawn {
+                kind: 1,
+                x: Fix::from_int(8),
+                y: Fix::from_int(2),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            command,
+        ]);
+        for _ in 0..23 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.tick(), 25);
+        let events = sim.drain_events();
+        assert!(!events.iter().any(|e| matches!(e, Event::Fired { .. })));
+        let hits = events
+            .iter()
+            .filter(|e| matches!(e, Event::Impact { target: 2, .. }))
+            .count();
+        assert_eq!(hits, usize::from(sim.target_pos(2).is_some()));
+        assert!(sim.projectiles.is_empty());
+        assert!(sim.save_bytes().is_ok());
+    }
+}
+
+#[test]
+fn follow_up_rechecks_the_target_position_and_weapon() {
+    for (x, ground) in [(16, Ground::Clear), (5, Ground::Water)] {
+        let mut sim = launch_with(Ground::Clear, 10, &paired());
+        sim.units[1].x = Fix::from_int(x);
+        sim.terrain
+            .as_mut()
+            .unwrap()
+            .cell_mut(x as u16, 2)
+            .unwrap()
+            .ground = ground;
+        for _ in 0..5 {
+            sim.step(&[]);
+        }
+        assert_eq!(sim.units[0].shots, 1);
+        assert_eq!(sim.projectiles.len(), 1);
     }
 }
