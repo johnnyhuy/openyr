@@ -22,6 +22,8 @@ mod garrison;
 mod hash;
 #[cfg(test)]
 mod impact_tests;
+mod launcher;
+pub use launcher::Launch;
 mod movement;
 mod stance;
 pub use stance::{FiringStance, InfantryPhase};
@@ -276,7 +278,15 @@ struct Shots {
 }
 
 impl Shots {
-    fn fire(&mut self, shooter: u32, (x, y): (Fix, Fix), w: WeaponSpec, target: u32, armor: u8) {
+    fn fire(
+        &mut self,
+        shooter: u32,
+        (x, y): (Fix, Fix),
+        w: WeaponSpec,
+        target: u32,
+        armor: u8,
+        launch: Option<Launch>,
+    ) {
         let damage = w.damage_against(armor);
         let origin = ShotOrigin {
             shooter,
@@ -287,6 +297,7 @@ impl Shots {
             self.instant.push((origin, target, damage));
         } else {
             self.spawned.push(Projectile {
+                launch,
                 origin: Some(origin),
                 x,
                 y,
@@ -596,6 +607,8 @@ pub struct ShotOrigin {
 #[serde(deny_unknown_fields)]
 pub struct Projectile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<Launch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<ShotOrigin>,
     pub x: Fix,
     pub y: Fix,
@@ -633,6 +646,8 @@ pub struct Sim {
     units: Vec<Unit>,
     terrain: Option<TerrainGrid>,
     projectiles: Vec<Projectile>,
+    #[serde(default, skip_serializing_if = "launcher::Launchers::empty")]
+    launchers: launcher::Launchers,
     events: Vec<Event>,
     economies: std::collections::BTreeMap<u8, Economy>,
     ai: Option<ai::ComputerPlayers>,
@@ -714,6 +729,7 @@ impl Sim {
             units: Vec::new(),
             terrain: None,
             projectiles: Vec::new(),
+            launchers: Default::default(),
             events: Vec::new(),
             economies: std::collections::BTreeMap::new(),
             ai: None,
@@ -1128,7 +1144,12 @@ impl Sim {
             };
             let (ex, ey) = (e.0, e.1);
             let (dx, dy) = (ex - self.units[i].x, ey - self.units[i].y);
-            if weapon_reaches(dx, dy, w.range, legacy) {
+            let range = self
+                .launchers
+                .get(&self.units[i], mode)
+                .filter(|l| l.targets(self, e))
+                .map_or(w.range, |l| l.weapon.range);
+            if weapon_reaches(dx, dy, range, legacy) {
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
@@ -1211,7 +1232,8 @@ impl Sim {
         if me.owner == OWNER_NEUTRAL {
             return None;
         }
-        let w = self.unit_weapon(me).filter(|w| w.damage > 0)?;
+        let (mode, w) = self.armament(me).filter(|(_, w)| w.damage > 0)?;
+        let launcher = self.launchers.get(me, mode);
         let legacy = self.rng.is_legacy();
         let mut best: Option<(i64, u32)> = None;
         let mut consider = |id: u32, owner: u8, x: Fix, y: Fix| {
@@ -1219,7 +1241,10 @@ impl Sim {
                 return;
             }
             let (dx, dy) = (x - me.x, y - me.y);
-            if !weapon_reaches(dx, dy, w.range, legacy) {
+            let range = launcher
+                .filter(|l| l.targets(self, (x, y)))
+                .map_or(w.range, |l| l.weapon.range);
+            if !weapon_reaches(dx, dy, range, legacy) {
                 return;
             }
             let d = if legacy {
@@ -1653,12 +1678,17 @@ impl Sim {
             else {
                 continue;
             };
+            let launcher = self
+                .launchers
+                .get(u, mode)
+                .filter(|l| l.targets(self, (ex, ey)));
+            let w = launcher.map_or(w, |l| l.weapon);
             let (dx, dy) = (ex - u.x, ey - u.y);
             if !weapon_reaches(dx, dy, w.range, self.rng.is_legacy()) {
                 continue;
             }
             self.events.push(Event::Fired {
-                secondary: u.stance.is_some(),
+                secondary: u.stance.is_some() || launcher.is_some_and(|l| l.secondary),
                 shooter: u.id,
                 target: enemy_id,
                 mode,
@@ -1673,7 +1703,14 @@ impl Sim {
                     self.end_repair(i);
                 }
             } else {
-                shots.fire(u.id, (u.x, u.y), w, enemy_id, earmor);
+                shots.fire(
+                    u.id,
+                    (u.x, u.y),
+                    w,
+                    enemy_id,
+                    earmor,
+                    launcher.map(|l| l.launch(u)),
+                );
             }
             let u = &mut self.units[i];
             u.shots += 1;
@@ -1691,6 +1728,9 @@ impl Sim {
     /// Missing targets have no direction and will be removed by the flight phase.
     pub fn projectile_motion(&self, p: &Projectile) -> Option<(Fix, Fix)> {
         let (tx, ty) = self.target_pos(p.target)?;
+        if p.launch.is_some_and(|l| l.remaining > 0) {
+            return Some((Fix::ZERO, Fix::ZERO));
+        }
         Some(p.motion_to(tx, ty, self.rng.is_legacy()))
     }
 
@@ -1702,6 +1742,11 @@ impl Sim {
             let Some((tx, ty)) = self.target_pos(p.target) else {
                 continue;
             };
+            if let Some(state) = p.launch.as_mut().filter(|l| l.remaining > 0) {
+                state.remaining -= 1;
+                alive.push(p);
+                continue;
+            }
             let from = (p.x, p.y);
             let (nx, ny) = native::approach(p.x, p.y, tx, ty, p.speed);
             if nx == tx && ny == ty {

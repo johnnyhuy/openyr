@@ -81,6 +81,7 @@ impl Sim {
         setup.garrisons = Default::default();
         setup.engineers = Default::default();
         setup.transports = Default::default();
+        setup.launchers = Default::default();
         for unit in &mut setup.units {
             unit.landing = None;
             unit.exit_from = None;
@@ -483,6 +484,7 @@ impl Sim {
         self.validate_garrisons()?;
         self.validate_engineers()?;
         self.validate_transports()?;
+        self.launchers.validate()?;
         for (&id, job) in &self.repairs {
             let b = self.buildings.iter().find(|b| {
                 b.id == id && b.owner == crate::OWNER_PLAYER && b.hp > 0 && b.hp < b.max_hp
@@ -508,6 +510,7 @@ impl Sim {
                 require(origin.shooter == p.owner, "shot source owner mismatch")?;
             }
             point((p.x, p.y))?;
+            self.launchers.validate_flight(p)?;
             require(
                 (0..=crate::combat::MAX_PROJECTILE_SPEED).contains(&p.speed.raw()),
                 "projectile speed out of range",
@@ -547,7 +550,7 @@ impl Sim {
     }
 }
 
-fn point(p: (crate::Fix, crate::Fix)) -> Result<(), SaveError> {
+pub(crate) fn point(p: (crate::Fix, crate::Fix)) -> Result<(), SaveError> {
     require(
         (-MAX_COORD..=MAX_COORD).contains(&p.0.raw())
             && (-MAX_COORD..=MAX_COORD).contains(&p.1.raw()),
@@ -805,6 +808,7 @@ mod tests {
         u.bails = 10;
         u.role = Role::Harvester;
         sim.projectiles.push(crate::Projectile {
+            launch: None,
             origin: None,
             x: Fix::ONE,
             y: Fix::ONE,

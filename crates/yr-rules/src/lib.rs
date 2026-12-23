@@ -10,6 +10,8 @@
 //! game would compute differently.
 
 pub mod ai;
+mod missile;
+pub use missile::Missile;
 pub mod value;
 
 use std::collections::{BTreeMap, HashMap};
@@ -219,6 +221,7 @@ pub struct WeaponType {
     pub minimum_range: Option<Decimal>,
     pub speed: Option<i64>,
     pub burst: Option<i64>,
+    pub missile: Option<Missile>,
     pub projectile: Option<String>,
     pub warhead: Option<String>,
     pub report: Vec<String>,
@@ -672,25 +675,32 @@ impl Rules {
                     .map(|w| (w.to_string(), t.id.clone()))
             })
             .collect();
-        for (index, (w, user)) in refs.into_iter().enumerate() {
+        for (index, (w, user)) in refs.iter().enumerate() {
             check_rule_batch(index, cancelled)?;
-            if out.weapons.contains(&w) {
+            if out.weapons.contains(w) {
                 continue;
             }
-            let weapon = load_weapon(rules, &w);
+            let weapon = load_weapon(rules, w);
             if !weapon.defined {
                 out.issues.push(issue(
                     Severity::Warning,
-                    &user,
+                    user,
                     format!("weapon {w} has no section"),
                 ));
             }
-            out.weapons.insert(&w, weapon);
+            out.weapons.insert(w, weapon);
         }
+
+        out.resolve_missiles(rules, &refs, cancelled)?;
 
         // Warheads: the [Warheads] list, then any referenced by weapons.
         let mut warhead_ids = type_list(rules, "Warheads", &mut out.issues);
         warhead_ids.extend(out.weapons.iter().filter_map(|w| w.warhead.clone()));
+        warhead_ids.extend(
+            out.weapons
+                .iter()
+                .filter_map(|w| Some(w.missile.as_ref()?.warhead.clone())),
+        );
         for (index, id) in warhead_ids.into_iter().enumerate() {
             check_rule_batch(index, cancelled)?;
             if !out.warheads.contains(&id) {
@@ -1059,6 +1069,7 @@ fn load_weapon(rules: &IniFile, id: &str) -> WeaponType {
         minimum_range: dec(sec, "MinimumRange"),
         speed: int(sec, "Speed"),
         burst: int(sec, "Burst"),
+        missile: None,
         projectile: reference(sec, "Projectile"),
         warhead: reference(sec, "Warhead"),
         report: sec

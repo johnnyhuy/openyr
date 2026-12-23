@@ -794,3 +794,144 @@ fn retail_power_plant_blasts_are_staggered_and_follow_the_foundation() {
     }
     assert!(scene.active.is_empty());
 }
+
+#[test]
+fn retail_missile_launchers_resolve_spawned_bodies_and_payloads() {
+    let dir = retail_directory();
+    if !dir.is_dir() {
+        eprintln!("skip: retail install not present");
+        return;
+    }
+    let fs = yr_assets::AssetFs::open(&dir).unwrap();
+    let ini = fs.read_ini("RULESMD.INI").unwrap();
+    let art = fs.read_ini("ARTMD.INI").unwrap();
+    let rules = yr_rules::Rules::load(&ini, &art);
+    let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+    let mut checked = 0;
+    for unit in rules.technos() {
+        let Some(spawn) = ini.value(&unit.id, "Spawns") else {
+            continue;
+        };
+        if ini.section(spawn).and_then(|s| s.get_bool("MissileSpawn")) != Some(true) {
+            continue;
+        }
+        let mut weapons = [&unit.primary, &unit.secondary]
+            .into_iter()
+            .flatten()
+            .filter(|w| ini.section(w).and_then(|s| s.get_bool("Spawner")) == Some(true));
+        let id = weapons.next().unwrap();
+        assert!(weapons.next().is_none());
+        let weapon = rules.weapons.get(id).unwrap();
+        let missile = weapon.missile.as_ref().unwrap();
+        assert_eq!(missile.aircraft, spawn);
+        let spec = yr_sim::WeaponSpec::from_rules(&rules, id).unwrap();
+        let source = spec.source.unwrap();
+        let raw = yr_sim::WeaponSpec::trigger(&rules, id).unwrap();
+        assert_eq!(raw.projectile_speed, Fix::ZERO);
+        assert!(spec.projectile_speed > Fix::ZERO);
+        let (damage, wh, rocker) = match spawn {
+            "V3ROCKET" => (200, "V3WH", true),
+            "DMISL" => (300, "DMISLWH", false),
+            "CMISL" => (200, "CMISLWH", false),
+            _ => panic!("unexpected missile {spawn}"),
+        };
+        assert_eq!(spec.damage, damage);
+        assert_eq!(weapon.impact_warhead(), Some(wh));
+        assert_eq!(ini.section(wh).unwrap().get_bool("Rocker"), Some(rocker));
+        let kinds = [unit.id.clone(), "MTNK".to_owned()];
+        let sources = particles::Sources::load(&fs, &rules, &ini, &art, &kinds, &|| false).unwrap();
+        let mut particles = Particles::default();
+        let mut sim = yr_sim::Sim::new(3);
+        sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 16, 8));
+        sim.configure_launchers(&kinds, &rules);
+        let spawn_unit = |kind, x, weapon| Command::Spawn {
+            kind,
+            x: Fix::from_int(x),
+            y: Fix::from_int(2),
+            loco: yr_sim::terrain::Loco::Track,
+            speed: Fix::ZERO,
+            hp: 1000,
+            armor: 4,
+            weapon,
+        };
+        sim.step(&[
+            spawn_unit(
+                0,
+                2,
+                yr_sim::WeaponSpec::trigger(&rules, unit.primary.as_ref().unwrap()),
+            ),
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            spawn_unit(1, 11, None),
+            Command::AssignOwner {
+                id: 2,
+                owner: OWNER_PLAYER,
+            },
+            Command::Attack { id: 1, target: 2 },
+        ]);
+        assert_eq!(sim.units()[1].hp, 1000);
+        assert_eq!(sim.projectiles()[0].origin.unwrap().weapon, Some(source));
+        assert_eq!(
+            sim.projectiles()[0].launch.unwrap().remaining + 1,
+            missile.pause + missile.rise
+        );
+        sim.drain_events();
+        sim.step(&[Command::Destroy { id: 1 }]);
+        for _ in 0..250 {
+            sim.step(&[]);
+            let events = sim.drain_events();
+            particles.update(&sources, crate::visibility::Sight::new(&sim, true), &events);
+            if sim.projectiles().is_empty() {
+                break;
+            }
+        }
+        assert!(sim.projectiles().is_empty());
+        assert!(spec.damage_against(4) > 0);
+        assert_eq!(sim.units()[0].hp, 1000 - spec.damage_against(4));
+        let tilt = particles.vehicle_tilt(2, sim.tick() + 2, 0.);
+        assert_eq!(tilt != [0; 2], rocker);
+        println!(
+            "IMPACT {} tick {} HP {} tilt {tilt:?}",
+            unit.id,
+            sim.tick(),
+            sim.units()[0].hp
+        );
+        let mut sizes = Vec::new();
+        for direction in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            let sprite = bank
+                .get_projectile_directed(source, Some(direction))
+                .unwrap();
+            let count = sprite
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] > 0)
+                .count();
+            assert!(count > 0);
+            sizes.push(count);
+        }
+        println!(
+            "FLIGHT {} {id} {spawn} {wh} {damage} {} {} {sizes:?}",
+            unit.id,
+            missile.pause + missile.rise,
+            spec.projectile_speed.raw()
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 4);
+    for id in [
+        "BoomerTorpedo",
+        "HornetLauncher",
+        "ASWLauncher",
+        "HoverMissile",
+    ] {
+        assert!(rules.weapons.get(id).unwrap().missile.is_none());
+        assert_eq!(
+            yr_sim::WeaponSpec::from_rules(&rules, id),
+            yr_sim::WeaponSpec::trigger(&rules, id)
+        );
+    }
+}

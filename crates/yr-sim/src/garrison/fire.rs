@@ -344,7 +344,7 @@ impl Sim {
                     slot: slot as u8,
                     target,
                 });
-                shots.fire(u.id, b.centre(), *w, target, armor);
+                shots.fire(u.id, b.centre(), *w, target, armor, None);
                 fired.push((host, slot));
                 v.next = ((slot + 1) % group.len()) as u8;
                 // Start a fresh interval. Three GIs keep a five-tick gap

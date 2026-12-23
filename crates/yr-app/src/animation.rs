@@ -208,13 +208,22 @@ impl crate::session::Session {
         let tip = self
             .particle_sources
             .trail(source, from, position, self.sim.tick());
-        Some(ProjectileFrame {
+        let mut shot = ProjectileFrame {
             offset: (0., 0.),
             source,
             position,
             motion: motion.map(|(x, y)| (x.raw(), y.raw())),
             tip,
-        })
+        };
+        if let Some(launch) = p.launch {
+            self.place_missile(
+                launch,
+                p.target_id(),
+                self.animations.phase.unwrap_or(0.),
+                &mut shot,
+            )?;
+        }
+        Some(shot)
     }
 
     pub fn vehicle_tilt(&self, id: u32) -> [i8; 2] {

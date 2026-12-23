@@ -597,7 +597,7 @@ impl SpriteBank {
         if matches.next().is_some() {
             return None;
         }
-        let warhead = weapon.warhead.as_deref()?;
+        let warhead = weapon.impact_warhead()?;
         self.rules_ini.section(warhead)
     }
 

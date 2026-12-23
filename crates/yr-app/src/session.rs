@@ -362,7 +362,7 @@ fn place_unit(
     let weapon = t
         .primary
         .as_deref()
-        .and_then(|w| yr_sim::WeaponSpec::from_rules(rules, w));
+        .and_then(|w| yr_sim::WeaponSpec::trigger(rules, w));
     let before = *next_id;
     *next_id += 1;
     commands.push(Command::Spawn {
@@ -459,7 +459,7 @@ fn unit_spec(rules: &Rules, t: &yr_rules::TechnoType) -> UnitSpec {
         weapon: t
             .primary
             .as_deref()
-            .and_then(|w| yr_sim::WeaponSpec::from_rules(rules, w)),
+            .and_then(|w| yr_sim::WeaponSpec::trigger(rules, w)),
         role: if t.harvester == Some(true) {
             Role::Harvester
         } else {
@@ -1595,6 +1595,7 @@ fn setup_profile(
             Some((kind, yr_sim::FiringStance::from_rules(rules, name, kind)?))
         })
         .collect();
+    sim.configure_launchers(&kinds, rules);
     if use_turn_rates {
         let rates = kinds
             .iter()

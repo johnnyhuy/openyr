@@ -643,6 +643,37 @@ checks compare all 32 DRAGON and 32 MEDUSA canvases and verify anchors, empty
 halves, cache bounds and reconstruction after eviction. Synthetic cases reject
 hostile dimensions/counts and unsupported layouts before canvas decoding.
 
+## Spawned missile flight
+
+The installed base rules have four launcher types whose weapon declares
+`Spawner=yes` and whose `Spawns` entry names an aircraft with
+`MissileSpawn=yes` (#1400). V3 uses V3ROCKET, DRED and VLAD use DMISL,
+and BSUB uses CMISL on its secondary. The last resolves to the BSUBMISL
+art section. The launcher weapon has an invisible projectile. Its own
+damage and warhead describe the order, not the airborne payload.
+
+Resolve the aircraft's one matching type key in General, its Damage,
+PauseFrames, TiltFrames and Altitude fields, and the corresponding
+Warhead key in CombatDamage. The V3Rocket prefix shortens to V3 for the
+warhead. Only V3WH explicitly enables vehicle rocking among these three
+regular payloads. Multiple owners of a weapon must agree on its aircraft.
+Ordinary aircraft spawners do not qualify.
+
+The simulation uses the launcher's range and reload interval. It waits
+the configured pause and tilt counts, then moves a single homing shot at
+four leptons per tick per aircraft Speed unit. A secondary launcher is
+selected for known land targets. Water retains the primary. The target's
+armour scales the payload damage once on launch. Only arrival applies
+it. A lost target cancels the flight, while a lost launcher does not.
+
+The display hides the body during the pause and eases it from the firing
+point to the configured altitude during the tilt interval. A quadratic
+descent uses travelled and remaining visible distance. Sight and depth
+use the ground point. A hidden target cannot supply a projected endpoint.
+This is a provisional display policy. The speed conversion, trajectory
+and delay still need runtime measurements. Interception, acceleration,
+elite upgrades, multiple simultaneous launches and reload art are open.
+
 ## Configured firing points
 
 The installed rules map MTNK to the GTNK art section. Its

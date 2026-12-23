@@ -47,11 +47,18 @@ pub(crate) fn projectile_art<'a>(
     art: &'a IniFile,
     weapon: &yr_rules::WeaponType,
 ) -> Option<&'a yr_formats::IniSection> {
+    art.section(body_image(rules, weapon)?)
+}
+
+fn body_image<'a>(rules: &'a Rules, weapon: &'a yr_rules::WeaponType) -> Option<&'a str> {
+    if let Some(profile) = &weapon.missile {
+        return Some(&profile.image);
+    }
     let projectile = rules.projectiles.get(weapon.projectile.as_deref()?)?;
     if !projectile.defined || projectile.inviso == Some(true) {
         return None;
     }
-    art.section(projectile.image.as_deref().unwrap_or(&projectile.id))
+    Some(projectile.image.as_deref().unwrap_or(&projectile.id))
 }
 
 impl LineTrail {
@@ -152,11 +159,7 @@ impl Body {
         if matches.next().is_some() {
             return None;
         }
-        let projectile = rules.projectiles.get(weapon.projectile.as_deref()?)?;
-        if !projectile.defined || projectile.inviso == Some(true) {
-            return None;
-        }
-        let image = projectile.image.as_deref().unwrap_or(&projectile.id);
+        let image = body_image(rules, weapon)?;
         if !safe_image(image) {
             return None;
         }
