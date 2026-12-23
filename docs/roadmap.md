@@ -1658,6 +1658,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       against a fresh draw across fractional pans and map edges (#1386).
 - [x] Measure zoom transitions separately from steady scrolling in retail
       benchmarks and during live presentation (#1342).
+- [x] Reuse a column lookup for short runs of cached terrain and shroud
+      during fractional diagonal pans. Compare colours, hit tests and unit
+      poses with fresh draws and the previous renderer (#1445).
 - [ ] Identify the cause of the intermittent 159 ms pan stall (#1342).
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
