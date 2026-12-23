@@ -312,13 +312,20 @@ impl Session {
         leg: Option<&mut Trail>,
     ) {
         let from = (p.x, p.y);
-        let release = self.release_sample(p, leg.as_deref(), path.as_deref(), target);
-        if let Some((_, at)) = release {
+        let mut first_leg = None;
+        if let Some((start, at)) = self.release_sample(p, leg.as_deref(), path.as_deref(), target) {
             shot.position = at;
-            shot.tip = None;
-            if let Some(line) = leg {
-                // Only the part already flown belongs in this frame.
-                line.to = at;
+            let flown = distance(start, at);
+            if flown <= distance(start, from) {
+                first_leg = Some(flown);
+                shot.tip = None;
+                if let Some(line) = leg {
+                    line.to = at;
+                }
+            } else if let Some(tip) = &mut shot.tip {
+                // Keep the join at the saved point once the body passes it.
+                // Combining both lines changes pixel rounding at the next tick.
+                tip.to = at;
             }
         }
         let Some(path) = path else { return };
@@ -326,10 +333,7 @@ impl Session {
         let travelled = path.length;
         path.length += distance(from, target);
         path.end = height(target);
-        let along = match release {
-            Some((start, at)) => distance(start, at),
-            None => travelled + distance(from, shot.position),
-        };
+        let along = first_leg.unwrap_or_else(|| travelled + distance(from, shot.position));
         shot.offset = path.offset(along, height(shot.position));
         if let Some(tip) = &mut shot.tip {
             tip.offsets = [path.offset(travelled, height(from)), shot.offset];

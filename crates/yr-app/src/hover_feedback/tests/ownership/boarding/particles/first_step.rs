@@ -49,6 +49,15 @@ fn first_step_runs_from_the_firing_point_to_a_close_target() {
         if let Some(line) = last {
             assert_eq!((line.to, line.offsets[1]), (f.position, f.offset));
         }
+        if i == 16 {
+            let tip = f.tip.as_ref().unwrap();
+            assert_eq!(lines.len(), 1);
+            assert_eq!(
+                (lines[0].to, lines[0].offsets[1]),
+                (tip.from, tip.offsets[0])
+            );
+            assert_eq!(tip.from, (p.x, p.y));
+        }
         let (x, y) = f.position;
         let dx = (x - from.0).raw() as f32;
         let dy = (y - from.1).raw() as f32;
