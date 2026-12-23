@@ -561,6 +561,13 @@ Johnny on 2026-10-31.
       AnimList selection uses delivered damage; AP and SA source pixels and
       shared composition are checked (`docs/formats/effects.md`). Exact
       original cadence, depth, lighting and special overrides remain open.
+- [x] Rock visible vehicle bodies on configured direct and nearby impacts
+      (#1393). The body and attachments lean together and settle without
+      moving the ground anchor. Check repeated hits, sight, pause and
+      save continuation. Force and damping still need calibration.
+- [x] Account for the different diagonal angles on DRAGON and MEDUSA
+      (#1395). Detect pre-projected missile frames at load time and keep
+      the original source pixels. See `docs/formats/effects.md`.
 - [x] Draw single-frame retail cannon bodies at authoritative flight positions
       (#102, #122), including exact source pixels, invisible-weapon exclusion,
       bounded optional decoding and immediate in-flight save/load reconstruction.

@@ -186,7 +186,7 @@ fn compare_model(model: &VoxelModel, pal: &Palette) -> usize {
         for facing in (0..256).step_by(32) {
             let expected = reference_points(model, facing, &frames);
             let actual =
-                projected_points(model, facing, &frames, None, VoxelStyle::Filtered).points;
+                projected_points(model, facing, &frames, None, VoxelStyle::Filtered, [0; 2]).points;
             assert_eq!(
                 actual, expected,
                 "point/depth/color/brightness at {frames:?}/{facing}"
@@ -305,7 +305,7 @@ fn voxel_setup_scaling_probe() {
                 reference_points as fn(&VoxelModel, u16, &[usize]) -> Vec<Point>,
             ),
             ("shared", |model, facing, frames| {
-                projected_points(model, facing, frames, None, VoxelStyle::Filtered).points
+                projected_points(model, facing, frames, None, VoxelStyle::Filtered, [0; 2]).points
             }),
         ] {
             let start = Instant::now();

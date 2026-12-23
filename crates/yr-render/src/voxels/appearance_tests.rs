@@ -410,7 +410,7 @@ fn vehicle_surface_depth_and_ties_use_one_grid_for_a_rotated_attachment() {
     let mut mask = None;
     for frame in 0..3 {
         let frames = [0, frame];
-        let geometry = projected_points(&model, 192, &frames, Some(table), style);
+        let geometry = projected_points(&model, 192, &frames, Some(table), style, [0; 2]);
         assert_eq!(geometry.phase, [0.4375, 0.25]);
         let mut canvas = [[0u8; 4]; 13 * 9];
         raster(

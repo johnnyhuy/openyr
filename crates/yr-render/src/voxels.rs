@@ -200,6 +200,7 @@ impl VoxelModel {
 /// Colour inputs for one pose. A lighting table resolves a vehicle's
 /// surface to a palette index before applying the team shade and cell light.
 pub(crate) struct VoxelPaint<'a> {
+    pub(crate) tilt: [i8; 2],
     palette: &'a Palette,
     remap: Option<[u8; 3]>,
     style: VoxelStyle,
@@ -214,6 +215,7 @@ impl<'a> VoxelPaint<'a> {
             palette,
             remap,
             style,
+            tilt: [0; 2],
             table: None,
             indexed: None,
             light: None,
@@ -291,7 +293,7 @@ pub(crate) fn animated_sprite(
     frames: &[usize],
     paint: VoxelPaint<'_>,
 ) -> Option<crate::sprites::Sprite> {
-    let projected = projected_points(model, facing, frames, paint.table, paint.style);
+    let projected = projected_points(model, facing, frames, paint.table, paint.style, paint.tilt);
     if projected.points.is_empty() {
         return None;
     }
@@ -455,7 +457,7 @@ pub(crate) fn draw_voxel(
         h,
         cx,
         cy,
-        projected_points(model, facing, &[], paint.table, paint.style),
+        projected_points(model, facing, &[], paint.table, paint.style, paint.tilt),
         paint,
         on_pixel,
     );
@@ -540,12 +542,35 @@ impl Projection {
     }
 }
 
+// The impulse is in map coordinates. Rotate its axis back into model space,
+// then apply the same rigid rotation to every limb and attachment. Keep the
+// ground anchor, shadow and surface sampling phase on the untilted chassis.
+fn tilted(mut pose: Transform, tilt: [i8; 2], projection: Projection) -> Transform {
+    if tilt == [0, 0] {
+        return pose;
+    }
+    let [x, y] = tilt.map(f32::from);
+    let length = x.hypot(y);
+    let dx = (x * projection.cos + y * projection.sin) / length;
+    let dy = (y * projection.cos - x * projection.sin) / length;
+    let (sin, cos) = (length / 256.).sin_cos();
+    for col in 0..4 {
+        let along = dx * pose[0][col] + dy * pose[1][col];
+        let shift = (cos - 1.) * along + sin * pose[2][col];
+        pose[0][col] += dx * shift;
+        pose[1][col] += dy * shift;
+        pose[2][col] = cos * pose[2][col] - sin * along;
+    }
+    pose
+}
+
 fn projected_points(
     model: &VoxelModel,
     facing: u16,
     frames: &[usize],
     table: Option<VoxelLightTable<'_>>,
     style: VoxelStyle,
+    tilt: [i8; 2],
 ) -> Projected {
     let mut projected = Projected::fixed(Vec::new());
     let projection = Projection::new(facing);
@@ -559,6 +584,7 @@ fn projected_points(
                     projected.phase = phase;
                 }
             }
+            let m = tilted(m, tilt, projection);
             let light = lighting::Lighting::new(&m, projection);
             let mut rows = lighting::VehicleRows::new(&light, style, limb.normals_mode);
             for (voxel_index, v) in limb.voxels.iter().enumerate() {

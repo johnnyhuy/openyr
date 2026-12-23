@@ -554,6 +554,33 @@ Save/load immediately reconstructs the body from saved position/provenance;
 old flights without provenance omit optional art. Rendering never changes
 the sim, save bytes or RNG.
 
+## Vehicle rocking on impact
+
+Installed `RULESMD.INI` gives `ParaDropWeapon` and `HoverMissile` the same
+`AAHeatSeeker2` projectile. Their warheads differ. `MaverickHE` sets
+`Rocker=yes` and `CellSpread=1`, while `HE` sets `Rocker=no`.
+`[AudioVisual]` sets `DirectRockingCoefficient=1.5`. The vehicle sections
+set `IsTilter=yes` on MTNK and HTNK, `Weight=3.5` on HTNK and
+`IsTilter=no` on DRON.
+
+A visible impact with positive damage and a unique weapon source can rock
+surviving tracked vehicles when the warhead opts in. A direct hit uses the
+last visible flight segment or the visible shooter's position. Nearby
+vehicles lean away from the impact within the configured spread. Hidden
+units and vehicles with `IsTilter=no` are excluded. The voxel assembly
+rotates about its ground anchor before lighting and projection. The route,
+facing, shadow and simulation coordinates stay unchanged.
+
+The response is an estimate. The initial scale in 1/256 radians is six
+times the square root of damage divided by weight, capped at 64 after
+applying the direct coefficient or linear distance falloff. The default
+weight is one. A damped sine reverses every six ticks and ends at tick
+18 after the hit. Display frames sample fractional ticks. A second hit
+restarts the response. At most 64 vehicles retain motion, which expires
+on loss of sight. Saves with active motion add a third list to the particle
+history for the tick, vehicle, weapon and tilt. Older two-list histories
+still load. Older readers cannot read the extra list.
+
 ## Directional missile bodies
 
 Retail `RULESMD.INI` gives IFV (`FV`) `Primary=HoverMissile`. That weapon
@@ -565,16 +592,22 @@ also rotating. `RA2.MIX/CONQUER.MIX/DRAGON.SHP` is 1,384 bytes with 32
 show a complete directional turn in the first 32 canvases. These are retail
 INI/header/pixel observations, without inspecting original instructions.
 
-The initial native policy selects the nearest of 32 directions,
-counterclockwise from screen up, after projecting the current axis-clamped
-homing step into the 2:1 isometric view. This follows the target's current
-position, including turns after one axis reaches alignment, rather than
-retaining the dead shooter's facing. Direction is reconstructed from saved
-flight/target data on the first draw after load. The read-only sim helper
-shares the clamp used by the flight phase and adds no persisted fields.
-Future target motion may change the next tick's step. Original frame-zero
-orientation and quantization still require a controlled original-game capture;
-source-pixel agreement alone does not establish that calibration.
+The four diagonal frames (4, 12, 20 and 28) in DRAGON have opaque
+pixel axes of 28.9, -24.5, 27.7 and -28.2 degrees from horizontal.
+These are close to the 26.6 degree slope of a projected map axis.
+MEDUSA's diagonals have slopes of plus or minus 45 degrees. Applying the
+screen projection a second time to DRAGON selects frame 6 for a step
+along negative map X. Frame 6 measures 11.8 degrees, frame 4 measures
+28.9 degrees.
+
+At load time compare the variance of the opaque pixels along both
+candidate axes for all four diagonals. Use map directions only when all
+four favour the expected half-height slope. Otherwise use the projected
+screen step. Select the nearest of 32 directions counterclockwise from
+up using the current axis-clamped homing step, including after shooter
+loss and on the first draw after load. No flight state is added. These
+measurements check the long axis of each sprite. Original frame-zero
+orientation, timing and rounding at direction boundaries remain unverified.
 
 Only 32-frame rotating sheets and 64-frame sheets with an entirely empty
 trailing half are supported. Ambiguous counts, nonempty trailing halves,
