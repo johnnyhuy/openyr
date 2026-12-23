@@ -627,6 +627,9 @@ Johnny on 2026-10-31.
 - [x] Keep the last observed destination while a projectile remains
       in view (#1426). Check loss of the spotter, unseen turns, volleys,
       elevated targets and reload for missiles, shells and line trails.
+- [x] Include the elevation change between endpoints in missile pitch
+      (#1428). Compare the angle with the projected path for level,
+      uphill and downhill flights and check all four launcher profiles.
 - [ ] Calibrate launch spacing, regeneration, interception, acceleration
       units, pitch and elite damage against runtime observations.
 - [x] Enforce minimum launch distance on acquisition, approach and each
