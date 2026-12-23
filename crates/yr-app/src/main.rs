@@ -1455,10 +1455,21 @@ impl App {
                 .as_ref()
                 .is_none_or(|session| session.sight().point(x, y))
         };
+        let shots: Vec<_> = self
+            .session
+            .iter()
+            .flat_map(|s| {
+                s.sim
+                    .projectiles()
+                    .iter()
+                    .filter_map(|p| s.projectile_frame(p))
+            })
+            .collect();
         world.extend(
             self.session
                 .iter()
                 .flat_map(|s| &s.particles.trails)
+                .chain(shots.iter().filter_map(|shot| shot.tip.as_ref()))
                 .filter(|trail| {
                     in_sight(trail.from.0, trail.from.1) && in_sight(trail.to.0, trail.to.1)
                 })
@@ -1478,23 +1489,12 @@ impl App {
                     )
                 }),
         );
-        if let Some(session) = &self.session {
-            world.extend(session.sim.projectiles().iter().filter_map(|projectile| {
-                if !in_sight(projectile.x, projectile.y) {
-                    return None;
-                }
-                Some((
-                    point(projectile.x, projectile.y),
-                    WorldArt::Projectile(
-                        projectile.origin?.weapon?,
-                        session
-                            .sim
-                            .projectile_motion(projectile)
-                            .map(|(x, y)| (x.raw(), y.raw())),
-                    ),
-                ))
-            }));
-        }
+        world.extend(shots.iter().map(|shot| {
+            (
+                point(shot.position.0, shot.position.1),
+                WorldArt::Projectile(shot.source, shot.motion),
+            )
+        }));
         world.extend(
             self.effects
                 .active

@@ -169,37 +169,44 @@ fn particles_resume_on_the_same_pixels_and_expire_without_redraws() {
     assert_ne!(&snapshot::encode(end).unwrap()[8..12], &13u32.to_le_bytes());
 }
 
-#[test]
-fn rocket_impact_rocks_the_visible_vehicle_then_settles_on_its_anchor() {
-    const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
-    let scene_with_rocket = || {
-        let (mut app, _, _) = scene(SIZE);
-        prepare_scene(&mut app);
-        let mut files = steam();
-        let mut dart = Vec::new();
-        for n in [0u16, 9, 3, 1, 0, 0, 9, 3] {
-            dart.extend(n.to_le_bytes());
-        }
-        for n in [1u32, 0, 0, 32] {
-            dart.extend(n.to_le_bytes());
-        }
-        dart.extend([
-            4, 0, 0, 0, 0, 0, 6, 0, 0, 6, 4, 4, 14, 14, 14, 14, 6, 6, 4, 0, 0, 0, 0, 0, 6, 0, 0,
-        ]);
-        files.push(("DART.SHP".into(), dart));
-        let mut session = session_with_files(ROCKET, ROCKET, files.clone());
-        session.sim.set_ai(None);
-        app.sprites = Some(std::cell::RefCell::new(appearance::van_bank_with(
-            ROCKET, files,
-        )));
-        app.install_session(session);
-        app.selected.clear();
-        app.view.zoom = 2.;
-        app.center_world_at((17., 17.), (SIZE.0 - SIDEBAR_W, SIZE.1));
-        app.pointer.inside = false;
-        app
-    };
-    let mut app = scene_with_rocket();
+const ROCKET: &str = "[AudioVisual]\nDirectRockingCoefficient=1.5\n[MTNK]\nIsTilter=yes\nWeight=1\nPrimary=Rocket\n[Rocket]\nDamage=80\nROF=240\nRange=10\nSpeed=18\nProjectile=Dart\nWarhead=Blast\n[Dart]\nImage=DART\n[Blast]\nRocker=yes\nCellSpread=1.5\nAnimList=PUFF\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n";
+fn rocket_scene(line: bool) -> App {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    let mut files = steam();
+    let mut dart = Vec::new();
+    for n in [0u16, 9, 3, 1, 0, 0, 9, 3] {
+        dart.extend(n.to_le_bytes());
+    }
+    for n in [1u32, 0, 0, 32] {
+        dart.extend(n.to_le_bytes());
+    }
+    dart.extend([
+        4, 0, 0, 0, 0, 0, 6, 0, 0, 6, 4, 4, 14, 14, 14, 14, 6, 6, 4, 0, 0, 0, 0, 0, 6, 0, 0,
+    ]);
+    files.push(("DART.SHP".into(), dart));
+    let mut assets = files.clone();
+    if line {
+        assets.push((
+            "ARTMD.INI".into(),
+            b"[DART]\nUseLineTrail=yes\nLineTrailColor=15,100,140\nLineTrailColorDecrement=12\n"
+                .to_vec(),
+        ));
+    }
+    let mut session = session_with_files(ROCKET, ROCKET, assets);
+    session.sim.set_ai(None);
+    app.sprites = Some(std::cell::RefCell::new(appearance::van_bank_with(
+        ROCKET, files,
+    )));
+    app.install_session(session);
+    app.selected.clear();
+    app.view.zoom = 2.;
+    app.center_world_at((17., 17.), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    app.pointer.inside = false;
+    app
+}
+
+fn launch_rocket(app: &mut App) -> u32 {
     let s = app.session.as_ref().unwrap();
     let kind = s.kinds.iter().position(|k| k == "MTNK").unwrap() as u16;
     let source = s.sim.next_id_peek();
@@ -236,6 +243,13 @@ fn rocket_impact_rocks_the_visible_vehicle_then_settles_on_its_anchor() {
         },
         Command::Attack { id: source, target },
     ]);
+    target
+}
+
+#[test]
+fn rocket_impact_rocks_the_visible_vehicle_then_settles_on_its_anchor() {
+    let mut app = rocket_scene(false);
+    let target = launch_rocket(&mut app);
     let mask = |app: &App| {
         let hits = app.object_hits.borrow();
         let mut result = Vec::new();
@@ -253,7 +267,7 @@ fn rocket_impact_rocks_the_visible_vehicle_then_settles_on_its_anchor() {
     let mut initial = None;
     let mut arrival = None;
     let mut moved = 0;
-    let mut restored = scene_with_rocket();
+    let mut restored = rocket_scene(false);
     for i in 0..64 {
         app.tick_session();
         let s = app.session.as_ref().unwrap();
@@ -324,4 +338,123 @@ fn rocket_impact_rocks_the_visible_vehicle_then_settles_on_its_anchor() {
     }
     assert!(arrival.is_some());
     assert!(moved >= 6, "only {moved} frames changed the body");
+}
+
+#[test]
+fn rocket_and_line_advance_on_display_frames_without_changing_impact_time() {
+    use yr_app::match_config::GameSpeed;
+    let mut app = rocket_scene(true);
+    let target = launch_rocket(&mut app);
+    app.session.as_mut().unwrap().match_config.speed = GameSpeed::Fast;
+    app.tick_session();
+    let start = app.last_tick;
+    let period = crate::frame_clock::display_period(Some(120_000));
+    let proof = std::env::var_os("OPENYR_FLIGHT_PROOF");
+    let mut samples = Vec::new();
+    let mut redraws = 0;
+    let mut impact = None;
+    for frame in 0..=60 {
+        app.view.dirty = false;
+        app.present_match_frame(start + period * frame);
+        let s = app.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        let hp = s.sim.units().iter().find(|u| u.id == target).unwrap().hp;
+        if hp < 400 {
+            impact.get_or_insert((frame, tick, hp));
+        }
+        let rgba = appearance::paint(&app);
+        let start = 300 * SIZE.0 as usize;
+        let row = &rgba.as_chunks::<4>().0[start..start + SIZE.0 as usize];
+        // The cream centre and blue line are unique to the authored rocket.
+        let body = row.iter().position(|pixel| *pixel == [255, 251, 195, 255]);
+        let line = row
+            .iter()
+            .rposition(|pixel| pixel[2] > 170 && pixel[0] < 110);
+        if let Some(dir) = &proof {
+            println!(
+                "FLIGHT {frame} {tick} {hp} {body:?} {line:?} {}",
+                app.view.dirty
+            );
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &rgba);
+            std::fs::write(PathBuf::from(dir).join(format!("{frame:02}.png")), png).unwrap();
+        }
+        if (56..60).contains(&frame) {
+            assert_eq!(body, Some(426 + 2 * (frame as usize - 56)));
+        }
+        if frame == 60 {
+            assert!(body.is_none());
+        }
+        if (8..=48).contains(&frame) {
+            samples.push((body.unwrap(), line.unwrap()));
+            if frame % 4 != 0 && app.view.dirty {
+                redraws += 1;
+            }
+        }
+    }
+    assert_eq!(impact, Some((60, 17, 320)));
+    assert_eq!(redraws, 30);
+    for pair in samples.windows(2) {
+        let (x, tail) = pair[0];
+        let (next, end) = pair[1];
+        assert!((5..=7).contains(&(next - x)), "{pair:?}");
+        assert!((5..=7).contains(&(end - tail)), "{pair:?}");
+    }
+}
+
+#[test]
+fn fractional_flight_is_repeatable_across_pause_and_reload() {
+    let mut app = rocket_scene(true);
+    launch_rocket(&mut app);
+    for _ in 0..7 {
+        app.tick_session();
+    }
+    let s = app.session.as_ref().unwrap();
+    let save = snapshot::encode(s).unwrap();
+    let hash = s.sim.state_hash();
+    let exact = appearance::paint(&app);
+    let s = app.session.as_mut().unwrap();
+    assert!(s.present_motion(0.75));
+    let sample = appearance::paint(&app);
+    assert!(sample != exact);
+    assert!(sample == appearance::paint(&app));
+    let s = app.session.as_ref().unwrap();
+    assert_eq!(s.sim.state_hash(), hash);
+    assert!(save == snapshot::encode(s).unwrap());
+    press_key(&mut app, KeyCode::Escape);
+    app.present_match_frame(app.last_tick + Duration::from_secs(60));
+    press_key(&mut app, KeyCode::Escape);
+    app.present_match_frame(app.last_tick);
+    assert!(sample == appearance::paint(&app));
+
+    let mut loaded = rocket_scene(true);
+    let mut session = loaded.session.take().unwrap();
+    snapshot::restore(&mut session, &save).unwrap();
+    loaded.install_session(session);
+    assert!(exact == appearance::paint(&loaded));
+    assert!(loaded.session.as_mut().unwrap().present_motion(0.75));
+    assert!(sample == appearance::paint(&loaded));
+}
+
+#[test]
+fn a_flight_sample_never_extends_the_line_into_fog() {
+    let mut app = rocket_scene(true);
+    launch_rocket(&mut app);
+    for _ in 0..5 {
+        app.tick_session();
+    }
+    let s = app.session.as_mut().unwrap();
+    s.sim.enable_exploration(vec![1; s.kinds.len()]);
+    s.explored_terrain_fog = true;
+    let p = s.sim.projectiles()[0];
+    let (dx, dy) = s.sim.projectile_motion(&p).unwrap();
+    assert!(s.sight().point(p.x, p.y));
+    assert!(!s.sight().point(p.x + dx, p.y + dy));
+    s.present_motion(0.75);
+    let frame = s.projectile_frame(&p).unwrap();
+    assert_eq!(frame.position, (p.x, p.y));
+    assert!(frame.tip.is_none());
+    app.tick_session();
+    let s = app.session.as_mut().unwrap();
+    s.present_motion(0.75);
+    assert!(s.projectile_frame(&s.sim.projectiles()[0]).is_none());
 }

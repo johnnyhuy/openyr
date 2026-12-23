@@ -643,6 +643,24 @@ checks compare all 32 DRAGON and 32 MEDUSA canvases and verify anchors, empty
 halves, cache bounds and reconstruction after eviction. Synthetic cases reject
 hostile dimensions/counts and unsupported layouts before canvas decoding.
 
+## Display frames between flight steps
+
+The desktop compositor samples a visible shot on the same fractional
+clock as unit movement (#1397). It adds a fraction of the current homing
+step to the projectile's saved position, rounded to the nearest lepton.
+This step is already limited by the remaining distance. A moving target
+can change direction before the next tick, so the next authoritative
+position replaces the estimate. If the sample or step endpoint leaves
+sight, the body stays at its last visible simulation position for that
+interval. The renderer skips a shot whose current position is hidden.
+
+A configured line extends from the current position to the displayed
+body. That short segment exists for one draw. Only completed steps enter
+the trail history. Loading starts on the saved tick and pause retains
+the last displayed fraction. Headless tick renders, damage, impacts,
+trailer emissions and the flight model are unchanged. This is a local
+smoothing policy. It does not establish the timing of the original game.
+
 ## Configured missile line trails
 
 Retail `ARTMD.INI` resolves IFV `HoverMissile` through `AAHeatSeeker2` to

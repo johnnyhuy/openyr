@@ -579,6 +579,10 @@ Johnny on 2026-10-31.
       flights are checked without changing hashes or save bytes. Original
       orientation calibration, original trail behavior, height, offsets and lighting
       remain open.
+- [x] Sample visible projectile bodies and line tips between live ticks
+      (#1397). Check steady flight, homing after launcher loss, sight,
+      pause, saved frames and the last step before damage. Original
+      trajectories and flight height remain open.
 - [x] Initial configured missile line trails (#208, #102): actual movement
       segments, including arrival, use DRAGON/MEDUSA color and decrement
       settings in bounded transient world-depth history. Turning, shooter

@@ -161,13 +161,26 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
         let mut arrived = false;
         for _ in 0..40 {
             app.tick_session();
-            let sim = &app.session.as_ref().unwrap().sim;
+            let s = app.session.as_mut().unwrap();
+            s.present_motion(0.5);
+            let sim = &s.sim;
             if sim.projectiles().is_empty() {
                 arrived = true;
                 break;
             }
             let p = sim.projectiles()[0];
             let expected = sim.projectile_motion(&p).unwrap();
+            // A moving target can change the heading every tick. Sample the
+            // body and the line together, even after losing the launcher.
+            let frame = s.projectile_frame(&p).unwrap();
+            let line = frame.tip.unwrap();
+            assert_eq!(line.from, (p.x, p.y));
+            assert_eq!(line.to, frame.position);
+            let half = |d: Fix| Fix::from_raw((d.raw() + d.raw().signum()) / 2);
+            assert_eq!(
+                frame.position,
+                (p.x + half(expected.0), p.y + half(expected.1))
+            );
             let mut next = sim.clone();
             next.step(&[Command::Stop { id: 2 }]);
             if let Some(q) = next.projectiles().first() {
