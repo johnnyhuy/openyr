@@ -88,7 +88,7 @@ pub(crate) struct Sources {
     rockers: BTreeMap<u64, f64>,
     direct: f64,
     smoke: BTreeMap<u16, SmokeProfile>,
-    trails: BTreeMap<u64, LineTrail>,
+    pub(super) trails: BTreeMap<u64, LineTrail>,
 }
 
 impl Sources {

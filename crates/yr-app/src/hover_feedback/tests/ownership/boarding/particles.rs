@@ -804,6 +804,166 @@ fn long_flight_preserves_the_launch_point_after_the_line_fades() {
 }
 
 #[test]
+fn a_shell_cannot_recover_its_launch_after_crossing_fog() {
+    let mut app = rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=150,0,100\n", ROCKET);
+    launch_rocket(&mut app);
+    for _ in 0..5 {
+        app.tick_session();
+    }
+    let s = app.session.as_mut().unwrap();
+    assert_ne!(s.flight_layer().0[0].offset, (0., 0.));
+    s.sim.enable_exploration(vec![1; s.kinds.len()]);
+    s.explored_terrain_fog = true;
+    app.tick_session();
+    let s = app.session.as_mut().unwrap();
+    assert!(s.flight_layer().0.is_empty());
+    s.sim.enable_exploration(vec![8; s.kinds.len()]);
+    assert_eq!(s.flight_layer().0[0].offset, (0., 0.));
+}
+
+#[test]
+fn shells_from_one_gun_keep_separate_distances_after_the_first_hit() {
+    let rules = ROCKET.replace("ROF=240", "ROF=5");
+    let scene = || rocket_with_art(false, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);
+    let mut app = scene();
+    let target = fire(&mut app, &rules);
+    for _ in 0..7 {
+        app.tick_session();
+    }
+    let mut restored = scene();
+    let mut session = restored.session.take().unwrap();
+    snapshot::restore(
+        &mut session,
+        &snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+    )
+    .unwrap();
+    restored.install_session(session);
+    let mut counts = Vec::new();
+    for i in 0..17 {
+        let current = app.session.as_ref().unwrap().flight_layer().0;
+        if counts.last() != Some(&current.len()) {
+            counts.push(current.len());
+        }
+        assert!(current.iter().all(|s| s.offset.0 > 0.));
+        if let [first, second] = current.as_slice() {
+            assert!(first.offset.0 < second.offset.0);
+        }
+        assert!(appearance::paint(&app) == appearance::paint(&restored));
+        for game in [&mut app, &mut restored] {
+            if i == 0 {
+                game.pending.push(Command::Destroy { id: target - 1 });
+            }
+            game.tick_session();
+        }
+    }
+    assert_eq!(counts, [2, 1, 0]);
+}
+
+#[test]
+fn shell_path_is_independent_of_its_line_trail() {
+    let rules = ROCKET.replace("Speed=18", "Speed=8\nAnim=PUFF");
+    let scene = |line| rocket_with_art(line, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);
+    let mut plain = scene(false);
+    let target = fire(&mut plain, &rules);
+    let mut lined = scene(true);
+    assert_eq!(fire(&mut lined, &rules), target);
+    let mut restored = scene(false);
+    let proof = std::env::var_os("OPENYR_SHELL_PROOF");
+    let mut errors = Vec::new();
+    let mut hit = None;
+    for index in 0..49 {
+        for app in [&mut plain, &mut lined] {
+            if index == 1 {
+                app.pending.push(Command::Destroy { id: target - 1 });
+            }
+            if index == 8 {
+                app.pending.push(Command::Move {
+                    id: target,
+                    x: Fix::from_int(19),
+                    y: Fix::from_int(16),
+                });
+            }
+            app.tick_session();
+        }
+        let s = plain.session.as_ref().unwrap();
+        let control = lined.session.as_ref().unwrap();
+        let tick = s.sim.tick();
+        let hp = s.sim.units().iter().find(|u| u.id == target).unwrap().hp;
+        assert_eq!(s.sim.state_hash(), control.sim.state_hash());
+        let (shots, lines) = s.flight_layer();
+        assert!(lines.is_empty() && s.particles.trails.is_empty());
+        let expected = control.flight_layer().0;
+        assert_eq!(shots.len(), expected.len());
+        let offset = shots.first().map_or((0., 0.), |p| p.offset);
+        let reference = expected.first().map_or((0., 0.), |p| p.offset);
+        if shots.is_empty() {
+            hit.get_or_insert(tick);
+            assert_eq!(hp, 320);
+        } else {
+            assert_eq!(hp, 400);
+            assert!(reference.0 > 0. && reference.1 < 0.);
+        }
+        if let Some(dir) = &proof {
+            for (name, app) in [("", &plain), ("lined-", &lined)] {
+                let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &appearance::paint(app));
+                std::fs::write(
+                    PathBuf::from(dir).join(format!("{name}{index:02}.png")),
+                    png,
+                )
+                .unwrap();
+            }
+            println!(
+                "SHELL {index} {tick} {hp} {} {} {} {} {:016x}",
+                offset.0,
+                offset.1,
+                reference.0,
+                reference.1,
+                s.sim.state_hash()
+            );
+        }
+        if index >= 13 {
+            if index == 13 {
+                let mut other = restored.session.take().unwrap();
+                snapshot::restore(&mut other, &snapshot::encode(s).unwrap()).unwrap();
+                restored.install_session(other);
+            } else {
+                restored.tick_session();
+            }
+            let other = restored.session.as_ref().unwrap();
+            assert_eq!(s.sim.state_hash(), other.sim.state_hash());
+            assert!(snapshot::encode(s).unwrap() == snapshot::encode(other).unwrap());
+            assert!(
+                appearance::paint(&plain) == appearance::paint(&restored),
+                "restored at {tick}"
+            );
+        }
+        for phase in [0., 0.25, 0.5, 0.75, 1.] {
+            for app in [&mut plain, &mut lined] {
+                app.session.as_mut().unwrap().present_motion(phase);
+            }
+            let a = plain.session.as_ref().unwrap().flight_layer().0;
+            let b = lined.session.as_ref().unwrap().flight_layer().0;
+            for (a, b) in a.iter().zip(&b) {
+                assert!(a.tip.is_none());
+                assert_eq!(a.position, b.position);
+                if (a.offset.0 - b.offset.0).abs() > 0.0001
+                    || (a.offset.1 - b.offset.1).abs() > 0.0001
+                {
+                    errors.push((tick, phase, a.offset, b.offset));
+                }
+            }
+        }
+    }
+    assert_eq!(hit, Some(42));
+    assert!(
+        errors.is_empty(),
+        "{} samples off path, first {:?}",
+        errors.len(),
+        errors.first()
+    );
+}
+
+#[test]
 fn firing_point_moves_the_flash_and_line_together_and_survives_reload() {
     let rules = ROCKET.replace("Speed=18", "Speed=64\nAnim=PUFF");
     let scene = || rocket_with_art(true, "[MTNK]\nPrimaryFireFLH=150,0,100\n", &rules);

@@ -504,7 +504,13 @@ fn restore_with_cancel(
         h.history,
         cancelled,
     )?;
-    let effects = crate::effects::history::History::decode(h.effects, &sim, session.kinds.len())?;
+    let sight = crate::visibility::Sight::new(&sim, session.explored_terrain_fog);
+    let effects = crate::effects::history::History::decode(
+        h.effects,
+        sight,
+        &session.particle_sources,
+        session.kinds.len(),
+    )?;
     let cues_version = effects.required_version(sim.tick());
     if cues_version > h.format
         || (h.format == 14 && cues_version != 14)
@@ -515,7 +521,7 @@ fn restore_with_cancel(
     let particles = crate::effects::Particles::decode(
         h.particles,
         &session.particle_sources,
-        crate::visibility::Sight::new(&sim, session.explored_terrain_fog),
+        sight,
         session.kinds.len(),
     )?;
     let powered_loops = session.powered_loops.restored(&sim, h.power, cancelled)?;

@@ -227,6 +227,8 @@ impl crate::session::Session {
                 self.animations.phase.unwrap_or(0.),
                 &mut shot,
             )?;
+        } else {
+            self.place_shell(p, &mut shot);
         }
         Some(shot)
     }

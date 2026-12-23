@@ -704,11 +704,24 @@ a version 8 save.
 Version 9 keeps the version 8 layout and inserts a little-endian u16 byte
 length and that many UTF-8 JSON bytes after the displayed credits. In version 9 the
 profile follows the JSON. The overall file limit is unchanged. With no
-recent cues the writer still selects the earliest applicable format.
+recent cues or active shell offsets the writer selects the earliest
+applicable format.
 Versions 1 through 8 load with an empty effect history. Older builds
 cannot read version 9.
 
-The array contains 1 to 256 records in tick order. Each has an emission
+With no shell offsets the payload remains an array of 1 to 256 cues.
+While untrailed rounds retain firing points (#1417), the payload is
+an object with a `cues` array (possibly empty) and a `shells` array of
+1 to 128 pairs. Each pair stores a zero-based index into the simulation's
+ordered projectile list and a launch tuple (kind, facing, weapon mode,
+secondary flag, follow-up flag, distance travelled in leptons).
+The indices must increase and resolve to distinct ordinary rounds.
+The reader checks the slot combination and distance, then drops entries
+that are out of sight or no longer match the installed firing point.
+Only active offsets use this layout. Older readers cannot load it.
+The effect block still fits its u16 limit with both arrays full.
+
+Cues appear in tick order. Each has an emission
 tick (`born`), fixed-point position (`x`, `y`) and one `source` variant.
 
 | Variant | Fields |

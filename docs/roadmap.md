@@ -577,7 +577,11 @@ Johnny on 2026-10-31.
 - [x] Draw single-frame retail cannon bodies at authoritative flight positions
       (#102, #122), including exact source pixels, invisible-weapon exclusion,
       bounded optional decoding and immediate in-flight save/load reconstruction.
-      Original arcs, launch offsets, trajectories, lighting and depth remain open.
+      Original arcs, trajectories, lighting and depth remain open.
+- [x] Keep untrailed shells on the same visible path as a projectile with
+      a line (#1417). Check firing points at eight headings for 11 vehicle
+      weapons, turning targets, overlapping rounds, fog and reload.
+      Absolute firing height and turret pivot calibration remain open.
 - [x] Directional retail missile bodies (#206, #102): bounded 32-facing SHP
       sheets (including an empty trailing half) follow the current axis-clamped
       homing direction in world depth. All DRAGON/MEDUSA source frames, eight
