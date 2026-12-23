@@ -407,3 +407,136 @@ fn a_moving_target_keeps_the_rocket_joined_across_the_forecast_limit() {
         assert!(longest < speed as f32 * 6., "surge of {longest} leptons");
     }
 }
+
+#[test]
+fn rockets_hold_contact_until_the_last_visible_step() {
+    let proof = std::env::var_os("OPENYR_CONTACT_PROOF");
+    for (range, speed, rate, goal, hit) in [
+        (3, 70, 48, (29, 10), 3),
+        (7, 30, 28, (29, 10), 19),
+        (3, 30, 28, (13, 25), 7),
+        // A short step into a cell centre, once before and once at contact.
+        (6, 40, 48, (16, 25), 11),
+        (7, 20, 48, (17, 25), 33),
+    ] {
+        let (mut app, target) = moving_target(range, speed, rate);
+        app.center_world_at((11.5, 10.25), (SIZE.0 - SIDEBAR_W, SIZE.1));
+        let mut contacts = Vec::new();
+        let mut last = None;
+        for step in 0..=hit {
+            if step == 1 {
+                app.pending.push(Command::Move {
+                    id: target,
+                    x: Fix::from_int(goal.0),
+                    y: Fix::from_int(goal.1),
+                });
+            }
+            app.tick_session();
+            let sim = &app.session.as_ref().unwrap().sim;
+            let hash = sim.state_hash();
+            let hp = sim.units().iter().find(|u| u.id == target).unwrap().hp;
+            assert_eq!(hp, if step == hit { 320 } else { 400 });
+            if step == hit {
+                assert!(sim.projectiles().is_empty());
+                break;
+            }
+            for part in 0..=8 {
+                let s = app.session.as_mut().unwrap();
+                s.present_motion(part as f32 / 8.);
+                let (shots, lines) = s.flight_layer();
+                let shot = &shots[0];
+                let at = shot.position;
+                let aim = s.sim.target_pos(target).unwrap();
+                if part == 0 && step > 0 {
+                    assert_eq!(last, Some(at));
+                }
+                if part == 8 && at == aim {
+                    contacts.push(step);
+                }
+                if speed == 70 && step == 1 && part == 8 {
+                    // The last interval used to cover only the target's stride.
+                    assert!(aim.0 - at.0 > Fix::from_raw(rate));
+                }
+                if part + step > 0 {
+                    let end = shot.tip.as_ref().or_else(|| lines.last()).unwrap();
+                    assert_eq!((end.to, end.offsets[1]), (at, shot.offset));
+                }
+                assert_eq!(hash, s.sim.state_hash());
+                last = Some(at);
+                if let Some(dir) = proof.as_ref().filter(|_| speed == 70) {
+                    let frame = step * 9 + part;
+                    eprintln!(
+                        "CONTACT {frame} {step} {part} {} {} {} {} {hash:016x}",
+                        at.0.raw(),
+                        at.1.raw(),
+                        aim.0.raw(),
+                        aim.1.raw()
+                    );
+                    let rgba = appearance::paint(&app);
+                    let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &rgba);
+                    std::fs::write(PathBuf::from(dir).join(format!("{frame:02}.png")), png)
+                        .unwrap();
+                }
+            }
+        }
+        assert_eq!(contacts, [hit - 1], "range {range}, speed {speed}");
+    }
+}
+
+#[test]
+fn stopping_on_the_incoming_tick_still_hits_the_displayed_target() {
+    let (mut app, target) = moving_target(3, 70, 48);
+    app.tick_session();
+    app.pending.push(Command::Move {
+        id: target,
+        x: Fix::from_int(29),
+        y: Fix::from_int(10),
+    });
+    app.tick_session();
+    let s = app.session.as_mut().unwrap();
+    s.present_motion(1.);
+    let before = s.sim.target_pos(target).unwrap();
+    let last = s.flight_layer().0[0].position;
+    assert_ne!(last, before);
+    app.pending.push(Command::Stop { id: target });
+    app.tick_session();
+    let s = app.session.as_mut().unwrap();
+    let unit = s.sim.units().iter().find(|u| u.id == target).unwrap();
+    assert_eq!(unit.hp, 320);
+    assert_eq!((unit.x, unit.y), before);
+    let effect = app
+        .effects
+        .active
+        .iter()
+        .find(|e| e.impact_target == Some(target))
+        .unwrap();
+    let saved = snapshot::encode(s).unwrap();
+    for phase in [0., 0.5, 1.] {
+        s.present_motion(phase);
+        let (shots, trails) = s.flight_layer();
+        assert!(shots.is_empty());
+        let u = s.sim.units().iter().find(|u| u.id == target).unwrap();
+        let position = s.animations.pose(u).0;
+        assert_eq!(effect.display_position(Some(s)), position);
+        let line = trails.last().unwrap();
+        assert_eq!(line.display_end(Some(s)), position);
+        // The final segment crosses the last body position to within
+        // half a lepton of rounding on each axis.
+        for (a, b, at) in [
+            (line.from.0, line.to.0, last.0),
+            (line.from.1, line.to.1, last.1),
+        ] {
+            assert!((a.raw() + b.raw()).abs_diff(2 * at.raw()) <= 1);
+        }
+        if phase == 0.5 {
+            s.animations.restart_interval();
+            assert!(!s.present_motion(0.));
+            assert_eq!(effect.display_position(Some(s)), position);
+            assert_eq!(
+                s.flight_layer().1.last().unwrap().display_end(Some(s)),
+                position
+            );
+        }
+    }
+    assert!(saved == snapshot::encode(s).unwrap());
+}

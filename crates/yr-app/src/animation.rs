@@ -148,7 +148,7 @@ struct Observation {
     stance: Option<yr_sim::InfantryPhase>,
     vehicle: Option<u16>,
     on_foot: bool,
-    prior: (Fix, Fix),
+    prior: [(Fix, Fix); 2],
     from: ((Fix, Fix), u8),
     weapon_from: u8,
     weapon_facing: u8,
@@ -294,7 +294,7 @@ impl UnitAnimations {
             let previous = self.units.entry(u.id).or_insert(Observation {
                 on_foot: u.loco == yr_sim::terrain::Loco::Foot,
                 vehicle: (u.loco == yr_sim::terrain::Loco::Track).then_some(u.kind),
-                prior: position,
+                prior: [position; 2],
                 from: (position, u.facing),
                 weapon_from: u.weapon_facing(),
                 weapon_facing: u.weapon_facing(),
@@ -315,9 +315,9 @@ impl UnitAnimations {
                 && previous.position.0.raw().abs_diff(u.x.raw()) <= 512
                 && previous.position.1.raw().abs_diff(u.y.raw()) <= 512;
             previous.prior = if continuous {
-                previous.from.0
+                [previous.prior[1], previous.from.0]
             } else {
-                position
+                [position; 2]
             };
             previous.from = if continuous {
                 (previous.position, previous.facing)
@@ -371,12 +371,12 @@ impl UnitAnimations {
         self.has_motion && self.phase.replace(phase) != Some(phase)
     }
 
-    /// Two visible intervals let a shot reproduce its previous forecast,
-    /// including the first tick after a target stops. Sight gaps clear both.
-    pub(crate) fn target_track(&self, id: u32) -> Option<[(Fix, Fix); 2]> {
+    /// Two strides per forecast, including the one from the previous tick.
+    /// Sight gaps clear the whole track.
+    pub(crate) fn target_track(&self, id: u32) -> Option<[(Fix, Fix); 3]> {
         let unit = self.units.get(&id)?;
-        (unit.visible && (unit.prior != unit.from.0 || unit.from.0 != unit.position))
-            .then_some([unit.prior, unit.from.0])
+        (unit.visible && (unit.prior[1] != unit.from.0 || unit.from.0 != unit.position))
+            .then_some([unit.prior[0], unit.prior[1], unit.from.0])
     }
 
     pub(crate) fn display_phase(&self) -> Option<f32> {

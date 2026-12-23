@@ -302,20 +302,61 @@ impl Session {
         legs.next().is_none().then_some(leg)
     }
 
+    // A short stride into a cell centre need not mean a slower target.
+    // Estimate the next step from visible poses without reading its orders.
+    fn contact_aim(&self, [prior, old, aim]: [Position; 3]) -> Position {
+        let shift =
+            |from: Position, to: Position| (aim.0 + (to.0 - from.0), aim.1 + (to.1 - from.1));
+        let projected = shift(old, aim);
+        if self.sim.terrain().is_none() {
+            return projected;
+        }
+        let centre = |p: Fix| Fix::from_int(p.to_int_floor()) + Fix::from_raw(128);
+        let waypoint = (centre(aim.0), centre(aim.1));
+        if waypoint == aim {
+            let full = shift(prior, old);
+            return if point_along(aim, full, distance(old, aim)) == projected {
+                full
+            } else {
+                projected
+            };
+        }
+        // Timed routes can spend the rest of a stride on a straight
+        // grid leg. An off-axis approach must turn at the centre.
+        let dx = aim.0.raw().abs_diff(old.0.raw());
+        let dy = aim.1.raw().abs_diff(old.1.raw());
+        if self.sim.vehicle_turn_rates().is_some() && (dx == 0 || dy == 0 || dx == dy) {
+            return projected;
+        }
+        if point_along(aim, projected, distance(aim, waypoint)) == waypoint {
+            return waypoint;
+        }
+        projected
+    }
+
     // Forecast the time to contact from visible motion. The rendered
     // heading still follows the observed target, never a future position.
     fn launch_end(
         &self,
         mut probe: yr_sim::Projectile,
-        aim: Position,
-        old: Position,
+        track: [Position; 3],
         age: u64,
     ) -> Option<Position> {
+        let [_, old, aim] = track;
         let here = (probe.x, probe.y);
         let (dx, dy) = self.sim.projectile_motion_towards(&probe, aim);
         let next = (probe.x + dx, probe.y + dy);
         if !self.sight().point(next.0, next.1) {
             return None;
+        }
+        if next == aim && old != aim {
+            let projected = self.contact_aim(track);
+            let (dx, dy) = self.sim.projectile_motion_towards(&probe, projected);
+            if (probe.x + dx, probe.y + dy) != projected {
+                // A step can reach the current pose but miss a retreating
+                // target. Reserve half the visible leg for the next tick.
+                return Some(point_along(here, aim, distance(here, aim) * 0.5));
+            }
         }
         if next == aim || age >= LAUNCH_TICKS {
             return Some(next);
@@ -371,15 +412,15 @@ impl Session {
             return None;
         }
         let here = (p.x, p.y);
-        let [prior, old] = track.unwrap_or([aim, aim]);
+        let [earlier, prior, old] = track.unwrap_or([aim; 3]);
         let start = if age == 0 {
             previous
         } else {
             let mut probe = *p;
             (probe.x, probe.y) = previous;
-            self.launch_end(probe, old, prior, age - 1)?
+            self.launch_end(probe, [earlier, prior, old], age - 1)?
         };
-        let end = self.launch_end(*p, aim, old, age)?;
+        let end = self.launch_end(*p, [prior, old, aim], age)?;
         let first = distance(start, here);
         let travelled = phase * (first + distance(here, end));
         let on_line = travelled <= first;
@@ -436,7 +477,7 @@ impl Session {
         // Interpolate that range to avoid a second jump in screen space.
         if let Some((phase, previous, old)) = launch.and_then(|(age, prev)| {
             let phase = self.animations.display_phase()?;
-            let [_, old] = self.animations.target_track(p.target_id())?;
+            let [_, _, old] = self.animations.target_track(p.target_id())?;
             (age > 0 && self.sight().point(prev.0, prev.1)).then_some((phase, prev, old))
         }) {
             let before = (travelled - distance(previous, from)).max(0.);
