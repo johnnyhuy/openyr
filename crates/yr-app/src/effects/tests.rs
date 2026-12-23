@@ -176,6 +176,7 @@ fn retail_building_impacts_and_destruction_retain_their_foundation() {
     scene.update(
         &session,
         &[Event::Impact {
+            flight_from: None,
             target: 999,
             x: Fix::from_int(4),
             y: Fix::from_int(4),
@@ -458,6 +459,7 @@ fn retail_impacts_use_the_fired_weapon_after_shooter_death_and_restore() {
         scene.update(
             &session,
             &[Event::Impact {
+                flight_from: None,
                 target: 2,
                 x: Fix::from_int(5),
                 y: Fix::ONE,

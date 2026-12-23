@@ -287,6 +287,7 @@ fn a_blast_pushes_nearby_bodies_outwards_and_releases_them_on_loss_of_sight() {
     )
     .unwrap();
     let impact = Event::Impact {
+        flight_from: None,
         target: 1,
         x: Fix::from_int(10),
         y: Fix::from_int(10),
@@ -299,6 +300,21 @@ fn a_blast_pushes_nearby_bodies_outwards_and_releases_them_on_loss_of_sight() {
     let mut particles = Particles::default();
     let sight = Sight::new(&sim, true);
     particles.update(&sources, sight, &[impact]);
+    // A visible launcher must not substitute for a hidden approach.
+    let mut hidden = impact;
+    let far = (Fix::from_int(22), Fix::from_int(10));
+    assert!(!sight.point(far.0, far.1));
+    if let Event::Impact {
+        ref mut flight_from,
+        ..
+    } = hidden
+    {
+        *flight_from = Some(far);
+    }
+    let mut masked = Particles::default();
+    masked.update(&sources, sight, &[hidden]);
+    assert!(!masked.rocks.contains_key(&1));
+    assert!(masked.rocks.contains_key(&2));
     let peak = sim.tick() + 3;
     let [left, y] = particles.vehicle_tilt(2, peak, 0.);
     let [right, _] = particles.vehicle_tilt(3, peak, 0.);
@@ -413,6 +429,7 @@ fn impact_scene() -> (Sim, Sources) {
 
 fn hit(shooter: u32, weapon: u64, damage: i64) -> Event {
     Event::Impact {
+        flight_from: None,
         target: 1,
         x: Fix::from_int(10),
         y: Fix::ONE,
@@ -449,6 +466,36 @@ fn simultaneous_blasts_combine_before_limiting_in_either_order() {
     );
     assert_eq!(apply(&[east; 64]).rocks[&1].tilt, [64, 0]);
     assert!(!apply(&[hit(2, 4, 0), hit(3, 9, 64)]).is_rocking());
+}
+
+#[test]
+fn two_arrivals_from_one_launcher_can_add_cancel_or_turn() {
+    let (sim, rules) = impact_scene();
+    let arrival = |x, y| {
+        let mut event = hit(2, 4, 16);
+        if let Event::Impact {
+            ref mut flight_from,
+            ..
+        } = event
+        {
+            *flight_from = Some((Fix::from_int(x), Fix::from_int(y)));
+        }
+        event
+    };
+    let east = arrival(9, 1);
+    let west = arrival(11, 1);
+    let south = arrival(10, 0);
+    for (a, b, expected) in [
+        (east, west, [0, 0]),
+        (east, east, [48, 0]),
+        (east, south, [24, 24]),
+    ] {
+        for events in [[a, b], [b, a]] {
+            let mut particles = Particles::default();
+            particles.update(&rules, Sight::new(&sim, true), &events);
+            assert_eq!(particles.rocks.get(&1).map_or([0, 0], |r| r.tilt), expected);
+        }
+    }
 }
 
 #[test]

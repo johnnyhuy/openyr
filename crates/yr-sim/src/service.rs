@@ -242,7 +242,7 @@ mod tests {
             .events()
             .iter()
             .any(|e| matches!(e, Event::BuildingDamaged { .. })));
-        sim.apply_impact(1, 3, None);
+        sim.apply_impact(1, 3, None, None);
         assert!(matches!(
             sim.events().last(),
             Some(Event::BuildingDamaged {

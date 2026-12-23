@@ -383,6 +383,10 @@ pub enum Event {
         x: Fix,
         y: Fix,
         origin: Option<ShotOrigin>,
+        /// Start of this projectile's final step. Instant shots and
+        /// events from older saves have no flight segment.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flight_from: Option<(Fix, Fix)>,
     },
     /// The positive-health target was killed by this hit. Later arrivals in
     /// the same phase cannot replace the lethal shot's provenance.
@@ -1725,7 +1729,7 @@ impl Sim {
         self.garrison_fire_phase(&mut shots);
         self.projectiles.extend(shots.spawned);
         for (origin, target, damage) in shots.instant {
-            self.apply_impact(target, damage, Some(origin));
+            self.apply_impact(target, damage, Some(origin), None);
         }
         self.reap_dead();
     }
@@ -1763,7 +1767,7 @@ impl Sim {
     }
 
     fn projectile_phase(&mut self) {
-        let mut hits: Vec<(u32, i64, Option<ShotOrigin>)> = Vec::new();
+        let mut hits = Vec::new();
         let mut alive: Vec<Projectile> = Vec::new();
         for mut p in std::mem::take(&mut self.projectiles) {
             let Some(target) = self.target_pos(p.target) else {
@@ -1780,25 +1784,32 @@ impl Sim {
                 });
             }
             if arrived {
-                hits.push((p.target, p.damage, p.origin));
+                hits.push((p.target, p.damage, p.origin, from));
             } else {
                 alive.push(p);
             }
         }
         self.projectiles = alive;
-        for (target, damage, origin) in hits {
-            self.apply_impact(target, damage, origin);
+        for (target, damage, origin, from) in hits {
+            self.apply_impact(target, damage, origin, Some(from));
         }
         self.reap_dead();
     }
 
-    fn apply_impact(&mut self, target: u32, damage: i64, origin: Option<ShotOrigin>) {
+    fn apply_impact(
+        &mut self,
+        target: u32,
+        damage: i64,
+        origin: Option<ShotOrigin>,
+        flight_from: Option<(Fix, Fix)>,
+    ) {
         if let Some((x, y)) = self.target_pos(target) {
             self.events.push(Event::Impact {
                 target,
                 x,
                 y,
                 origin,
+                flight_from,
             });
         }
         if let Some(u) = self.units.iter_mut().find(|x| x.id == target) {

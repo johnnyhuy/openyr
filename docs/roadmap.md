@@ -565,6 +565,9 @@ Johnny on 2026-10-31.
       (#1393). The body and attachments lean together and settle without
       moving the ground anchor. Check repeated hits, sight, pause and
       save continuation. Force and damping still need calibration.
+- [x] Use each arriving shot's own final approach for the vehicle response
+      (#1415). Check simultaneous hits from the same launcher, removal of
+      the launcher, visibility, impact order and reload.
 - [x] Keep the current lean through repeated explosive hits (#1409).
       Sum simultaneous impulses before limiting the swing. Check opposite
       directions, save continuity and the final resting pose.

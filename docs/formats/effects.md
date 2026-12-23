@@ -564,12 +564,20 @@ set `IsTilter=yes` on MTNK and HTNK, `Weight=3.5` on HTNK and
 `IsTilter=no` on DRON.
 
 A visible impact with positive damage and a unique weapon source can rock
-surviving tracked vehicles when the warhead opts in. A direct hit uses the
-last visible flight segment or the visible shooter's position. Nearby
-vehicles lean away from the impact within the configured spread. Hidden
+surviving tracked vehicles when the warhead opts in. A direct hit uses
+the final segment recorded on that particular impact (#1415). Both ends
+must be visible. Instant and stationary hits can use the visible shooter's
+position. Nearby vehicles lean away from the impact within the configured spread. Hidden
 units and vehicles with `IsTilter=no` are excluded. The voxel assembly
 rotates about its ground anchor before lighting and projection. The route,
 facing, shadow and simulation coordinates stay unchanged.
+
+Two shots with identical weapon, damage, shooter and target can still
+arrive from different directions. The authored test fires from six cells
+away, drives past the target and fires from two cells away on the other
+side. At 16 leptons per tick and 64 ticks between launches, both shots
+arrive on tick 97. The two equal impulses cancel and the vehicle loses
+160 health. The single-shot control still leans on tick 99.
 
 The response is an estimate. The initial scale in 1/256 radians is six
 times the square root of damage divided by weight, capped at 64 after
