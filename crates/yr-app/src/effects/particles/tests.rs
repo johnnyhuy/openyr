@@ -36,7 +36,7 @@ fn a_fading_line_only_passes_the_launch_to_one_visible_continuation() {
     let b = (Fix::from_int(4), Fix::from_int(5));
     let c = (Fix::from_int(5), Fix::from_int(5));
     let mut first = rules.trail(99, Some(1), a, b, 1).unwrap();
-    first.launch = Some(TrailLaunch(0, 32, Some(16), false, true, 100.));
+    first.launch = Some(TrailLaunch(0, 32, Some(16), false, true, 100., None));
     let next = rules.trail(99, Some(1), b, c, 2).unwrap();
     let mut sim = Sim::new(0);
     sim.step(&[]);
@@ -58,7 +58,7 @@ fn a_fading_line_only_passes_the_launch_to_one_visible_continuation() {
     assert_eq!(particles.trails.len(), 1);
     assert!(matches!(
         particles.trails[0].launch,
-        Some(TrailLaunch(0, 32, Some(16), false, true, 1380.))
+        Some(TrailLaunch(0, 32, Some(16), false, true, 1380., None))
     ));
     for (incoming, outgoing) in [(1, 2), (2, 1)] {
         let mut faded = Faded::default();
@@ -237,6 +237,7 @@ fn particles_reject_bad_blocks_before_replacing_the_live_session() {
         replace(b"[[],[[1,99,[-1,0],[0,1]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,1],[65535,0,null,false,false,0]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,1],[0,0,1,true,false,0]]]]"),
+        replace(b"[[],[[1,99,[0,0],[0,1],[0,0,null,false,false,0,65537]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,1],[0,0,null,false,false,-1]]]]"),
         replace(b"[[],[[1,99,[0,0],[0,1],[0,0,null,false,false,1]]]]"),
         replace(
@@ -302,6 +303,7 @@ fn particles_at_all_caps_fit_in_the_history_length() {
                     false,
                     false,
                     12345678.,
+                    Some(65536),
                 )),
             )
         })

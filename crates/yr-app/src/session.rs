@@ -2771,6 +2771,7 @@ impl Session {
         self.particles.remember_launches(
             &self.effect_history,
             &self.particle_sources,
+            self.sim.terrain(),
             self.sim.tick(),
         );
         self.sample_units();

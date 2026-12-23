@@ -1,6 +1,6 @@
 //! Firing points are in model-local leptons. Keep the ground anchor intact
 //! for fog, terrain height and sorting, and move only the rendered pixels.
-use super::{Joint, Trail};
+use super::{Joint, Trail, TrailLaunch};
 use crate::{animation::ProjectileFrame, session::Session};
 use std::collections::BTreeMap;
 use yr_formats::IniFile;
@@ -16,8 +16,7 @@ enum Slot {
 
 struct FiringPoints {
     source: u64,
-    first: [i16; 3],
-    second: [i16; 3],
+    offsets: Option<[[i16; 3]; 2]>,
 }
 
 #[derive(Default)]
@@ -39,34 +38,32 @@ fn coordinates(value: &str) -> Option<[i16; 3]> {
 
 impl Muzzles {
     pub(super) fn register(&mut self, kind: u16, t: &TechnoType, rules: &Rules, art: &IniFile) {
-        let Some(section) = art.section(&t.image) else {
-            return;
-        };
-        let shift = section.get("SecondSpawnOffset").and_then(coordinates);
+        let section = art.section(&t.image);
+        let get = |name: &str| section.and_then(|s| s.get(name));
+        let shift = get("SecondSpawnOffset").and_then(coordinates);
         let mut add = |slot, key: &str, weapon: Option<&str>| {
-            let Some(offset) = section.get(key).and_then(coordinates) else {
+            let Some(weapon) = weapon.and_then(|id| rules.weapons.get(id)) else {
                 return;
             };
-            if let Some(weapon) = weapon.and_then(|id| rules.weapons.get(id)) {
-                // Prefer an explicit displacement. Otherwise use the other
-                // side of a paired launcher, keeping height and reach.
-                let [front, side, up] = offset;
+            // Even a weapon without a configured muzzle can launch from a hillside.
+            let offsets = get(key).and_then(coordinates).map(|first| {
+                let [front, side, up] = first;
                 let second = shift.map_or([front, -side, up], |delta| {
-                    std::array::from_fn(|i| offset[i] + delta[i])
+                    std::array::from_fn(|i| first[i] + delta[i])
                 });
-                self.0.insert(
-                    (kind, slot),
-                    FiringPoints {
-                        source: weapon.source_id(),
-                        first: offset,
-                        second,
-                    },
-                );
-            }
+                [first, second]
+            });
+            self.0.insert(
+                (kind, slot),
+                FiringPoints {
+                    source: weapon.source_id(),
+                    offsets,
+                },
+            );
         };
         let primary = t.primary.as_deref();
         // An empty carrier can use the same weapon as its first gunner.
-        let key = if section.get("PrimaryFireFLH").is_none()
+        let key = if get("PrimaryFireFLH").is_none()
             && primary.is_some_and(|name| {
                 t.weapons
                     .get(&0)
@@ -92,59 +89,100 @@ impl Muzzles {
         secondary: bool,
         follow_up: bool,
     ) -> Option<(u64, (f32, f32))> {
+        let points = self.mount(kind, mode, secondary)?;
+        let offset = points.offsets?[usize::from(follow_up)];
+        Some((points.source, yr_render::firing_offset(facing, offset)))
+    }
+
+    fn mount(&self, kind: u16, mode: Option<u8>, secondary: bool) -> Option<&FiringPoints> {
         let slot = match (mode, secondary) {
             (Some(i), false) => Slot::Numbered(i),
             (None, true) => Slot::Secondary,
             (None, false) => Slot::Primary,
             (Some(_), true) => return None,
         };
-        let points = self.0.get(&(kind, slot))?;
-        let offset = if follow_up {
-            points.second
-        } else {
-            points.first
-        };
-        Some((points.source, yr_render::firing_offset(facing, offset)))
+        self.0.get(&(kind, slot))
+    }
+
+    pub(super) fn source(&self, kind: u16, mode: Option<u8>, secondary: bool) -> Option<u64> {
+        Some(self.mount(kind, mode, secondary)?.source)
     }
 }
 
 type Position = (Fix, Fix);
+
+/// Store launch elevation in 256ths of a terrain level so inclined
+/// launch points round-trip exactly, even after the first trail has faded.
+pub(super) fn elevation(grid: Option<&yr_sim::TerrainGrid>, p: Position) -> u32 {
+    let cell = (p.0.raw() as f32 / 256., p.1.raw() as f32 / 256.);
+    (crate::interaction::ground_height(grid, cell) * 256.) as u32
+}
+
 pub(super) fn distance(a: Position, b: Position) -> f32 {
     let delta = |x: Fix, y: Fix| (i64::from(x.raw()) - i64::from(y.raw())) as f32;
     delta(a.0, b.0).hypot(delta(a.1, b.1))
 }
 
+/// The compositor already subtracts the local terrain lift. Replace that
+/// lift with the grade between the two endpoints, preserving any weapon arc.
+fn grade(start: u32, end: u32, beneath: u32, remaining: f32) -> f32 {
+    let lift = end as f32 + (start as f32 - end as f32) * remaining;
+    (beneath as f32 - lift) * (15. / 256.)
+}
+
 struct Path {
     origin: (f32, f32),
     length: f32,
+    start: u32,
+    end: u32,
 }
 
 impl Path {
-    fn offset(&self, travelled: f32) -> (f32, f32) {
+    fn from_launch(launch: TrailLaunch, muzzles: &Muzzles, weapon: u64) -> Option<Self> {
+        let TrailLaunch(kind, facing, mode, secondary, follow_up, length, height) = launch;
+        let mount = muzzles.mount(kind, mode, secondary)?;
+        if mount.source != weapon {
+            return None;
+        }
+        let origin = mount.offsets.map_or((0., 0.), |pair| {
+            yr_render::firing_offset(facing, pair[usize::from(follow_up)])
+        });
+        Some(Self {
+            origin,
+            length,
+            start: height.unwrap_or_default(),
+            end: 0,
+        })
+    }
+
+    fn offset(&self, travelled: f32, beneath: u32) -> (f32, f32) {
         let portion = 1. - (travelled / self.length).clamp(0., 1.);
-        (portion * self.origin.0, portion * self.origin.1)
+        (
+            portion * self.origin.0,
+            portion * self.origin.1 + grade(self.start, self.end, beneath, portion),
+        )
     }
 }
 
 impl Session {
     pub(crate) fn place_shell(&self, p: &yr_sim::Projectile, shot: &mut ProjectileFrame) {
-        let Some((origin, travelled)) = self
-            .effect_history
-            .shells
-            .launch(p)
-            .and_then(|launch| launch.offset(&self.particle_sources.muzzles, shot.source))
-        else {
+        let Some(mut path) = self.effect_history.shells.launch(p).and_then(|launch| {
+            Path::from_launch(launch, &self.particle_sources.muzzles, shot.source)
+        }) else {
             return;
         };
         let Some(to) = self.sight().target_position(p.target_id()) else {
             return;
         };
         let from = (p.x, p.y);
-        let path = Path {
-            origin,
-            length: travelled + distance(from, to),
-        };
-        shot.offset = path.offset(travelled + distance(from, shot.position));
+        let grid = self.sim.terrain();
+        let travelled = path.length;
+        path.length += distance(from, to);
+        path.end = elevation(grid, to);
+        shot.offset = path.offset(
+            travelled + distance(from, shot.position),
+            elevation(grid, shot.position),
+        );
     }
 
     /// The horizontal step and arrival remain authoritative. Only the sprite rises.
@@ -211,6 +249,15 @@ impl Session {
             start.0 * fraction,
             (start.1 + (peak - start.1) * lift) * fraction * (2. - fraction),
         );
+        if let Some(to) = target {
+            let grid = self.sim.terrain();
+            shot.offset.1 += grade(
+                elevation(grid, launch.start),
+                elevation(grid, to),
+                elevation(grid, shot.position),
+                fraction,
+            );
+        }
         Some(())
     }
 
@@ -218,16 +265,16 @@ impl Session {
     /// The last segment reaches the impact unshifted. Only frame-local
     /// copies get offsets, so a saved flight can be redrawn with fresh art.
     pub fn flight_layer(&self) -> (Vec<ProjectileFrame>, Vec<Trail>) {
+        let height = |p| elevation(self.sim.terrain(), p);
         let mut trails = self.particles.trails.clone();
         let mut paths: Vec<Path> = Vec::new();
         let mut ends = BTreeMap::new();
         let mut legs = Vec::new();
         for (i, t) in trails.iter().enumerate() {
-            let path = if let Some((origin, length)) = t
-                .launch
-                .and_then(|launch| launch.offset(&self.particle_sources.muzzles, t.source))
-            {
-                paths.push(Path { origin, length });
+            let path = if let Some(launch) = t.launch.and_then(|launch| {
+                Path::from_launch(launch, &self.particle_sources.muzzles, t.source)
+            }) {
+                paths.push(launch);
                 paths.len() - 1
             } else if let Some(Some(id)) = ends.remove(&t.start().predecessor(&ends)) {
                 id
@@ -236,6 +283,8 @@ impl Session {
             };
             let start = paths[path].length;
             paths[path].length += distance(t.from, t.to);
+            // The last leg also supplies the impact height once the body is gone.
+            paths[path].end = height(t.to);
             legs.push((i, path, start, paths[path].length));
             // Two shots from the same launcher can still be ambiguous.
             ends.entry(t.next())
@@ -268,15 +317,21 @@ impl Session {
                 let path = &mut paths[id];
                 let start = path.length;
                 path.length += distance(from, target);
-                shot.offset = path.offset(start + distance(from, shot.position));
+                path.end = height(target);
+                shot.offset =
+                    path.offset(start + distance(from, shot.position), height(shot.position));
                 if let Some(tip) = &mut shot.tip {
-                    tip.offsets = [path.offset(start), shot.offset];
+                    tip.offsets = [path.offset(start, height(from)), shot.offset];
                 }
             }
             shots.push(shot);
         }
         for (i, id, start, end) in legs {
-            trails[i].offsets = [paths[id].offset(start), paths[id].offset(end)];
+            let leg = &mut trails[i];
+            leg.offsets = [
+                paths[id].offset(start, height(leg.from)),
+                paths[id].offset(end, height(leg.to)),
+            ];
         }
         (shots, trails)
     }

@@ -594,6 +594,10 @@ Johnny on 2026-10-31.
       flights are checked without changing hashes or save bytes. Original
       orientation calibration, original trail behavior, height, offsets and lighting
       remain open.
+- [x] Draw shots and trails between the launch and impact elevations
+      without snapping to intermediate terrain (#1421). Check elevated
+      launchers, a fading trail, visibility, reload and all four spawned
+      missile launchers. Obstacle collisions and arc calibration remain open.
 - [x] Sample visible projectile bodies and line tips between live ticks
       (#1397). Check steady flight, homing after launcher loss, sight,
       pause, saved frames and the last step before damage. Original

@@ -31,15 +31,20 @@ pub fn ground_point(
     cell: (f32, f32),
 ) -> (f32, f32) {
     let (x, y) = map.cell_to_px(cell.0, cell.1);
-    let height = u16::try_from(cell.0.floor() as i32)
+    let height = ground_height(grid, cell);
+    (x, y - height * 15.0 / map.scale.max(1) as f32)
+}
+
+/// Terrain levels at a subcell position, including the fractional ramp.
+pub(crate) fn ground_height(grid: Option<&yr_sim::TerrainGrid>, cell: (f32, f32)) -> f32 {
+    u16::try_from(cell.0.floor() as i32)
         .ok()
         .zip(u16::try_from(cell.1.floor() as i32).ok())
         .and_then(|(x, y)| grid.and_then(|g| g.cell(x, y)))
         .map_or(0., |c| {
             let (u, v) = (cell.0.fract(), cell.1.fract());
             f32::from(c.height) + slope(c, [u, v, 1. - u, 1. - v])
-        });
-    (x, y - height * 15.0 / map.scale.max(1) as f32)
+        })
 }
 
 /// Invert the same height lift used for live objects. Overlapping ground

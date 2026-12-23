@@ -335,7 +335,15 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
         shells: vec![
             (
                 u32::MAX,
-                crate::effects::TrailLaunch(u16::MAX, u8::MAX, None, false, false, 1.2345678e22)
+                crate::effects::TrailLaunch(
+                    u16::MAX,
+                    u8::MAX,
+                    None,
+                    false,
+                    false,
+                    1.2345678e22,
+                    Some(65536)
+                )
             );
             shells::MAX_SHELLS
         ],

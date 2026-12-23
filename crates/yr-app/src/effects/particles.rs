@@ -1,7 +1,7 @@
 //! Keep emission positions on the match clock, including steps without a draw.
 use super::{
     history::History,
-    muzzle::{distance, Muzzles},
+    muzzle::{distance, elevation, Muzzles},
     DamageSmoke, Joint, Trail, MAX_SMOKE, MAX_TRAILS,
 };
 use crate::visibility::Sight;
@@ -22,7 +22,8 @@ type Point = (Fix, Fix);
 const MAX_LAUNCHES: usize = 128;
 
 /// Model kind, facing, weapon mode, secondary and paired fire, followed
-/// by the length of the already faded path in leptons.
+/// by the length of the already faded path in leptons and the launch
+/// elevation. Saves without an elevation start at the base level.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct TrailLaunch(
     pub(super) u16,
@@ -31,13 +32,24 @@ pub struct TrailLaunch(
     pub(super) bool,
     pub(super) bool,
     pub(super) f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub(super) Option<u32>,
 );
 
 impl TrailLaunch {
-    pub(super) fn offset(self, muzzles: &Muzzles, weapon: u64) -> Option<((f32, f32), f32)> {
-        let Self(kind, facing, mode, secondary, follow_up, travelled) = self;
-        let (source, offset) = muzzles.point(kind, facing, mode, secondary, follow_up)?;
-        (source == weapon && offset != (0., 0.)).then_some((offset, travelled))
+    pub(super) fn matches(&self, muzzles: &Muzzles, weapon: u64) -> bool {
+        let Self(kind, _, mode, secondary, ..) = *self;
+        muzzles.source(kind, mode, secondary) == Some(weapon)
+    }
+
+    pub(super) fn at(mut self, grid: Option<&yr_sim::TerrainGrid>, position: Point) -> Self {
+        let height = elevation(grid, position);
+        self.6 = (height != 0).then_some(height);
+        self
+    }
+
+    pub(in crate::effects) fn valid_height(&self) -> bool {
+        // A cell at the maximum level can still have a rising ramp.
+        self.6.is_none_or(|h| h <= 256 * 256)
     }
 }
 
@@ -48,7 +60,7 @@ impl Faded {
     fn advance(&mut self, t: &Trail) {
         let key = t.next();
         let launch = t.launch.map(|mut launch| {
-            let TrailLaunch(_, _, _, _, _, travelled) = &mut launch;
+            let TrailLaunch(_, _, _, _, _, travelled, _) = &mut launch;
             *travelled += distance(t.from, t.to);
             launch
         });
@@ -286,14 +298,22 @@ impl Particles {
         faded.attach(&mut self.trails);
     }
 
-    pub(crate) fn remember_launches(&mut self, history: &History, sources: &Sources, since: u64) {
+    pub(crate) fn remember_launches(
+        &mut self,
+        history: &History,
+        sources: &Sources,
+        grid: Option<&yr_sim::TerrainGrid>,
+        since: u64,
+    ) {
         let mut count = self.trails.iter().filter(|t| t.launch.is_some()).count();
         for t in self.trails.iter_mut().rev().take_while(|t| t.born >= since) {
             if count == MAX_LAUNCHES {
                 break;
             }
             if t.launch.is_none() {
-                t.launch = history.trail_launch(&sources.muzzles, t);
+                t.launch = history
+                    .trail_launch(&sources.muzzles, t)
+                    .map(|launch| launch.at(grid, t.from));
                 count += usize::from(t.launch.is_some());
             }
         }
@@ -403,9 +423,9 @@ impl Particles {
                     (last.checked_add(delta).ok_or(INVALID)?, Some(id))
                 }
             };
-            if let Some(TrailLaunch(kind, _, mode, secondary, _, travelled)) = launch {
+            if let Some(record @ TrailLaunch(kind, _, mode, secondary, _, travelled, _)) = launch {
                 launches += 1;
-                if launches > MAX_LAUNCHES
+                if !record.valid_height() || launches > MAX_LAUNCHES
                     || usize::from(kind) >= kinds
                     || (secondary && mode.is_some())
                     || !travelled.is_finite()
@@ -431,7 +451,7 @@ impl Particles {
                 continue;
             };
             if trail.color(tick).is_some() && visible(sight, from) && visible(sight, to) {
-                trail.launch = launch.filter(|a| a.offset(&sources.muzzles, source).is_some());
+                trail.launch = launch.filter(|a| a.matches(&sources.muzzles, source));
                 out.trails.push(trail);
             }
         }
