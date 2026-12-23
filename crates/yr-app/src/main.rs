@@ -1088,6 +1088,24 @@ impl App {
         now: Instant,
         terrain: &mut terrain_frame::TerrainFrame,
     ) {
+        self.draw_frame_observed(
+            frame,
+            (fw, fh),
+            now,
+            terrain,
+            #[cfg(test)]
+            |_| {},
+        );
+    }
+
+    fn draw_frame_observed(
+        &self,
+        frame: &mut [u8],
+        (fw, fh): (u32, u32),
+        now: Instant,
+        terrain: &mut terrain_frame::TerrainFrame,
+        #[cfg(test)] mut stage_done: impl FnMut(&'static str),
+    ) {
         let loading = &self.menu.loading;
         if self.menu.page == yr_app::menu::Page::Loading && loading.battle {
             let preview = self.loading_preview.as_deref().or_else(|| {
@@ -1201,6 +1219,8 @@ impl App {
             }
         }
         let shroud = terrain.draw(self, map, frame, (fw, fh));
+        #[cfg(test)]
+        stage_done("terrain");
         let k = self.view.zoom / map.scale.max(1) as f32;
         let tick = self.session.as_ref().map_or(0, |s| s.sim.tick());
         let mut shadowed = vec![false; (fw * fh) as usize];
@@ -1789,9 +1809,13 @@ impl App {
                 }
             }
         }
+        #[cfg(test)]
+        stage_done("objects");
         terrain.apply_shroud(frame, ids);
         drop(hits);
         drop(bank);
+        #[cfg(test)]
+        stage_done("shroud");
         for m in &markers {
             if let Some(u) = m.selected_unit {
                 self.draw_mobile_status(frame, (fw, fh), u, (m.wx, m.wy));
@@ -1854,6 +1878,8 @@ impl App {
             }
         }
         self.draw_cursor(frame, (fw, fh));
+        #[cfg(test)]
+        stage_done("overlays");
     }
 }
 

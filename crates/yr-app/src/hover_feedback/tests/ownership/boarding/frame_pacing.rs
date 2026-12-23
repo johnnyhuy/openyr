@@ -2,6 +2,7 @@ use super::*;
 use std::hash::{DefaultHasher, Hasher};
 use yr_app::match_config::GameSpeed;
 
+#[derive(Clone, Copy)]
 struct FrameTimestamp {
     wall: Instant,
     thread_cpu: Option<Duration>,
@@ -47,20 +48,37 @@ struct FrameTiming {
     thread_cpu: Option<Duration>,
 }
 
+type DrawStageTiming = (&'static str, FrameTiming);
+
 fn time_battlefield_frame(
     app: &mut App,
     frame: &mut [u8],
     size: (u32, u32),
     now: Instant,
     terrain: &mut crate::terrain_frame::TerrainFrame,
+    stages: Option<&mut Vec<DrawStageTiming>>,
 ) -> (FrameTiming, FrameTiming) {
     let start = FrameTimestamp::now();
     app.tick_session();
     app.session.as_mut().unwrap().animations.present(0.);
     let draw = FrameTimestamp::now();
-    app.draw_frame(frame, size.0, size.1, now, terrain);
+    if let Some(stages) = stages {
+        stages.clear();
+        let mut previous = draw;
+        app.draw_frame_observed(frame, size, now, terrain, |stage| {
+            let boundary = FrameTimestamp::now();
+            stages.push((stage, boundary.elapsed_since(&previous)));
+            previous = boundary;
+        });
+    } else {
+        app.draw_frame(frame, size.0, size.1, now, terrain);
+    }
     let end = FrameTimestamp::now();
     (draw.elapsed_since(&start), end.elapsed_since(&draw))
+}
+
+fn cpu_micros(time: Option<Duration>) -> String {
+    time.map_or_else(|| "unavailable".into(), |cpu| cpu.as_micros().to_string())
 }
 
 fn report_frame_timing(stage: &str, index: i32, simulation: &FrameTiming, draw: &FrameTiming) {
@@ -69,14 +87,21 @@ fn report_frame_timing(stage: &str, index: i32, simulation: &FrameTiming, draw: 
         simulation.wall.as_micros(),
         draw.wall.as_micros()
     );
-    let micros = |time: Option<Duration>| {
-        time.map_or_else(|| "unavailable".into(), |cpu| cpu.as_micros().to_string())
-    };
     println!(
         "PACING_CPU {stage} {index} {} {}",
-        micros(simulation.thread_cpu),
-        micros(draw.thread_cpu)
+        cpu_micros(simulation.thread_cpu),
+        cpu_micros(draw.thread_cpu)
     );
+}
+
+fn report_draw_stages(stage: &str, index: i32, timings: &[DrawStageTiming]) {
+    for (name, timing) in timings {
+        println!(
+            "PACING_DRAW {stage} {index} {name} {} {}",
+            timing.wall.as_micros(),
+            cpu_micros(timing.thread_cpu)
+        );
+    }
 }
 
 #[test]
@@ -112,6 +137,7 @@ fn battlefield_frame_pacing() {
     app.selected = [id].into();
     let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
     let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut stages = std::env::var_os("OPENYR_DRAW_STAGE_TIMING").map(|_| Vec::with_capacity(4));
     let initial = (app.view.cam_x, app.view.cam_y);
     let epoch = Instant::now();
     // A 120 Hz camera pans by five screen pixels per frame. Tracking and
@@ -144,8 +170,14 @@ fn battlefield_frame_pacing() {
             app.view.cam_x += sign * dx / zoom;
             app.view.cam_y += sign * dy / zoom;
             let now = epoch + Duration::from_nanos(i as u64 * 16_666_667);
-            let (simulation, draw) =
-                time_battlefield_frame(&mut app, &mut frame, size, now, &mut terrain);
+            let (simulation, draw) = time_battlefield_frame(
+                &mut app,
+                &mut frame,
+                size,
+                now,
+                &mut terrain,
+                stages.as_mut(),
+            );
             let s = app.session.as_ref().unwrap();
             let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
             positions.insert((u.x.raw(), u.y.raw()));
@@ -154,6 +186,9 @@ fn battlefield_frame_pacing() {
             hasher.write(&frame);
             println!("PIXEL {stage} {i} {} {pos:?}", hasher.finish());
             report_frame_timing(stage, i, &simulation, &draw);
+            if let Some(timings) = &stages {
+                report_draw_stages(stage, i, timings);
+            }
         }
         println!("positions {stage} {}", positions.len());
         assert!(positions.len() > 10);
@@ -174,7 +209,7 @@ fn frame_pacing_reports_wall_and_thread_cpu() {
         app.view.cam_y += pan;
         let now = start + Duration::from_millis(16 * index as u64);
         let (simulation, draw) =
-            time_battlefield_frame(&mut app, &mut frame, SIZE, now, &mut terrain);
+            time_battlefield_frame(&mut app, &mut frame, SIZE, now, &mut terrain, None);
         report_frame_timing(stage, index as i32, &simulation, &draw);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
@@ -195,6 +230,74 @@ fn frame_pacing_reports_wall_and_thread_cpu() {
         );
         assert!(delay.wall >= Duration::from_millis(25));
         assert!(cpu < delay.wall);
+    }
+}
+
+#[test]
+fn pan_draw_probe_reports_stages_without_changing_frame_or_pick_pixels() {
+    let (mut plain, id) = timed_route(120);
+    let (mut observed, _) = timed_route(120);
+    let mut plain_frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut observed_frame = plain_frame.clone();
+    let mut plain_terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut observed_terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut stages = Vec::with_capacity(4);
+    let start = plain.last_tick;
+    for (index, pan) in [(0, 0.), (1, 3.5)] {
+        for app in [&mut plain, &mut observed] {
+            app.view.cam_x += pan;
+            app.view.cam_y += pan;
+        }
+        let now = start + Duration::from_millis(8 * index as u64);
+        time_battlefield_frame(
+            &mut plain,
+            &mut plain_frame,
+            SIZE,
+            now,
+            &mut plain_terrain,
+            None,
+        );
+        let (simulation, draw) = time_battlefield_frame(
+            &mut observed,
+            &mut observed_frame,
+            SIZE,
+            now,
+            &mut observed_terrain,
+            Some(&mut stages),
+        );
+        assert_eq!(
+            stages.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+            ["terrain", "objects", "shroud", "overlays"]
+        );
+        let staged_wall: Duration = stages.iter().map(|(_, timing)| timing.wall).sum();
+        assert!(staged_wall <= draw.wall);
+        if let Some(total_cpu) = draw.thread_cpu {
+            let staged_cpu: Duration = stages
+                .iter()
+                .map(|(_, timing)| timing.thread_cpu.unwrap())
+                .sum();
+            assert!(staged_cpu <= total_cpu);
+        }
+        assert!(plain_frame == observed_frame, "frame {index}");
+        assert_eq!(
+            plain.session.as_ref().unwrap().sim.state_hash(),
+            observed.session.as_ref().unwrap().sim.state_hash(),
+        );
+        let plain_hits = plain.object_hits.borrow();
+        let observed_hits = observed.object_hits.borrow();
+        let mut unit_pixels = 0;
+        for y in 0..SIZE.1 {
+            for x in 0..SIZE.0 {
+                let point = (f64::from(x), f64::from(y));
+                let hit = plain_hits.at(&plain, point);
+                assert_eq!(hit, observed_hits.at(&observed, point), "pick at {x},{y}");
+                unit_pixels += usize::from(hit == Some(id));
+            }
+        }
+        assert!(unit_pixels > 0, "frame must include visible unit pixels");
+        report_frame_timing("authored", index, &simulation, &draw);
+        report_draw_stages("authored", index, &stages);
+        println!("MATCH authored {index} rgba=exact picking=exact unit_pixels={unit_pixels}");
     }
 }
 
