@@ -84,7 +84,13 @@ impl App {
                 .collect()
         } else {
             let visible: BTreeSet<_> = bounds
-                .ids(map, &session.sim, &self.view, &session.animations)
+                .ids(
+                    map,
+                    &session.sim,
+                    &self.view,
+                    &self.camera,
+                    &session.animations,
+                )
                 .collect();
             session
                 .sim

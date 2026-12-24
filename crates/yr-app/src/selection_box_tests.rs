@@ -104,7 +104,15 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
                 size,
             )
             .unwrap();
-            let picked: Vec<_> = bounds.ids(&map, &sim, &view, &Default::default()).collect();
+            let picked: Vec<_> = bounds
+                .ids(
+                    &map,
+                    &sim,
+                    &view,
+                    &camera::Input::default(),
+                    &Default::default(),
+                )
+                .collect();
             assert_eq!(
                 picked,
                 [ids[0]],
@@ -115,7 +123,13 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
                 selection_box::Bounds::new((wx - 2.0, 98.0), (wx + 2.0, 102.0), size).unwrap();
             assert_eq!(
                 ordinary
-                    .ids(&map, &sim, &view, &Default::default())
+                    .ids(
+                        &map,
+                        &sim,
+                        &view,
+                        &camera::Input::default(),
+                        &Default::default()
+                    )
                     .collect::<Vec<_>>(),
                 [ids[0]]
             );
@@ -127,7 +141,13 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
             .unwrap();
             assert_eq!(
                 reversed
-                    .ids(&map, &sim, &view, &Default::default())
+                    .ids(
+                        &map,
+                        &sim,
+                        &view,
+                        &camera::Input::default(),
+                        &Default::default()
+                    )
                     .collect::<Vec<_>>(),
                 picked
             );
@@ -242,7 +262,13 @@ fn box_selection_follows_the_drawn_subcell_unit_anchor() {
                         )
                         .unwrap();
                         let picked = bounds
-                            .ids(&map, &sim, &view, &Default::default())
+                            .ids(
+                                &map,
+                                &sim,
+                                &view,
+                                &camera::Input::default(),
+                                &Default::default(),
+                            )
                             .collect::<Vec<_>>();
                         assert_eq!(picked,[id],"raw={raw:?}, height={height}, scale={scale}, size={size:?}, zoom={zoom}");
                         let old = (
@@ -260,7 +286,13 @@ fn box_selection_follows_the_drawn_subcell_unit_anchor() {
                             .unwrap();
                             assert!(
                                 stale
-                                    .ids(&map, &sim, &view, &Default::default())
+                                    .ids(
+                                        &map,
+                                        &sim,
+                                        &view,
+                                        &camera::Input::default(),
+                                        &Default::default()
+                                    )
                                     .next()
                                     .is_none(),
                                 "the old cell center is not the drawn unit"
@@ -323,7 +355,13 @@ fn box_selection_tracks_actual_sim_movement_without_mutating_it() {
         .unwrap();
         assert_eq!(
             bounds
-                .ids(&map, &sim, &view, &Default::default())
+                .ids(
+                    &map,
+                    &sim,
+                    &view,
+                    &camera::Input::default(),
+                    &Default::default()
+                )
                 .collect::<Vec<_>>(),
             [id]
         );

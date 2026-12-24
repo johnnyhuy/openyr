@@ -265,6 +265,13 @@ snaps moving or other subcell positions to the current cell center. A box over
 the drawn ground anchor can select the unit; an isolated box over the old
 cell-center anchor cannot. World-viewport clipping and owner filtering remain.
 
+Box selection also uses the renderer's fractional camera origin during and
+after a pan (#1490). In an authored case at 1.5x zoom, a unit's projected
+ground anchor crossed the box's right edge while the rounded camera coordinate
+stayed fixed. The box picked the unit once its anchor was inside and excluded
+it again after the pan reversed. The first T press uses this same projection
+when finding visible units of the selected types.
+
 Synthetic Sim tests cover 216 size/map-scale/zoom/height/position cases and eight
 actual movement ticks. Picking preserves complete post-tick Sim snapshot bytes
 and state hashes. The earlier viewport fixture now centers on the raw position

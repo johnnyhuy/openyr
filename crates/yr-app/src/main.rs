@@ -285,8 +285,13 @@ impl App {
         let (Some(map), Some(session)) = (&self.map, &self.session) else {
             return;
         };
-        self.selected
-            .extend(bounds.ids(map, &session.sim, &self.view, &session.animations));
+        self.selected.extend(bounds.ids(
+            map,
+            &session.sim,
+            &self.view,
+            &self.camera,
+            &session.animations,
+        ));
         self.selection_audio();
         self.view.dirty = true;
     }
