@@ -268,6 +268,10 @@ structures and mobile construction vehicles (#1000). Other units and
 garrisoned infantry also count in ordinary matches. Slow, Normal, Fast and Very Fast
 run at 10, 15, 30 and 60 steps per second. New matches default to Very Fast
 based on the [recorded skirmish countdown](rules.md#vehicle-movement-885-to-888).
+Localized Skirmish settings captions fit the measured width of their own
+columns (#1486). The Speed, Credits and Unit Count labels end before their
+controls. Checkbox captions stay within the form, including when Free For All
+is available. Authored compositor checks cover both 800x600 and 640x480.
 Game Speed shows a yellow underline when keyboard focus reaches it (#1157).
 The cue spans two menu pixels so it stays visible in compact layouts. Closing
 the speed picker returns to the focused field. Original focus styling remains

@@ -101,3 +101,11 @@ test = "pan_draw_probe_reports_stages_without_changing_frame_or_pick_pixels"
 scope = "Stage and scheduler attribution of the intermittent retail camera pan stall"
 state = "missing"
 issue = 1342
+
+[[scenario]]
+scope = "Localized Skirmish settings captions fit the native form at 800x600 and 640x480"
+state = "implemented"
+issue = 1486
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_setting_captions_fit_their_columns"

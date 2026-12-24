@@ -74,6 +74,94 @@ fn skirmish_headings_stay_inside_their_columns() {
 }
 
 #[test]
+fn skirmish_setting_captions_fit_their_columns() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let mut starts = [None; 8];
+    starts[..3].copy_from_slice(&[Some((10, 10)), Some((20, 20)), Some((30, 30))]);
+    state.setup.set_starts(
+        &starts,
+        [true, true, true, false, false, false, false, false],
+    );
+    let captions = [
+        ("GUI:ShortGame", 21),
+        ("GUI:MCVRepacks", 21),
+        ("GUI:CratesAppear", 21),
+        ("GUI:Superweapons", 21),
+        ("GUI:BuildOffAlly", 37),
+        ("GUI:GameSpeed", 12),
+        ("GUI:Credits", 12),
+        ("GUI:UnitCount", 12),
+        ("GUI:FreeForAll", 21),
+    ];
+    let mut overflow = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |short: bool| {
+            let art = Art {
+                strings: Some(CsfFile {
+                    version: 3,
+                    entries: captions
+                        .into_iter()
+                        .map(|(label, limit)| CsfEntry {
+                            label: label.into(),
+                            value: Some("W".repeat(if short { limit } else { 44 })),
+                            sound: None,
+                        })
+                        .collect(),
+                }),
+                ..Art::default()
+            };
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let visible = render(false);
+        let expected = render(true);
+        if width == 800 {
+            if let Some(out) = std::env::var_os("OPENYR_SETUP_CAPTION_PROOF") {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("skirmish.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        let differing_pixels = visible
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        println!("{width}x{height} Skirmish captions: {differing_pixels} differing pixels");
+        if differing_pixels != 0 {
+            overflow.push((width, height, differing_pixels));
+        }
+    }
+    assert!(
+        overflow.is_empty(),
+        "captions exceed their columns: {overflow:?}"
+    );
+}
+
+#[test]
 fn skirmish_country_popup_uses_the_field_translation() {
     use crate::{
         match_config::Country,

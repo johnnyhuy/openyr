@@ -14,6 +14,21 @@ fn country_label(art: &Art, country: Country) -> &str {
     art.label(&format!("Name:{}", country.id()), country.name())
 }
 
+fn setting_caption(
+    c: &mut Canvas<'_>,
+    (x, y): (i32, i32),
+    right: i32,
+    label: &str,
+    color: [u8; 4],
+) {
+    c.text(
+        (x, y),
+        &super::draw::fit(c.face, label, right - x),
+        color,
+        usize::MAX,
+    );
+}
+
 pub(super) fn draw(
     c: &mut Canvas<'_>,
     art: &Art,
@@ -127,10 +142,11 @@ pub(super) fn draw(
         }
     }
     c.face = form_face;
-    for (x, y, key, label, field) in [
+    for (x, y, right, key, label, field) in [
         (
             71,
             286,
+            271,
             "GUI:ShortGame",
             "Short Game",
             Some(Field::ShortGame),
@@ -138,15 +154,17 @@ pub(super) fn draw(
         (
             71,
             314,
+            271,
             "GUI:MCVRepacks",
             "MCV Repacks",
             Some(Field::McvRepacks),
         ),
-        (71, 341, "GUI:CratesAppear", "Crates Appear", None),
-        (71, 371, "GUI:Superweapons", "Superweapons", None),
+        (71, 341, 271, "GUI:CratesAppear", "Crates Appear", None),
+        (71, 371, 271, "GUI:Superweapons", "Superweapons", None),
         (
             302,
             369,
+            626,
             "GUI:BuildOffAlly",
             "Build Off Ally ConYards",
             None,
@@ -168,18 +186,20 @@ pub(super) fn draw(
         if field.is_some_and(|f| state.setup.value(f) != 0) {
             c.text((x + 4, y + 1), "X", YELLOW, 1);
         }
-        c.text(
+        setting_caption(
+            c,
             (x + 25, y),
+            right,
             art.label(key, label),
             if enabled { YELLOW } else { GRAY },
-            44,
         );
     }
-    c.text(
+    setting_caption(
+        c,
         (302, 286),
+        400,
         art.label("GUI:GameSpeed", "Game Speed"),
         GRAY,
-        40,
     );
     bevel(c, 402, 282, 133, 26);
     c.rect((404, 284), (129, 22), [16, 16, 16, 255]);
@@ -196,11 +216,12 @@ pub(super) fn draw(
             Field::Units => ("GUI:UnitCount", "Unit Count"),
             _ => continue,
         };
-        c.text(
+        setting_caption(
+            c,
             (302, if field == Field::Units { 341 } else { 314 }),
+            400,
             art.label(key, label),
             YELLOW,
-            40,
         );
         super::options::slider(
             c,
@@ -214,7 +235,7 @@ pub(super) fn draw(
         }
     }
     if state.setup.can_free_for_all() {
-        let (x, y, _, _) = Field::FreeForAll.rect();
+        let (x, y, w, _) = Field::FreeForAll.rect();
         if let Some(image) = &art.setup_checkbox {
             c.image((x, y), image);
         } else {
@@ -224,7 +245,7 @@ pub(super) fn draw(
         if free_for_all {
             c.text((x + 4, y + 1), "X", YELLOW, 1);
         }
-        c.text((x + 25, y), free_for_all_label, YELLOW, 40);
+        setting_caption(c, (x + 25, y), x + w, free_for_all_label, YELLOW);
         if state.keyboard_focus && state.setup.focus == Some(Field::FreeForAll) {
             c.rect(
                 (x + 25, y + 17 - focus_extra_row),
