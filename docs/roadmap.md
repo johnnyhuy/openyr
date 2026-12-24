@@ -40,6 +40,9 @@ Johnny on 2026-10-31.
       iterator loops preserve both rotor matrices, all cursor/control/clock/power
       frame counts, literal values and source-pixel checks. Runtime rendering and
       the required warning policy stay unchanged.
+- [x] Restore the required check on stable Clippy 1.101 (#1498). Keep the
+      Bink revision range and saved-slot display fallback under the existing
+      warning policy.
 
 - [x] Guard runtime proof against shared-target executable reuse (#238).
   Reject non-executable build artifacts and proof copies on POSIX (#1476).

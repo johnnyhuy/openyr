@@ -56,7 +56,7 @@ impl<'a> BinkFile<'a> {
             return Err(Header);
         }
         let revision = c.u8().ok_or(Header)?;
-        if !matches!(revision, b'f' | b'g' | b'h' | b'i') {
+        if !matches!(revision, b'f'..=b'i') {
             return Err(Header);
         }
         let size = c.u32().ok_or(Header)? as usize;

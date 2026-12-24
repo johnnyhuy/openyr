@@ -162,7 +162,7 @@ impl Slot {
         let name = self
             .path
             .file_stem()
-            .map_or_else(|| Cow::Borrowed(self.name.as_str()), OsStr::to_string_lossy);
+            .map_or(Cow::Borrowed(self.name.as_str()), OsStr::to_string_lossy);
         if name.chars().nth(CHAR_LIMIT).is_none() && face.width(&name) <= width {
             return name.into_owned();
         }
