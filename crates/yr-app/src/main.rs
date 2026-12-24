@@ -1641,7 +1641,7 @@ impl App {
             }
         }
         let mut hits = self.object_hits.borrow_mut();
-        let ids = hits.begin((fw, fh), &self.view);
+        let ids = hits.begin((fw, fh), (cam_x, cam_y, zoom));
         for &index in &order {
             let (footprint, art) = world[index];
             let WorldArt::Entity(index) = art else {

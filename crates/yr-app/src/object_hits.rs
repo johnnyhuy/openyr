@@ -1,28 +1,28 @@
 //! The last painted body at each window pixel. Ground tiles stay
 //! available for transparent pixels, missing art and the normal footprint.
-use super::{App, View};
+use super::App;
 use yr_app::interaction::PointerHit;
 
 #[derive(Default)]
 pub(super) struct ObjectHits {
     size: (u32, u32),
-    camera: (f32, f32, f32),
+    camera: (f64, f64, f32),
     ids: Vec<u32>,
 }
 
 impl ObjectHits {
-    pub(super) fn begin(&mut self, size: (u32, u32), view: &View) -> &mut [u32] {
+    pub(super) fn begin(&mut self, size: (u32, u32), camera: (f64, f64, f32)) -> &mut [u32] {
         self.size = size;
-        self.camera = (view.cam_x, view.cam_y, view.zoom);
+        self.camera = camera;
         self.ids.clear();
         self.ids.resize(size.0 as usize * size.1 as usize, 0);
         &mut self.ids
     }
 
     pub(super) fn at(&self, app: &App, (x, y): (f64, f64)) -> Option<u32> {
-        let view = &app.view;
+        let (cam_x, cam_y) = app.camera.origin(&app.view);
         if self.size != app.camera_size()
-            || self.camera != (view.cam_x, view.cam_y, view.zoom)
+            || self.camera != (cam_x, cam_y, app.view.zoom)
             || !(0.0..f64::from(self.size.0)).contains(&x)
             || !(0.0..f64::from(self.size.1)).contains(&y)
         {

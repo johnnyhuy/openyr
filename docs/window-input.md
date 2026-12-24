@@ -200,7 +200,10 @@ The last drawn unit or [building](formats/shp.md#building-pointer-targets-1068)
 owns each body pixel (#1097). The shared ID buffer follows the depth
 pass, including fractional movement and zoom. Shadows and transparent
 pixels leave the earlier body in place. Shroud clears covered IDs.
-Panning, zooming and resizing invalidate the old projection.
+Panning, zooming and resizing invalidate the old projection. The hit buffer
+records the same fractional camera origin as the draw pass (#1492). An authored
+pan across a sprite rounding boundary expires the previous body pixel before
+redraw, and the rebuilt buffer picks the shifted sprite.
 
 On a click or hover the resolver checks that the unit is still alive,
 visible and outside a building. On bare ground it keeps the nearest unit
