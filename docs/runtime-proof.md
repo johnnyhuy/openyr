@@ -29,10 +29,12 @@ subcommand selects an explicit checkout; otherwise the script's own checkout
 is used. Program arguments follow `--` for `run`.
 
 Every build uses a newly created private target directory through Cargo's
-explicit `--target-dir`, overriding an inherited shared target. The tool reads
-the requested executable from Cargo's JSON artifact event, checks it resides
-inside that target and copies it to `<output>/program`. It removes its temporary
-target after copying; other worktrees and their build caches are untouched.
+explicit `--target-dir`. The build also sets `CARGO_BUILD_BUILD_DIR` to that
+same temporary path (#1484). A shared intermediate directory can otherwise
+copy stale executables into a fresh target. The tool reads the requested
+executable from Cargo's JSON artifact event, checks that it resides inside
+the target and copies it to `<output>/program`. After copying, it removes the
+temporary target and leaves other worktrees' build caches untouched.
 Compiler diagnostics and `cargo.jsonl` remain available if a build fails. Failed
 builds and source changes during compilation produce no receipt.
 On POSIX systems, both the Cargo artifact and the copy must be executable
@@ -64,9 +66,10 @@ python3 -m unittest discover -s scripts -p 'test_*.py' -v
 The dependency-free Cargo fixture uses two temporary Git worktrees and reports
 actual shared-target outputs and Cargo freshness flags. It accepts Cargo
 versions that already handle reuse correctly. It then verifies isolated A/B
-executables despite an inherited shared target, rejects another tree's receipt,
-replaces an executable and proves `run` refuses it, checks dirty source and
-output preservation, and covers invalid receipts and failed Rust compilation.
+executables despite an inherited shared target or intermediate directory,
+rejects another tree's receipt, and proves `run` refuses a replaced
+executable. It also covers dirty source, preservation of existing output,
+invalid receipts and failed Rust compilation.
 These tests run in required CI. Native OpenYR proof additionally builds the
 actual app through the isolated path and runs a retail-backed headless check;
 physical macOS/Retina, audio-device and original-game checks remain separate.
