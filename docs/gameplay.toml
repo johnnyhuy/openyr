@@ -165,3 +165,11 @@ issue = 1501
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "boundary_masks_survive_the_loading_handoff"
+
+[[scenario]]
+scope = "Skirmish settings stay inside their rows with a tall bitmap font"
+state = "implemented"
+issue = 1503
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_settings_keep_tall_glyphs_inside_their_rows"

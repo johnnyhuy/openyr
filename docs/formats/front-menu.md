@@ -272,6 +272,11 @@ Localized Skirmish settings captions fit the measured width of their own
 columns (#1486). The Speed, Credits and Unit Count labels end before their
 controls. Checkbox captions stay within the form, including when Free For All
 is available. Authored compositor checks cover both 800x600 and 640x480.
+Skirmish settings captions, checkmarks and the speed field use the fallback
+face when the bitmap exceeds 17 rows (#1503). This leaves room for the
+checkmark's one-pixel inset. Numeric slider values keep their own text
+height and width limits. The phase-0 compositor check uses 17- and 32-row
+fonts at both framebuffer sizes.
 Game Speed shows a yellow underline when keyboard focus reaches it (#1157).
 The cue spans two menu pixels so it stays visible in compact layouts. Closing
 the speed picker returns to the focused field. Original focus styling remains
