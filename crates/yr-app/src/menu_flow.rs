@@ -25,6 +25,7 @@ pub(super) enum Prepared {
         map: yr_render::RenderedMap,
         map_name: String,
         save_path: Option<PathBuf>,
+        boundary_masks: Option<yr_render::BoundaryMasks>,
         sprites: Option<Box<std::cell::RefCell<yr_render::sprites::SpriteBank>>>,
         audio: Result<Option<Box<yr_app::audio::PreparedMatchAudio>>, String>,
     },
@@ -860,6 +861,7 @@ impl App {
                 map,
                 map_name,
                 save_path,
+                boundary_masks,
                 sprites,
                 audio,
             }) => {
@@ -883,7 +885,7 @@ impl App {
                 self.terrain_frame = Default::default();
                 self.object_hits = Default::default();
                 self.map = Some(map);
-                self.boundary_masks = yr_render::load_boundary_masks(&self.gamedir);
+                self.boundary_masks = boundary_masks;
                 self.menu.map_name = map_name.clone();
                 self.map_name = map_name;
                 self.sprites = sprites.map(|bank| *bank);

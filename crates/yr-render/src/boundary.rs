@@ -22,19 +22,31 @@ impl BoundarySheet {
     /// Accept a 60 by 30 sheet. A short file still parses. Sampling a missing
     /// frame returns none so the caller keeps the hard edge.
     pub fn parse(data: &[u8]) -> Option<Self> {
-        let shp = ShpFile::parse(data).ok()?;
+        Self::parse_with_cancel(data, &|| false).expect("decoding without cancellation")
+    }
+
+    fn parse_with_cancel(
+        data: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<Self>, String> {
+        let Ok(shp) = ShpFile::parse(data) else {
+            return Ok(None);
+        };
         if i32::from(shp.width) != MASK_W || i32::from(shp.height) != MASK_H {
-            return None;
+            return Ok(None);
         }
         let mut frames = Vec::with_capacity(shp.frames.len());
         for index in 0..shp.frames.len() {
-            let canvas = shp.decode_frame_canvas(index).ok()?;
+            crate::check_render_cancel(cancelled)?;
+            let Ok(canvas) = shp.decode_frame_canvas(index) else {
+                return Ok(None);
+            };
             if canvas.len() != (MASK_W * MASK_H) as usize {
-                return None;
+                return Ok(None);
             }
             frames.push(canvas);
         }
-        Some(Self { frames })
+        Ok(Some(Self { frames }))
     }
 
     /// `None` when the sample is outside the sheet, the frame is missing, or
@@ -84,9 +96,27 @@ impl BoundaryMasks {
 /// keeps today's hard edge.
 pub fn load_boundary_masks(gamedir: &str) -> Option<BoundaryMasks> {
     let fs = AssetFs::open(std::path::Path::new(gamedir)).ok()?;
-    let shroud = BoundarySheet::parse(fs.read("SHROUD.SHP")?)?;
-    let fog = BoundarySheet::parse(fs.read("FOG.SHP")?)?;
-    Some(BoundaryMasks::new(shroud, fog))
+    prepare_boundary_masks(&fs, &|| false).expect("decoding without cancellation")
+}
+
+/// Decode match masks from the base catalog, checking cancellation between frames.
+pub fn prepare_boundary_masks(
+    fs: &AssetFs,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<BoundaryMasks>, String> {
+    let Some(shroud) = fs.read_base("SHROUD.SHP") else {
+        return Ok(None);
+    };
+    let Some(fog) = fs.read_base("FOG.SHP") else {
+        return Ok(None);
+    };
+    let Some(shroud) = BoundarySheet::parse_with_cancel(shroud, cancelled)? else {
+        return Ok(None);
+    };
+    Ok(
+        BoundarySheet::parse_with_cancel(fog, cancelled)?
+            .map(|fog| BoundaryMasks::new(shroud, fog)),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,6 +289,38 @@ mod tests {
             data.extend(frame);
         }
         data
+    }
+
+    #[test]
+    fn boundary_mask_preparation_cancels_between_frames_and_retries() {
+        let sheet = |value| {
+            let frames: [_; 3] = std::array::from_fn(|_| vec![value; (MASK_W * MASK_H) as usize]);
+            raw_sheet(&frames)
+        };
+        let shroud = sheet(48);
+        let fog = sheet(80);
+        let files = |fog: Vec<u8>| {
+            AssetFs::from_files(vec![
+                ("SHROUD.SHP".into(), shroud.clone()),
+                ("FOG.SHP".into(), fog),
+            ])
+        };
+        let fs = files(fog);
+        let calls = std::cell::Cell::new(0);
+        let error = prepare_boundary_masks(&fs, &|| {
+            calls.set(calls.get() + 1);
+            calls.get() == 5
+        })
+        .err()
+        .unwrap();
+        assert_eq!(error, "Map rendering cancelled");
+        assert_eq!(calls.get(), 5);
+        let masks = prepare_boundary_masks(&fs, &|| false).unwrap().unwrap();
+        assert_eq!(masks.shroud.sample(2, 20, 10), Some(48));
+        assert_eq!(masks.fog.sample(2, 20, 10), Some(80));
+        assert!(prepare_boundary_masks(&files(vec![0]), &|| false)
+            .unwrap()
+            .is_none());
     }
 
     #[test]

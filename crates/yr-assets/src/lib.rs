@@ -407,6 +407,13 @@ impl AssetFs {
             .map(|(root, start, len, _)| &self.roots[root][start..start + len])
     }
 
+    /// Read from the same namespace as an install opened before theater selection.
+    pub fn read_base(&self, name: &str) -> Option<&[u8]> {
+        let base_end = self.mounts.partition_point(|m| m.group == Group::Base);
+        self.find_in(name, &self.mounts[..base_end])
+            .map(|(root, start, len, _)| &self.roots[root][start..start + len])
+    }
+
     /// Parse the base INI and apply any add-on patches in pack order.
     pub fn read_ini(&self, name: &str) -> Option<IniFile> {
         self.read_ini_with_cancel(name, &|| false)
@@ -475,13 +482,17 @@ impl AssetFs {
     }
 
     fn find(&self, name: &str) -> Option<(usize, usize, usize, String)> {
+        self.find_in(name, &self.mounts)
+    }
+
+    fn find_in(&self, name: &str, mounts: &[Mount]) -> Option<(usize, usize, usize, String)> {
         let upper = name.to_ascii_uppercase();
         if let Some((root, source)) = self.find_loose(&upper) {
             return Some((root, 0, self.roots[root].len(), source.into()));
         }
         let crc = mix_id(name);
         let td = mix_id_td(name);
-        self.mounts.iter().find_map(|m| {
+        mounts.iter().find_map(|m| {
             let hit = m
                 .index
                 .get(&crc)
@@ -823,6 +834,9 @@ mod tests {
         assert!(fs.read("CLEAR01.TEM").is_none());
         fs.set_theater(Theater::Temperate);
         assert_eq!(fs.read("CLEAR01.TEM"), Some(&b"tile"[..]));
+        assert!(fs.read_base("CLEAR01.TEM").is_none());
+        assert_eq!(fs.read_base("a.txt"), fs.read("A.TXT"));
+        assert_eq!(fs.read_base("rulesmd.ini"), Some(&b"[General]"[..]));
         fs.set_theater(Theater::Snow);
         assert!(fs.read("CLEAR01.TEM").is_none());
         assert_eq!(Theater::from_map_name("newurban"), Some(Theater::NewUrban));

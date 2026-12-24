@@ -105,6 +105,13 @@ Cancel discards unfinished audio preparation and ends the load.
 The window starts playback after accepting the worker's result, using
 the current mute and volume settings. An audio error still allows the
 match to start silently. Headless loading skips this preparation.
+The Artwork stage prepares the battlefield shroud and fog sheets from the
+already mounted base catalog (#1501). It checks Cancel between frames and
+hands the decoded pair to the window. Missing or malformed sheets keep the
+hard-edge fallback. The window accepts the prepared masks without reopening
+the install. An authored Start check moves the source files between worker
+completion and acceptance and compares both masks, the first frame and the
+match snapshot.
 The worker can report the resolved map before its preview is ready. The app
 discards cancelled progress and images. A queued retry captures its own setup. The old active map changes only when loading succeeds.
 A queued battle retry displays "Finishing the cancelled load..." until the

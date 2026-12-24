@@ -2202,6 +2202,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Cancel sidebar art decoding during match setup (#915, #96, #86).
       An authored Yuri radar sheet cancels between frame batches and
       reproduces all 33 RGBA canvases on retry (`docs/formats/sidebar.md`).
+- [x] Prepare battlefield boundary masks before accepting a match (#1501, #96).
+      Artwork reuses the base catalog and checks Cancel between frames.
+      Moving both source files after worker completion preserves the mask
+      samples, first frame and match snapshot (`docs/formats/loading-screen.md`).
 - [x] Keep system and drawn cursor ownership aligned during battle loading
       (#504, #96, #97, #98). The loading cache owns both visibility and drawing.
       Controlled front and pause checks cover missing art, focus recovery
