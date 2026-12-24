@@ -2224,6 +2224,84 @@ fn compact_skirmish_fields_show_complete_start_and_team_labels() {
 }
 
 #[test]
+fn options_volume_captions_fit_their_controls() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Options,
+        ..Default::default()
+    };
+    state.settings.volume = [0, 7, 7];
+    let captions = [
+        ("GUI:MusicVolume", "Music volume adjustment"),
+        ("GUI:SoundVolume", "Sound effects level"),
+        ("GUI:VoiceVolume", "Voice playback level"),
+    ];
+    let mut overflow = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |columns| {
+            let art = Art {
+                strings: Some(CsfFile {
+                    version: 3,
+                    entries: captions
+                        .into_iter()
+                        .map(|(label, caption)| CsfEntry {
+                            label: label.into(),
+                            value: Some(caption.chars().take(columns).collect()),
+                            sound: None,
+                        })
+                        .collect(),
+                }),
+                ..Art::default()
+            };
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let visible = render(usize::MAX);
+        // The authored fallback advances eight pixels per character.
+        let expected = render(16);
+        if width == 800 {
+            if let Some(out) = std::env::var_os("OPENYR_OPTIONS_VOLUME_CAPTION_PROOF") {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("options.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        let differing_pixels = visible
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<4>().0)
+            .filter(|(a, b)| a != b)
+            .count();
+        println!("{width}x{height} Options volume row: {differing_pixels} differing pixels");
+        if differing_pixels != 0 {
+            overflow.push((width, height, differing_pixels));
+        }
+    }
+    assert!(
+        overflow.is_empty(),
+        "volume captions exceed their controls: {overflow:?}"
+    );
+}
+
+#[test]
 fn retail_options_and_keyboard_match_original_menu_regions() {
     let dir = retail_directory();
     if !dir.is_dir() {

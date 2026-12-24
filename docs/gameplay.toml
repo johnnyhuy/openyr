@@ -109,3 +109,11 @@ issue = 1486
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "skirmish_setting_captions_fit_their_columns"
+
+[[scenario]]
+scope = "Localized Options volume captions fit above their sliders at 800x600 and 640x480"
+state = "implemented"
+issue = 1488
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_volume_captions_fit_their_controls"
