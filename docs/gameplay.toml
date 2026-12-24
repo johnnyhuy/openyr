@@ -141,3 +141,11 @@ issue = 1494
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "radar_recenter_drops_the_previous_fractional_pan_origin"
+
+[[scenario]]
+scope = "Projectile line coverage follows a fractional camera pan"
+state = "implemented"
+issue = 1496
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "line_trail_uses_the_fractional_pan_origin"

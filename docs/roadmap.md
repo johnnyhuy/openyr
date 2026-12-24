@@ -40,6 +40,9 @@ Johnny on 2026-10-31.
       iterator loops preserve both rotor matrices, all cursor/control/clock/power
       frame counts, literal values and source-pixel checks. Runtime rendering and
       the required warning policy stay unchanged.
+- [x] Restore the required check on stable Clippy 1.101 (#1498). Keep the
+      Bink revision range and saved-slot display fallback under the existing
+      warning policy.
 
 - [x] Guard runtime proof against shared-target executable reuse (#238).
   Reject non-executable build artifacts and proof copies on POSIX (#1476).
@@ -1720,6 +1723,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Reset the fractional pan offset when recentering the camera (#1494, #97).
       An authored radar check restores the original frame and body hit after
       a pan that leaves the rounded camera coordinate fixed (`docs/camera-input.md`).
+- [x] Keep projectile line trails aligned with fractional camera pans (#1496, #102).
+      The authored compositor clears the stale row at tick 3 without changing
+      the match snapshot (`docs/formats/effects.md`).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Record paired wall and thread CPU times by pan stage and frame in

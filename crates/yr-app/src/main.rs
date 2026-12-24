@@ -1656,9 +1656,9 @@ impl App {
                             size: (fw, fh),
                             viewport_width: fw.saturating_sub(SIDEBAR_W),
                             map,
-                            terrain: self.session.as_ref().and_then(|s| s.sim.terrain()),
-                            camera: (self.view.cam_x, self.view.cam_y, self.view.zoom),
+                            zoom,
                         },
+                        project,
                     );
                     continue;
                 }

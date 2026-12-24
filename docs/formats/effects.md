@@ -1327,6 +1327,10 @@ and BSUBMISL art entries have no `UseLineTrail` setting.
 
 Each short segment joins world painter order at its midpoint, precedes its
 missile at an equal depth and projects both endpoints using terrain lift.
+The line uses the same precise camera origin as terrain and unit anchors
+(#1496). At tick 3 in the authored compositor fixture, a fractional pan
+clears the lower of two covered rows and keeps all 180 pixels in the upper
+row. The camera's rounded position and the match snapshot bytes stay equal.
 The raster is one native world pixel wide, follows camera zoom/scale, clips
 to the world viewport and adds faded RGB with saturation while preserving
 alpha. The native midpoint depth, raster width, additive blending and fade

@@ -248,7 +248,9 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         });
     let actual = compose(&app);
     let mut overlay = baseline.clone();
-    let trail = &app.session.as_ref().unwrap().particles.trails[0];
+    let session = app.session.as_ref().unwrap();
+    let trail = &session.particles.trails[0];
+    let map = app.map.as_ref().unwrap();
     yr_app::trails::draw(
         &mut overlay,
         trail,
@@ -257,9 +259,15 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
         yr_app::trails::View {
             size: (WIN_W, WIN_H),
             viewport_width: WIN_W - SIDEBAR_W,
-            map: app.map.as_ref().unwrap(),
-            terrain: app.session.as_ref().unwrap().sim.terrain(),
-            camera: (app.view.cam_x, app.view.cam_y, app.view.zoom),
+            map,
+            zoom: app.view.zoom,
+        },
+        |x, y| {
+            let (mx, my) = yr_app::interaction::ground_point(map, session.sim.terrain(), (x, y));
+            (
+                f64::from((mx - app.view.cam_x) * app.view.zoom),
+                f64::from((my - app.view.cam_y) * app.view.zoom),
+            )
         },
     );
     let mask = building_mask(&app);
