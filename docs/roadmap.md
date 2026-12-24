@@ -1714,6 +1714,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Use the fractional pan origin for box selection (#1490, #97).
       An authored boundary check follows a unit's rendered projection across
       a pan and its reversal (`docs/window-input.md`).
+- [x] Expire cached body hits when the fractional camera moves (#1492, #97).
+      The authored compositor checks the old pixel before redraw and the
+      shifted sprite after redraw (`docs/window-input.md`).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Record paired wall and thread CPU times by pan stage and frame in

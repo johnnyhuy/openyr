@@ -125,3 +125,11 @@ issue = 1490
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "selection_box_uses_the_fractional_pan_origin"
+
+[[scenario]]
+scope = "Body hits expire on fractional camera movement and recover after a redraw"
+state = "implemented"
+issue = 1492
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "unit_hits_expire_when_only_the_fractional_camera_origin_moves"

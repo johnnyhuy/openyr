@@ -69,6 +69,59 @@ fn unit_pixels_select_the_visible_courier_above_the_ground_tile() {
 }
 
 #[test]
+fn unit_hits_expire_when_only_the_fractional_camera_origin_moves() {
+    let (mut app, id, _) = courtyard(1.0);
+    let session = app.session.as_ref().unwrap();
+    let unit = session.sim.units().iter().find(|u| u.id == id).unwrap();
+    let (mx, my) = yr_app::interaction::ground_point(
+        app.map.as_ref().unwrap(),
+        session.sim.terrain(),
+        session.animations.pose(unit).0,
+    );
+    let saved = snapshot::encode(session).unwrap();
+    let tick = session.sim.tick();
+    app.invalidate_pointer();
+    app.view.cam_x = mx - 100.5;
+    app.view.cam_y = my - 160.0;
+    let now = Instant::now();
+    app.update_camera(now, SIZE);
+    let old_frame = paint(&app);
+    let rounded_x = app.view.cam_x;
+    let old_x = app.camera.origin(&app.view).0;
+    let point = |x: u32| (f64::from(x), 157.0);
+    let hit = |app: &App, x| app.order_point(point(x)).unwrap().unit;
+    let right_edge = (96..=106)
+        .rev()
+        .find(|&x| hit(&app, x) == Some(id))
+        .unwrap();
+
+    let arrow = PhysicalKey::Code(KeyCode::ArrowRight);
+    app.keyboard_input(arrow, ElementState::Pressed, None, false, false);
+    // Cross a sprite rounding boundary without changing the rounded camera.
+    app.update_camera(now + Duration::from_nanos(1), SIZE);
+    app.keyboard_input(arrow, ElementState::Released, None, false, false);
+    assert_eq!(app.view.cam_x, rounded_x);
+    let new_x = app.camera.origin(&app.view).0;
+    assert!(new_x > old_x);
+    let stale = hit(&app, right_edge);
+
+    let new_frame = paint(&app);
+    let offset = ((157 * SIZE.0 + right_edge) * 4) as usize;
+    assert_ne!(
+        &old_frame[offset..offset + 4],
+        &new_frame[offset..offset + 4]
+    );
+    assert_eq!(hit(&app, right_edge), None);
+    let moved = hit(&app, right_edge - 1);
+    assert_eq!(moved, Some(id));
+    assert!(saved == snapshot::encode(app.session.as_ref().unwrap()).unwrap());
+    println!(
+        "tick {tick}: camera x={old_x:.9} to {new_x:.9}; pixel ({right_edge}, 157) was {id}, before redraw {stale:?}, shifted hit {moved:?}"
+    );
+    assert_eq!(stale, None, "previous frame's body ID survived the pan");
+}
+
+#[test]
 fn unit_pixels_let_the_top_unit_win_and_drop_lost_contacts() {
     let (mut app, back, other) = courtyard(1.);
     let s = app.session.as_mut().unwrap();
