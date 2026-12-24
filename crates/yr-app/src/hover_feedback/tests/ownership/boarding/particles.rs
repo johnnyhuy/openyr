@@ -557,6 +557,74 @@ fn rocket_and_line_advance_on_display_frames_without_changing_impact_time() {
 }
 
 #[test]
+fn line_trail_uses_the_fractional_pan_origin() {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    app.view.zoom = 1.0;
+    app.selected.clear();
+    let (mx, my) = app.map.as_ref().unwrap().cell_to_px(14.0, 16.0);
+    app.view.cam_x = mx - 160.0;
+    app.view.cam_y = my - 320.0;
+    let now = Instant::now();
+    app.update_camera(now, SIZE);
+    let still = appearance::paint(&app);
+    let session = app.session.as_mut().unwrap();
+    let tick = session.sim.tick();
+    session.particles.trails.push(yr_app::effects::Trail {
+        impact_target: None,
+        launch: None,
+        shooter: None,
+        offsets: Default::default(),
+        source: 0,
+        from: (Fix::from_int(14), Fix::from_int(16)),
+        to: (Fix::from_int(17), Fix::from_int(13)),
+        born: tick,
+        style: yr_render::LineTrail {
+            color: [120, 40, 15],
+            decrement: 12,
+        },
+    });
+    let saved = snapshot::encode(session).unwrap();
+    let original = appearance::paint(&app);
+    let pixel =
+        |frame: &[u8], x: usize, y: usize| frame.as_chunks::<4>().0[y * SIZE.0 as usize + x];
+    let lit_columns = |frame: &[u8], background: &[u8], y| {
+        (160..340)
+            .filter(|&x| pixel(frame, x, y)[0] == pixel(background, x, y)[0].saturating_add(120))
+            .count()
+    };
+    assert_eq!(lit_columns(&original, &still, 319), 180);
+    assert_eq!(lit_columns(&original, &still, 320), 180);
+
+    let rounded_y = app.view.cam_y;
+    let arrow = PhysicalKey::Code(KeyCode::ArrowDown);
+    app.keyboard_input(arrow, ElementState::Pressed, None, false, false);
+    app.update_camera(now + Duration::from_nanos(1), SIZE);
+    app.keyboard_input(arrow, ElementState::Released, None, false, false);
+    let pan_y = app.camera.origin(&app.view).1;
+    assert_eq!(app.view.cam_y, rounded_y);
+    assert!(pan_y > f64::from(rounded_y));
+    let panned = appearance::paint(&app);
+    assert!(saved == snapshot::encode(app.session.as_ref().unwrap()).unwrap());
+    app.session.as_mut().unwrap().particles.trails.clear();
+    let background = appearance::paint(&app);
+    let upper = lit_columns(&panned, &background, 319);
+    let lower = lit_columns(&panned, &background, 320);
+    if let Some(dir) = std::env::var_os("OPENYR_TRAIL_PAN_PROOF") {
+        std::fs::write(
+            PathBuf::from(dir).join("trail-pan.png"),
+            yr_render::png::encode_rgba(SIZE.0, SIZE.1, &panned),
+        )
+        .unwrap();
+    }
+    println!(
+        "tick {tick}: camera y={rounded_y:.9} to {pan_y:.9}; trail pixels in rows 319 and 320: {upper}, {lower}"
+    );
+    assert_eq!(upper, 180);
+    assert_eq!(lower, 0, "the lower trail row ignored the fractional pan");
+}
+
+#[test]
 fn fractional_flight_is_repeatable_across_pause_and_reload() {
     let mut app = rocket_scene(true);
     launch_rocket(&mut app);

@@ -1720,6 +1720,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Reset the fractional pan offset when recentering the camera (#1494, #97).
       An authored radar check restores the original frame and body hit after
       a pan that leaves the rounded camera coordinate fixed (`docs/camera-input.md`).
+- [x] Keep projectile line trails aligned with fractional camera pans (#1496, #102).
+      The authored compositor clears the stale row at tick 3 without changing
+      the match snapshot (`docs/formats/effects.md`).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Record paired wall and thread CPU times by pan stage and frame in
