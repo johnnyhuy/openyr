@@ -1,0 +1,22 @@
+Script started on 2026-12-24 02:29:34+00:00 [COMMAND="sh .tmp/record.sh" <not executed on terminal>]
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+Before the fix on 4d4b1aeae383c9dd35198061d40aaefc41248e22
+Proof for worktree a: expected PROOF_A, ran PROOF_A
+Proof for worktree b: expected PROOF_B, ran PROOF_A
+AssertionError: 'PROOF_A' != 'PROOF_B'
+
+After the fix on 303a0ddc6442ea79c51a94130e63807109631210
+test_isolated_proof_overrides_shared_intermediate_directory (test_proof_build.ProofBuildTests.test_isolated_proof_overrides_shared_intermediate_directory) ...    Compiling proof-fixture v0.1.0 (/tmp/openyr-proof-test-_u5awmlg/a)
+    Finished `release` profile [optimized] target(s) in 0.18s
+Proof for worktree a: expected PROOF_A, ran PROOF_A
+   Compiling proof-fixture v0.1.0 (/tmp/openyr-proof-test-_u5awmlg/b)
+    Finished `release` profile [optimized] target(s) in 0.16s
+Proof for worktree b: expected PROOF_B, ran PROOF_B
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.970s
+
+OK
+
+Script done on 2026-12-24 02:29:35+00:00 [COMMAND_EXIT_CODE="0"]
