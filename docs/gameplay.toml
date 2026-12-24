@@ -173,3 +173,11 @@ issue = 1503
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "skirmish_settings_keep_tall_glyphs_inside_their_rows"
+
+[[scenario]]
+scope = "Skirmish preview mode and map captions stay apart with a tall bitmap font"
+state = "implemented"
+issue = 1505
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_preview_captions_keep_tall_glyphs_apart"
