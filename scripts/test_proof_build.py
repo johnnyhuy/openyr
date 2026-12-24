@@ -76,6 +76,18 @@ class ProofBuildTests(unittest.TestCase):
                 self.assertEqual(json.loads(receipt.read_text())["source"]["tree"],
                                  proof.git(repo, "rev-parse", "HEAD^{tree}"))
 
+    def test_isolated_proof_overrides_shared_intermediate_directory(self):
+        shared = self.root / "shared-build"
+        with patch.dict(os.environ, {"CARGO_BUILD_BUILD_DIR": str(shared)}):
+            for repo, expected in [(self.a, "PROOF_A"), (self.b, "PROOF_B")]:
+                receipt = self.build(repo, f"build-{repo.name}")
+                program = proof.verify(repo, receipt)
+                actual = subprocess.check_output([str(program)], text=True).strip()
+                print(f"Proof for worktree {repo.name}: expected {expected}, ran {actual}", flush=True)
+                self.assertEqual(actual, expected)
+                self.assertFalse(list(receipt.parent.glob("target-*")))
+        self.assertFalse(shared.exists())
+
     def test_stale_source_binary_dirty_source_and_reused_output_are_rejected(self):
         receipt_a = self.build(self.a, "proof-a")
         receipt_b = self.build(self.b, "proof-b")

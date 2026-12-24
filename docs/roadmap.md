@@ -47,6 +47,10 @@ Johnny on 2026-10-31.
       record source tree, Cargo command and executable size/SHA256; verified
       runs reject changed source or executables (`docs/runtime-proof.md`).
 
+- [x] Isolate runtime proof from shared Cargo intermediates (#1484).
+      Verify each worktree's executable with a fresh target and build directory
+      (`docs/runtime-proof.md`).
+
 - [x] Use mise for project Rust/Python tools, local development tasks and CI;
       retain `rust-toolchain.toml` as the Rust toolchain source of truth.
       Showcase in-game features with Markdown tables, screenshots and looping

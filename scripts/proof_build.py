@@ -65,9 +65,12 @@ def build(repo, output, package="yr-app", binary="openyr"):
         command = [cargo, "build", "--manifest-path", str(repo / "Cargo.toml"),
                    "--package", package, "--bin", binary, "--release", "--locked",
                    "--target-dir", str(target), "--message-format=json-render-diagnostics"]
+        # A shared intermediate directory can populate a fresh target with stale artifacts.
+        env = os.environ | {"CARGO_BUILD_BUILD_DIR": str(target)}
         print(f"Building {package}/{binary} in a fresh isolated target", flush=True)
         with (output / "cargo.jsonl").open("w") as log:
-            with subprocess.Popen(command, cwd=repo, stdout=subprocess.PIPE, text=True) as process:
+            with subprocess.Popen(command, cwd=repo, env=env, stdout=subprocess.PIPE,
+                                  text=True) as process:
                 for line in process.stdout:
                     log.write(line)
                     message = json.loads(line)
