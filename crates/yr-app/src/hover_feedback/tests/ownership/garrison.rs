@@ -1170,6 +1170,7 @@ fn garrison_attack_cursor_and_stop_follow_the_occupied_site_permission() {
                 session: Box::new(loaded),
                 map_name: "TEST.MAP".into(),
                 save_path: Some("test.oyrsave".into()),
+                boundary_masks: None,
                 sprites: Some(Box::new(std::cell::RefCell::new(house_bank()))),
                 audio: Ok(None),
             }))

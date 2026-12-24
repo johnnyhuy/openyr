@@ -291,6 +291,7 @@ impl LoadRequest {
                     cancelled,
                 )?;
                 report(LoadStage::Artwork, &map_name, &session.match_config)?;
+                let boundary_masks = yr_render::prepare_boundary_masks(&assets, cancelled)?;
                 let bank = yr_render::sprites::SpriteBank::from_parsed_map_with_cancel(
                     assets,
                     &source_map,
@@ -326,6 +327,7 @@ impl LoadRequest {
                     map,
                     map_name,
                     save_path: path,
+                    boundary_masks,
                     sprites,
                     audio,
                 })

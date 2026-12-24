@@ -12,8 +12,9 @@
 mod anim_clock;
 mod boundary;
 pub use boundary::{
-    boundary_edge, boundary_mask_pixel, boundary_sample, load_boundary_masks, shade_toward_black,
-    BoundaryEdge, BoundaryMasks, BoundarySample, BoundarySheet,
+    boundary_edge, boundary_mask_pixel, boundary_sample, load_boundary_masks,
+    prepare_boundary_masks, shade_toward_black, BoundaryEdge, BoundaryMasks, BoundarySample,
+    BoundarySheet,
 };
 mod buildings;
 pub mod depth;

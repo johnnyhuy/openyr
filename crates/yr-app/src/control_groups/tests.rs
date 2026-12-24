@@ -345,6 +345,7 @@ fn retail_team_keys_preserve_match_state_and_drive_selection_orders_and_camera()
         session: Box::new(app.session.take().unwrap()),
         map: app.map.take().unwrap(),
         save_path: None,
+        boundary_masks: None,
         sprites: app.sprites.take().map(Box::new),
         audio: Ok(None),
     }))

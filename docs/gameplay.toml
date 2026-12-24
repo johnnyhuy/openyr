@@ -157,3 +157,11 @@ issue = 1499
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "blocked_camera_pan_preserves_the_frame_and_body_hit"
+
+[[scenario]]
+scope = "The loading handoff retains prepared shroud and fog masks and the first match frame"
+state = "implemented"
+issue = 1501
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "boundary_masks_survive_the_loading_handoff"

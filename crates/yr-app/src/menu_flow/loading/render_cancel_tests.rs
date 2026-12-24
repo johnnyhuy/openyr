@@ -160,6 +160,7 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
                     map: yr_render::render_map(directory, name, 1).unwrap(),
                     map_name: name.into(),
                     save_path: None,
+                    boundary_masks: None,
                     sprites: None,
                     audio: Ok(None),
                 }))
@@ -256,6 +257,80 @@ fn finished_battle_load_waits_for_the_pending_cancel_click() {
             }
         }
     }
+}
+
+#[test]
+fn boundary_masks_survive_the_loading_handoff() {
+    let fixture = install();
+    let parked = Scratch::new();
+    let directory = fixture.0.to_str().unwrap();
+    let names = ["SHROUD.SHP", "FOG.SHP"];
+    for (name, value) in names.into_iter().zip([48, 80]) {
+        let count = 47u32;
+        let mut sheet = Vec::new();
+        for field in [0u16, 60, 30, count as u16] {
+            sheet.extend(field.to_le_bytes());
+        }
+        for index in 0..count {
+            for field in [0u16, 0, 60, 30] {
+                sheet.extend(field.to_le_bytes());
+            }
+            sheet.extend(1u32.to_le_bytes());
+            sheet.extend([0; 8]);
+            sheet.extend((8 + count * 24 + index * 1800).to_le_bytes());
+        }
+        sheet.extend(vec![value; count as usize * 1800]);
+        std::fs::write(fixture.0.join(name), sheet).unwrap();
+    }
+    let load = |move_sheets| {
+        let mut app = new_app(directory.into(), "FIXTURE.MAP".into(), 1);
+        app.menu.front = true;
+        app.open_menu(Page::Skirmish);
+        app.start_menu_load(None);
+        assert_eq!(app.menu.page, Page::Loading);
+        let job = app.load_job.as_ref().unwrap();
+        loop {
+            match job.progress.recv_timeout(Duration::from_secs(10)) {
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(error) => panic!("fixture loader did not complete: {error}"),
+            }
+        }
+        if move_sheets {
+            for name in names {
+                std::fs::rename(fixture.0.join(name), parked.0.join(name)).unwrap();
+            }
+        }
+        app.poll_menu_load();
+        assert_eq!(app.menu.page, Page::Closed);
+        let masks = app.boundary_masks.as_ref().map(|masks| {
+            (
+                masks.shroud.sample(46, 20, 10),
+                masks.fog.sample(46, 20, 10),
+            )
+        });
+        let session = app.session.as_ref().unwrap();
+        let mut frame = vec![0; 800 * 600 * 4];
+        app.compose(&mut frame, 800, 600);
+        if let Some(dir) = std::env::var_os("OPENYR_BOUNDARY_LOAD_PROOF").filter(|_| move_sheets) {
+            std::fs::write(
+                PathBuf::from(dir).join("boundary-handoff.png"),
+                yr_render::png::encode_rgba(800, 600, &frame),
+            )
+            .unwrap();
+        }
+        println!(
+            "tick {} after worker handoff, sources moved={move_sheets}, shroud/fog samples {masks:?}",
+            session.sim.tick()
+        );
+        (masks, frame, yr_app::snapshot::encode(session).unwrap())
+    };
+    let (control, control_frame, control_save) = load(false);
+    assert_eq!(control, Some((Some(48), Some(80))));
+    let (moved, moved_frame, moved_save) = load(true);
+    assert!(moved_save == control_save);
+    assert_eq!(moved, control, "window thread reopened the boundary sheets");
+    assert!(moved_frame == control_frame);
 }
 
 #[test]

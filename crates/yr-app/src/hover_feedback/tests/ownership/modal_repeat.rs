@@ -185,6 +185,7 @@ fn focus_and_prepared_match_commit_do_not_revive_held_keys() {
                 map: app.map.take().unwrap(),
                 map_name: "AUTHORED.MAP".into(),
                 save_path: None,
+                boundary_masks: None,
                 sprites: None,
                 audio: Ok(None),
             }))
