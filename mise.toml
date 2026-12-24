@@ -3,6 +3,9 @@ idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
 python = "3.13"
+ruff = "0.16.8"
+shellcheck = "0.11.0"
+"aqua:rhysd/actionlint" = "1.7.12"
 
 [tasks.build]
 description = "Build every workspace crate"
@@ -24,13 +27,46 @@ run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
 description = "Check Rust formatting"
 run = "cargo fmt --all --check"
 
+[tasks."lint:python"]
+description = "Check Python helpers and tests with Ruff"
+run = "ruff check scripts tools"
+
+[tasks."lint:shell"]
+description = "Check packaging scripts with ShellCheck"
+run = "shellcheck scripts/*.sh"
+
+[tasks."lint:workflows"]
+description = "Check GitHub Actions workflows and embedded shell"
+run = "actionlint"
+
+[tasks."lint:gameplay"]
+description = "Validate gameplay evidence, groups and Cargo targets"
+run = "python3 scripts/gameplay.py register"
+
+[tasks.lint]
+description = "Check formatting, simulation boundaries, gameplay, tooling and Clippy"
+depends = ["fmt", "lint:architecture", "lint:gameplay", "lint:python", "lint:shell", "lint:workflows"]
+run = [{ task = "clippy" }]
+
 [tasks."test:proof"]
-description = "Test isolated runtime-build provenance"
+description = "Test proof provenance, gameplay checks and signing fixtures"
 run = "python3 -m unittest discover -s scripts -p 'test_*.py' -v"
 
+[tasks."test:observation"]
+description = "Test renderer export observation with synthetic producers"
+run = "python3 -m unittest discover -s tools/wine-oracle -p 'test_*.py' -v"
+
 [tasks.check]
-description = "Run the required local Rust and proof checks"
-depends = ["fmt", "clippy", "test", "test:proof", "lint:architecture"]
+description = "Run lint, tooling tests and the workspace once"
+run = [{ task = "lint" }, { task = "test:proof" }, { task = "test:observation" }, { task = "test" }]
+
+[tasks."test:helpers"]
+description = "Compile Win32 observation helpers in a disposable prefix"
+run = "sh scripts/check_observation_helpers.sh"
+
+[tasks.ci]
+description = "Run the required macOS CI job, including the isolated ZIP"
+run = [{ task = "check" }, { task = "test:helpers" }, { task = "test:package" }]
 
 [tasks."proof:build"]
 description = "Build isolated runtime proof; pass --output with a new directory"

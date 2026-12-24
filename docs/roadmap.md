@@ -13,6 +13,10 @@ Johnny on 2026-10-31.
 
 ## M0: Research and repo (baseline done)
 
+- [x] Share lint and test tasks between development and the required macOS job
+      (#1508). Check gameplay evidence paths, issue numbers and Cargo targets,
+      and lint Python, packaging shell and GitHub Actions workflows.
+
 - [x] Check authored gameplay across refresh schedules and saves (#1478).
       Track independent observations separately in `docs/gameplay.toml`.
 

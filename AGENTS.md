@@ -4,14 +4,19 @@ Native Rust rewrite of Red Alert 2: Yuri's Revenge (macOS first). Not a Wine wra
 
 ## Commands
 
-- `mise trust && mise install` installs project tools; `mise run check` runs the
-  local Rust and proof checks. `mise tasks` lists launch/proof/package tasks.
-  Rust versions/components live in `rust-toolchain.toml`; Python/tasks in `mise.toml`.
-
+- `mise trust && mise install` installs the project tools. Keep Rust components
+  in `rust-toolchain.toml` and shared checks in `mise.toml`.
+- `mise run lint` checks Rust formatting, Clippy, simulation boundaries,
+  gameplay references, Python, shell and Actions workflows.
+- `mise run check` adds the tooling tests and one workspace run.
+  `mise run ci` includes those checks plus the Win32 helper build and macOS ZIP
+  verification. For troubleshooting use `.agents/skills/openyr-ci/SKILL.md`.
 - `cargo build --workspace` / `cargo test --workspace` (use `~/.cargo/bin` if cargo is not on PATH)
 - `cargo run -p mix-dump -- list <archive.mix>` to inspect game data
 - Real-data tests read `~/Games/RA2YR/prefix/drive_c/Westwood/RA2`; they skip when it is absent. Never commit game assets.
-- CI (`.github/workflows/ci.yml`, job `test`: fmt + clippy `-D warnings` + test) is a required check: never merge a PR while `test` is failing or pending. Server-side branch protection needs GitHub Pro or a public repo (private/Free returns 403, attempted 2026-10-17), so until the owner enables one of those, this rule is enforced by convention: check `gh pr checks <n>` before every merge.
+- The macOS `test` job in `.github/workflows/ci.yml` is required. Confirm it
+  passed on the current PR head before merging. A missing, pending or failed
+  result blocks the merge.
 
 ## Sweep and merge
 
@@ -48,8 +53,15 @@ A PR with no screenshot, GIF, video, or terminal recording is an incomplete slic
 - Capture in this order, falling through on failure without retrying a known-blocked path: live `screencapture -x` → `screencapture -V` recording → headless `--frames` (always available, same draw code as the window) → `script`/`asciinema` for non-visual slices.
 - Build runtime proof with `python3 scripts/proof_build.py build --output .tmp/proof-build-<unique-name>` from a clean committed tree. Run via `python3 scripts/proof_build.py run --receipt <output>/receipt.json -- <arguments>`. This isolates Cargo targets and rejects changed source/executables (#238); see `docs/runtime-proof.md`. A successful shared-target build alone does not establish executable provenance.
 - Headless capture through the verified copy: `python3 scripts/proof_build.py run --receipt <output>/receipt.json -- <gamedir> EB1.MMX --frames <dir> 300 900 1500 2400`. Choose ticks that actually show the change.
-- The frames contain EA artwork, so **never commit them**. Upload to a draft release (`gh release create <tag> --draft` then `gh release upload`) and link from the PR body. `proof/<slice>/` on a PR branch is the fallback only, and must be dropped before merge.
-- PR body order: what changed → exact verification commands and their pass/fail results → proof images with tick numbers or timestamps → reviewer notes. Write it to a file under `.tmp/` and use `gh pr edit <n> --body-file`.
+- Keep retail assets, captures, saves, local paths and credentials private.
+  Use authored fixtures or a redacted terminal recording for public evidence.
+  Never host proof in commits or releases.
+- Write the PR body under `.tmp/`. Include the change, exact commands and
+  results, proof with ticks or timestamps where relevant, then reviewer notes.
+  Check `gh issue comment --help` or `gh pr edit --help` for `--attach` and
+  upgrade gh if needed. Attach shareable images and videos directly. Read back
+  the post and verify each attachment URL, even on failure. Retry only missing
+  files. Reuse a verified issue attachment in the PR body.
 - Run output must carry the PR URL and the proof link, and must state which capture paths were permission-blocked so the next run skips them.
 
 ## Gameplay verification

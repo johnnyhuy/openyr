@@ -5,7 +5,7 @@ if [ "$(uname -s)" != Darwin ]; then
     printf '%s\n' 'OpenYR.app must be built on macOS.' >&2
     exit 1
 fi
-repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo"
 cargo_bin=${CARGO:-cargo}
 if ! command -v "$cargo_bin" >/dev/null 2>&1; then
@@ -35,7 +35,7 @@ fi
 app=${1:-"$target_dir/OpenYR.app"}
 if [ -n "$archive_dir" ]; then
     mkdir -p -- "$archive_dir"
-    archive_dir=$(CDPATH= cd -- "$archive_dir" && pwd)
+    archive_dir=$(CDPATH='' cd -- "$archive_dir" && pwd)
     staging=$(mktemp -d "$archive_dir/.openyr-package.XXXXXXXX")
     trap 'rm -rf -- "$staging"' EXIT
     trap 'exit 1' HUP INT TERM
