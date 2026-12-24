@@ -17,8 +17,11 @@ local testing. The script writes to `dist` inside the Cargo target directory
 by default (`target/dist` if `CARGO_TARGET_DIR` is unset). Pass a directory
 after `--archive` to choose another destination. For version 0.1.0 on Apple
 Silicon the output is `OpenYR-0.1.0-macos-arm64.zip`. The script reads the
-architecture from the executable and packages a fresh `OpenYR.app`, so files
-left in a previously built app cannot enter the archive.
+architecture from the executable and packages a fresh `OpenYR.app`. Each ZIP
+build compiles the engine and launcher in a private Cargo target and build
+directory to avoid reusing executables from another worktree (#1482). The
+script removes that directory on success or failure. Local app builds continue
+to use the regular Cargo target.
 
 Run `mise run test:package` on macOS to build and extract a temporary ZIP.
 The check verifies the extracted signature, engine-only file list, licence,
