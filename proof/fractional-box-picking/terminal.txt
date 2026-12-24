@@ -1,0 +1,17 @@
+Script started on 2026-12-24 08:30:54+00:00 [COMMAND="sh .tmp/record.sh" <not executed on terminal>]
+Before the fix on 15a69e3d7082b0aa316cd31acfe20d6388aa8280
+tick 1 at initial: camera x=8225.333007812, anchor x=100.000488281, expected None, picked None
+tick 1 at pan right: camera x=8225.333407813, anchor x=99.999888281, expected Some(1), picked None
+tick 1 at reverse: camera x=8225.333007812, anchor x=100.000488281, expected None, picked None
+box picks differ from the projected anchors: [(None, None), (None, Some(1)), (None, None)]
+
+After the fix on 33c9df83d8d3d1ade66c9c893c83d92984c266f1
+tick 1 at initial: camera x=8225.333007812, anchor x=100.000488281, expected None, picked None
+tick 1 at pan right: camera x=8225.333407813, anchor x=99.999888281, expected Some(1), picked Some(1)
+tick 1 at reverse: camera x=8225.333007812, anchor x=100.000488281, expected None, picked None
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 681 filtered out; finished in 0.56s
+
+Shared type-selection checks
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 681 filtered out; finished in 2.39s
+
+Script done on 2026-12-24 08:30:54+00:00 [COMMAND_EXIT_CODE="0"]
