@@ -175,12 +175,13 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
     .zip(state.settings.volume)
     {
         let (x, y, w, _) = field.rect();
-        let label = art.label(key, label);
+        let caption_width = w + VALUE_WELL_WIDTH + 2;
+        let label = super::draw::fit(c.face, art.label(key, label), caption_width);
         c.text(
-            (x + (129 - c.face.width(label)) / 2, 445),
-            label,
+            (x + (caption_width - c.face.width(&label)) / 2, 445),
+            &label,
             YELLOW,
-            40,
+            usize::MAX,
         );
         slider(c, art, (x, y, w), field.thumb(value), Some(value.into()));
     }
