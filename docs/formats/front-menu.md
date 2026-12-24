@@ -147,6 +147,9 @@ The map title beneath that thumbnail preserves the distinguishing suffix
 within its centered 136-pixel caption (#1384). Fitting titles display in
 full. The authored Skirmish flow verifies both title endings and map
 references at 800x600 and 640x480.
+The mode and map title use separate 22-pixel rows at y=167 and y=189 (#1505).
+The same fallback face fits both rows when the loaded bitmap is taller.
+The compositor verifies the 22- and 32-row faces at both framebuffer sizes.
 Skirmish and the Battle chooser use the shared terrain renderer when the
 thumbnail is absent or invalid (#628). The chooser reports both errors when
 the thumbnail and terrain fail.

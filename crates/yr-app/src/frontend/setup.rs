@@ -258,7 +258,10 @@ pub(super) fn draw(
             );
         }
     }
-    c.face = form_face;
+    const MODE_Y: i32 = 167;
+    const TITLE_Y: i32 = 189;
+    const CAPTION_HEIGHT: u32 = (TITLE_Y - MODE_Y) as u32;
+    c.face.0 = form_face.0.filter(|font| font.lines <= CAPTION_HEIGHT);
     let mode = if free_for_all {
         free_for_all_label
     } else {
@@ -266,7 +269,7 @@ pub(super) fn draw(
     };
     let mode = super::draw::fit(c.face, mode, 136);
     c.text(
-        (650 + (136 - c.face.width(&mode)) / 2, 167),
+        (650 + (136 - c.face.width(&mode)) / 2, MODE_Y),
         &mode,
         YELLOW,
         28,
@@ -274,12 +277,13 @@ pub(super) fn draw(
     let title = state.maps.display_title(&state.map_name);
     if let Some(title) = c.face.fit_suffix(title, 136) {
         c.text(
-            (650 + (136 - c.face.width(&title)) / 2, 189),
+            (650 + (136 - c.face.width(&title)) / 2, TITLE_Y),
             &title,
             YELLOW,
             usize::MAX,
         );
     }
+    c.face = form_face;
     if let (Some(popup), Some((x, y, w, h))) = (state.setup.popup, state.setup.popup_rect()) {
         const LABEL_TOP: i32 = 3;
         const LABEL_HEIGHT: u32 = (POPUP_ROW_HEIGHT - LABEL_TOP - 1) as u32;

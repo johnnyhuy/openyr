@@ -2222,6 +2222,91 @@ fn skirmish_preview_caption_follows_the_active_mode() {
 }
 
 #[test]
+fn skirmish_preview_captions_keep_tall_glyphs_apart() {
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        map_name: "NORTH.MAP".into(),
+        ..Default::default()
+    };
+    state.maps.entries.push(crate::menu::maps::MapChoice {
+        asset: state.map_name.clone(),
+        title: "Community Skirmish North Pass".into(),
+    });
+    let preview = Preview {
+        width: 2,
+        height: 1,
+        rgba: vec![64, 128, 96, 255, 96, 160, 112, 255],
+        authored: true,
+        setup: Default::default(),
+        starts: [None; 8],
+        free_for_all_starts: [false; 8],
+        map_rect: (0, 0, 0, 0),
+        local_rect: (0, 0, 0, 0),
+        generated_start_pixels: [None; 8],
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(22);
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: Some(&preview),
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let differing_pixels = |a: &[u8], b: &[u8]| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(167)..edge(221))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(650)..row + edge(786);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let actual = render(&tall);
+        let fallback = render(&Art::default());
+        let different = differing_pixels(&actual, &fallback);
+        assert!(differing_pixels(&render(&fitting), &fallback) > 0);
+        if let Some(out) =
+            std::env::var_os("OPENYR_PREVIEW_CAPTION_FONT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("skirmish-preview.png"),
+                yr_render::png::encode_rgba(width, height, &actual),
+            )
+            .unwrap();
+        }
+        println!("Skirmish {width}x{height}, phase 0: {different} preview caption pixels differ from the fitting fallback");
+        differences.push(different);
+    }
+    assert_eq!(
+        differences,
+        [0, 0],
+        "tall Skirmish preview captions overlap"
+    );
+}
+
+#[test]
 fn compact_skirmish_fields_show_complete_start_and_team_labels() {
     use crate::{
         menu::setup::Field,
