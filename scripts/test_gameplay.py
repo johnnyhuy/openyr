@@ -1,6 +1,7 @@
 import tempfile
 import tomllib
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
 
@@ -36,15 +37,53 @@ class Gameplay(unittest.TestCase):
 
     def test_register(self):
         rows = tomllib.loads(Path("docs/gameplay.toml").read_text())["scenario"]
-        g.register(rows)
+        g.check_targets(g.register(rows))
+
+    def test_unknown_test_target(self):
+        with self.assertRaisesRegex(ValueError, "unknown Cargo target"):
+            g.check_targets(
+                [{"test": "flight", "target": "yr-sim --test does_not_exist"}]
+            )
+
+    def test_invalid_scenario(self):
+        scenario = {
+            "scope": "flight",
+            "state": "implemented",
+            "test": "flight",
+            "target": "yr-sim --lib",
+            "groups": sorted(g.GROUPS),
+        }
+        g.register([scenario])
         for change in [
             {"state": "unknown"},
             {"state": "verified", "evidence": "none"},
+            {"state": "verified", "evidence": "docs/formats/../../Cargo.toml"},
+            {"state": "verified", "evidence": "docs/formats/../roadmap.md"},
+            {"state": "verified"},
             {"state": "regressed", "issue": 0},
+            {"state": "regressed", "issue": True},
+            {"state": "missing", "issue": 1},
             {"groups": []},
+            {"groups": [*scenario["groups"], "movement"]},
+            {"groups": ["replays"]},
+            {"group": ["movement"]},
         ]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                g.register([scenario | change])
+
+    def test_evidence_must_stay_inside_formats(self):
+        with tempfile.TemporaryDirectory() as root, chdir(root):
+            evidence = Path("docs/formats/example.md")
+            evidence.parent.mkdir(parents=True)
+            evidence.touch()
             with self.assertRaises(ValueError):
-                g.register([rows[0] | change, *rows[1:]])
+                g.check_evidence(str(evidence))
+            evidence.write_text("Measured input")
+            g.check_evidence(str(evidence))
+            evidence.rename("other.md")
+            evidence.symlink_to("../../other.md")
+            with self.assertRaises(ValueError):
+                g.check_evidence(str(evidence))
 
     def test_selection(self):
         g.check_results("test a::scenario ... ok", ["scenario"])
@@ -52,6 +91,7 @@ class Gameplay(unittest.TestCase):
             "running 0 tests",
             "test scenario ... ignored",
             "test wrong ... ok",
+            "test a::scenario ... ok\ntest b::scenario ... ok",
         ]:
             with self.assertRaises(ValueError):
                 g.check_results(output, ["scenario"])

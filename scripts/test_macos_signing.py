@@ -83,7 +83,9 @@ echo >> "$LOG"
             "BUILD_FAIL": str(build_fail),
             "LAUNCHER_ARCH": launcher_arch,
         }
-        return subprocess.run([SCRIPT, "--archive", *args], env=env, capture_output=True, text=True)
+        return subprocess.run(
+            [SCRIPT, "--archive", *args], env=env, capture_output=True, text=True, check=False
+        )
 
     def test_mismatched_launcher_preserves_archive_before_signing(self):
         for arch in ("x86_64", "arm64 x86_64"):

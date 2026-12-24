@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenYR CI"
+  short_description: "Reproduce OpenYR lint and CI failures locally"
+  default_prompt: "Use $openyr-ci to trace a failing OpenYR check, fix its cause and verify the same task locally."

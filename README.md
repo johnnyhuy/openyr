@@ -51,8 +51,8 @@ map; addon and roguelite work follow the core playable baseline. See the
 
 Use [mise](https://mise.jdx.dev/getting-started.html) to install the project tools.
 Rust follows `rust-toolchain.toml` (stable with `rustfmt`, `clippy` and LLVM tools);
-`mise.toml` selects Python 3.13 and defines the development tasks. Git is also
-required. Linux contributors also need
+`mise.toml` defines the development tasks and selects Python 3.13, Ruff,
+ShellCheck and actionlint. Git is also required. Linux contributors also need
 `pkg-config` and ALSA development headers, such as `libasound2-dev` on Debian/Ubuntu.
 A desktop display is needed for the interactive window; headless runs can use
 `--ticks` or `--frames`.
@@ -146,16 +146,21 @@ Saved free-for-all matches resume with `--load`.
 
 ## Development and proof
 
-```sh
-mise run check
-```
+Choose one command for the checks you need. Each row includes the previous one.
 
-`mise tasks` lists individual build, run, test, clippy, fmt, proof and packaging
-tasks. `check` runs formatting, Clippy, workspace tests and proof-helper tests.
-CI uses the same mise configuration and tasks. For ad hoc commands, use
-`mise exec -- cargo ...` or activate mise in your shell; direct Cargo commands
-remain supported through `rust-toolchain.toml`. Keep local paths and credentials
-out of the shared configuration.
+| Command | Checks |
+| --- | --- |
+| `mise run lint` | Rust formatting, all-target Clippy with warnings denied, simulation boundaries, gameplay register, Python, shell and GitHub Actions |
+| `mise run check` | Adds proof, signing, gameplay and observation helper tests and one locked Rust workspace run |
+| `mise run ci` | Adds the Win32 helper build in a disposable prefix and verification of the extracted macOS ZIP. The required macOS `test` job runs this command. |
+
+Use `mise tasks` to find individual checks. For example, after editing
+[`docs/gameplay.toml`](docs/gameplay.toml), run `mise run lint:gameplay` to check
+references and Cargo targets, then `mise run test:combat` for a combat change.
+The group runs the test on its declared target. The workspace run checks that
+each registered name passed exactly once. To run a tool directly, use
+`mise exec -- cargo ...` or activate mise in your shell. Keep local paths
+and credentials out of the shared configuration.
 
 Retail tests use `~/Games/RA2YR/prefix/drive_c/Westwood/RA2` when available and
 self-skip without it. CI checks the code on macOS without retail data; that is

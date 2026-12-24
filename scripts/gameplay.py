@@ -1,6 +1,7 @@
 """Read-only gameplay checks. Run from the repository root via mise."""
 
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -79,38 +80,95 @@ def architecture():
     print("Simulation guard passed")
 
 
+def check_evidence(value):
+    require(isinstance(value, str), "expected an evidence path")
+    path = Path(value)
+    require(
+        path.is_relative_to("docs/formats")
+        and ".." not in path.parts
+        and path.resolve().is_relative_to(Path("docs/formats").resolve())
+        and path.is_file()
+        and path.stat().st_size > 0,
+        f"expected a non-empty file under docs/formats, got {value!r}",
+    )
+
+
 def register(rows):
     groups = set()
     tests = set()
-    for row in rows:
-        state = row["state"]
+    fields = {"scope", "state", "issue", "evidence", "groups", "target", "test"}
+    for index, row in enumerate(rows, 1):
+        where = f"scenario {index} ({row.get('scope', '')})"
+        unknown = row.keys() - fields
+        require(not unknown, f"{where}: unknown fields {sorted(unknown)}")
+        scope = row.get("scope")
+        require(isinstance(scope, str) and scope.strip(), f"{where}: missing scope")
+        state = row.get("state")
         require(
-            row["scope"].strip()
-            and state
-            in {"verified", "implemented", "approximate", "missing", "regressed"},
-            row,
+            state in ("verified", "implemented", "approximate", "missing", "regressed"),
+            f"{where}: invalid state {state!r}",
         )
-        if state in {"missing", "regressed"}:
-            require(isinstance(row["issue"], int) and row["issue"] > 0, row)
-            if state == "missing":
-                require("test" not in row, row)
-                continue
-        if state == "verified":
+        if "issue" in row or state in ("missing", "regressed"):
+            issue = row.get("issue")
             require(
-                row["evidence"].startswith("docs/formats/")
-                and Path(row["evidence"]).is_file(),
-                row,
+                type(issue) is int and issue > 0,
+                f"{where}: expected a positive issue number",
             )
+        if "evidence" in row or state == "verified":
+            try:
+                check_evidence(row.get("evidence"))
+            except ValueError as error:
+                raise ValueError(f"{where}: {error}") from error
+        if state == "missing":
+            require(
+                "test" not in row and "target" not in row,
+                f"{where}: missing coverage has a test",
+            )
+            continue
+        selected = row.get("groups")
         require(
-            row["groups"]
-            and re.fullmatch(r"yr-(app|sim) --(lib|(?:bin|test) \w+)", row["target"]),
-            row,
+            isinstance(selected, list)
+            and selected
+            and all(isinstance(group, str) and group in GROUPS for group in selected)
+            and len(set(selected)) == len(selected),
+            f"{where}: invalid groups {selected!r}",
         )
-        require(re.fullmatch(r"\w+", row["test"]) and row["test"] not in tests, row)
-        tests.add(row["test"])
-        groups.update(row["groups"])
-    require(groups == GROUPS, f"unexpected or absent groups {groups ^ GROUPS}")
+        target = row.get("target")
+        require(
+            isinstance(target, str)
+            and re.fullmatch(r"yr-(app|sim) --(lib|(?:bin|test) [\w-]+)", target),
+            f"{where}: invalid target {target!r}",
+        )
+        test = row.get("test")
+        require(
+            isinstance(test, str) and re.fullmatch(r"\w+", test) and test not in tests,
+            f"{where}: invalid or duplicate test {test!r}",
+        )
+        tests.add(test)
+        groups.update(selected)
+    require(groups == GROUPS, f"absent groups {sorted(GROUPS - groups)}")
     return [row for row in rows if "test" in row]
+
+
+def check_targets(rows):
+    manifest = json.loads(
+        subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"]
+        )
+    )
+    targets = set()
+    for package in manifest["packages"]:
+        for target in package["targets"]:
+            for kind in target["kind"]:
+                if target["test"] and kind in ("bin", "test", "lib"):
+                    suffix = "" if kind == "lib" else " " + target["name"]
+                    targets.add(f"{package['name']} --{kind}{suffix}")
+    for row in rows:
+        require(
+            row["target"] in targets,
+            f"{row['test']}: unknown Cargo target {row['target']}",
+        )
+    print(f"Gameplay register passed ({len(rows)} tests in {len(GROUPS)} groups)")
 
 
 def check_results(output, expected):
@@ -154,7 +212,11 @@ def compare(before, after):
             a, b = left.read(CHUNK), right.read(CHUNK)
             if a != b:
                 first = next(
-                    (i for i, pair in enumerate(zip(a, b)) if pair[0] != pair[1]),
+                    (
+                        i
+                        for i, pair in enumerate(zip(a, b, strict=False))
+                        if pair[0] != pair[1]
+                    ),
                     min(len(a), len(b)),
                 )
                 raise ValueError(f"proofs differ at byte {offset + first}")
@@ -176,6 +238,8 @@ def main(task, *args):
         name = "retail_theme_eva_voices_and_weapon_reports_decode"
         return run(["-p", "yr-app", "--test", "audio", name], [name])
     rows = register(tomllib.loads(Path("docs/gameplay.toml").read_text())["scenario"])
+    if task == "register":
+        return check_targets(rows)
     if task == "workspace":
         return run(["--workspace"], [row["test"] for row in rows])
     require(task in GROUPS, task)

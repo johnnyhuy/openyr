@@ -18,42 +18,18 @@ jobs:
     # The arm64 pool failed runner acquisition in #184 before any steps ran.
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install project tools
-        uses: jdx/mise-action@v3
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.11.3
 
-      - name: Guard simulation architecture
-        run: mise run lint:architecture
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Test proof build provenance and gameplay tooling
-        run: mise run test:proof
-
-      - name: Cache cargo build
-        uses: Swatinem/rust-cache@v2
-
-      - name: Format
-        run: mise run fmt
-
-      - name: Build public Win32 observation helpers
-        run: |
-          python3 -m py_compile tools/wine-oracle/oracle.py
-          mkdir -p "$RUNNER_TEMP/wine-oracle-prefix/drive_c"
-          python3 tools/wine-oracle/oracle.py build \
-            --prefix "$RUNNER_TEMP/wine-oracle-prefix" \
-            --out "$RUNNER_TEMP/wine-oracle-build"
-
-      - name: Test renderer export observation
-        run: python3 -m unittest discover -s tools/wine-oracle -p 'test_*.py' -v
-
-      - name: Clippy (warnings denied)
-        run: mise run clippy
-
-      - name: Test
-        # Retail-corpus tests self-skip: CI has no game install (never commit assets).
-        run: mise run test
-
-      - name: Verify the macOS ZIP
-        run: mise run test:package
+      - name: Lint, test and verify the macOS ZIP
+        # Retail tests self-skip on runners without game data.
+        run: mise run ci

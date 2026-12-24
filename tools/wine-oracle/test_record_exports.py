@@ -295,7 +295,7 @@ class ExportTests(unittest.TestCase):
             "--width", "2", "--height", "2", "--quiet-seconds", ".04",
             "--settle-limit", "5", "--run-limit", "10", "--",
             sys.executable, "-c", producer_code,
-        ], capture_output=True, text=True)
+        ], capture_output=True, text=True, check=False)
 
     def test_cli_does_not_succeed_when_requests_produce_no_exports(self):
         result = self.cli("print('capture_index=0 capture_tick_before=1 after=1',flush=True)")

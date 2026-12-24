@@ -48,8 +48,7 @@ its exit status, never selecting `target/release/openyr`. The receipt's program
 location is fixed beside the receipt. Receipt reads are capped at 64 KiB.
 Removing execute permission from the copy also causes verification to fail.
 
-The tree comparison permits a later commit with identical source, including a
-proof-removal commit after the temporary branch-proof fallback. It rejects
+The tree comparison permits a later commit with identical source. It rejects
 additional source changes even when their commit messages look similar. Record
 the receipt and executable hash with the capture's commands and results; keep
 the executable, generated saves and retail assets outside Git. A receipt detects

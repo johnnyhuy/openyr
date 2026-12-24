@@ -101,7 +101,7 @@ class ProofBuildTests(unittest.TestCase):
             proof.verify(self.a, receipt_a)
         cli = subprocess.run(
             [sys.executable, str(Path(proof.__file__)), "--repo", str(self.a), "run",
-             "--receipt", str(receipt_a), "--"], text=True, capture_output=True,
+             "--receipt", str(receipt_a), "--"], text=True, capture_output=True, check=False,
         )
         self.assertEqual(cli.returncode, 1)
         self.assertNotIn("PROOF_B\n", cli.stdout)
