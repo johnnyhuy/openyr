@@ -82,6 +82,68 @@ fn long_pans_reverse_from_the_current_position_after_clamping_or_recentring() {
 }
 
 #[test]
+fn selection_box_uses_the_fractional_pan_origin() {
+    let size = (800, 600);
+    let mut map = map(9000, 1000);
+    map.origin_x = -8292;
+    map.origin_y = -180;
+    let mut sim = yr_sim::Sim::new(42);
+    let id = sim.next_id_peek();
+    sim.step(&[
+        Command::Spawn {
+            kind: 0,
+            x: Fix::from_int(4),
+            y: Fix::from_int(4),
+            loco: yr_sim::terrain::Loco::Foot,
+            speed: Fix::ONE,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+    ]);
+    let snapshot = sim.save_bytes().unwrap();
+    let mut view = View {
+        cam_x: 8225.333,
+        cam_y: 200.0,
+        zoom: 1.5,
+        dirty: false,
+    };
+    let rounded_x = view.cam_x;
+    let mut camera = Input::default();
+    let bounds = selection_box::Bounds::new((80.0, 130.0), (100.0, 170.0), size).unwrap();
+    let (mx, my) = yr_app::interaction::ground_point(&map, sim.terrain(), (4.0, 4.0));
+    let mut observed = Vec::new();
+    for (step, direction, expected) in [
+        ("initial", 0.0, None),
+        ("pan right", 1.0, Some(id)),
+        ("reverse", -1.0, None),
+    ] {
+        camera.pan(&mut view, (direction, 0.0), Duration::from_micros(1));
+        assert_eq!(view.cam_x, rounded_x);
+        let (cam_x, cam_y) = camera.origin(&view);
+        let anchor = (project(mx, cam_x, view.zoom), project(my, cam_y, view.zoom));
+        assert_eq!(bounds.contains(anchor), expected.is_some());
+        let pick = bounds
+            .ids(&map, &sim, &view, &camera, &Default::default())
+            .next();
+        println!(
+            "tick {} at {step}: camera x={cam_x:.9}, anchor x={:.9}, expected {expected:?}, picked {pick:?}",
+            sim.tick(), anchor.0
+        );
+        observed.push((pick, expected));
+    }
+    assert_eq!(sim.save_bytes().unwrap(), snapshot);
+    assert!(
+        observed.iter().all(|(pick, expected)| pick == expected),
+        "box picks differ from the projected anchors: {observed:?}"
+    );
+}
+
+#[test]
 fn camera_bounds_center_small_maps_and_exclude_sidebar_width() {
     let mut app = new_app(String::new(), String::new(), 1);
     app.map = Some(map(1600, 900));

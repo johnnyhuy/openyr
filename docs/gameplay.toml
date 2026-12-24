@@ -117,3 +117,11 @@ issue = 1488
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "options_volume_captions_fit_their_controls"
+
+[[scenario]]
+scope = "Box selection follows the rendered unit anchor across a fractional pan and reversal"
+state = "implemented"
+issue = 1490
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "selection_box_uses_the_fractional_pan_origin"
