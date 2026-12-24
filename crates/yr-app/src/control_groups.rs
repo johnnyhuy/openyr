@@ -246,6 +246,7 @@ impl App {
             self.view.cam_x =
                 (x0 + x1) * 0.5 - width.saturating_sub(SIDEBAR_W) as f32 / (2.0 * self.view.zoom);
             self.view.cam_y = (y0 + y1) * 0.5 - height as f32 / (2.0 * self.view.zoom);
+            self.camera.reset_pan_position(&self.view);
         }
     }
 }

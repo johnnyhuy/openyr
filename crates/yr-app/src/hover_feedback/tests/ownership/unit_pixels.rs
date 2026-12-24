@@ -122,6 +122,70 @@ fn unit_hits_expire_when_only_the_fractional_camera_origin_moves() {
 }
 
 #[test]
+fn radar_recenter_drops_the_previous_fractional_pan_origin() {
+    let (mut app, id, _) = courtyard(1.0);
+    let size = (801, 600);
+    let destination = (20.0, 15.0);
+    let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let tick = app.session.as_ref().unwrap().sim.tick();
+    app.frame_size = size;
+    app.selected.clear();
+    app.invalidate_pointer();
+    app.radar_pan(destination);
+    let now = Instant::now();
+    app.update_camera(now, size);
+    let expected = paint(&app);
+    let origin = app.camera.origin(&app.view);
+    let hit = |app: &App, x| app.order_point((f64::from(x), 222.0)).unwrap().unit;
+    let edge = (103..=113)
+        .rev()
+        .find(|&x| hit(&app, x) == Some(id))
+        .unwrap();
+
+    let arrow = PhysicalKey::Code(KeyCode::ArrowRight);
+    app.keyboard_input(arrow, ElementState::Pressed, None, false, false);
+    app.update_camera(now + Duration::from_nanos(1), size);
+    app.keyboard_input(arrow, ElementState::Released, None, false, false);
+    let panned = app.camera.origin(&app.view);
+    assert!(panned.0 > origin.0);
+    assert_eq!(f64::from(app.view.cam_x), origin.0);
+    assert!(paint(&app) != expected);
+    assert_eq!(hit(&app, edge), None);
+    assert_eq!(hit(&app, edge - 1), Some(id));
+
+    app.radar_pan(destination);
+    assert_eq!(f64::from(app.view.cam_x), origin.0);
+    let returned = app.camera.origin(&app.view);
+    let frame = paint(&app);
+    let pixel_hit = hit(&app, edge);
+    let differing_pixels = frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(expected.as_chunks::<4>().0)
+        .filter(|(a, b)| a != b)
+        .count();
+    if let Some(out) = std::env::var_os("OPENYR_RADAR_RECENTER_PROOF") {
+        std::fs::write(
+            std::path::PathBuf::from(out).join("radar-recenter.png"),
+            yr_render::png::encode_rgba(size.0, size.1, &frame),
+        )
+        .unwrap();
+    }
+    assert!(saved == snapshot::encode(app.session.as_ref().unwrap()).unwrap());
+    println!(
+        "tick {tick}: camera x={:.9}, pan x={:.9}, recenter x={:.9}; {differing_pixels} differing pixels, hit at ({edge}, 222) = {pixel_hit:?}",
+        origin.0, panned.0, returned.0
+    );
+    assert_eq!(
+        returned, origin,
+        "radar recenter retained the old pan fraction"
+    );
+    assert_eq!(differing_pixels, 0);
+    assert_eq!(pixel_hit, Some(id));
+}
+
+#[test]
 fn unit_pixels_let_the_top_unit_win_and_drop_lost_contacts() {
     let (mut app, back, other) = courtyard(1.);
     let s = app.session.as_mut().unwrap();

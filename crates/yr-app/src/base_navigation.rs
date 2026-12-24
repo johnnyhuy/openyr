@@ -53,6 +53,7 @@ impl App {
             self.center_world_at((x.raw() as f32 / 256.0, y.raw() as f32 / 256.0), viewport);
         } else if let Some(map) = &self.map {
             self.view.center_map(map, viewport);
+            self.camera.reset_pan_position(&self.view);
         }
         self.bound_camera(size);
     }

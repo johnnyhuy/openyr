@@ -38,6 +38,10 @@ impl Input {
         )
     }
 
+    pub(super) fn reset_pan_position(&mut self, view: &View) {
+        self.pan_position = (f64::from(view.cam_x), f64::from(view.cam_y));
+    }
+
     fn pan(&mut self, view: &mut View, direction: (f32, f32), elapsed: Duration) {
         let (dx, dy) = (f64::from(direction.0), f64::from(direction.1));
         let length = dx.hypot(dy);

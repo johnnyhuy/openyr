@@ -15,8 +15,12 @@ delayed redraw contributes at most 100 milliseconds.
 
 Long pans retain fractional map coordinates between redraws (#1390). Terrain
 and sprite anchors use the same position. At 120 Hz and 1.5x zoom, the camera
-moves five screen pixels per frame even far from the map origin. Recentring
-or reaching a map edge resets the affected axis.
+moves five screen pixels per frame even far from the map origin. Explicit
+recentring resets both axes to the requested position, even if the rounded
+coordinates match the previous view (#1494). An authored radar test returns
+to the same target after a subpixel pan and restores the frame and body hit
+at tick 4. Radar, base and unit navigation, team centering, follow and initial
+match framing use this reset. Bounds still apply to the view.
 
 The Controls page in both the front menu and paused match offers an edge-scroll
 toggle. It starts off and persists in the existing interface preferences file.
