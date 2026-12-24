@@ -49,7 +49,10 @@ operation cannot issue a world order. Right dragging retains its own pixel-delta
 movement and applies the same bounds.
 
 Every live redraw constrains the visible world rectangle to the complete rendered
-map raster, excluding sidebar width. If the viewport exceeds a raster dimension,
+map raster, excluding sidebar width. The precise pan origin clamps on each axis
+and edge-scroll availability uses the same position (#1499). At an edge, a
+blocked outward step preserves the frame and unit hit, and the first reverse
+step can move inward. If the viewport exceeds a raster dimension,
 that axis stays centered with equal margins. Radar and team centering still
 request the drawn ground position, including terrain height; the redraw clamps
 requests near the boundary. Zoom retains the existing top-left anchor until

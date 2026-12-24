@@ -1726,6 +1726,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep projectile line trails aligned with fractional camera pans (#1496, #102).
       The authored compositor clears the stale row at tick 3 without changing
       the match snapshot (`docs/formats/effects.md`).
+- [x] Clamp the precise camera position at map edges (#1499, #97).
+      An authored check keeps the rendered frame and unit hit at the right edge
+      and moves inward on the first reverse step (`docs/camera-input.md`).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Record paired wall and thread CPU times by pan stage and frame in

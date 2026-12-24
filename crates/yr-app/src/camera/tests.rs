@@ -61,7 +61,7 @@ fn long_pans_reverse_from_the_current_position_after_clamping_or_recentring() {
     let viewport = (600, 600);
     for _ in 0..1200 {
         input.pan(&mut view, (1., 1.), step);
-        view.constrain(&map, viewport);
+        input.constrain(&mut view, &map, viewport);
     }
     let axis = 600. * (step * 1200).as_secs_f64() / (1.5 * 2f64.sqrt());
     let (x, y) = input.origin(&view);
@@ -69,7 +69,7 @@ fn long_pans_reverse_from_the_current_position_after_clamping_or_recentring() {
     assert!((y - 8192. - axis).abs() < 0.0001);
     for _ in 0..1200 {
         input.pan(&mut view, (-1., -1.), step);
-        view.constrain(&map, viewport);
+        input.constrain(&mut view, &map, viewport);
     }
     let (x, y) = input.origin(&view);
     assert!((x - 8600. + axis).abs() < 0.0001);
@@ -361,16 +361,18 @@ fn scroll_directions_follow_bounds_for_every_zoom_and_viewport() {
                 zoom,
                 dirty: false,
             };
-            view.constrain(&map, viewport);
+            let mut input = Input::default();
+            input.constrain(&mut view, &map, viewport);
             for requested in Direction::ALL {
-                let available = view.available_scroll(requested, &map, viewport);
+                let available = input.available_scroll(&view, requested, &map, viewport);
                 let before = (view.cam_x, view.cam_y);
                 let mut moved = View { ..view };
+                let mut motion = Input::default();
                 if let Some(direction) = available {
                     let (x, y) = direction.axes();
-                    Input::default().pan(&mut moved, (f32::from(x), f32::from(y)), MAX_FRAME);
+                    motion.pan(&mut moved, (f32::from(x), f32::from(y)), MAX_FRAME);
                 }
-                moved.constrain(&map, viewport);
+                motion.constrain(&mut moved, &map, viewport);
                 let delta = (moved.cam_x - before.0, moved.cam_y - before.1);
                 let sign = |value: f32| match value.partial_cmp(&0.0).unwrap() {
                     std::cmp::Ordering::Less => -1,
@@ -382,17 +384,46 @@ fn scroll_directions_follow_bounds_for_every_zoom_and_viewport() {
             }
             view.cam_x = 0.0;
             view.cam_y = 0.0;
-            view.constrain(&map, viewport);
+            input.constrain(&mut view, &map, viewport);
             assert_eq!(
-                view.available_scroll(Direction::NorthWest, &map, viewport),
+                input.available_scroll(&view, Direction::NorthWest, &map, viewport),
                 None
             );
             assert_eq!(
-                view.available_scroll(Direction::NorthEast, &map, viewport),
+                input.available_scroll(&view, Direction::NorthEast, &map, viewport),
                 ((viewport.0 as f32 / zoom) < map.width as f32).then_some(Direction::East)
             );
         }
     }
+}
+
+#[test]
+fn edge_scroll_keeps_the_last_fraction_before_the_bound() {
+    let map = map(1600, 900);
+    let viewport = (600, 600);
+    let mut view = View {
+        cam_x: 1000.0,
+        cam_y: 200.0,
+        zoom: 1.0,
+        dirty: false,
+    };
+    let mut input = Input::default();
+    let step = Duration::from_nanos(1);
+    input.pan(&mut view, (-1.0, 0.0), step);
+    input.constrain(&mut view, &map, viewport);
+    assert_eq!(view.cam_x, 1000.0);
+    assert!(input.origin(&view).0 < 1000.0);
+    assert_eq!(
+        input.available_scroll(&view, Direction::East, &map, viewport),
+        Some(Direction::East)
+    );
+    input.pan(&mut view, (1.0, 0.0), step * 2);
+    input.constrain(&mut view, &map, viewport);
+    assert_eq!(input.origin(&view), (1000.0, 200.0));
+    assert_eq!(
+        input.available_scroll(&view, Direction::East, &map, viewport),
+        None
+    );
 }
 
 #[test]
