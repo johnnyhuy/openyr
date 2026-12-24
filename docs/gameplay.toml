@@ -149,3 +149,11 @@ issue = 1496
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "line_trail_uses_the_fractional_pan_origin"
+
+[[scenario]]
+scope = "A blocked pan preserves frame and picking at the map edge and reverses immediately"
+state = "implemented"
+issue = 1499
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "blocked_camera_pan_preserves_the_frame_and_body_hit"

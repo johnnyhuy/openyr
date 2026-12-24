@@ -186,6 +186,70 @@ fn radar_recenter_drops_the_previous_fractional_pan_origin() {
 }
 
 #[test]
+fn blocked_camera_pan_preserves_the_frame_and_body_hit() {
+    let (mut app, id, _) = courtyard(1.5);
+    let size = (801, 600);
+    app.frame_size = size;
+    app.map.as_mut().unwrap().origin_x -= 705;
+    app.view.cam_x = 1178.0;
+    app.view.cam_y = 502.0;
+    app.selected.clear();
+    app.invalidate_pointer();
+    let now = Instant::now();
+    app.update_camera(now, size);
+    let at_edge = paint(&app);
+    let origin = app.camera.origin(&app.view);
+    let hit = |app: &App, x| app.order_point((f64::from(x), 222.0)).unwrap().unit;
+    let right_edge = (95..=115)
+        .rev()
+        .find(|&x| hit(&app, x) == Some(id))
+        .unwrap();
+    let session = app.session.as_ref().unwrap();
+    let saved = snapshot::encode(session).unwrap();
+    let tick = session.sim.tick();
+
+    let right = PhysicalKey::Code(KeyCode::ArrowRight);
+    let left = PhysicalKey::Code(KeyCode::ArrowLeft);
+    app.keyboard_input(right, ElementState::Pressed, None, false, false);
+    app.update_camera(now + Duration::from_nanos(1), size);
+    app.keyboard_input(right, ElementState::Released, None, false, false);
+    let panned = app.camera.origin(&app.view);
+    assert_eq!(f64::from(app.view.cam_x), origin.0);
+    let frame = paint(&app);
+    let pixel_hit = hit(&app, right_edge);
+    let changed = frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(at_edge.as_chunks::<4>().0)
+        .filter(|(a, b)| a != b)
+        .count();
+    if let Some(dir) = std::env::var_os("OPENYR_CAMERA_BOUND_PROOF") {
+        std::fs::write(
+            PathBuf::from(dir).join("camera-bound.png"),
+            yr_render::png::encode_rgba(size.0, size.1, &frame),
+        )
+        .unwrap();
+    }
+    app.keyboard_input(left, ElementState::Pressed, None, false, false);
+    app.update_camera(now + Duration::from_nanos(2), size);
+    app.keyboard_input(left, ElementState::Released, None, false, false);
+    let reversed = app.camera.origin(&app.view);
+    assert!(saved == snapshot::encode(app.session.as_ref().unwrap()).unwrap());
+    println!(
+        "tick {tick}: bound x={:.9}, blocked pan x={:.9}, reversed x={:.9}; {changed} changed pixels and body hit at ({right_edge}, 222) is {pixel_hit:?}",
+        origin.0, panned.0, reversed.0
+    );
+    assert_eq!(
+        panned, origin,
+        "blocked pan crossed the precise camera bound"
+    );
+    assert!(reversed.0 < origin.0);
+    assert_eq!(changed, 0);
+    assert_eq!(pixel_hit, Some(id));
+}
+
+#[test]
 fn unit_pixels_let_the_top_unit_win_and_drop_lost_contacts() {
     let (mut app, back, other) = courtyard(1.);
     let s = app.session.as_mut().unwrap();

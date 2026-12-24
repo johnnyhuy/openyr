@@ -24,7 +24,7 @@ impl Input {
     }
 
     pub(super) fn origin(&self, view: &View) -> (f64, f64) {
-        // Bounds or another camera gesture can move either axis independently.
+        // A directly positioned view can move either axis independently.
         let axis = |last: f64, current: f32| {
             if last as f32 == current {
                 last
@@ -54,6 +54,46 @@ impl Input {
             view.dirty = true;
         }
     }
+
+    fn constrain(&mut self, view: &mut View, map: &yr_render::RenderedMap, viewport: (u32, u32)) {
+        let before = self.origin(view);
+        let (spare_x, spare_y) = view.scroll_space(map, viewport);
+        let clamp = |position: f64, spare: f64| {
+            if spare <= 0.0 {
+                spare * 0.5
+            } else {
+                position.clamp(0.0, spare)
+            }
+        };
+        let position = (clamp(before.0, spare_x), clamp(before.1, spare_y));
+        self.pan_position = position;
+        view.cam_x = position.0 as f32;
+        view.cam_y = position.1 as f32;
+        view.dirty |= before != position;
+    }
+
+    fn available_scroll(
+        &self,
+        view: &View,
+        requested: Direction,
+        map: &yr_render::RenderedMap,
+        viewport: (u32, u32),
+    ) -> Option<Direction> {
+        let (x, y) = requested.axes();
+        let (px, py) = self.origin(view);
+        let (spare_x, spare_y) = view.scroll_space(map, viewport);
+        let axis = |direction: i8, position: f64, limit: f64| {
+            if limit <= 0.0
+                || direction < 0 && position <= 0.0
+                || direction > 0 && position >= limit
+            {
+                0
+            } else {
+                direction
+            }
+        };
+        Direction::from_axes(axis(x, px, spare_x), axis(y, py, spare_y))
+    }
 }
 
 // Keep the existing half-pixel ties for directly positioned views. During a
@@ -67,43 +107,11 @@ pub(super) fn project(point: f32, origin: f64, zoom: f32) -> f64 {
 }
 
 impl View {
-    fn available_scroll(
-        &self,
-        requested: Direction,
-        map: &yr_render::RenderedMap,
-        viewport: (u32, u32),
-    ) -> Option<Direction> {
-        let (x, y) = requested.axes();
-        let axis = |direction: i8, position: f32, extent: u32, visible: u32| {
-            let limit = extent as f32 - visible as f32 / self.zoom;
-            if limit <= 0.0
-                || direction < 0 && position <= 0.0
-                || direction > 0 && position >= limit
-            {
-                0
-            } else {
-                direction
-            }
-        };
-        Direction::from_axes(
-            axis(x, self.cam_x, map.width, viewport.0),
-            axis(y, self.cam_y, map.height, viewport.1),
+    fn scroll_space(&self, map: &yr_render::RenderedMap, viewport: (u32, u32)) -> (f64, f64) {
+        (
+            f64::from(map.width as f32 - viewport.0 as f32 / self.zoom),
+            f64::from(map.height as f32 - viewport.1 as f32 / self.zoom),
         )
-    }
-
-    fn constrain(&mut self, map: &yr_render::RenderedMap, viewport: (u32, u32)) {
-        fn axis(position: f32, extent: u32, visible: f32) -> f32 {
-            let spare = extent as f32 - visible;
-            if spare <= 0.0 {
-                spare * 0.5
-            } else {
-                position.clamp(0.0, spare)
-            }
-        }
-        let before = (self.cam_x, self.cam_y);
-        self.cam_x = axis(self.cam_x, map.width, viewport.0 as f32 / self.zoom);
-        self.cam_y = axis(self.cam_y, map.height, viewport.1 as f32 / self.zoom);
-        self.dirty |= before != (self.cam_x, self.cam_y);
     }
 }
 
@@ -159,8 +167,11 @@ impl App {
 
     pub(super) fn bound_camera(&mut self, size: (u32, u32)) {
         if let Some(map) = &self.map {
-            self.view
-                .constrain(map, (size.0.saturating_sub(SIDEBAR_W), size.1));
+            self.camera.constrain(
+                &mut self.view,
+                map,
+                (size.0.saturating_sub(SIDEBAR_W), size.1),
+            );
         }
     }
 
@@ -202,9 +213,9 @@ impl App {
         let viewport = (size.0.saturating_sub(SIDEBAR_W), size.1);
         let (x, y) = edge_direction(self.cursor, viewport);
         let requested = Direction::from_axes(x as i8, y as i8)?;
-        let available = self
-            .view
-            .available_scroll(requested, self.map.as_ref()?, viewport);
+        let available =
+            self.camera
+                .available_scroll(&self.view, requested, self.map.as_ref()?, viewport);
         Some((available.unwrap_or(requested), available.is_none()))
     }
 
