@@ -162,6 +162,86 @@ fn skirmish_setting_captions_fit_their_columns() {
 }
 
 #[test]
+fn skirmish_settings_keep_tall_glyphs_inside_their_rows() {
+    use crate::menu::setup::Field;
+
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(17);
+    let mut state = State {
+        front: true,
+        page: Page::Skirmish,
+        keyboard_focus: true,
+        ..Default::default()
+    };
+    state.setup.focus = Some(Field::Speed);
+    state.setup.set(Field::ShortGame, 1);
+    state.setup.set(Field::McvRepacks, 1);
+    let mut starts = [None; 8];
+    starts[..3].copy_from_slice(&[Some((10, 10)), Some((20, 20)), Some((30, 30))]);
+    state.setup.set_starts(
+        &starts,
+        [true, true, true, false, false, false, false, false],
+    );
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8]| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(282)..edge(430))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(59)..row + edge(632);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fallback = render(&Art::default());
+        let different = changed(&visible, &fallback);
+        assert!(changed(&render(&fitting), &fallback) > 0);
+        if let Some(out) =
+            std::env::var_os("OPENYR_SKIRMISH_SETTINGS_FONT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("skirmish-settings.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        println!("Skirmish {width}x{height}, phase 0: {different} settings pixels differ from the fitting fallback");
+        differences.push(different);
+    }
+    assert_eq!(
+        differences,
+        [0, 0],
+        "tall glyphs overflowed the Skirmish settings"
+    );
+}
+
+#[test]
 fn skirmish_country_popup_uses_the_field_translation() {
     use crate::{
         match_config::Country,

@@ -1892,6 +1892,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Skirmish settings captions inside their columns (#1486, #96).
       Long translations fit the existing checkbox and slider geometry in
       authored 800x600 and 640x480 frames (`docs/formats/front-menu.md`).
+- [x] Keep tall Skirmish settings text inside its rows (#1503, #96).
+      Authored 800x600 and 640x480 frames preserve the speed underline,
+      checkbox and caption rows (`docs/formats/front-menu.md`).
 - [x] Translate country names in the Skirmish dropdown (#1336, #96).
       The list uses the closed field's country translation and English
       fallback. The authored compositor checks the selected row and choice

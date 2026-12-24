@@ -141,7 +141,9 @@ pub(super) fn draw(
             c.rect((425, y + 22 - focus_extra_row), (41, focus_height), YELLOW);
         }
     }
-    c.face = form_face;
+    // Checked marks start one pixel below the top of the 18-pixel checkbox.
+    c.face.0 = form_face.0.filter(|font| font.lines <= 17);
+    let settings_face = c.face;
     for (x, y, right, key, label, field) in [
         (
             71,
@@ -223,6 +225,7 @@ pub(super) fn draw(
             art.label(key, label),
             YELLOW,
         );
+        c.face = form_face;
         super::options::slider(
             c,
             art,
@@ -230,6 +233,7 @@ pub(super) fn draw(
             state.setup.thumb_x(field),
             Some(state.setup.value(field)),
         );
+        c.face = settings_face;
         if state.keyboard_focus && state.setup.focus == Some(field) {
             c.rect((404, y + 21 - focus_extra_row), (79, focus_height), YELLOW);
         }
@@ -254,6 +258,7 @@ pub(super) fn draw(
             );
         }
     }
+    c.face = form_face;
     let mode = if free_for_all {
         free_for_all_label
     } else {
