@@ -610,6 +610,7 @@ impl App {
             cell,
             viewport,
         );
+        self.camera.reset_pan_position(&self.view);
     }
 
     fn radar_click(&mut self, cell: (f32, f32)) {

@@ -76,7 +76,7 @@ impl App {
             self.camera.follow = None;
             return;
         };
-        let before = (self.view.cam_x, self.view.cam_y);
+        let before = self.camera.origin(&self.view);
         let dirty = self.view.dirty;
         // Aim at the middle pixel. An odd span puts the geometric centre
         // on a rounding boundary, so fractional motion can flip the sprite
@@ -89,6 +89,7 @@ impl App {
             (width & !1, size.1 & !1),
         );
         self.bound_camera(size);
-        self.view.dirty = dirty || before != (self.view.cam_x, self.view.cam_y);
+        self.camera.reset_pan_position(&self.view);
+        self.view.dirty = dirty || before != self.camera.origin(&self.view);
     }
 }

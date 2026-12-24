@@ -1717,6 +1717,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Expire cached body hits when the fractional camera moves (#1492, #97).
       The authored compositor checks the old pixel before redraw and the
       shifted sprite after redraw (`docs/window-input.md`).
+- [x] Reset the fractional pan offset when recentering the camera (#1494, #97).
+      An authored radar check restores the original frame and body hit after
+      a pan that leaves the rounded camera coordinate fixed (`docs/camera-input.md`).
 - [x] Measure frame delivery in a live match and move window title updates
       after submission. Limit counter refreshes to four per second (#1338).
 - [x] Record paired wall and thread CPU times by pan stage and frame in

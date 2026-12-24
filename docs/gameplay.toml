@@ -133,3 +133,11 @@ issue = 1492
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "unit_hits_expire_when_only_the_fractional_camera_origin_moves"
+
+[[scenario]]
+scope = "Radar recentering restores the frame and body hit after a fractional pan"
+state = "implemented"
+issue = 1494
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "radar_recenter_drops_the_previous_fractional_pan_origin"
