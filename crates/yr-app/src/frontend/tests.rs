@@ -144,8 +144,10 @@ fn skirmish_setting_captions_fit_their_columns() {
             }
         }
         let differing_pixels = visible
-            .chunks_exact(4)
-            .zip(expected.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<4>().0)
             .filter(|(a, b)| a != b)
             .count();
         println!("{width}x{height} Skirmish captions: {differing_pixels} differing pixels");
