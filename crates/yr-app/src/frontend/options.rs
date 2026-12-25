@@ -8,6 +8,7 @@ const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const DISABLED: [u8; 4] = [140, 140, 140, 255];
 const VALUE_WELL_WIDTH: i32 = 48;
 const SLIDER_HEIGHT: i32 = 22;
+const SLIDER_BEVEL: i32 = 2;
 // Ten fallback digits cover the largest bounded Skirmish credit value.
 const MAX_VALUE_LABEL_WIDTH: i32 = 80;
 
@@ -33,7 +34,13 @@ pub(super) fn slider(
     let label_width = label.as_ref().map_or(0, |label| label_face.width(label));
     let well_width = VALUE_WELL_WIDTH.max(label_width + 2);
     let well_extent = if label.is_some() { well_width + 2 } else { 0 };
-    bevel(c, x - 2, y - 2, width + 4 + well_extent, SLIDER_HEIGHT + 4);
+    bevel(
+        c,
+        x - SLIDER_BEVEL,
+        y - SLIDER_BEVEL,
+        width + 2 * SLIDER_BEVEL + well_extent,
+        SLIDER_HEIGHT + 2 * SLIDER_BEVEL,
+    );
     for py in y..y + SLIDER_HEIGHT {
         for px in x..x + width {
             let at = ((py as u32 * c.width + px as u32) * 4) as usize;
@@ -166,6 +173,8 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
         Slider::Scroll.thumb(state.settings.scroll),
         None,
     );
+    const VOLUME_CAPTION_Y: i32 = 445;
+    let body_face = c.face;
     for ((field, key, label), value) in [
         (Slider::Music, "GUI:MusicVolume", "Music Volume"),
         (Slider::Sound, "GUI:SoundVolume", "Sound Volume"),
@@ -176,13 +185,19 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
     {
         let (x, y, w, _) = field.rect();
         let caption_width = w + VALUE_WELL_WIDTH + 2;
+        let caption_rows = (y - SLIDER_BEVEL - VOLUME_CAPTION_Y) as u32;
+        c.face.0 = body_face.0.filter(|font| font.lines <= caption_rows);
         let label = super::draw::fit(c.face, art.label(key, label), caption_width);
         c.text(
-            (x + (caption_width - c.face.width(&label)) / 2, 445),
+            (
+                x + (caption_width - c.face.width(&label)) / 2,
+                VOLUME_CAPTION_Y,
+            ),
             &label,
             YELLOW,
             usize::MAX,
         );
+        c.face = body_face;
         slider(c, art, (x, y, w), field.thumb(value), Some(value.into()));
     }
 }

@@ -1832,6 +1832,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Options volume captions above their own controls (#1488, #96).
       Authored nominal and compact frames verify that long translations fit the
       existing slider and value well width (`docs/formats/front-menu.md`).
+- [x] Keep tall Options volume captions clear of slider borders (#1512, #96).
+      Nominal and compact frames preserve the caption baseline, the slider
+      bevel and fitting bitmap faces (`docs/formats/front-menu.md`).
 - [x] Show Options hints when keyboard focus reaches a control (#1181, #96,
       #97). Tab reveals the Sound Volume hint at three framebuffer sizes.
       Hover help follows the pointer over an enabled control
