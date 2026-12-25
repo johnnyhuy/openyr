@@ -479,6 +479,110 @@ fn preview_keeps_its_aspect_ratio_and_invalid_art_stays_recoverable() {
 }
 
 #[test]
+fn narrow_map_previews_remain_visible() {
+    let mut failures = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (page, front, (left, top, pane_width, pane_height)) in [
+            (Page::Skirmish, true, (644, 37, 145, 113)),
+            (Page::ChooseMap, true, (643, 37, 146, 114)),
+            (Page::Loading, true, PREVIEW),
+            (Page::Loading, false, PREVIEW),
+        ] {
+            let mut state = state();
+            state.page = page;
+            state.front = front;
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            for (sw, sh) in [(1, 640), (640, 1)] {
+                let mut map = tiny_preview();
+                map.width = sw;
+                map.height = sh;
+                map.rgba = [255, 0, 255, 255].repeat((sw * sh) as usize);
+                let mut frame = vec![0; (width * height * 4) as usize];
+                if state.page == Page::Loading {
+                    draw(
+                        &mut frame,
+                        width,
+                        height,
+                        &Art::default(),
+                        &state,
+                        Some(&map),
+                        (-1.0, -1.0),
+                    );
+                } else {
+                    crate::frontend::draw(
+                        &mut frame,
+                        width,
+                        height,
+                        &crate::frontend::Art::default(),
+                        crate::frontend::Scene {
+                            state: &state,
+                            movie: None,
+                            preview: Some(&map),
+                            phase: 0,
+                            cursor: (-1.0, -1.0),
+                        },
+                    );
+                }
+                if let Some(out) = std::env::var_os("OPENYR_NARROW_PREVIEW_PROOF")
+                    .filter(|_| width == 640 && state.page == Page::Loading && front && sh == 1)
+                {
+                    std::fs::write(
+                        std::path::PathBuf::from(out).join("narrow-preview.png"),
+                        yr_render::png::encode_rgba(width, height, &frame),
+                    )
+                    .unwrap();
+                }
+                let paint: Vec<_> = frame
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, pixel)| **pixel == [248, 0, 248, 255])
+                    .map(|(at, _)| (at % width as usize, at / width as usize))
+                    .collect();
+                let x_range = edge(left)..edge(left + pane_width);
+                let y_range = edge(top)..edge(top + pane_height);
+                assert!(paint
+                    .iter()
+                    .all(|(x, y)| x_range.contains(x) && y_range.contains(y)));
+                if let Some(&(x, y)) = paint.first() {
+                    let (minor_center, minor, major, major_expected) = if sw == 1 {
+                        (
+                            edge(left + pane_width / 2),
+                            x,
+                            paint.last().unwrap().1 - y + 1,
+                            y_range.len(),
+                        )
+                    } else {
+                        (
+                            edge(top + pane_height / 2),
+                            y,
+                            paint.last().unwrap().0 - x + 1,
+                            x_range.len(),
+                        )
+                    };
+                    assert!(minor.abs_diff(minor_center) <= 1);
+                    assert!(major.abs_diff(major_expected) <= 1);
+                    assert!((major..=2 * major).contains(&paint.len()));
+                } else {
+                    failures.push((width, height, format!("{:?}", state.page), front, sw, sh));
+                }
+                println!(
+                    "{:?}, front={front}, {width}x{height}, {sw}x{sh} source: {} visible pixels",
+                    state.page,
+                    paint.len()
+                );
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "valid thumbnails disappeared: {failures:?}"
+    );
+}
+
+#[test]
 fn loading_cancel_names_both_keyboard_shortcuts() {
     let mut frame = vec![0; 800 * 600 * 4];
     draw(

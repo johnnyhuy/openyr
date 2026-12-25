@@ -205,3 +205,11 @@ issue = 1514
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "keyboard_action_captions_clear_the_focus_underline"
+
+[[scenario]]
+scope = "Narrow map thumbnails remain visible in both menu previews and battle loading"
+state = "implemented"
+issue = 1516
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "narrow_map_previews_remain_visible"
