@@ -711,6 +711,57 @@ fn options_slider_drag_survives_activation_keys() {
 }
 
 #[test]
+fn options_slider_drag_survives_space() {
+    use yr_app::menu::options::Slider;
+
+    let slider = Slider::Sound;
+    let mut results = Vec::new();
+    for size in [(800, 600), (640, 480)] {
+        let dir = Scratch::new();
+        let preferences = dir.0.join("interface.json");
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.preferences_path = Some(preferences.clone());
+        app.menu.front = true;
+        app.open_menu(Page::Options);
+        app.menu.settings.volume[1] = 5;
+        app.write_preferences();
+        let before = std::fs::read(&preferences).unwrap();
+
+        app.pointer_moved(local(&app, slider.thumb(5) + 5, 480));
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        let drag = app.menu.slider_drag;
+        assert_eq!(drag.map(|(field, _)| field), Some(slider));
+        let focus = app.menu.focus;
+        let physical = PhysicalKey::Code(KeyCode::Space);
+        app.keyboard_input(physical, ElementState::Pressed, None, false, false);
+        app.keyboard_input(physical, ElementState::Pressed, None, true, false);
+        app.keyboard_input(physical, ElementState::Released, None, false, false);
+        assert_eq!(app.menu.page, Page::Options);
+        assert_eq!(app.menu.focus, focus);
+        assert_eq!(app.menu.settings.volume[1], 5);
+        assert_eq!(std::fs::read(&preferences).unwrap(), before);
+        let held = app.menu.slider_drag == drag;
+
+        app.pointer_moved(local(&app, slider.thumb(8) + 5, 480));
+        let moved = app.menu.settings.volume[1];
+        if size == (800, 600) {
+            capture_recovery(&app, "options-space-after-motion");
+        }
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(app.menu.slider_drag.is_none());
+        app.pointer_moved(local(&app, slider.thumb(3) + 5, 480));
+        assert_eq!(app.menu.settings.volume[1], moved);
+        let mut reopened = new_app(String::new(), String::new(), 1);
+        reopened.read_preferences_file(preferences);
+        let saved = reopened.menu.settings.volume[1];
+        println!("{size:?} Space: drag retained={held}, after motion={moved}, saved={saved}");
+        results.push((held, moved, saved));
+    }
+    assert_eq!(results, [(true, 8, 8); 2]);
+}
+
+#[test]
 fn options_focus_change_stops_held_adjustment() {
     use yr_app::menu::options::Slider;
 

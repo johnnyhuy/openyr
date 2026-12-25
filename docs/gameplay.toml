@@ -229,3 +229,11 @@ issue = 1520
 groups = ["rendering", "save-load"]
 target = "yr-app --bin openyr"
 test = "mouse_hotkey_capture_retries_without_resetting_the_binding"
+
+[[scenario]]
+scope = "An Options slider stays grabbed through Space and saves the continued drag"
+state = "implemented"
+issue = 1522
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "options_slider_drag_survives_space"

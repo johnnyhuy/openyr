@@ -370,13 +370,12 @@ impl App {
             self.suppressed_keys.insert(code);
             return;
         }
-        let inert_drag_key = match self.menu.page {
-            Page::Options => self.menu.slider_drag.is_some() && enter,
-            Page::Skirmish if self.menu.front => {
-                self.menu.setup.drag.is_some() && (enter || code == KeyCode::Space)
-            }
-            _ => false,
-        };
+        let inert_drag_key = (enter || code == KeyCode::Space)
+            && match self.menu.page {
+                Page::Options => self.menu.slider_drag.is_some(),
+                Page::Skirmish if self.menu.front => self.menu.setup.drag.is_some(),
+                _ => false,
+            };
         if inert_drag_key {
             self.reset_menu_clock();
             return;

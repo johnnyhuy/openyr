@@ -3098,6 +3098,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Space also leaves Skirmish thumbs active. Mouse motion still adjusts the
       focused value, and Options still save (`docs/formats/front-menu.md`,
       `docs/formats/skirmish-setup.md`).
+- [x] Keep Options slider drags active through Space (#1522, #96, #97).
+      Authored checks at nominal and compact sizes verify continued drag,
+      persisted volume and ordinary release (`docs/formats/front-menu.md`).
 
 ## M6: Fidelity pass
 
