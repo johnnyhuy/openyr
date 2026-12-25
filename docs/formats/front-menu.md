@@ -465,8 +465,9 @@ Options thumb active (#1352).
 Mouse motion still adjusts and saves the setting after the rejected key.
 Enter and keypad Enter keep focus on the slider and leave its value and click
 cue unchanged (#1179). These keys also leave a held thumb active, so the
-player can keep dragging and saving the value (#1297). Arrow adjustments
-still change the setting.
+player can keep dragging and saving the value (#1297). Space and its repeats
+also leave the held Options thumb active without changing its value (#1522).
+Arrow adjustments still change the setting.
 The scroll rate applies to edge and keyboard panning. Tooltips controls
 the battlefield sidebar. Keyboard can assign Attack Move to an available
 letter and restore A. The native preferences file stores these choices.
