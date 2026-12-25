@@ -162,6 +162,77 @@ fn skirmish_setting_captions_fit_their_columns() {
 }
 
 #[test]
+fn skirmish_headings_clear_the_participant_fields() {
+    let state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(25);
+    let fallback_art = Art {
+        colors: tall.colors,
+        ..Art::default()
+    };
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&fallback_art);
+        let changed = |frame: &[u8], top, bottom| {
+            let pixels = frame.as_chunks::<4>().0;
+            let reference = fallback.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(59)..row + edge(632);
+                    pixels[span.clone()]
+                        .iter()
+                        .zip(&reference[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fits = render(&fitting);
+        assert!(changed(&fits, 34, 59) > 0, "fitting bitmap stays visible");
+        assert_eq!(changed(&fits, 59, 85), 0, "fitting bitmap clears fields");
+        if let Some(out) =
+            std::env::var_os("OPENYR_SKIRMISH_HEADING_HEIGHT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("skirmish-headings.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let headings = changed(&visible, 34, 59);
+        let fields = changed(&visible, 59, 85);
+        println!("Skirmish {width}x{height}, phase 0: {headings} heading and {fields} field pixels differ from fallback");
+        differences.push((headings, fields));
+    }
+    assert_eq!(differences, [(0, 0); 2], "tall headings exceed their row");
+}
+
+#[test]
 fn skirmish_settings_keep_tall_glyphs_inside_their_rows() {
     use crate::menu::setup::Field;
 

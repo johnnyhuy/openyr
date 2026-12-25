@@ -1896,6 +1896,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep Skirmish headings within their columns (#1334, #96).
       Measured localized labels stay apart at 800x600 and 640x480
       (`docs/formats/front-menu.md`).
+- [x] Keep tall Skirmish headings clear of participant fields (#1526, #96).
+      Both framebuffer sizes use fallback headings for an oversized bitmap
+      and keep the fitting face at the 25-row limit (`docs/formats/front-menu.md`).
 - [x] Keep Skirmish settings captions inside their columns (#1486, #96).
       Long translations fit the existing checkbox and slider geometry in
       authored 800x600 and 640x480 frames (`docs/formats/front-menu.md`).

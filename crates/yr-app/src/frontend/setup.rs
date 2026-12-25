@@ -39,6 +39,12 @@ pub(super) fn draw(
     let focus_height = 1 + focus_extra_row;
     let free_for_all = state.setup.config.second_computer.is_some();
     let free_for_all_label = art.label("GUI:FreeForAll", "Free For All");
+    const HEADING_Y: i32 = 34;
+    const PARTICIPANT_Y: i32 = 59;
+    let form_face = c.face;
+    c.face.0 = form_face
+        .0
+        .filter(|font| font.lines <= (PARTICIPANT_Y - HEADING_Y) as u32);
     for (x, right, key, label) in [
         (59, 287, "GUI:Players", "Players"),
         (287, 425, "GUI:Side", "Side"),
@@ -47,16 +53,15 @@ pub(super) fn draw(
         (545, 632, "GUI:Team", "Team"),
     ] {
         let label = super::draw::fit(c.face, art.label(key, label), right - x - 4);
-        c.text((x, 34), &label, YELLOW, 40);
+        c.text((x, HEADING_Y), &label, YELLOW, 40);
     }
     let rows = preview.map_or(2, |p| {
         p.starts.iter().filter(|s| s.is_some()).count().clamp(2, 8)
     });
     // Arrows start on row 4 and the compact color focus cue starts on row 21.
-    let form_face = c.face;
     c.face.0 = form_face.0.filter(|font| font.lines <= 17);
     for row in 0..rows {
-        let y = 59 + row as i32 * 26;
+        let y = PARTICIPANT_Y + row as i32 * 26;
         let player = state.setup.participant(row);
         let name = player.map_or("Closed", |p| p.name.as_str());
         let country_name = player.map_or("---", |p| country_label(art, p.country));
