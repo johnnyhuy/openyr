@@ -42,7 +42,10 @@ This describes observed output, not the original implementation.
 
 The native helper validates dimensions and RGBA length before indexing and
 leaves the measured background black when data is invalid. It handles both
-limiting axes with integer arithmetic. Movie and larger prototype preview
+limiting axes with integer arithmetic. A valid thumbnail's short dimension
+is kept large enough for one framebuffer sample when the normal fit gives
+too few rows or columns (#1516). This is native handling for narrow custom
+thumbnails. Movie and larger prototype preview
 rendering retain their existing paths. Menu transforms and input boxes are
 unchanged; the small preview is not an input control.
 

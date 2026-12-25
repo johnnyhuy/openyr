@@ -28,6 +28,11 @@ pub struct Preview {
     /// Elevated tile centers in the generated raster, indexed by start number.
     pub generated_start_pixels: [Option<(u32, u32)>; 8],
 }
+// Keep at least one framebuffer sample on the thumbnail's short axis.
+pub(crate) fn visible_preview_span(fitted: u64, available: u64, scale: f64) -> u64 {
+    fitted.max(scale.recip().ceil() as u64).min(available)
+}
+
 pub fn load_preview(directory: &str, map_name: &str, scale: u32) -> Result<Preview, String> {
     load_preview_with_cancel(directory, map_name, scale, &|| false)
 }

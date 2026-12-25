@@ -65,7 +65,13 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     }
     if map_top {
         if let Some(map) = scene.preview {
-            map_preview(&mut c, map, &art.start_markers, s.page == Page::ChooseMap);
+            map_preview(
+                &mut c,
+                map,
+                &art.start_markers,
+                s.page == Page::ChooseMap,
+                l.scale,
+            );
         } else {
             c.rect((643, 37), (146, 114), [0, 0, 0, 255]);
         }
@@ -612,6 +618,7 @@ fn map_preview(
     map: &super::Preview,
     markers: &[Option<Image>; 8],
     chooser: bool,
+    scale: f64,
 ) {
     // Public UI measurements and renderer samples: formats/front-preview.md.
     let (x, y, width, height) = if chooser {
@@ -632,13 +639,10 @@ fn map_preview(
     let (sw, sh) = (u64::from(map.width), u64::from(map.height));
     let (cw, ch) = (width as u64, height as u64);
     let (tw, th) = if sw * ch >= sh * cw {
-        (cw - 1, sh * cw / sw)
+        (cw - 1, super::visible_preview_span(sh * cw / sw, ch, scale))
     } else {
-        (sw * ch / sh, ch - 1)
+        (super::visible_preview_span(sw * ch / sh, cw, scale), ch - 1)
     };
-    if tw == 0 || th == 0 {
-        return;
-    }
     let mut image = Image {
         width: tw as u32,
         height: th as u32,

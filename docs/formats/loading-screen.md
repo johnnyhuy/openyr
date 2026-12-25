@@ -68,7 +68,9 @@ the original text measurements below.
 ## Map and loading state
 
 The match preview is fitted into `(500,380,216,166)`, inside the stock lower
-frame. It keeps both axes and uses black letterboxing. The existing preview
+frame. It keeps both axes and uses black letterboxing. Valid narrow thumbnails
+get at least one framebuffer sample on the short axis (#1516), with the
+same sample positions for ordinary thumbnails. The existing preview
 loader prefers the map's authored image and otherwise renders its terrain.
 If the authored thumbnail is absent or invalid, the preview loader tries the
 terrain renderer (#628). A failed preview leaves the pane black and does not

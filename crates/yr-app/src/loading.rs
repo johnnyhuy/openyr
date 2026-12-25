@@ -3,7 +3,7 @@
 
 use crate::{
     cursor,
-    frontend::Preview,
+    frontend::{visible_preview_span, Preview},
     match_config::{Country, Side, COLOR_NAMES},
     menu::{message, Button, Layout, LoadStage, State},
     sidebar::{art::Image, text::Typeface, Canvas},
@@ -222,7 +222,7 @@ pub fn draw(
         [0, 0, 0, 255],
     );
     if let Some(preview) = preview {
-        picture(&mut canvas, preview);
+        picture(&mut canvas, preview, layout.scale);
     }
     let (x, y, w, h) = layout.button(0, Button::Back);
     let hovered = layout.hit(state, cursor) == Some(Button::Back);
@@ -399,7 +399,7 @@ fn text(canvas: &mut Canvas<'_>, point: (i32, i32), width: i32, value: &str, col
     canvas.text(point, &fitted, color, 160);
 }
 
-fn picture(canvas: &mut Canvas<'_>, preview: &Preview) {
+fn picture(canvas: &mut Canvas<'_>, preview: &Preview, scale: f64) {
     if preview.width == 0
         || preview.height == 0
         || (preview.width as usize)
@@ -412,13 +412,10 @@ fn picture(canvas: &mut Canvas<'_>, preview: &Preview) {
     let (sw, sh) = (u64::from(preview.width), u64::from(preview.height));
     let (cw, ch) = (PREVIEW.2 as u64, PREVIEW.3 as u64);
     let (tw, th) = if sw * ch >= sh * cw {
-        (cw, sh * cw / sw)
+        (cw, visible_preview_span(sh * cw / sw, ch, scale))
     } else {
-        (sw * ch / sh, ch)
+        (visible_preview_span(sw * ch / sh, cw, scale), ch)
     };
-    if tw == 0 || th == 0 {
-        return;
-    }
     let (x, y) = (
         PREVIEW.0 + (cw - tw) as i32 / 2,
         PREVIEW.1 + (ch - th) as i32 / 2,

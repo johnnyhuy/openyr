@@ -2427,6 +2427,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep long map titles distinguishable during preview loading (#1378, #96, #97).
       The shell uses the measured suffix so maps with the same prefix stay
       distinguishable at 800x600 and 640x480 (`docs/formats/front-menu.md`).
+- [x] Keep narrow map thumbnails visible in menus and loading (#1516, #96).
+      Authored portrait and landscape strips stay inside the preview panes
+      at nominal and compact sizes (`docs/formats/front-preview.md`,
+      `docs/formats/loading-screen.md`).
 - [x] Keep loading player names distinguishable (#1327, #96, #97).
       Names that exceed the field retain both brackets and the identifying
       suffix at 800x600 and 640x480 (`docs/formats/loading-screen.md`).
