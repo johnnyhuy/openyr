@@ -379,6 +379,9 @@ When the thumbnail and terrain fallback both fail, the chooser wraps the
 diagnostic within the body below the list (#1247). The text uses measured
 glyph widths and fits as many lines as the body allows before the footer.
 The authored unknown-theater and invalid-thumbnail case shows both reasons.
+If the installed font would clip the diagnostic, the chooser uses the
+fallback face when it can display the complete message. Shorter errors
+that fit keep the installed face (#1528).
 Front reload clears the previous installation's catalog, art, and previews
 before opening the selected directory (#640). If opening fails, the menu uses
 fallback visuals and a failed Skirmish preview returns to Single Player. Once

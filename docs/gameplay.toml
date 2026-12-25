@@ -253,3 +253,11 @@ issue = 1526
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "skirmish_headings_clear_the_participant_fields"
+
+[[scenario]]
+scope = "The Battle chooser shows both preview failure reasons when the active font would clip them"
+state = "implemented"
+issue = 1528
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "battle_preview_errors_use_a_face_that_fits_both_reasons"

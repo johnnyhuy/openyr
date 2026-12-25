@@ -3,6 +3,77 @@ use crate::menu::{Button, Effect, Layout, Page, State};
 use crate::retail_directory;
 
 #[test]
+fn battle_preview_errors_use_a_face_that_fits_both_reasons() {
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.error = Some(
+        "Could not render terrain: unknown theater UNKNOWN. Invalid map thumbnail (bad value in PreviewPack)".into(),
+    );
+    let tall = authored_menu_font(32);
+    let fallback_art = Art::default();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |state: &State, art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8]| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(492)..edge(568))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(116)..row + edge(535);
+                    a[span.clone()]
+                        .iter()
+                        .zip(&b[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let mut short = state.clone();
+        short.maps.error = Some("Unknown theater".into());
+        assert!(changed(&render(&short, &tall), &render(&short, &fallback_art)) > 0);
+        let visible = render(&state, &tall);
+        if let Some(out) =
+            std::env::var_os("OPENYR_CHOOSER_ERROR_FONT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("chooser-errors.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let pixels = changed(&visible, &render(&state, &fallback_art));
+        println!("Battle chooser {width}x{height}, phase 0: {pixels} diagnostic pixels differ from fallback");
+        differences.push(pixels);
+    }
+    assert_eq!(
+        differences, [0; 2],
+        "the fallback fits both failure reasons"
+    );
+}
+
+#[test]
 fn skirmish_headings_stay_inside_their_columns() {
     use yr_formats::{CsfEntry, CsfFile};
 
