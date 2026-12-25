@@ -428,6 +428,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
 fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     use crate::menu::maps::{ROW_HEIGHT, VISIBLE};
 
+    const LIST_HEADING_Y: i32 = 98;
+    const LIST_TOP: i32 = 126;
+
     control_label(
         c,
         120,
@@ -436,10 +439,14 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         art.label("GUI:SelectEngagement", "Select Engagement"),
         YELLOW,
     );
+    let body_face = c.face;
+    c.face.0 = body_face
+        .0
+        .filter(|font| font.lines <= (LIST_TOP - LIST_HEADING_Y) as u32);
     control_label(
         c,
         116,
-        98,
+        LIST_HEADING_Y,
         197,
         art.label("GUI:GameType", "Game Type"),
         YELLOW,
@@ -447,20 +454,21 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     control_label(
         c,
         338,
-        98,
+        LIST_HEADING_Y,
         197,
         art.label("GUI:GameMap", "Game Map"),
         YELLOW,
     );
+    c.face = body_face;
     let edge = [160, 188, 192, 255];
     let shadow = [104, 120, 128, 255];
     for (x, w) in [(115, 199), (337, 199)] {
-        c.rect((x, 126), (w - 1, 1), edge);
-        c.rect((x, 126), (1, 346), edge);
+        c.rect((x, LIST_TOP), (w - 1, 1), edge);
+        c.rect((x, LIST_TOP), (1, 346), edge);
         c.rect((x + 1, 127), (w - 1, 1), shadow);
         c.rect((x + 1, 127), (1, 346), shadow);
         c.rect((x, 471), (w - 1, 1), edge);
-        c.rect((x + w - 2, 126), (1, 346), edge);
+        c.rect((x + w - 2, LIST_TOP), (1, 346), edge);
         c.rect((x + 1, 472), (w - 1, 1), shadow);
         c.rect((x + w - 1, 127), (1, 346), shadow);
     }
@@ -479,8 +487,7 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     }
     c.rect((514, 127), (1, 345), edge);
     c.rect((117, 128), (195, ROW_HEIGHT), [255, 0, 0, 255]);
-    let list_face = c.face;
-    c.face.0 = list_face.0.filter(|font| font.lines <= ROW_HEIGHT as u32);
+    c.face.0 = body_face.0.filter(|font| font.lines <= ROW_HEIGHT as u32);
     for (row, (key, label)) in [
         ("GUI:Battle", "Battle"),
         ("GUI:FreeForAll", "Free For All"),
@@ -516,7 +523,7 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
             c.text((341, y), &title, YELLOW, usize::MAX);
         }
     }
-    c.face = list_face;
+    c.face = body_face;
     // The stock track uses the page backdrop inside this border.
     c.rect((515, 127), (1, 345), shadow);
     c.rect((534, 127), (1, 345), edge);
@@ -524,11 +531,11 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     c.rect((515, 471), (20, 1), edge);
     let corner = [128, 156, 160, 255];
     for x in [115, 337] {
-        for point in [(x + 198, 126), (x + 197, 127), (x + 1, 471), (x, 472)] {
+        for point in [(x + 198, LIST_TOP), (x + 197, 127), (x + 1, 471), (x, 472)] {
             c.pixel(point.0, point.1, corner);
         }
     }
-    for point in [(515, 126), (514, 127), (515, 471)] {
+    for point in [(515, LIST_TOP), (514, 127), (515, 471)] {
         c.pixel(point.0, point.1, corner);
     }
     let (y, height) = state.maps.thumb();

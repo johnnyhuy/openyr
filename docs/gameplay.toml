@@ -261,3 +261,11 @@ issue = 1528
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "battle_preview_errors_use_a_face_that_fits_both_reasons"
+
+[[scenario]]
+scope = "Tall Battle chooser headings stay above both list borders at nominal and compact sizes"
+state = "implemented"
+issue = 1529
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "battle_chooser_headings_clear_both_list_borders"

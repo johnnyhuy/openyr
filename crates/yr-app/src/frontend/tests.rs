@@ -74,6 +74,89 @@ fn battle_preview_errors_use_a_face_that_fits_both_reasons() {
 }
 
 #[test]
+fn battle_chooser_headings_clear_both_list_borders() {
+    let state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(28);
+    let fallback_art = Art::default();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&fallback_art);
+        let changed = |frame: &[u8], (left, top, right, bottom)| {
+            let pixels = frame.as_chunks::<4>().0;
+            let reference = fallback.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(left)..row + edge(right);
+                    pixels[span.clone()]
+                        .iter()
+                        .zip(&reference[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fits = render(&fitting);
+        assert!(
+            changed(&visible, (120, 33, 508, 65)) > 0,
+            "the Select Engagement heading keeps the tall font"
+        );
+        if let Some(out) =
+            std::env::var_os("OPENYR_CHOOSER_HEADING_HEIGHT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("chooser-headings.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        for (left, right) in [(115, 314), (337, 536)] {
+            assert!(
+                changed(&fits, (left, 98, right, 126)) > 0,
+                "the fitting bitmap stays visible"
+            );
+            assert_eq!(
+                changed(&fits, (left, 126, right, 134)),
+                0,
+                "the fitting bitmap clears the list"
+            );
+            let headings = changed(&visible, (left, 98, right, 126));
+            let border = changed(&visible, (left, 126, right, 134));
+            println!(
+                "Battle chooser {width}x{height}, list at x={left}: {headings} heading and {border} list pixels differ from fallback"
+            );
+            differences.push((headings, border));
+        }
+    }
+    assert_eq!(differences, [(0, 0); 4], "tall headings exceed their rows");
+}
+
+#[test]
 fn skirmish_headings_stay_inside_their_columns() {
     use yr_formats::{CsfEntry, CsfFile};
 
