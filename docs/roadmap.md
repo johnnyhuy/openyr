@@ -1845,6 +1845,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep front-menu focus underlines visible at compact sizes (#1163, #96).
       The compositor preserves unscaled cues and checks Tab focus on Single
       Player, Sound Volume and Credits (`docs/formats/front-menu.md`).
+- [x] Keep tall shell button captions above the focus underline (#1532, #96).
+      Both standard and compact menus retain fitting captions and use the
+      fallback when the centered bitmap reaches the cue
+      (`docs/formats/front-menu.md`).
 - [x] Keep Enter from starting a match on Skirmish sliders (#1165, #96).
       Both Enter keys stay with Credits or Unit Count. A focused Start
       still launches loading (`docs/formats/front-menu.md`).

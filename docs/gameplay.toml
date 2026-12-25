@@ -269,3 +269,11 @@ issue = 1529
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "battle_chooser_headings_clear_both_list_borders"
+
+[[scenario]]
+scope = "Front shell button captions clear the keyboard underline at nominal and compact sizes"
+state = "implemented"
+issue = 1532
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_button_captions_clear_the_focus_underline"
