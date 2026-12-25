@@ -165,6 +165,12 @@ preview if the old worker was cancelled. Its late result or error cannot
 enable Use Map or replace the current preview. An ongoing asset read or
 decode may finish before the renderer notices cancellation.
 
+Game Type and Game Map start at y=98 and use the fallback face when the
+installed font exceeds the 28 pixels above the list borders at y=126
+(#1529). The headings retain their column widths. Select Engagement keeps
+the installed face. Authored 28- and 32-row fonts cover both headings at
+800x600 and 640x480.
+
 The Battle chooser measures mode labels and map titles against their list
 columns (#1362). Both lists use the fallback face when the bitmap glyphs
 exceed the 19-pixel row height. The 18 map rows retain their existing
