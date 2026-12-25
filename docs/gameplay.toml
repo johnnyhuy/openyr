@@ -221,3 +221,11 @@ issue = 1518
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "keyboard_right_click_cancels_hotkey_capture_before_leaving"
+
+[[scenario]]
+scope = "Enter retries mouse-initiated hotkey capture after cancellation and preserves preferences"
+state = "implemented"
+issue = 1520
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "mouse_hotkey_capture_retries_without_resetting_the_binding"
