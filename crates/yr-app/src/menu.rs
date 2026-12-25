@@ -634,6 +634,8 @@ impl State {
                 Effect::SaveSettings
             }
             (Page::Keyboard, NewKey) => {
+                // A mouse-opened capture owns the next keyboard activation too.
+                self.focus = 0;
                 self.awaiting_key = true;
                 self.proposed_key = None;
                 self.reserved_key = false;

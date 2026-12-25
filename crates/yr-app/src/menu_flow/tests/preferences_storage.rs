@@ -197,6 +197,78 @@ fn keyboard_right_click_cancels_hotkey_capture_before_leaving() {
 }
 
 #[test]
+fn mouse_hotkey_capture_retries_without_resetting_the_binding() {
+    use yr_app::menu::options::AttackKey;
+
+    let scratch = Scratch::new();
+    let path = scratch.0.join("interface.json");
+    let preferences = br#"{"settings":{"attack_key":"U"},"muted":false,"zoom":100}"#;
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    let mut retries = Vec::new();
+    for size in [(800, 600), (640, 480)] {
+        for cancel_with_mouse in [false, true] {
+            std::fs::write(&path, preferences).unwrap();
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.read_preferences_file(path.clone());
+            app.menu.front = true;
+            app.open_menu(Page::Keyboard);
+            key(&mut app, KeyCode::Tab);
+            key(&mut app, KeyCode::ArrowDown);
+            assert_eq!(
+                app.menu.buttons()[app.menu.focus],
+                (Button::ResetKeys, true)
+            );
+
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let (x, y, _, _) = layout.button(0, Button::NewKey);
+            app.pointer_moved((
+                layout.origin.0 + f64::from(x + 10) * layout.scale,
+                layout.origin.1 + f64::from(y + 10) * layout.scale,
+            ));
+            app.menu_mouse(ElementState::Pressed, MouseButton::Left);
+            app.menu_mouse(ElementState::Released, MouseButton::Left);
+            assert!(app.menu.awaiting_key);
+            if cancel_with_mouse {
+                app.menu_mouse(ElementState::Pressed, MouseButton::Right);
+                app.menu_mouse(ElementState::Released, MouseButton::Right);
+            } else {
+                key(&mut app, KeyCode::Escape);
+            }
+            assert_eq!(app.menu.page, Page::Keyboard);
+            assert!(!app.menu.awaiting_key);
+            assert_eq!(std::fs::read(&path).unwrap(), preferences);
+
+            key(&mut app, KeyCode::Enter);
+            let binding = app.menu.settings.attack_key;
+            let editing = app.menu.awaiting_key;
+            let bytes_preserved = std::fs::read(&path).unwrap() == preferences;
+            println!(
+                "{size:?} right-click cancel={cancel_with_mouse}: retry capture={editing}, binding={binding:?}, saved bytes preserved={bytes_preserved}"
+            );
+            if size == (800, 600) && cancel_with_mouse {
+                capture_recovery(&app, "retry-hotkey-capture");
+            }
+            retries.push((editing, binding, bytes_preserved));
+            if editing {
+                key(&mut app, KeyCode::KeyG);
+                assert_eq!(app.menu.proposed_key, Some(AttackKey::G));
+                assert_eq!(std::fs::read(&path).unwrap(), preferences);
+                key(&mut app, KeyCode::Enter);
+                let mut reopened = new_app(String::new(), String::new(), 1);
+                reopened.read_preferences_file(path.clone());
+                assert_eq!(reopened.menu.settings.attack_key, AttackKey::G);
+            }
+        }
+    }
+    assert_eq!(retries, [(true, AttackKey::U, true); 4]);
+}
+
+#[test]
 fn hotkey_capture_survives_modifier_keys_and_rejected_repeats() {
     use winit::keyboard::ModifiersState;
     use yr_app::menu::options::AttackKey;
