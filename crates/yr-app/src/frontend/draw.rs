@@ -562,14 +562,26 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
     if let Some(error) = &state.maps.error {
         const TOP: i32 = 492;
         const BOTTOM: i32 = 568;
+        const WIDTH: i32 = 419;
+        let body_face = c.face;
+        let fallback = Typeface(None);
+        let rows = |face| ((BOTTOM - TOP) / message::line_step(face)) as usize;
+        let fits = |face| {
+            crate::menu::message::lines(face, error, WIDTH)
+                .nth(rows(face))
+                .is_none()
+        };
+        if body_face.0.is_some() && !fits(body_face) && fits(fallback) {
+            c.face = fallback;
+        }
         let step = message::line_step(c.face);
-        let rows = ((BOTTOM - TOP) / step) as usize;
-        for (row, line) in crate::menu::message::lines(c.face, error, 419)
-            .take(rows)
+        for (row, line) in crate::menu::message::lines(c.face, error, WIDTH)
+            .take(rows(c.face))
             .enumerate()
         {
             c.text((116, TOP + row as i32 * step), line, YELLOW, usize::MAX);
         }
+        c.face = body_face;
     } else if state.maps.ready != Some(state.maps.selected) {
         c.text((116, 492), "Loading map preview...", YELLOW, 80);
     }
