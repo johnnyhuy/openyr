@@ -245,3 +245,11 @@ issue = 1524
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "localized_keyboard_action_captions_fit_the_buttons"
+
+[[scenario]]
+scope = "Skirmish heading text fits above the participant fields at nominal and compact sizes"
+state = "implemented"
+issue = 1526
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_headings_clear_the_participant_fields"

@@ -241,7 +241,9 @@ Short labels keep their existing positions. The compositor checks all five
 columns at the nominal and compact sizes.
 The closed participant fields use fallback glyphs when a bitmap exceeds
 17 rows (#1347). This leaves room for the selector arrows and focus cue
-at compact scale. The headings still use the configured font.
+at compact scale. The headings begin at y=34 and use the configured font
+when it fits in the 25 rows above the fields. A taller bitmap uses the
+fallback face before the same column-width fit (#1526).
 Drop-downs support mouse and arrow/Enter selection, Escape dismissal and Tab
 navigation. With a closed selector focused, Home and End choose the first and last available
 value (#612). They skip missing waypoint indices and values reserved by the
