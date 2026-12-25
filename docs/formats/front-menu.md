@@ -482,6 +482,9 @@ Repeats from a rejected chord stay out of menu navigation after a plain
 key reaches Assign. A deliberate assignment still saves the binding.
 Activating Reset All with the keyboard keeps its underline and focus
 (#1313). The reset saves the default binding and clears the pending key.
+Assign and Reset All reserve the last two button rows for the compact focus
+underline. Their captions start three rows below the top and use the fallback
+face if the bitmap exceeds the remaining 20 rows (#1514).
 The display, campaign difficulty, target lines, hidden objects and network
 controls remain unavailable. OpenYR controls opens mute, zoom, edge
 scrolling and game data selection.

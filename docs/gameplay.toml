@@ -197,3 +197,11 @@ issue = 1512
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "options_volume_captions_clear_slider_borders"
+
+[[scenario]]
+scope = "Keyboard action captions fit above the focus underlines at nominal and compact sizes"
+state = "implemented"
+issue = 1514
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "keyboard_action_captions_clear_the_focus_underline"

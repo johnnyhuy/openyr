@@ -2608,6 +2608,88 @@ fn options_volume_captions_clear_slider_borders() {
 }
 
 #[test]
+fn keyboard_action_captions_clear_the_focus_underline() {
+    use crate::menu::options::AttackKey;
+
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(20);
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for button in [Button::AssignKey, Button::ResetKeys] {
+            let mut state = State {
+                front: true,
+                page: Page::Keyboard,
+                keyboard_focus: true,
+                proposed_key: Some(AttackKey::G),
+                ..Default::default()
+            };
+            state.focus = state
+                .buttons()
+                .iter()
+                .position(|entry| *entry == (button, true))
+                .unwrap();
+            let layout = Layout::for_state(&state, width, height);
+            let (x, y, w, h) = layout.button(state.focus, button);
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            let render = |art: &Art| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let fallback = render(&Art::default());
+            let changed = |frame: &[u8], top, bottom| {
+                let a = frame.as_chunks::<4>().0;
+                let b = fallback.as_chunks::<4>().0;
+                (edge(top)..edge(bottom))
+                    .map(|py| {
+                        let row = py * width as usize;
+                        let range = row + edge(x)..row + edge(x + w);
+                        a[range.clone()]
+                            .iter()
+                            .zip(&b[range])
+                            .filter(|(a, b)| a != b)
+                            .count()
+                    })
+                    .sum::<usize>()
+            };
+            let visible = render(&tall);
+            let fitting_frame = render(&fitting);
+            let underline_y = y + h - if width < 800 { 2 } else { 1 };
+            let cue = (edge(underline_y) * width as usize + edge(x + 4)) * 4;
+            assert_eq!(visible[cue..cue + 4], [248, 252, 0, 255]);
+            assert!(changed(&fitting_frame, y + 3, underline_y) > 0);
+            assert_eq!(changed(&fitting_frame, underline_y, y + 35), 0);
+            if let Some(out) = std::env::var_os("OPENYR_KEYBOARD_ACTION_CAPTION_PROOF")
+                .filter(|_| width == 800 && button == Button::AssignKey)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("keyboard-actions.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+            let caption = changed(&visible, y + 3, underline_y);
+            let underneath = changed(&visible, underline_y, y + 35);
+            println!("Keyboard {width}x{height}, {button:?}, phase 0: {caption} caption and {underneath} underline or lower pixels differ from fallback");
+            differences.push((caption, underneath));
+        }
+    }
+    assert_eq!(differences, [(0, 0); 4], "tall action captions overflowed");
+}
+
+#[test]
 fn retail_options_and_keyboard_match_original_menu_regions() {
     let dir = retail_directory();
     if !dir.is_dir() {
