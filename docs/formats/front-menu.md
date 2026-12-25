@@ -477,6 +477,8 @@ After saving an assignment, focus returns to the new-hotkey field (#1271).
 A fresh Enter starts another capture.
 The capture stays active if the pointer leaves the framebuffer or a resize
 clears pointer tracking. Window focus loss and Escape cancel it (#1311).
+Right-click also dismisses the active prompt and keeps the Keyboard page and
+its focus. A later right-click returns to Options (#1518).
 Standalone modifier presses leave the capture prompt active (#1356).
 Repeats from a rejected chord stay out of menu navigation after a plain
 key reaches Assign. A deliberate assignment still saves the binding.

@@ -3062,6 +3062,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Pointer invalidation and resize preserve the prompt while the window
       stays focused. Assign saves the proposed key. Focus loss and Escape
       cancel capture (`docs/formats/front-menu.md`, `docs/window-input.md`).
+- [x] Dismiss hotkey capture before leaving Keyboard on right-click (#1518,
+      #96, #97). Both cancellation routes retain the editor and saved binding
+      at nominal and compact sizes (`docs/formats/front-menu.md`).
 - [x] Keep Keyboard hotkey capture through modifier presses (#1356, #96, #97).
       A standalone modifier keeps the prompt active. A rejected key's repeats
       preserve Assign focus after a plain proposal (`docs/formats/front-menu.md`).

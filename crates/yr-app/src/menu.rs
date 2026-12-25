@@ -752,6 +752,10 @@ impl State {
     }
     pub fn escape(&mut self) -> Effect {
         match self.page {
+            Page::Keyboard if self.awaiting_key => {
+                self.awaiting_key = false;
+                Effect::None
+            }
             Page::Closed | Page::Result(_) => Effect::None,
             Page::Main => self.activate(Button::Quit),
             Page::Exit => self.activate(Button::Decline),
