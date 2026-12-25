@@ -189,3 +189,11 @@ issue = 1506
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_footer_fits_status_and_version_to_their_own_rows"
+
+[[scenario]]
+scope = "Options volume captions fit above the slider borders with a tall bitmap font"
+state = "implemented"
+issue = 1512
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_volume_captions_clear_slider_borders"

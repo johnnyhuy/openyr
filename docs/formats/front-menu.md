@@ -437,7 +437,9 @@ and the three complete volume controls at original values 0, 7 and 7.
 
 The three localized volume captions fit the 129-pixel span above each track
 and value well before centering (#1488). Authored long captions match fitting
-references at 800x600 and 640x480.
+references at 800x600 and 640x480. The captions begin at y=445 and have
+23 rows before the top bevel at y=468. A taller bitmap uses the fallback
+face for the caption, while slider values use their own limits (#1512).
 Music, sound effects and voices have independent levels from 0 to 10.
 Existing installations start at 10 on each control to preserve their mix.
 After clicking an Options slider, Tab and Shift+Tab continue from that slider

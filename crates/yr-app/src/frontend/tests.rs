@@ -2537,6 +2537,77 @@ fn options_volume_captions_fit_their_controls() {
 }
 
 #[test]
+fn options_volume_captions_clear_slider_borders() {
+    let state = State {
+        front: true,
+        page: Page::Options,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(23);
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&Art::default());
+        let changed = |frame: &[u8], top, bottom| {
+            let a = frame.as_chunks::<4>().0;
+            let b = fallback.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(121)..row + edge(547);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render(&tall);
+        let fitting = render(&fitting);
+        assert!(changed(&fitting, 445, 468) > 0, "fitting font");
+        assert_eq!(changed(&fitting, 468, 495), 0, "fitting borders");
+        if let Some(out) =
+            std::env::var_os("OPENYR_OPTIONS_VOLUME_HEIGHT_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("options-volume.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let caption = changed(&visible, 445, 468);
+        let sliders = changed(&visible, 468, 495);
+        println!("Options {width}x{height}, phase 0: {caption} caption and {sliders} slider pixels differ from the fitting fallback");
+        differences.push((caption, sliders));
+    }
+    assert_eq!(
+        differences,
+        [(0, 0), (0, 0)],
+        "tall volume captions overflowed their rows"
+    );
+}
+
+#[test]
 fn retail_options_and_keyboard_match_original_menu_regions() {
     let dir = retail_directory();
     if !dir.is_dir() {
