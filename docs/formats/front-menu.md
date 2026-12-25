@@ -95,6 +95,11 @@ establish a focus change, so it does not calibrate that cue.
 Scaled-down front menus use a second row for focus underlines that are one
 row tall at the original size (#1163). This keeps them visible when the
 compositor skips a row at compact sizes.
+Standard shell button captions leave room for the compact underline at
+row 35 of the 42-pixel button (#1532). The existing centering and width
+apply to a fitting bitmap. A bitmap that reaches the underline uses the
+fallback face whether or not the button has focus. The authored Main Menu
+test exercises 29- and 32-row faces at 800x600 and 640x480.
 
 The heading correction in #142/#143 matches Main Menu, Single Player and
 Skirmish Game, including the observed final glyph color. The native regression

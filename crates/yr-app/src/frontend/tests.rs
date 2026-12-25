@@ -74,6 +74,89 @@ fn battle_preview_errors_use_a_face_that_fits_both_reasons() {
 }
 
 #[test]
+fn front_shell_button_captions_clear_the_focus_underline() {
+    let tall = authored_menu_font(32);
+    let fitting = authored_menu_font(29);
+    let fallback_art = Art::default();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let state = State {
+            front: true,
+            page: Page::Main,
+            keyboard_focus: true,
+            focus: 0,
+            ..Default::default()
+        };
+        let layout = Layout::for_state(&state, width, height);
+        assert_eq!(state.buttons()[0], (Button::SinglePlayer, true));
+        let (x, y, w, h) = layout.button(0, Button::SinglePlayer);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let render = |art: &Art, keyboard_focus| {
+            let mut state = state.clone();
+            state.keyboard_focus = keyboard_focus;
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let changed = |a: &[u8], b: &[u8], top, bottom| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|row| {
+                    let start = row * width as usize;
+                    let span = start + edge(x)..start + edge(x + w);
+                    a[span.clone()]
+                        .iter()
+                        .zip(&b[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let fallback = render(&fallback_art, false);
+        let visible = render(&tall, false);
+        let fits = render(&fitting, false);
+        let cue_top = y + h - 7;
+        assert!(changed(&fits, &fallback, y, cue_top) > 0);
+        assert_eq!(changed(&fits, &fallback, cue_top, y + h), 0);
+        assert_eq!(changed(&fits, &render(&fitting, true), y, cue_top), 0);
+        let focused = render(&tall, true);
+        assert!(changed(&visible, &focused, cue_top, y + h) > 0);
+
+        if let Some(out) =
+            std::env::var_os("OPENYR_SHELL_BUTTON_CAPTION_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("shell-buttons.png"),
+                yr_render::png::encode_rgba(width, height, &focused),
+            )
+            .unwrap();
+        }
+        let caption = changed(&visible, &fallback, y, cue_top);
+        let strip = changed(&visible, &fallback, cue_top, y + h);
+        println!("{width}x{height} Solo play: {caption} caption and {strip} underline-strip pixels differ from fallback");
+        differences.push((caption, strip));
+    }
+    assert_eq!(
+        differences,
+        [(0, 0); 2],
+        "tall button text reaches the focus strip"
+    );
+}
+
+#[test]
 fn battle_chooser_headings_clear_both_list_borders() {
     let state = State {
         front: true,

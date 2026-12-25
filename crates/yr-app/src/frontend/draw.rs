@@ -298,11 +298,19 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Button::Decline => art.label("GUI:No", "Keep current"),
             _ => "",
         };
-        let text_y = y + (h - c.face.line_height() + 1) / 2;
+        const FOCUS_BOTTOM_INSET: i32 = 6;
+        let text_y = |face: Typeface<'_>| y + (h - face.line_height() + 1) / 2;
+        let body_face = c.face;
+        // Compact layouts move the top of the underline one row up.
+        let caption_end = y + h - FOCUS_BOTTOM_INSET - 1;
+        c.face.0 = body_face
+            .0
+            .filter(|font| text_y(body_face) + font.lines as i32 <= caption_end);
+        let caption_y = text_y(c.face);
         centered(
             &mut c,
             x - 2,
-            text_y,
+            caption_y,
             w,
             label,
             if enabled {
@@ -311,9 +319,10 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 [128, 128, 128, 255]
             },
         );
+        c.face = body_face;
         if button_focus && s.focus == index && enabled {
             c.rect(
-                (x + 12, y + h - 6 - focus_extra_row),
+                (x + 12, y + h - FOCUS_BOTTOM_INSET - focus_extra_row),
                 (w - 24, focus_height),
                 YELLOW,
             );
