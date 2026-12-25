@@ -3077,6 +3077,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep tall Keyboard action captions clear of focus cues (#1514, #96).
       Authored nominal and compact frames keep Assign and Reset All above
       the underline and retain fitting fonts (`docs/formats/front-menu.md`).
+- [x] Fit translated Keyboard action labels inside their buttons (#1524, #96).
+      At nominal and compact sizes, both font paths keep long captions
+      inside the bevel (`docs/formats/front-menu.md`).
 - [x] Keep keyboard focus visible at Controls zoom limits (#1315, #96, #97).
       Both Controls pages focus the opposite zoom button at the limit.
       Held Enter preserves the saved endpoint and a fresh press reverses

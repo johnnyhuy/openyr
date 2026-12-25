@@ -2608,6 +2608,91 @@ fn options_volume_captions_clear_slider_borders() {
 }
 
 #[test]
+fn localized_keyboard_action_captions_fit_the_buttons() {
+    use crate::menu::options::AttackKey;
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let state = State {
+        front: true,
+        page: Page::Keyboard,
+        keyboard_focus: true,
+        focus: 1,
+        proposed_key: Some(AttackKey::U),
+        ..Default::default()
+    };
+    let captions = [
+        (
+            "GUI:Assign",
+            "Assign this keyboard shortcut to the selected command",
+        ),
+        (
+            "GUI:ResetAll",
+            "Reset all keyboard shortcuts to their default values",
+        ),
+    ];
+    let mut overflows = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (bitmap, fitting_columns) in [(false, 15), (true, 13)] {
+            let render = |columns| {
+                let mut art = if bitmap {
+                    authored_menu_font(8)
+                } else {
+                    Art::default()
+                };
+                art.strings = Some(CsfFile {
+                    version: 3,
+                    entries: captions
+                        .into_iter()
+                        .map(|(label, text)| CsfEntry {
+                            label: label.into(),
+                            value: Some(text.chars().take(columns).collect()),
+                            sound: None,
+                        })
+                        .collect(),
+                });
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    &art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let visible = render(usize::MAX);
+            // The 122-pixel interior fits 15 fallback columns or 13 bitmap columns.
+            let expected = render(fitting_columns);
+            if let Some(out) = std::env::var_os("OPENYR_KEYBOARD_LABEL_WIDTH_PROOF")
+                .filter(|_| width == 800 && bitmap)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("keyboard-labels.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+            let pixels = visible
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(expected.as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            println!("Keyboard {width}x{height}, bitmap={bitmap}, phase 0: {pixels} pixels differ from the fitting labels");
+            overflows.push(pixels);
+        }
+    }
+    assert_eq!(overflows, [0; 4], "translated Keyboard captions overflowed");
+}
+
+#[test]
 fn keyboard_action_captions_clear_the_focus_underline() {
     use crate::menu::options::AttackKey;
 

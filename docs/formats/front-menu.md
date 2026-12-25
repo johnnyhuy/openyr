@@ -489,7 +489,10 @@ Activating Reset All with the keyboard keeps its underline and focus
 (#1313). The reset saves the default binding and clears the pending key.
 Assign and Reset All reserve the last two button rows for the compact focus
 underline. Their captions start three rows below the top and use the fallback
-face if the bitmap exceeds the remaining 20 rows (#1514).
+face if the bitmap exceeds the remaining 20 rows (#1514). Translated action
+captions fit the 122 pixels inside each button's bevel before centering
+(#1524). Authored frames cover the fallback and bitmap faces at 800x600 and
+640x480.
 The display, campaign difficulty, target lines, hidden objects and network
 controls remain unavailable. OpenYR controls opens mute, zoom, edge
 scrolling and game data selection.
