@@ -246,18 +246,25 @@ pub(super) fn keyboard(c: &mut Canvas<'_>, art: &Art, state: &State) {
         " "
     };
     c.text((95, 452), assigned, YELLOW, 32);
+    const ACTION_HEIGHT: i32 = 25;
+    const ACTION_TEXT_INSET: i32 = 3;
+    // Leave room for the compact focus underline even when focus is elsewhere.
+    const ACTION_TEXT_ROWS: u32 = (ACTION_HEIGHT - ACTION_TEXT_INSET - 2) as u32;
+    let body_face = c.face;
+    c.face.0 = body_face.0.filter(|font| font.lines <= ACTION_TEXT_ROWS);
     for (y, key, label, enabled) in [
         (398, "GUI:Assign", "Assign", state.proposed_key.is_some()),
         (452, "GUI:ResetAll", "Reset All", true),
     ] {
-        c.rect((336, y), (126, 25), [96, 12, 4, 255]);
-        bevel(c, 336, y, 126, 25);
+        c.rect((336, y), (126, ACTION_HEIGHT), [96, 12, 4, 255]);
+        bevel(c, 336, y, 126, ACTION_HEIGHT);
         let text = art.label(key, label);
         c.text(
-            (336 + (126 - c.face.width(text)) / 2, y + 3),
+            (336 + (126 - c.face.width(text)) / 2, y + ACTION_TEXT_INSET),
             text,
             if enabled { YELLOW } else { DISABLED },
             32,
         );
     }
+    c.face = body_face;
 }
