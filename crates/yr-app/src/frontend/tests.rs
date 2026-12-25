@@ -329,6 +329,76 @@ fn authored_menu_font(rows: u32) -> Art {
     Art::load(&authored_font_assets(rows))
 }
 
+#[test]
+fn front_footer_fits_status_and_version_to_their_own_rows() {
+    let state = State {
+        front: true,
+        page: Page::Skirmish,
+        ..Default::default()
+    };
+    let tall = authored_menu_font(32);
+    let status_only = authored_menu_font(22);
+    let both = authored_menu_font(19);
+    let mut results = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |art: &Art| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let fallback = render(&Art::default());
+        let changed = |frame: &[u8], (left, right)| {
+            let a = frame.as_chunks::<4>().0;
+            let b = fallback.as_chunks::<4>().0;
+            (edge(578)..height as usize)
+                .map(|y| {
+                    let row = y * width as usize;
+                    let range = row + edge(left)..row + edge(right);
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let compare = |frame: &[u8]| (changed(frame, (0, 632)), changed(frame, (632, 800)));
+        let visible = render(&tall);
+        let clipped = compare(&visible);
+        let status_fits = compare(&render(&status_only));
+        let both_fit = compare(&render(&both));
+        if let Some(out) = std::env::var_os("OPENYR_FOOTER_FONT_PROOF").filter(|_| width == 800) {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("front-footer.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        println!("Front footer {width}x{height}, phase 0, changed status/version pixels: 32 rows {clipped:?}, 22 rows {status_fits:?}, 19 rows {both_fit:?}");
+        results.push((clipped, status_fits, both_fit));
+    }
+    for (clipped, status_fits, both_fit) in results {
+        assert_eq!(clipped, (0, 0), "tall glyphs clipped at the front footer");
+        assert!(status_fits.0 > 0);
+        assert_eq!(status_fits.1, 0);
+        assert!(both_fit.0 > 0 && both_fit.1 > 0);
+    }
+}
+
 fn authored_font_assets(rows: u32) -> yr_assets::AssetFs {
     use font8x8::{UnicodeFonts, BASIC_FONTS};
 
