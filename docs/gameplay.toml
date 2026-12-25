@@ -213,3 +213,11 @@ issue = 1516
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "narrow_map_previews_remain_visible"
+
+[[scenario]]
+scope = "Right-click cancels Keyboard hotkey capture before returning to Options"
+state = "implemented"
+issue = 1518
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "keyboard_right_click_cancels_hotkey_capture_before_leaving"

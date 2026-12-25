@@ -390,15 +390,15 @@ impl App {
             self.suppressed_keys.insert(code);
             if !repeat && !shortcut && !self.alt_key && !self.shift {
                 if code == KeyCode::Escape {
-                    self.menu.awaiting_key = false;
-                } else {
-                    self.menu.proposed_key = yr_app::menu::options::AttackKey::from_code(code);
-                    self.menu.reserved_key = self.menu.proposed_key.is_none();
-                    self.menu.awaiting_key = false;
-                    if self.menu.proposed_key.is_some() {
-                        self.menu.focus = 1;
-                        self.menu.keyboard_focus = true;
-                    }
+                    self.escape_menu();
+                    return;
+                }
+                self.menu.proposed_key = yr_app::menu::options::AttackKey::from_code(code);
+                self.menu.reserved_key = self.menu.proposed_key.is_none();
+                self.menu.awaiting_key = false;
+                if self.menu.proposed_key.is_some() {
+                    self.menu.focus = 1;
+                    self.menu.keyboard_focus = true;
                 }
             }
             self.reset_menu_clock();

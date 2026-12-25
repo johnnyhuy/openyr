@@ -135,6 +135,68 @@ fn hotkey_capture_survives_pointer_invalidation_while_focused() {
 }
 
 #[test]
+fn keyboard_right_click_cancels_hotkey_capture_before_leaving() {
+    use yr_app::menu::options::AttackKey;
+
+    let scratch = Scratch::new();
+    let path = scratch.0.join("interface.json");
+    let preferences = br#"{"settings":{"attack_key":"U"},"muted":false,"zoom":100}"#;
+    std::fs::write(&path, preferences).unwrap();
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    let right_click = |app: &mut App| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.menu_mouse(state, MouseButton::Right);
+        }
+    };
+    let mut pages = Vec::new();
+    for size in [(800, 600), (640, 480)] {
+        let mut app = new_app(String::new(), String::new(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.read_preferences_file(path.clone());
+        app.menu.front = true;
+        app.open_menu(Page::Keyboard);
+        app.pointer_moved((200.0, 200.0));
+        key(&mut app, KeyCode::Tab);
+        key(&mut app, KeyCode::Enter);
+        assert!(app.menu.awaiting_key);
+
+        right_click(&mut app);
+        println!(
+            "{size:?} first right click: {:?}, capture={}",
+            app.menu.page, app.menu.awaiting_key
+        );
+        if size == (800, 600) {
+            capture_recovery(&app, "right-click-after-capture");
+        }
+        assert!(!app.menu.awaiting_key);
+        assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+        assert_eq!(std::fs::read(&path).unwrap(), preferences);
+        pages.push(app.menu.page.clone());
+        if app.menu.page != Page::Keyboard {
+            continue;
+        }
+        assert!(app.menu.keyboard_focus);
+        assert_eq!(app.menu.buttons()[app.menu.focus], (Button::NewKey, true));
+        assert_eq!(app.menu.proposed_key, None);
+        assert!(!app.menu.reserved_key);
+
+        key(&mut app, KeyCode::Enter);
+        assert!(app.menu.awaiting_key);
+        key(&mut app, KeyCode::Escape);
+        assert_eq!(app.menu.page, Page::Keyboard);
+        assert!(!app.menu.awaiting_key);
+        right_click(&mut app);
+        assert_eq!(app.menu.page, Page::Options);
+        assert_eq!(std::fs::read(&path).unwrap(), preferences);
+    }
+    assert_eq!(pages, [Page::Keyboard, Page::Keyboard]);
+}
+
+#[test]
 fn hotkey_capture_survives_modifier_keys_and_rejected_repeats() {
     use winit::keyboard::ModifiersState;
     use yr_app::menu::options::AttackKey;
