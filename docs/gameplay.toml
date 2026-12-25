@@ -237,3 +237,11 @@ issue = 1522
 groups = ["rendering", "save-load"]
 target = "yr-app --bin openyr"
 test = "options_slider_drag_survives_space"
+
+[[scenario]]
+scope = "Localized Keyboard action captions fit both button interiors at nominal and compact sizes"
+state = "implemented"
+issue = 1524
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "localized_keyboard_action_captions_fit_the_buttons"
