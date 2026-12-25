@@ -181,3 +181,11 @@ issue = 1505
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "skirmish_preview_captions_keep_tall_glyphs_apart"
+
+[[scenario]]
+scope = "Front footer fits status and version text to their own height limits"
+state = "implemented"
+issue = 1506
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_footer_fits_status_and_version_to_their_own_rows"

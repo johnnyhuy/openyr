@@ -40,6 +40,10 @@ occupy y=535. Blank row backgrounds extend through that row. The bottom cap
 starts at y=577 and clips at the canvas edge. Status starts
 at y=568, overlapping the movie's lower two border pixels. The same transform
 handles drawing, pointer hits and saved-slot clicks. World zoom has no effect.
+The status and version baselines are y=578 and y=581. A bitmap that exceeds
+the remaining 22 or 19 rows uses the fallback face for that label (#1506).
+Dialog status messages still count rows using the body face. An authored
+phase-0 check covers 19-, 22- and 32-row fonts at 800x600 and 640x480.
 
 The observed normal control uses frame 2. Native hover/pressed phases still use
 frames 3/4 pending controlled comparison. Empty rows use SDBTNBKGD alone.

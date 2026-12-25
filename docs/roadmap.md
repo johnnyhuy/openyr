@@ -1902,6 +1902,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep tall Skirmish preview captions apart (#1505, #96).
       The mode and map title fit separate rows at nominal and compact sizes,
       with title suffixes preserved (`docs/formats/front-menu.md`).
+- [x] Keep tall status and version text inside the front footer (#1506, #96).
+      The shared compositor checks each label's height limit at nominal and
+      compact sizes (`docs/formats/front-menu.md`).
 - [x] Translate country names in the Skirmish dropdown (#1336, #96).
       The list uses the closed field's country translation and English
       fallback. The authored compositor checks the selected row and choice

@@ -313,8 +313,15 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             );
         }
     }
+    const VERSION_Y: u32 = 581;
+    const STATUS_Y: u32 = 578;
     if !matches!(s.page, Page::Options | Page::Keyboard) {
-        centered(&mut c, 638, 581, 156, "OpenYR 0.1", YELLOW);
+        let body_face = c.face;
+        c.face.0 = body_face
+            .0
+            .filter(|font| font.lines <= c.height - VERSION_Y);
+        centered(&mut c, 638, VERSION_Y as i32, 156, "OpenYR 0.1", YELLOW);
+        c.face = body_face;
     }
     let message_status;
     let setup_status;
@@ -392,7 +399,8 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         }
         _ => "Escape returns. Tab selects controls.",
     };
-    c.text((8, 578), &fit(c.face, status, 610), YELLOW, 100);
+    c.face.0 = c.face.0.filter(|font| font.lines <= c.height - STATUS_Y);
+    c.text((8, STATUS_Y as i32), &fit(c.face, status, 610), YELLOW, 100);
     for y in 0..height {
         for x in 0..width {
             let at = ((y * width + x) * 4) as usize;
