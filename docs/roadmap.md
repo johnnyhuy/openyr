@@ -404,6 +404,9 @@ Johnny on 2026-10-31.
       cover modes 2 and 4. Other codes keep geometry-based shading.
 - [x] Align vehicle surface samples to the posed body and share the
       sampling grid with attachments (#981). See the [13-view comparison](formats/vxl.md#vehicle-surface-sampling).
+- [x] Scale projected vehicle bodies, shadows and clickable pixels from
+      the ground anchor at fractional zoom (#1555). Changing the clear
+      border as a vehicle turns no longer shifts the sampling grid.
 - [ ] Check the larger changes in visible body position on three slow
       turns (#983). Compare landmarks with the opaque pixel centre.
 - [ ] Reduce extra and missing ground shadows across headings (#977).

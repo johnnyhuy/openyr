@@ -309,6 +309,20 @@ pub struct Sprite {
     pub ay: i32,
 }
 
+/// A sheet keeps its canvas between frames. A projected model is cropped
+/// to the current pose, so only its ground anchor is stable across turns.
+#[derive(Clone, Copy)]
+pub enum SpriteCanvas<'a> {
+    Sheet(&'a Sprite),
+    Projected(&'a Sprite),
+}
+
+impl<'a> From<&'a Sprite> for SpriteCanvas<'a> {
+    fn from(sprite: &'a Sprite) -> Self {
+        Self::Sheet(sprite)
+    }
+}
+
 /// Ground art is drawn before every object's body. Body and active
 /// overlays remain together in the building's footprint order.
 pub struct BuildingSprites<'a> {
@@ -1086,6 +1100,21 @@ impl SpriteBank {
         tick: u64,
         cell: Option<(u16, u16)>,
     ) -> Option<&Sprite> {
+        match self.unit_canvas_in_cell(unit, facing, remap, animation, tick, cell)? {
+            SpriteCanvas::Sheet(sprite) | SpriteCanvas::Projected(sprite) => Some(sprite),
+        }
+    }
+
+    /// Preserve the source canvas when scaling a unit in the match window.
+    pub fn unit_canvas_in_cell(
+        &mut self,
+        unit: UnitAppearance<'_>,
+        facing: u8,
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+        cell: Option<(u16, u16)>,
+    ) -> Option<SpriteCanvas<'_>> {
         let id = unit.kind.to_ascii_uppercase();
         let techno = self.rules.techno(&id);
         let level = cell.and_then(|cell| self.lights.vehicle_level(techno?.kind, cell));
@@ -1094,13 +1123,15 @@ impl SpriteBank {
                 turret: self.passenger_art.variant(&id, unit.passenger),
                 empty_rack: t.no_spawn_alt && unit.empty_rack,
             };
-            return self.voxel_sprite(
-                (id, variant),
-                (facing, unit.tilt, unit.turret),
-                remap,
-                tick,
-                level,
-            );
+            return self
+                .voxel_sprite(
+                    (id, variant),
+                    (facing, unit.tilt, unit.turret),
+                    remap,
+                    tick,
+                    level,
+                )
+                .map(SpriteCanvas::Projected);
         }
         let frame = if techno.is_some_and(|t| t.kind == TechnoKind::Building) {
             0
@@ -1112,6 +1143,7 @@ impl SpriteBank {
             )
         };
         self.cached_sheet(id, frame, remap, level)
+            .map(SpriteCanvas::Sheet)
     }
 
     fn voxel_sprite(

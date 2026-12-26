@@ -229,3 +229,27 @@ fn nonfinite_sprite_transforms_leave_pixels_and_shadow_coverage_intact() {
         }
     }
 }
+
+#[test]
+fn projected_pixels_fill_their_rounded_spans_either_side_of_the_pivot() {
+    // Expand the source forwards with integer quarter-pixels. Include ties,
+    // negative positions and pivots outside the crop or the viewport.
+    for quarters in [1, 2, 3, 5, 6, 9] {
+        for pivot in [-3, 0, 6, 13] {
+            for offset in -2..=9 {
+                let edge = |i: i32| {
+                    (pivot + ((i - offset) * quarters + 2).div_euclid(4)).clamp(0, 12) as u32
+                };
+                let expected: Vec<_> = (0..7)
+                    .flat_map(|i| (edge(i)..edge(i + 1)).map(move |x| (x, i as u32)))
+                    .collect();
+                let samples = projected_axis(pivot as f32, offset, 7, quarters as f32 / 4., 12);
+                assert_eq!(
+                    samples.collect::<Vec<_>>(),
+                    expected,
+                    "{quarters} {pivot} {offset}"
+                );
+            }
+        }
+    }
+}

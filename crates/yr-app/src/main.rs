@@ -1206,9 +1206,11 @@ impl App {
                 facing: u8,
                 remap: [u8; 3],
                 tick: u64,
-            ) -> Option<&'a yr_render::sprites::Sprite> {
+            ) -> Option<yr_render::sprites::SpriteCanvas<'a>> {
                 if let Some((sequence, age)) = self.death {
-                    return bank.get_infantry_death(id, sequence, facing, remap, age);
+                    return bank
+                        .get_infantry_death(id, sequence, facing, remap, age)
+                        .map(Into::into);
                 }
                 // Use the same interpolated position as the ground anchor.
                 let cell = (self.footprint.x as u16, self.footprint.y as u16);
@@ -1219,7 +1221,7 @@ impl App {
                     tilt: self.tilt,
                     turret: self.turret,
                 };
-                bank.get_unit_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
+                bank.unit_canvas_in_cell(unit, facing, remap, self.animation, tick, Some(cell))
             }
         }
         let shroud = terrain.draw(self, map, frame, (fw, fh));
@@ -1793,7 +1795,7 @@ impl App {
                     if let Some(building) = bank.get_building_with_ramp(id, remap, animation, true)
                     {
                         if let Some(start) = building.roof_start {
-                            for layer in &building.layers[start..] {
+                            for &layer in &building.layers[start..] {
                                 blit_sprite(
                                     frame,
                                     fw,
@@ -1956,49 +1958,98 @@ fn clipped_sprite_axis(origin: i32, extent: i32, limit: u32) -> std::ops::Range<
     0.max(-origin)..i64::from(extent).min(i64::from(limit) - origin)
 }
 
+/// Sample a fixed canvas from its rounded top left corner.
+fn sheet_axis(
+    anchor: f32,
+    offset: i32,
+    size: u32,
+    scale: f32,
+    limit: u32,
+) -> impl Iterator<Item = (u32, u32)> + Clone {
+    let origin = (anchor - offset as f32 * scale).round() as i32;
+    let extent = (size as f32 * scale).ceil() as i32;
+    clipped_sprite_axis(origin, extent, limit).filter_map(move |d| {
+        let src = ((d as f32 + 0.5) / scale) as u32;
+        (src < size).then_some(((i64::from(origin) + d) as u32, src))
+    })
+}
+
+/// Projected bounds change as a model turns. Round each pixel boundary
+/// relative to the same ground point, with ties towards increasing coordinates.
+fn projected_axis(
+    anchor: f32,
+    offset: i32,
+    size: u32,
+    scale: f32,
+    limit: u32,
+) -> impl Iterator<Item = (u32, u32)> + Clone {
+    let pivot = f64::from(anchor.round());
+    let offset = f64::from(offset);
+    let scale = f64::from(scale);
+    let edge = |i: u32| {
+        let screen = pivot + ((f64::from(i) - offset) * scale + 0.5).floor();
+        (screen as u32).min(limit)
+    };
+    (edge(0)..edge(size)).filter_map(move |dst| {
+        // Invert the half-open spans between consecutive rounded edges.
+        let distance = (f64::from(dst) - pivot + 0.5) / scale;
+        let src = offset + distance.ceil() - 1.;
+        (src >= 0. && src < f64::from(size)).then_some((dst, src as u32))
+    })
+}
+
 /// Nearest-neighbour blit with `k` window pixels per sprite pixel.
 /// Shadows halve the ground once, using the shared coverage mask.
 #[allow(clippy::too_many_arguments)]
-fn blit_sprite(
+fn blit_sprite<'a>(
     frame: &mut [u8],
     fw: u32,
     fh: u32,
-    s: &yr_render::sprites::Sprite,
+    canvas: impl Into<yr_render::sprites::SpriteCanvas<'a>>,
     ax: f32,
     ay: f32,
     k: f32,
-    mut pass: SpritePass<'_>,
+    pass: SpritePass<'_>,
 ) {
+    use yr_render::sprites::SpriteCanvas;
     if k <= 0.0 || !k.is_finite() || !ax.is_finite() || !ay.is_finite() {
         return;
     }
-    let x0 = (ax - s.ax as f32 * k).round() as i32;
-    let y0 = (ay - s.ay as f32 * k).round() as i32;
-    let (dw, dh) = (
-        (s.w as f32 * k).ceil() as i32,
-        (s.h as f32 * k).ceil() as i32,
-    );
-    // Clip before visiting pixels. Large or offscreen canvases must not
-    // cost their full scaled area on each body, effect and shadow pass.
-    let xs = clipped_sprite_axis(x0, dw, fw);
-    let ys = clipped_sprite_axis(y0, dh, fh);
-    if xs.is_empty() || ys.is_empty() {
+    match canvas.into() {
+        SpriteCanvas::Projected(s) if k.fract() != 0. => blit_samples(
+            frame,
+            fw,
+            s,
+            projected_axis(ax, s.ax, s.w, k, fw),
+            projected_axis(ay, s.ay, s.h, k, fh),
+            pass,
+        ),
+        SpriteCanvas::Sheet(s) | SpriteCanvas::Projected(s) => blit_samples(
+            frame,
+            fw,
+            s,
+            sheet_axis(ax, s.ax, s.w, k, fw),
+            sheet_axis(ay, s.ay, s.h, k, fh),
+            pass,
+        ),
+    }
+}
+
+fn blit_samples(
+    frame: &mut [u8],
+    fw: u32,
+    s: &yr_render::sprites::Sprite,
+    xs: impl Iterator<Item = (u32, u32)> + Clone,
+    ys: impl Iterator<Item = (u32, u32)>,
+    mut pass: SpritePass<'_>,
+) {
+    if xs.clone().next().is_none() {
         return;
     }
-    for dy in ys {
-        let py = i64::from(y0) + dy;
-        let sy = ((dy as f32 + 0.5) / k) as u32;
-        if sy >= s.h {
-            continue;
-        }
-        for dx in xs.clone() {
-            let px = i64::from(x0) + dx;
-            let sx = ((dx as f32 + 0.5) / k) as u32;
-            if sx >= s.w {
-                continue;
-            }
+    for (py, sy) in ys {
+        for (px, sx) in xs.clone() {
             let src = ((sy * s.w + sx) * 4) as usize;
-            let dst = ((py as u32 * fw + px as u32) * 4) as usize;
+            let dst = ((py * fw + px) * 4) as usize;
             let alpha = s.rgba[src + 3];
             if let SpritePass::Object(ids, id) = &mut pass {
                 if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
