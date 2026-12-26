@@ -59,34 +59,6 @@ fn clear_attack_move_matches_the_moving_hull_and_click_target() {
     check_arrival(true);
 }
 
-fn compare_views(
-    moving: &mut App,
-    control: &mut App,
-    id: u32,
-    phase: f32,
-) -> (Vec<u8>, Vec<u8>, usize, usize) {
-    moving.session.as_mut().unwrap().present_motion(phase);
-    control.session.as_mut().unwrap().present_motion(phase);
-    let image = appearance::paint(moving);
-    let reference = appearance::paint(control);
-    let hits = moving.object_hits.borrow();
-    assert!(hits.ids().contains(&id));
-    let picks = hits
-        .ids()
-        .iter()
-        .zip(control.object_hits.borrow().ids())
-        .filter(|(a, b)| a != b)
-        .count();
-    let pixels = image
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(reference.as_chunks::<4>().0)
-        .filter(|(a, b)| a != b)
-        .count();
-    (image, reference, pixels, picks)
-}
-
 fn check_arrival(attack_move: bool) {
     let (mut moving, id) = vehicle(17, 64);
     let (mut control, key) = if attack_move {
@@ -114,7 +86,7 @@ fn check_arrival(attack_move: bool) {
         }
         for phase in [0.5, 1.] {
             let (image, reference, pixels, picks) =
-                compare_views(&mut moving, &mut control, id, phase);
+                appearance::compare_views(&mut moving, &mut control, id, phase);
             let sim = &moving.session.as_ref().unwrap().sim;
             let u = sim.units().iter().find(|u| u.id == id).unwrap();
             let (x, y) = ((u.x - centre(17)).raw(), (u.y - centre(18)).raw());
@@ -228,7 +200,7 @@ fn pursuit_stays_on_the_moving_hull_until_the_first_shot() {
         }
         for phase in [0.5, 1.] {
             let (image, reference, pixels, picks) =
-                compare_views(&mut pursuit, &mut control, id, phase);
+                appearance::compare_views(&mut pursuit, &mut control, id, phase);
             if pixels != 0 || picks != 0 {
                 first_gap.get_or_insert((tick, phase, pixels, picks));
             }

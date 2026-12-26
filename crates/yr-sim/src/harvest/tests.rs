@@ -226,3 +226,192 @@ fn stop_cancels_a_queued_patch_and_auto_delivers_a_full_load_before_mining() {
     assert_eq!((sim.credits(), sim.units[0].bails), (500, 0));
     assert_eq!(sim.units[0].target, Some(centre((7, 5))));
 }
+
+// One eastbound step leaves a short diagonal approach to the next centre.
+fn turn_south(loaded: bool) -> Sim {
+    let mut s = miner();
+    let mut grid = TerrainGrid::new(0, 0, 14, 12);
+    grid.set_resource(3, 7, Overlay::Ore, 4);
+    s.set_terrain(grid);
+    let (x, y) = centre((8, 5));
+    let step = Command::Move { id: 1, x, y };
+    if loaded {
+        let dock = Command::PlaceBuilding {
+            kind: 0,
+            x: 3,
+            y: 8,
+            w: 1,
+            h: 1,
+            hp: 1000,
+            armor: 0,
+            power: 0,
+            owner: OWNER_PLAYER,
+            role: Role::Refinery,
+        };
+        s.units[0].bails = HARVESTER_CAPACITY;
+        s.units[0].cargo = i64::from(HARVESTER_CAPACITY) * BAIL_ORE;
+        s.step(&[step, dock]);
+    } else {
+        s.step(&[step]);
+    }
+    assert_eq!(s.units[0].x.raw(), 912);
+    s
+}
+
+fn travel(s: &Sim) -> (u8, i32, i32) {
+    let u = &s.units[0];
+    let (x, y) = centre((3, 5));
+    (u.facing, (u.x - x).raw(), (u.y - y).raw())
+}
+
+#[test]
+fn automatic_collection_holds_course_until_the_loading_cell() {
+    check_trip(false);
+}
+
+#[test]
+fn loaded_return_holds_course_until_the_refinery_perimeter() {
+    check_trip(true);
+}
+
+fn check_trip(loaded: bool) {
+    let mut s = turn_south(loaded);
+    let mut control = s.clone();
+    let mut resumed: Option<Sim> = None;
+    let mut gap = None;
+    let mut work = None;
+    let mut completed = None;
+    let (x, y) = centre((3, 7));
+    for tick in 3..=90 {
+        let orders = (tick == 3).then_some(AUTO);
+        s.step(orders.as_slice());
+        if let Some(copy) = &mut resumed {
+            copy.step(&[]);
+            assert_eq!(copy.state_hash(), s.state_hash(), "tick {tick}");
+        }
+        if tick == 35 {
+            resumed = Some(reload(&s));
+        }
+        let command = match tick {
+            3 => Some(Command::Move { id: 1, x, y }),
+            // Gathering begins on entry, half a cell before the centre.
+            45 => Some(STOP),
+            _ => None,
+        };
+        control.step(command.as_slice());
+        if travel(&s) != travel(&control) {
+            gap.get_or_insert((tick, travel(&s), travel(&control)));
+        }
+        let u = &s.units[0];
+        if matches!(u.harvest, Harvest::Loading(_) | Harvest::Unloading(_)) {
+            work.get_or_insert(tick);
+            assert_eq!((u.drive_leg, u.target), (None, None));
+        }
+        if matches!(tick, 35..=37 | 44..=45 | 66 | 76) {
+            println!(
+                "loaded {loaded} tick {tick} miner {:?} move {:?} state {:?} cargo {} credits {}",
+                travel(&s),
+                travel(&control),
+                u.harvest,
+                u.cargo,
+                s.credits()
+            );
+        }
+        if (loaded && s.credits() > 0) || (!loaded && u.bails > 0) {
+            completed = Some(tick);
+            break;
+        }
+    }
+    assert_eq!(
+        (gap, work, completed),
+        (None, Some(45), Some(if loaded { 76 } else { 66 }))
+    );
+    assert_eq!(s.units[0].cargo, if loaded { 0 } else { BAIL_ORE });
+    assert_eq!(s.credits(), if loaded { 500 } else { 0 });
+    assert_eq!(
+        s.save_bytes().unwrap(),
+        resumed.unwrap().save_bytes().unwrap()
+    );
+}
+
+fn near_waypoint(loaded: bool) -> Sim {
+    let mut s = turn_south(loaded);
+    s.step(&[AUTO]);
+    while s.tick() < 35 {
+        s.step(&[]);
+    }
+    assert_eq!(travel(&s), (131, 1, 255));
+    s
+}
+
+#[test]
+fn changes_to_the_deposit_or_refinery_release_the_miner_course() {
+    let mut gathering = near_waypoint(false);
+    let mut repeated = gathering.clone();
+    repeated.step(&[Command::HarvestAt {
+        id: 1,
+        cell: (3, 7),
+    }]);
+    assert_eq!(travel(&repeated), (131, 0, 256));
+    let mut land = gathering.terrain().unwrap().clone();
+    land.set_resource(3, 7, Overlay::None, 0);
+    land.set_resource(5, 6, Overlay::Ore, 4);
+    gathering.set_terrain(land);
+    gathering.step(&[]);
+    assert_eq!(travel(&gathering), (127, 1, 255));
+    assert_eq!(gathering.units[0].target, Some(centre((5, 6))));
+    gathering.step(&[STOP]);
+    assert_eq!(travel(&gathering), (127, 1, 255));
+    assert_eq!(gathering.units[0].drive_leg, None);
+
+    let mut delivering = near_waypoint(true);
+    delivering.step(&[Command::Destroy { id: 2 }]);
+    let u = &delivering.units[0];
+    assert_eq!((u.target, u.drive_leg, u.cargo), (None, None, 500));
+    assert_eq!(travel(&delivering), (131, 1, 255));
+    let mut copy = reload(&delivering);
+    copy.step(&[]);
+    assert_eq!(copy.credits(), 0);
+    assert_eq!(copy.units[0].cargo, 500);
+}
+
+#[test]
+fn a_saved_miner_course_requires_an_active_trip_and_matching_route() {
+    let mut s = near_waypoint(false);
+    assert_eq!(s.units[0].drive_leg, Some(centre((3, 6))));
+    for state in [
+        Harvest::Loading(1),
+        Harvest::Unloading(1),
+        Harvest::ToOre(4, 7),
+        Harvest::ToRefinery(3, 8),
+    ] {
+        s.units[0].harvest = state;
+        assert!(s.save_bytes().is_err(), "{state:?}");
+    }
+    let mut loaded = near_waypoint(true);
+    loaded.units[0].path.pop_back();
+    assert!(loaded.save_bytes().is_err());
+}
+
+#[test]
+fn stop_interrupts_a_miner_turn_and_a_blocked_cell_interrupts_travel() {
+    let mut s = turn_south(false);
+    s.step(&[AUTO]);
+    assert_eq!(travel(&s), (68, 16, 0));
+    s.step(&[STOP]);
+    assert_eq!(travel(&s), (68, 16, 0));
+    let mut s = near_waypoint(false);
+    let (x, y) = centre((3, 6));
+    s.step(&[Command::Spawn {
+        kind: 0,
+        x,
+        y,
+        loco: Loco::Track,
+        speed: Fix::ZERO,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }]);
+    assert_eq!(travel(&s), (131, 1, 255));
+    assert!(s.units[0].drive_leg.is_none());
+}

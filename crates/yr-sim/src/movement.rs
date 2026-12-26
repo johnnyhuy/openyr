@@ -170,12 +170,28 @@ impl Unit {
         matches!(delta, 1..=64 | 192..=255)
     }
 
-    // A pursuit can change its destination every tick. Only the exact
-    // waypoint checked in align_for_drive can reuse the previous heading.
+    // Only the exact waypoint checked in align_for_drive can reuse the
+    // previous heading. A refinery route ends at a free perimeter cell.
     pub(super) fn can_hold_course(&self) -> bool {
-        self.target.is_some()
-            && self.harvest == crate::Harvest::Idle
-            && (self.attack.is_some() || self.guard.is_none() || self.guard == self.target)
+        use crate::Harvest;
+        let Some(target) = self.target else {
+            return false;
+        };
+        if self.harvest == Harvest::Idle {
+            return self.attack.is_some() || self.guard.is_none() || self.guard == Some(target);
+        }
+        let Some(&end) = self.path.back() else {
+            return false;
+        };
+        self.role == crate::Role::Harvester
+            && self.attack.is_none()
+            && self.guard.is_none()
+            && target == crate::garrison::centre(end)
+            && match self.harvest {
+                Harvest::ToOre(x, y) => end == (x, y),
+                Harvest::ToRefinery(..) => self.bails > 0,
+                _ => false,
+            }
     }
 
     pub(super) fn keep_course(&mut self, waypoint: (Fix, Fix)) {
@@ -450,7 +466,12 @@ impl Sim {
             return true;
         }
         // Only a regular move finishes a turn after the order ends.
-        if field && u.guard.is_none() && u.attack.is_none() && u.can_hold_course() {
+        if field
+            && u.guard.is_none()
+            && u.attack.is_none()
+            && u.harvest == crate::Harvest::Idle
+            && u.target.is_some()
+        {
             u.drive_turn = Some(heading);
         }
         false

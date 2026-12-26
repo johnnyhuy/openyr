@@ -727,3 +727,51 @@ issue = 1585
 groups = ["movement", "save-load"]
 target = "yr-sim --lib"
 test = "stop_cancels_a_queued_patch_and_auto_delivers_a_full_load_before_mining"
+
+[[scenario]]
+scope = "Automatic gathering uses the same intermediate heading and position as Move after a reload"
+state = "implemented"
+issue = 1587
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "automatic_collection_holds_course_until_the_loading_cell"
+
+[[scenario]]
+scope = "A loaded miner follows the route to the perimeter and completes the unloading timer"
+state = "implemented"
+issue = 1587
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "loaded_return_holds_course_until_the_refinery_perimeter"
+
+[[scenario]]
+scope = "Miner steering reacts to an exhausted deposit and loss of the refinery"
+state = "implemented"
+issue = 1587
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "changes_to_the_deposit_or_refinery_release_the_miner_course"
+
+[[scenario]]
+scope = "Only a live gathering route can carry a saved course"
+state = "implemented"
+issue = 1587
+groups = ["save-load"]
+target = "yr-sim --lib"
+test = "a_saved_miner_course_requires_an_active_trip_and_matching_route"
+
+[[scenario]]
+scope = "Stop and blocked waypoints interrupt automatic gathering"
+state = "implemented"
+issue = 1587
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "stop_interrupts_a_miner_turn_and_a_blocked_cell_interrupts_travel"
+
+[[scenario]]
+scope = "The gathering hull and its pick map match a regular move at half and whole ticks"
+state = "implemented"
+issue = 1587
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "automatic_gathering_matches_the_moving_hull_and_pick_map"
