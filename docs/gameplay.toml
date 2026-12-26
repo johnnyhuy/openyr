@@ -135,6 +135,30 @@ target = "yr-app --lib"
 test = "options_volume_captions_fit_their_controls"
 
 [[scenario]]
+scope = "Small right drags move terrain, the clickable vehicle and box selection together"
+state = "implemented"
+issue = 1550
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "right_drag_keeps_the_ground_and_clickable_body_under_the_pointer"
+
+[[scenario]]
+scope = "A right drag covers the same distance for split and grouped pointer events"
+state = "implemented"
+issue = 1550
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "right_drag_tracks_the_same_screen_distance_for_split_and_grouped_events"
+
+[[scenario]]
+scope = "Reversing a right drag at the edge moves immediately without disturbing the free axis"
+state = "implemented"
+issue = 1550
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "right_drag_reverses_at_the_edge_without_losing_the_other_axis"
+
+[[scenario]]
 scope = "Box selection follows the rendered unit anchor across a fractional pan and reversal"
 state = "implemented"
 issue = 1490

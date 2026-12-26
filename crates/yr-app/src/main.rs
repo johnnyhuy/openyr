@@ -223,10 +223,8 @@ impl App {
     }
 
     fn window_to_map(&self, pos: (f64, f64)) -> (f32, f32) {
-        (
-            self.view.cam_x + pos.0 as f32 / self.view.zoom,
-            self.view.cam_y + pos.1 as f32 / self.view.zoom,
-        )
+        let (x, y) = self.camera.projection(&self.view);
+        (x.map_at(pos.0) as f32, y.map_at(pos.1) as f32)
     }
 
     fn window_to_cell(&self, pos: (f64, f64)) -> Option<(f32, f32)> {
@@ -1239,13 +1237,10 @@ impl App {
         let cell_half = 30.0 / map.scale.max(1) as f32 * self.view.zoom;
         let grid = self.session.as_ref().and_then(|s| s.sim.terrain());
         let zoom = self.view.zoom;
-        let (cam_x, cam_y) = self.camera.origin(&self.view);
+        let (cam_x, cam_y) = self.camera.projection(&self.view);
         let project = |cx: f32, cy: f32| {
             let (x, y) = yr_app::interaction::ground_point(map, grid, (cx, cy));
-            (
-                camera::project(x, cam_x, zoom),
-                camera::project(y, cam_y, zoom),
-            )
+            (cam_x.project(x), cam_y.project(y))
         };
         // Round before applying each sprite's canvas offset. Keep
         // geometric centres precise until selection vertices are known.
@@ -1642,7 +1637,7 @@ impl App {
             }
         }
         let mut hits = self.object_hits.borrow_mut();
-        let ids = hits.begin((fw, fh), (cam_x, cam_y, zoom));
+        let ids = hits.begin((fw, fh), (cam_x, cam_y));
         for &index in &order {
             let (footprint, art) = world[index];
             let WorldArt::Entity(index) = art else {
@@ -1719,8 +1714,8 @@ impl App {
                         {
                             sprite_anchor(position.0, position.1)
                         } else {
-                            let (mx, my) = yr_app::interaction::ground_point(map, grid, position);
-                            ((mx - self.view.cam_x) * zoom, (my - self.view.cam_y) * zoom)
+                            let (x, y) = project(position.0, position.1);
+                            (x as f32, y as f32)
                         };
                         blit_sprite(
                             frame,

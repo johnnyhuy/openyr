@@ -553,10 +553,7 @@ impl App {
         };
         let Some(cell) = cell else { return };
         let (x, y) = yr_app::interaction::ground_point(map, session.sim.terrain(), cell);
-        let (x, y) = (
-            (x - self.view.cam_x) * self.view.zoom,
-            (y - self.view.cam_y) * self.view.zoom,
-        );
+        let (x, y) = self.camera.screen_point(&self.view, (x, y));
         if !x.is_finite()
             || !y.is_finite()
             || x < -16.0

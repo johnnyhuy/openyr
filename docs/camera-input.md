@@ -48,6 +48,23 @@ gestures; zooming also cancels gestures. Releasing a stale press after either
 operation cannot issue a world order. Right dragging retains its own pixel-delta
 movement and applies the same bounds.
 
+Right drags retain the pointer displacement in screen pixels on each axis
+(#1550). Project the original ground edge or unit anchor first, then apply
+the displacement. This preserves half-pixel rounding when the window sends
+a drag as several smaller events. Terrain reuse, body hits, box selection
+and the inverse pointer mapping use the same projection. At a boundary
+only the blocked axis drops its excess movement, so reversing by one pixel
+moves inward immediately. Changing zoom keeps the current map origin.
+
+In the authored 800 x 600 scene, a marker at map x 8401 starts at screen
+x 314 with camera x 8192 and zoom 1.5. The first two pixels stay inside
+the click threshold. The third moves the marker to 311 and the fourth
+to 310. At the fourth event the old renderer jumped to 309. The check
+also compares the clickable body on the return path and after a single
+ten-pixel movement. Separate tests cover split diagonal movement at six
+zoom settings. These are framebuffer inputs with no physical mouse or
+original-game timing measurement.
+
 Every live redraw constrains the visible world rectangle to the complete rendered
 map raster, excluding sidebar width. The precise pan origin clamps on each axis
 and edge-scroll availability uses the same position (#1499). At an edge, a

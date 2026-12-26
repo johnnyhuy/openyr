@@ -2606,6 +2606,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Pointer-only checks keep complete save bytes unchanged, via
       [docs/order-feedback.md](order-feedback.md). Original appearance and
       physical Mac/Retina input remain open.
+- [x] Exercise recovery scrolling inside the pause dialog and check that
+      the surrounding margins leave partial wheel steps intact (#1551).
 - [x] Keep pause-menu recovery diagnostics readable (#234, #96, #97): measured
       word wrapping preserves paragraphs and long tokens without the prior
       400-character cutoff. Shared input/draw geometry supports keyboard and
@@ -2669,6 +2671,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       motion and stale releases. Synthetic shared-compositor frames show the
       camera shift without retail data (`docs/camera-input.md`); physical input
       and original threshold calibration remain open.
+- [x] Keep the terrain, vehicle and selection aligned through a right drag
+      at fractional zoom, including small steps, clamping and reversals
+      (#1550, `docs/camera-input.md`).
 - [x] Cancel unfinished mouse gestures on right press (#263, #97): clear
       stale left/radar gestures before match routes and redraw the rubber band.
       An active world right-click/pan rejects conflicting left presses; queued

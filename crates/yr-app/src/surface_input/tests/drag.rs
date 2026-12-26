@@ -236,3 +236,52 @@ fn small_drags_respect_bounds_and_invalidation_rejects_stale_releases() {
     assert_eq!(app.pending, [yr_sim::Command::Stop { id: 17 }]);
     println!("Bounded small drags remain drags; pointer invalidation prevents stale release cancellation or camera motion.");
 }
+
+#[test]
+fn right_drag_tracks_the_same_screen_distance_for_split_and_grouped_events() {
+    for zoom in [1. / 1.2, 1.1, 1.2, 1.25, 1.5, 2.75] {
+        let mut app = fixture((800, 600), zoom, false);
+        app.view.cam_x = 6500.;
+        app.view.cam_y = 4800.;
+        let origin = app.camera.origin(&app.view);
+        app.pointer_button(ElementState::Pressed, MouseButton::Right);
+        for (i, n) in (0..=240).chain((0..240).rev()).chain([240, 0]).enumerate() {
+            let delta = (f64::from(n), -f64::from(n / 2));
+            app.pointer_moved((300. + delta.0, 250. + delta.1));
+            let (x, y) = app.camera.origin(&app.view);
+            assert_eq!(app.right_panning, i >= 2);
+            if !app.right_panning {
+                assert_eq!((x, y), origin);
+                continue;
+            }
+            let error = ((origin.0 - x) * f64::from(zoom) - delta.0)
+                .hypot((origin.1 - y) * f64::from(zoom) - delta.1);
+            assert!(error < 1e-8, "{zoom}x step {n} drifted {error} pixels");
+        }
+        app.pointer_button(ElementState::Released, MouseButton::Right);
+    }
+}
+
+#[test]
+fn right_drag_reverses_at_the_edge_without_losing_the_other_axis() {
+    let mut app = fixture((800, 600), 1.5, false);
+    app.view.cam_x = 0.;
+    app.view.cam_y = 4800.;
+    app.pointer_button(ElementState::Pressed, MouseButton::Right);
+    for n in 1..=32 {
+        app.pointer_moved((300. + f64::from(n), 250. - f64::from(n)));
+    }
+    let (x, y) = app.camera.projection(&app.view);
+    assert_eq!(x.map_at(0.), 0.);
+    assert_eq!(y.project(5001.), 301.5 - 32.);
+    app.pointer_moved((331., 218.));
+    let (x, y) = app.camera.projection(&app.view);
+    assert_eq!(x.project(0.), -1.);
+    assert_eq!(y.project(5001.), 301.5 - 32.);
+    app.pointer_button(ElementState::Released, MouseButton::Right);
+    let old = app.camera.origin(&app.view);
+    app.zoom_camera(1.1);
+    assert_eq!(app.camera.origin(&app.view), old);
+    assert_eq!(app.selected, BTreeSet::from([17]));
+    assert_eq!(app.pending, [yr_sim::Command::Stop { id: 17 }]);
+}

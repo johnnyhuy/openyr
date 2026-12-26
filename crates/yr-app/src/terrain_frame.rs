@@ -1,6 +1,6 @@
 //! Keep the static background separate from moving objects and UI.
 //! Each live map owns one viewport. Headless frames use the same draw path.
-use super::{App, CellKnowledge, PreparedBoundary, UpperMask, OWNER_PLAYER};
+use super::{camera::Axis, App, CellKnowledge, PreparedBoundary, UpperMask, OWNER_PLAYER};
 
 // The boundary sampler reserves 254 outside its diamond.
 pub(super) const OFF_MAP: u8 = 254;
@@ -45,7 +45,7 @@ pub(super) struct TerrainFrame {
 #[derive(PartialEq)]
 struct Viewport {
     size: (u32, u32),
-    camera: (f64, f64, f32),
+    camera: (Axis, Axis),
     shades: Option<Vec<CellKnowledge>>,
     edges: Vec<Option<PreparedBoundary>>,
 }
@@ -92,17 +92,17 @@ impl RowCopy<'_> {
     }
 }
 
-fn sample(origin: f64, pixel: usize, zoom: f32) -> i32 {
-    // A ground edge at m starts at round((m - origin) * zoom), just
-    // like a sprite anchored there. Find the last edge before the
+fn sample(axis: Axis, pixel: usize) -> i32 {
+    // Round ground edges and sprite anchors with the same camera,
+    // including the drag offset. Find the last edge before the
     // pixel's right half-step. An exact tie starts the next pixel.
     let end = pixel as f64 + 0.5;
-    let edge = (origin + end / f64::from(zoom)).round().max(0.);
-    edge as i32 - i32::from(super::camera::project(edge as f32, origin, zoom) >= end)
+    let edge = axis.map_at(end).round().max(0.);
+    edge as i32 - i32::from(axis.project(edge as f32) >= end)
 }
 
 impl Overlap {
-    fn axis((before, old_zoom): (f64, f32), (after, zoom): (f64, f32), size: u32) -> Option<Self> {
+    fn axis(before: Axis, after: Axis, size: u32) -> Option<Self> {
         // Both sample sequences are ordered. Zoom can project a single
         // map pixel to a different number of screen pixels after a pan.
         let size = size as usize;
@@ -111,12 +111,12 @@ impl Overlap {
         let mut missing = Vec::new();
         let mut old = 0;
         for new in 0..size {
-            let map = sample(after, new, zoom);
-            while old < size && sample(before, old, old_zoom) < map {
+            let map = sample(after, new);
+            while old < size && sample(before, old) < map {
                 old += 1;
             }
-            if old == size || sample(before, old, old_zoom) != map {
-                if old == 0 || sample(before, old - 1, old_zoom) != map {
+            if old == size || sample(before, old) != map {
+                if old == 0 || sample(before, old - 1) != map {
                     missing.push(new);
                     continue;
                 }
@@ -180,8 +180,8 @@ impl Overlap {
 
 impl Viewport {
     fn overlap(&self, previous: &Self) -> Option<(Overlap, Overlap)> {
-        let (x, y, zoom) = self.camera;
-        let (px, py, old_zoom) = previous.camera;
+        let (x, y) = self.camera;
+        let (px, py) = previous.camera;
         if self.size != previous.size
             || self.shades != previous.shades
             || self.edges != previous.edges
@@ -189,8 +189,8 @@ impl Viewport {
             return None;
         }
         Some((
-            Overlap::axis((px, old_zoom), (x, zoom), self.size.0)?,
-            Overlap::axis((py, old_zoom), (y, zoom), self.size.1)?,
+            Overlap::axis(px, x, self.size.0)?,
+            Overlap::axis(py, y, self.size.1)?,
         ))
     }
 }
@@ -240,10 +240,10 @@ impl TerrainFrame {
                 view[slot] = CellKnowledge::Unexplored;
             }
         }
-        let (cam_x, cam_y) = app.camera.origin(&app.view);
+        let (cam_x, cam_y) = app.camera.projection(&app.view);
         let key = Viewport {
             size,
-            camera: (cam_x, cam_y, app.view.zoom),
+            camera: (cam_x, cam_y),
             shades,
             edges: app.prepared_boundaries(map, explored_terrain_fog),
         };
@@ -282,9 +282,7 @@ impl TerrainFrame {
         let mut shroud = terrain_shading
             .as_ref()
             .map(|_| vec![127u8; frame.len() / 4]);
-        let columns: Vec<_> = (0..width)
-            .map(|x| sample(cam_x, x, app.view.zoom))
-            .collect();
+        let columns: Vec<_> = (0..width).map(|x| sample(cam_x, x)).collect();
         let all: Vec<_> = (0..width).collect();
         let previous = self.pixels.as_chunks::<4>().0;
         let colours = map.rgba.as_chunks::<4>().0;
@@ -297,7 +295,7 @@ impl TerrainFrame {
             .chunks_exact_mut(fw.max(1) as usize)
             .enumerate()
         {
-            let my = sample(cam_y, sy, app.view.zoom);
+            let my = sample(cam_y, sy);
             if !(0..mh).contains(&my) {
                 row.fill(BORDER);
                 if let Some(mask) = &mut shroud {
@@ -482,11 +480,15 @@ impl TerrainFrame {
 mod tests {
     use super::*;
 
+    fn sample(origin: f64, pixel: usize, zoom: f32) -> i32 {
+        super::sample(Axis::new(origin, zoom), pixel)
+    }
+
     #[test]
     fn directly_positioned_zoom_out_keeps_the_original_half_pixel_edge() {
         // Three map pixels project to 2.5 screen pixels at this zoom.
         let zoom = 1. / 1.2;
-        assert_eq!(crate::camera::project(8195., 8192., zoom).round(), 3.);
+        assert_eq!(Axis::new(8192., zoom).project(8195.).round(), 3.);
         assert_eq!(sample(8192., 2, zoom), 8194);
         assert_eq!(sample(8192., 3, zoom), 8196);
     }
@@ -506,7 +508,7 @@ mod tests {
             ] {
                 for pixel in 0..320 {
                     let map = sample(origin, pixel, zoom);
-                    let edge = |m: i32| crate::camera::project(m as f32, origin, zoom).round();
+                    let edge = |m: i32| Axis::new(origin, zoom).project(m as f32).round();
                     assert!(map == -1 || edge(map) <= pixel as f64);
                     assert!(edge(map + 1) > pixel as f64);
                 }
@@ -521,7 +523,7 @@ mod tests {
         let size = 83;
         let view = |origin, zoom| Viewport {
             size: (size as u32, size as u32),
-            camera: (origin, origin, zoom),
+            camera: (Axis::new(origin, zoom), Axis::new(origin, zoom)),
             shades: None,
             edges: Vec::new(),
         };
@@ -575,7 +577,8 @@ mod tests {
             (13.21, 10., 1.1, true),
             (10., 13.21, 1. / 1.2, false),
         ] {
-            let axis = Overlap::axis((before, zoom), (after, zoom), size).unwrap();
+            let axis =
+                Overlap::axis(Axis::new(before, zoom), Axis::new(after, zoom), size).unwrap();
             let copy = axis.row_copy();
             assert_eq!(
                 matches!(copy, RowCopy::Indexed { .. }),
@@ -597,7 +600,8 @@ mod tests {
         let size = 1280;
         let mask: Vec<_> = (0..size).map(|i| (i % 127) as u8).collect();
         for (before, after) in [(10., 10. + step), (10. + step, 10.)] {
-            let axis = Overlap::axis((before, zoom), (after, zoom), size).unwrap();
+            let axis =
+                Overlap::axis(Axis::new(before, zoom), Axis::new(after, zoom), size).unwrap();
             let copy = axis.row_copy();
             assert!(
                 !matches!(copy, RowCopy::Spans(_)),

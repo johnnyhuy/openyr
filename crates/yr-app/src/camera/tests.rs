@@ -125,7 +125,10 @@ fn selection_box_uses_the_fractional_pan_origin() {
         camera.pan(&mut view, (direction, 0.0), Duration::from_micros(1));
         assert_eq!(view.cam_x, rounded_x);
         let (cam_x, cam_y) = camera.origin(&view);
-        let anchor = (project(mx, cam_x, view.zoom), project(my, cam_y, view.zoom));
+        let anchor = (
+            Axis::new(cam_x, view.zoom).project(mx),
+            Axis::new(cam_y, view.zoom).project(my),
+        );
         assert_eq!(bounds.contains(anchor), expected.is_some());
         let pick = bounds
             .ids(&map, &sim, &view, &camera, &Default::default())

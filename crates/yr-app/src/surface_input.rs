@@ -82,16 +82,15 @@ impl App {
             } else {
                 pressed
             };
-            let dx = (position.0 - anchor.0) as f32;
-            let dy = (position.1 - anchor.1) as f32;
+            let dx = position.0 - anchor.0;
+            let dy = position.1 - anchor.1;
             if dx.abs() + dy.abs() > 2.0 {
                 self.right_panning = true;
             }
             if self.right_panning {
                 self.left_down = None;
                 self.left_dragged = false;
-                self.view.cam_x -= dx / self.view.zoom;
-                self.view.cam_y -= dy / self.view.zoom;
+                self.camera.drag(&mut self.view, dx, dy);
                 self.bound_camera(self.camera_size());
             }
         }

@@ -875,3 +875,85 @@ fn authored_route_matches_each_tick_with_uneven_refresh_and_sim_reload() {
         }
     }
 }
+
+#[test]
+fn right_drag_keeps_the_ground_and_clickable_body_under_the_pointer() {
+    let (mut app, id) = timed_route(120);
+    app.view.cam_x = 8192.;
+    app.view.cam_y = 300.;
+    app.view.zoom = 1.5;
+    let map = app.map.as_mut().unwrap();
+    map.width = 9000;
+    map.height = 850;
+    map.origin_x = -8551;
+    map.origin_y = 1;
+    let (x, y) = map.cell_to_px(14.5, 19.5);
+    assert_eq!((x, y), (8401., 509.));
+    const LINE: [u8; 4] = [240, 212, 103, 255];
+    map.rgba = [32, 60, 58, 255].repeat((map.width * map.height) as usize);
+    for row in map
+        .rgba
+        .as_chunks_mut::<4>()
+        .0
+        .chunks_exact_mut(map.width as usize)
+    {
+        row[x as usize..x as usize + 4].fill(LINE);
+    }
+    let pending = app.pending.clone();
+    let state = app.session.as_ref().unwrap().sim.state_hash();
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut terrain = crate::terrain_frame::TerrainFrame::default();
+    let mut reference_hits = Vec::new();
+    app.pointer_moved((520., 450.));
+    app.pointer_button(ElementState::Pressed, MouseButton::Right);
+    for (i, dx) in (0..=10).chain((0..10).rev()).chain([10]).enumerate() {
+        app.pointer_moved((520. - f64::from(dx), 450.));
+        app.draw_frame(&mut frame, SIZE.0, SIZE.1, app.last_tick, &mut terrain);
+        let line = frame.as_chunks::<4>().0[..SIZE.0 as usize]
+            .iter()
+            .position(|&p| p == LINE)
+            .unwrap() as i32;
+        let hits = app.object_hits.borrow();
+        let shift = if i < 3 { 0 } else { dx };
+        let mut pixels = Vec::new();
+        for py in 240..360 {
+            for px in 240..360 {
+                if hits.at(&app, (f64::from(px), f64::from(py))) == Some(id) {
+                    pixels.push((px + shift, py));
+                }
+            }
+        }
+        let body = pixels.first().unwrap().0 - shift;
+        // The marker starts at (8401 - 8192) * 1.5, rounded to 314.
+        println!("DRAG {i} {dx} {shift} {line} {body}");
+        assert_eq!(line, 314 - shift, "ground at event {i}");
+        if i == 0 {
+            reference_hits = pixels.clone();
+        }
+        assert!(pixels == reference_hits, "clickable body at event {i}");
+        let anchor = 313.5 - f64::from(shift);
+        let bounds = selection_box::Bounds::new((anchor, 300.), (anchor, 325.), SIZE).unwrap();
+        let s = app.session.as_ref().unwrap();
+        assert_eq!(
+            bounds
+                .ids(
+                    app.map.as_ref().unwrap(),
+                    &s.sim,
+                    &app.view,
+                    &app.camera,
+                    &s.animations
+                )
+                .next(),
+            Some(id)
+        );
+        assert_eq!(app.window_to_map((anchor, 313.5)), (x, y));
+        if let Some(dir) = std::env::var_os("OPENYR_DRAG_PROOF") {
+            let png = yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame);
+            std::fs::write(PathBuf::from(dir).join(format!("{i:02}.png")), png).unwrap();
+        }
+    }
+    app.pointer_button(ElementState::Released, MouseButton::Right);
+    assert!(app.selected.contains(&id));
+    assert_eq!(app.pending, pending);
+    assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), state);
+}

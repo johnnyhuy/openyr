@@ -58,19 +58,15 @@ impl Bounds {
         camera: &camera::Input,
         animations: &'a yr_app::animation::UnitAnimations,
     ) -> impl Iterator<Item = u32> + 'a {
-        let (cam_x, cam_y) = camera.origin(view);
-        let zoom = view.zoom;
+        let (cam_x, cam_y) = camera.projection(view);
         sim.units().iter().filter_map(move |u| {
             if u.owner != OWNER_PLAYER {
                 return None;
             }
             let (mx, my) =
                 yr_app::interaction::ground_point(map, sim.terrain(), animations.pose(u).0);
-            self.contains((
-                camera::project(mx, cam_x, zoom),
-                camera::project(my, cam_y, zoom),
-            ))
-            .then_some(u.id)
+            self.contains((cam_x.project(mx), cam_y.project(my)))
+                .then_some(u.id)
         })
     }
 
