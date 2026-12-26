@@ -213,3 +213,51 @@ thread CPU. A separate macOS System Trace run peaked at 16.15 ms with
 The scheduler preempted the thread 27 times for 10.07 ms in that frame.
 The trace cannot explain the untraced 82 ms frame or the earlier 159 ms
 stall (#1342). These timings do not establish a display frame rate.
+
+## A long pan under System Trace (#1342)
+
+On 865f6403 the zoomed-out benchmark above recorded a 168.536 ms frame
+at `diag-wheel 52`. The calling thread used 7.174 ms of CPU. macOS recorded
+102 preemptions totalling 161.363 ms and no blocked interval in that frame.
+Terrain accounted for 157.681 ms of that preempted time. The same input
+took 8.424 ms without tracing. All 960 frames matched for pixels, hit IDs
+and unit poses.
+
+With `OPENYR_DRAW_STAGE_TIMING=1`, match the test thread's output writes
+to the frame log by order and byte count. The seven thread CPU clock calls
+before each report bracket simulation, drawing and the four draw stages.
+Clip scheduler intervals at those calls to exclude hashing and logging.
+
+A gap in syscall records left 96 frames without complete boundaries.
+The other 864 frames included all 16 pans over 16.67 ms. Their full frame
+times agreed with the trace boundaries within 2.13 microseconds. Recording
+can change scheduling. This [trace](https://github.com/johnnyhuy/openyr/issues/1342#issuecomment-8094371157)
+explains the new headless stall. It cannot establish the cause of earlier
+untraced stalls or a missed refresh in a live window.
+
+## Sidebar redraws during scrolling (#1553)
+
+At 1280 x 800 the panel background alone covers 134,400 pixels. The canvas
+used to check the bounds of each pixel and divide the image offset to
+recover its row and column. It now clips each rectangle and image once.
+Fills write whole row slices. Images advance by the original source width,
+skip fully transparent pixels and copy all four channels for the rest.
+
+I ran both schedules above in five alternating pairs against 865f6403.
+Each row covers 3,600 scrolling frames per build. Times include simulation
+and drawing in milliseconds, truncated to whole microseconds. They exclude
+presentation.
+
+| Camera schedule | Median elapsed | 95th percentile elapsed | Median thread CPU | 95th percentile CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Standard, before | 3.617 | 4.617 | 3.593 | 4.423 |
+| Standard, after | 2.758 | 5.095 | 2.730 | 3.672 |
+| Zoomed out, before | 6.348 | 8.544 | 6.012 | 6.852 |
+| Zoomed out, after | 5.429 | 7.614 | 5.094 | 5.905 |
+
+All 9,600 pairs matched for pixel and hit ID hashes, positions and headings,
+including warm-up and fixed frames. A separate instrumented horizontal pan
+measured median overlay CPU time of 1.347 ms before and 0.430 ms after.
+The standard schedule had a worse elapsed 95th percentile despite lower
+CPU times. The slowest updated zoomed-out frame took 108.552 ms elapsed
+with 5.979 ms of thread CPU. It had no scheduler trace.

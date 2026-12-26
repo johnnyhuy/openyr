@@ -98,9 +98,17 @@ target = "yr-app --bin openyr"
 test = "pan_draw_probe_reports_stages_without_changing_frame_or_pick_pixels"
 
 [[scenario]]
-scope = "Stage and scheduler attribution of the intermittent retail camera pan stall"
+scope = "Scheduler attribution of long pans during live monitor presentation"
 state = "missing"
 issue = 1342
+
+[[scenario]]
+scope = "Clipped panel rows preserve source stride, transparency and partial images"
+state = "implemented"
+issue = 1553
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "clipped_canvas_rows_preserve_source_stride_and_transparency"
 
 [[scenario]]
 scope = "Zoomed-out pans reuse short runs and leave uncached shroud columns untouched"

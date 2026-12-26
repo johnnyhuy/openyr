@@ -1749,7 +1749,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       poses with fresh draws and the previous renderer (#1445).
 - [x] Reuse matching columns across gaps when scrolling below 100% zoom.
       Check shroud levels and hit IDs on reversal (#1548).
-- [ ] Identify the cause of the intermittent 159 ms pan stall (#1342).
+- [x] Attribute a long headless pan to scheduler preemption with matched
+      stage clocks and thread states (#1342, `docs/animation-performance.md`).
+- [ ] Trace a comparable long stall during live presentation. The earlier
+      159 ms and 131 ms samples lack scheduler data (#1342).
+- [x] Clip sidebar fills and images once per draw. Check the visible rows
+      and compare pixels, picks and poses during camera pans (#1553).
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
 - [x] Resume a paused move or turn from the displayed pose without

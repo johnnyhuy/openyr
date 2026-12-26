@@ -448,6 +448,14 @@ pub(crate) struct Canvas<'a> {
     pub(crate) face: Typeface<'a>,
 }
 
+/// Return the visible destination and the number of source pixels clipped off the start.
+fn clipped_axis(origin: i32, length: u32, limit: u32) -> (std::ops::Range<usize>, usize) {
+    let start = (origin.max(0) as u32).min(limit);
+    let skip = origin.min(0).unsigned_abs();
+    let count = length.saturating_sub(skip).min(limit - start);
+    (start as usize..(start + count) as usize, skip as usize)
+}
+
 impl Canvas<'_> {
     pub(crate) fn pixel(&mut self, x: i32, y: i32, color: [u8; 4]) {
         if x >= 0 && y >= 0 && (x as u32) < self.width && (y as u32) < self.height {
@@ -482,29 +490,34 @@ impl Canvas<'_> {
     }
 
     pub(crate) fn image(&mut self, (x, y): (i32, i32), image: &art::Image) {
-        for (p, color) in image
-            .pixels
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .take((image.width * image.height) as usize)
-            .enumerate()
-        {
-            if color[3] != 0 {
-                self.pixel(
-                    x + (p as u32 % image.width) as i32,
-                    y + (p as u32 / image.width) as i32,
-                    *color,
-                );
+        let (xs, skip_x) = clipped_axis(x, image.width, self.width);
+        let (ys, skip_y) = clipped_axis(y, image.height, self.height);
+        if xs.is_empty() || ys.is_empty() {
+            return;
+        }
+        let pixels = image.pixels.as_chunks::<4>().0;
+        let frame = self.frame.as_chunks_mut::<4>().0;
+        for (dy, source) in ys.zip(pixels.chunks(image.width as usize).skip(skip_y)) {
+            let start = dy * self.width as usize + xs.start;
+            let row = &mut frame[start..start + xs.len()];
+            for (out, rgba) in row.iter_mut().zip(source.iter().skip(skip_x)) {
+                if rgba[3] != 0 {
+                    *out = *rgba;
+                }
             }
         }
     }
 
     pub(crate) fn rect(&mut self, (x, y): (i32, i32), (w, h): (i32, i32), color: [u8; 4]) {
-        for dy in 0..h {
-            for dx in 0..w {
-                self.pixel(x + dx, y + dy, color);
-            }
+        let (xs, _) = clipped_axis(x, w.max(0) as u32, self.width);
+        if xs.is_empty() {
+            return;
+        }
+        let (ys, _) = clipped_axis(y, h.max(0) as u32, self.height);
+        let frame = self.frame.as_chunks_mut::<4>().0;
+        for dy in ys {
+            let start = dy * self.width as usize + xs.start;
+            frame[start..start + xs.len()].fill(color);
         }
     }
 
@@ -553,6 +566,78 @@ impl Canvas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipped_canvas_rows_preserve_source_stride_and_transparency() {
+        let mut image = art::Image {
+            width: 5,
+            height: 4,
+            pixels: (0..20)
+                .flat_map(|i| [i, 50, 100, [0, 1, 128, 255][i as usize % 4]])
+                .collect(),
+        };
+        let origins = [
+            (0, 0),
+            (1, 2),
+            (-2, -1),
+            (-1, 1),
+            (2, -3),
+            (4, 3),
+            (-5, -4),
+            (i32::MIN, 1),
+            (i32::MAX, 0),
+            (0, i32::MAX),
+        ];
+        for available in [80, 67, 0] {
+            image.pixels.truncate(available);
+            for size in [(0, 4), (5, 0), (1, 1), (3, 2), (8, 7)] {
+                for origin in origins {
+                    check_canvas_rows(&image, origin, size);
+                }
+            }
+        }
+    }
+
+    fn check_canvas_rows(image: &art::Image, (x, y): (i32, i32), (w, h): (u32, u32)) {
+        let fill = [7, 12, 19, 53];
+        let mut actual = vec![77; (w * h * 4) as usize];
+        let mut expected = actual.clone();
+        let mut canvas = Canvas {
+            frame: &mut actual,
+            width: w,
+            height: h,
+            face: Typeface(None),
+        };
+        for paint_image in [false, true] {
+            if paint_image {
+                canvas.image((x, y), image);
+            } else {
+                canvas.rect((x, y), (5, 4), fill);
+            }
+            // Look up each destination pixel independently of the clipped spans.
+            for dy in 0..h {
+                for dx in 0..w {
+                    let u = i64::from(dx) - i64::from(x);
+                    let v = i64::from(dy) - i64::from(y);
+                    if !(0..5).contains(&u) || !(0..4).contains(&v) {
+                        continue;
+                    }
+                    let src = ((v * 5 + u) * 4) as usize;
+                    let dst = ((dy * w + dx) * 4) as usize;
+                    let rgba = image.pixels.get(src..src + 4);
+                    if !paint_image {
+                        expected[dst..dst + 4].copy_from_slice(&fill);
+                    } else if let Some(pixel) = rgba.filter(|p| p[3] != 0) {
+                        expected[dst..dst + 4].copy_from_slice(pixel);
+                    }
+                }
+            }
+            assert_eq!(canvas.frame, expected, "{w}x{h} at {x},{y}");
+        }
+        canvas.rect((0, 0), (-1, 4), fill);
+        canvas.rect((0, 0), (3, 0), fill);
+        assert_eq!(canvas.frame, expected);
+    }
 
     #[test]
     fn native_tab_and_cameo_geometry_excludes_gutters() {
