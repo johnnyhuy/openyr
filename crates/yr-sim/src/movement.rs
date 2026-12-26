@@ -273,7 +273,9 @@ impl Sim {
         }
     }
 
-    pub(super) fn has_turret(&self, u: &Unit) -> bool {
+    /// Whether this unit can aim independently, even when its weapon
+    /// currently points in the direction of travel.
+    pub fn has_turret(&self, u: &Unit) -> bool {
         u.loco == Loco::Track
             && self
                 .turret_kinds()

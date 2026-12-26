@@ -51,6 +51,22 @@ target = "yr-sim --test projectile_damage"
 test = "authored_flight_repeats_ordered_events_across_reload"
 
 [[scenario]]
+scope = "A turret firing straight ahead leaves the steering pose and click map intact in both turn directions"
+state = "implemented"
+issue = 1569
+groups = ["movement", "animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "straight_shot_keeps_the_last_steering_step_under_the_turret"
+
+[[scenario]]
+scope = "A rocket released at the end of a turn keeps its course, contact and vehicle response through reload"
+state = "implemented"
+issue = 1569
+groups = ["animation", "combat", "save-load"]
+target = "yr-app --bin openyr"
+test = "steering_under_a_straight_shot_preserves_the_flight_through_reload"
+
+[[scenario]]
 scope = "A fixed gun changing aim on release matches the pre-aimed frame, pick map and trail at five display phases"
 state = "implemented"
 issue = 1563

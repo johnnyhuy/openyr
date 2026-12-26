@@ -1216,6 +1216,21 @@ the target by tick 21. A save on tick 3 preserves this sequence. This
 checks OpenYR's handling of its own firing events. Absolute muzzle
 positions and original firing timing remain unmeasured.
 
+A separate turret can point along the hull at the end of a turn
+(#1569). Ask the simulation which vehicles have independent aim.
+Only share the hull transform when the barrel and hull headings agree
+at both ends of the displayed interval.
+
+On tick 3 of the authored test the vehicle turns from heading 60 to 64
+and advances 32 leptons into range. At quarter intervals the moving
+hull displays 60, 61, 62, 63 and 64, with the turret at 64 throughout.
+The previous first redraw jumped to 64 and differed from a parked
+control by 916 pixels and 136 click targets. The test also checks the
+reverse approach and both directions into heading zero. A separate
+rocket travels four cells, hits on tick 17 and rocks the target by
+tick 18. The comparison checks OpenYR steering. The original game's
+turret speed remains unmeasured.
+
 The desktop compositor samples a visible shot on the same fractional
 clock as unit movement (#1397). It adds a fraction of the current homing
 step to the projectile's saved position, rounded to the nearest lepton.
