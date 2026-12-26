@@ -319,7 +319,7 @@ fn motor_state_is_hashed_and_validated_before_resume() {
     }
 }
 
-pub(super) fn paired() -> String {
+pub(crate) fn paired() -> String {
     DUAL.replace(
         "Spawns=Package",
         "Spawns=Package\nSpawnsNumber=2\nSpawnRegenRate=25\nSpawnReloadRate=4",

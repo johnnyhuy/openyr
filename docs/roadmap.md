@@ -684,12 +684,17 @@ Johnny on 2026-10-31.
 - [x] Handle paired missile releases and separate slot replenishment
       (#1404). Recheck the target before the second shot and preserve the
       firing point, pending order and timers across reload.
+- [x] Prevent a repeated attack from reviving the second missile after
+      an occupied building returns to neutral control (#1597).
 - [x] Show the empty vehicle model while every missile slot is recharging
       (#1458). Check the first replenished slot, cancelled pairs, saved
       volleys and optional art across all four missile launchers.
 - [x] Fire configured bursts of travelling rounds from ordinary weapon
       slots (#1437). Check passenger changes, cancellation, impacts,
       alternating muzzles and mid-burst saves. Spacing is provisional.
+- [x] Cancel unfired rounds when a hit empties an occupied neutral
+      building (#1596). Preserve the reload timer and rounds already
+      in flight across a save on the impact tick.
 - [x] Resolve elite numbered and occupied weapon references without
       changing the active slot on ordinary units (#1438).
 - [x] Pitch spawned voxel missiles through lift and descent (#1423).

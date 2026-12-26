@@ -1125,6 +1125,7 @@ fn group_entry_repeat_click_does_not_restart_a_final_step() {
 mod exits;
 
 mod arrival;
+mod bursts;
 
 #[test]
 fn occupant_minimum_is_measured_from_the_nearest_wall() {
