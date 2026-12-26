@@ -1035,6 +1035,8 @@ Johnny on 2026-10-31.
 - [x] Keep a vehicle on course through the last fraction of a straight
       step after a redirect (#1571). Check the turn at the next waypoint,
       save and reload, the displayed hull and its clickable area.
+- [x] Keep the same heading and arrival tick on a clear attack-move
+      route. Interrupt the last step when a hostile enters range (#1577).
 - [x] Reject absent map tiles inside the terrain bounding rectangle (#105).
       Missing coordinates block movement, placement, setup searches and world
       orders; sparse support survives version-3 saves and changes setup keys.

@@ -170,12 +170,15 @@ impl Unit {
         matches!(delta, 1..=64 | 192..=255)
     }
 
-    pub(super) fn ordinary_drive(&self) -> bool {
-        self.attack.is_none() && self.guard.is_none() && self.harvest == crate::Harvest::Idle
+    pub(super) fn has_fixed_destination(&self) -> bool {
+        self.target.is_some()
+            && self.attack.is_none()
+            && self.harvest == crate::Harvest::Idle
+            && (self.guard.is_none() || self.guard == self.target)
     }
 
     pub(super) fn keep_course(&mut self, waypoint: (Fix, Fix)) {
-        if self.ordinary_drive() && self.course_drift(waypoint) {
+        if self.has_fixed_destination() && self.course_drift(waypoint) {
             self.drive_leg = Some(waypoint);
         }
     }
@@ -434,7 +437,7 @@ impl Sim {
         let field = self.uses_field_timing();
         let u = &mut self.units[i];
         if (x, y) == (u.x, u.y)
-            || (field && rate != 0 && drive == Drive::Continue((x, y)) && u.ordinary_drive())
+            || (field && rate != 0 && drive == Drive::Continue((x, y)) && u.has_fixed_destination())
         {
             return true;
         }
@@ -445,7 +448,8 @@ impl Sim {
         if u.turn_towards(heading, rate) {
             return true;
         }
-        if field && u.ordinary_drive() {
+        // Only a regular move finishes a turn after the order ends.
+        if field && u.guard.is_none() && u.has_fixed_destination() {
             u.drive_turn = Some(heading);
         }
         false

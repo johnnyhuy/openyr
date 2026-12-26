@@ -22,6 +22,22 @@ target = "yr-app --bin openyr"
 test = "redirected_vehicle_settles_on_the_parked_pose_and_pick_mask"
 
 [[scenario]]
+scope = "Attack-move holds a fixed course after a reload or a repeated order and stops on contact"
+state = "implemented"
+issue = 1577
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "attack_move_keeps_course_until_a_redirect_or_contact"
+
+[[scenario]]
+scope = "Unopposed attack-move matches the displayed hull and click map of an ordinary move through arrival"
+state = "implemented"
+issue = 1577
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "clear_attack_move_matches_the_moving_hull_and_click_target"
+
+[[scenario]]
 scope = "Pause and resume during a visible stride"
 state = "implemented"
 groups = ["animation", "rendering"]

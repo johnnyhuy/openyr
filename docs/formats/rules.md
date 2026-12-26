@@ -117,11 +117,13 @@ sub-cell position, even when the destination is in the current cell.
 An amended move order discards the old route. Repeating an identical
 order preserves progress and the wait for a blocked cell.
 
-A tracked vehicle on a regular field move holds its course to the next
-waypoint (#1571). Each step rounds the two axes separately. When this
-changes the bearing to the same waypoint, the next step keeps the hull
-heading. Stop, a different destination or a new waypoint requires a
-fresh alignment. Pursuit, guard and harvesting retain their own steering.
+A tracked vehicle on a regular field move or an unopposed attack-move
+holds its course to the next waypoint (#1571, #1577). Each step rounds
+the two axes separately. When this changes the bearing to the same
+waypoint, the next step keeps the hull heading. Stop, a different
+destination or a new waypoint requires a fresh alignment. Attack-move
+still checks for hostiles before every step. Pursuit and harvesting
+retain their own steering.
 
 The authored test starts with a 16-lepton eastbound step at ROT 5 and
 redirects south to a cell centre. The remaining vector shrinks from
@@ -129,7 +131,13 @@ redirects south to a cell centre. The remaining vector shrinks from
 from 131 to 160 used to cost seven stationary ticks. The simulation now
 finishes on tick 36, including after a tick 35 reload. The display test
 has one extra setup tick. From tick 37 the image and click map match
-a vehicle parked at heading 131. This tests continuity within OpenYR.
+a vehicle parked at heading 131. The attack-move test compares both
+half and whole ticks from 30 to 45 with a regular move. Before #1577
+the first difference appeared halfway through tick 37. A separate
+check puts an enemy in range on the last step. The vehicle stops and
+fires instead of travelling the remaining distance.
+
+This tests continuity within OpenYR.
 The exact timing of this manoeuvre in the original remains unmeasured.
 
 ## Infantry group moves (#1116)
