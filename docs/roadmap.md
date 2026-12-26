@@ -1032,6 +1032,8 @@ Johnny on 2026-10-31.
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement
       on the grid with a direct route and check the hull and click map.
+- [x] Keep diagonal steps out of occupied side cells after a turn or on
+      an exact boundary (#1592). Check both click targets and reloads.
 - [x] Calibrate vehicle reversal and travel on a measured flat route
       (#933). Resume and restart preserve the timing of older matches.
       Other vehicle speeds still need independent comparisons.
