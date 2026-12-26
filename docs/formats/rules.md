@@ -68,7 +68,7 @@ slower steering steps trace the same headings. This checks consistency
 within OpenYR. The original game's intermediate poses remain unmeasured.
 
 In the five-diagonal-cell fixture, the first movement occurs at step 32
-and arrival at step 96. The previous calibration (#933) used 16 heading
+and arrival at step 95. The previous calibration (#933) used 16 heading
 steps and 112 leptons per tick at Normal, giving steps 8 and 24. Older
 saves keep their own turn and travel budgets.
 
@@ -109,6 +109,24 @@ route matches direct travel for all 48 steps. A second check compares
 the displayed vehicle and click map with one move order per step.
 All 22 views agree. These are internal checks of a straight path.
 This speed has no independent timing measurement.
+
+A field move on a straight diagonal now projects its speed onto both
+axes once per tick (#1594). Rounding the distance to a centre and then
+projecting the remainder separately lost one lepton per axis on step 39
+of the five-cell drive. The vehicle reached 779 instead of 780. By step
+64 it had travelled 1,277 of 1,280 leptons and needed an extra tick.
+
+For a 29-lepton budget, 20 on each axis fits and 21 does not. The 64
+equal steps include the first movement at step 32 of the reversal. The
+last falls at step 95. The 63 intervals from first motion to arrival
+take 1.05 seconds at 60 Hz. The recording above cannot distinguish a
+single tick reliably. The per-step distances come from OpenYR's model.
+
+The simulation applies the terrain fraction to the projected stride and
+checks the next waypoint before spending any remainder. A speed change
+uses the remaining distance at the new rate. A one-lepton budget and
+strides long enough to cross a whole diagonal tile retain the previous
+distance calculation. No carry survives the tick or needs saving.
 
 New sessions carry unused movement through straight waypoints, checking
 occupancy and rescaling the remainder at each new centre for terrain speed.

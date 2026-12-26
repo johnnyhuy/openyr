@@ -285,7 +285,8 @@ fn field_speed_preserves_real_time_travel_across_a_mid_turn_save() {
             assert_eq!((u.x, u.y), (centre(8), centre(0)));
             println!("First movement at step {first:?}, arrival at step {tick}");
             assert_eq!(first, Some(32));
-            assert_eq!(tick, 96);
+            // The first step already spends 20 units on each axis.
+            assert_eq!(tick, 32 + 5 * 256 / 20 - 1);
             return;
         }
     }

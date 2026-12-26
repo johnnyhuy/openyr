@@ -322,8 +322,8 @@ monitor. The camera, hull angle and unit position share the last due
 deadline. Missed redraws do not shift the next deadline (#952, #1305).
 
 In the [five-cell reversal](rules.md#vehicle-movement-885-to-888), a
-Very Fast match starts travelling at step 32 and arrives at step 96.
-With uneven wakes the 60, 120 and 144 Hz tests yield 65, 130 and 157
+Very Fast match starts travelling at step 32 and arrives at step 95 (#1594).
+With uneven wakes the 60, 120 and 144 Hz tests yield 64, 128 and 155
 changes in displayed position. All reach the same state after two seconds.
 These are scheduled samples. Actual frame delivery depends on the host.
 

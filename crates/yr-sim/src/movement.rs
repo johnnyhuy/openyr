@@ -128,6 +128,19 @@ impl Unit {
     }
 }
 
+// Project once before a tile centre can split the stride. The largest
+// equal displacement on both axes satisfies 2 * axis^2 <= speed^2.
+fn diagonal_step(speed: Fix, factor: Fix, tick: u64) -> Option<i32> {
+    let axis = (i64::from(speed.raw()).pow(2) / 2).isqrt() as i32;
+    // A one-lepton budget needs the minimum-step fallback. Strides that
+    // can cover a whole tile need the multi-cell distance accounting.
+    if axis == 0 {
+        return None;
+    }
+    let step = scaled_step(Fix::from_raw(axis), factor, tick);
+    (step < Fix::ONE).then_some(step.raw())
+}
+
 /// Distribute a fractional step over the 256 phases of the fixed-point
 /// clock. Using the match tick keeps the phase across save and restore.
 fn scaled_step(delta: Fix, factor: Fix, tick: u64) -> Fix {
@@ -531,7 +544,8 @@ impl Sim {
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         let mut factor = Fix::ONE;
         let mut moved = false;
-        loop {
+        let mut axis_left = None;
+        while axis_left != Some(0) {
             let u = &self.units[i];
             let start = (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16);
             let waypoint = u.path.front().copied().unwrap_or(goal);
@@ -580,7 +594,26 @@ impl Sim {
             let next = grid
                 .speed_factor(u.loco, start.0, start.1)
                 .unwrap_or(Fix::ONE);
-            if !moved && grid.uses_land_rules() {
+            let diagonal = field && !corner && dx != 0 && dx.unsigned_abs() == dy.unsigned_abs();
+            if !diagonal || (moved && next != factor) {
+                axis_left = None;
+            } else if !moved && (grid.uses_land_rules() || next == Fix::ONE) {
+                axis_left = diagonal_step(remaining, next, self.tick);
+            }
+            if let Some(axis) = axis_left {
+                let step = axis.min(dx.abs());
+                if !moved && next != Fix::ONE && step < axis {
+                    // The fractional clock can round the projected step up
+                    // on a tick when the radial budget rounds down. Allow
+                    // enough distance for the whole step before rescaling.
+                    let cost = native::ceil_distance((2 * axis * axis) as u64);
+                    remaining =
+                        scaled_step(remaining, next, self.tick).max(Fix::from_raw(cost as i32));
+                }
+                u.x += Fix::from_raw(dx.signum() * step);
+                u.y += Fix::from_raw(dy.signum() * step);
+                axis_left = Some(axis - step);
+            } else if !moved && grid.uses_land_rules() {
                 remaining = u.advance_stride((px, py), remaining, next, self.tick);
             } else {
                 remaining = Fix::from_raw(

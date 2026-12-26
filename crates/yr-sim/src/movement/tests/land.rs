@@ -148,30 +148,33 @@ fn land_profile_rejects_invalid_rates_and_conflicting_save_fields() {
 
 #[test]
 fn diagonal_carry_stays_on_the_direct_line_across_centres() {
-    for (sx, sy, heading) in [(1, -1, 32), (1, 1, 96), (-1, 1, 160), (-1, -1, 224)] {
-        let mut grid = setup(true, heading, 153);
-        let mut open = setup(false, heading, 153);
-        for sim in [&mut grid, &mut open] {
-            sim.set_field_timing(vec![0, 5]);
-        }
-        let order = [drive(3 + 3 * sx, 5 + 3 * sy)];
-        let mut copy = None::<Sim>;
-        for step in 1..=48 {
-            let commands = if step == 1 { &order[..] } else { &[] };
-            grid.step(commands);
-            open.step(commands);
-            let expected = (heading, sx * step * 16, sy * step * 16);
-            assert_eq!(pose(&open), expected, "direct step {step}");
-            assert_eq!(pose(&grid), expected, "routed step {step}");
-            if let Some(saved) = &mut copy {
-                saved.step(commands);
-                assert_eq!(saved.state_hash(), grid.state_hash());
+    for (speed, axis) in [(153, 16), (179, 20), (358, 40)] {
+        for (sx, sy, heading) in [(1, -1, 32), (1, 1, 96), (-1, 1, 160), (-1, -1, 224)] {
+            let mut grid = setup(true, heading, speed);
+            let mut open = setup(false, heading, speed);
+            for sim in [&mut grid, &mut open] {
+                sim.set_field_timing(vec![0, 5]);
             }
-            if step == 15 || step == 16 {
-                copy = Some(Sim::from_save_bytes(&grid.save_bytes().unwrap()).unwrap());
+            let order = [drive(3 + 3 * sx, 5 + 3 * sy)];
+            let mut copy = None::<Sim>;
+            for step in 1..=(3 * 256 + axis - 1) / axis {
+                let commands = if step == 1 { &order[..] } else { &[] };
+                grid.step(commands);
+                open.step(commands);
+                let distance = (step * axis).min(3 * 256);
+                let expected = (heading, sx * distance, sy * distance);
+                assert_eq!(pose(&open), expected, "direct step {step}");
+                assert_eq!(pose(&grid), expected, "routed step {step}");
+                if let Some(saved) = &mut copy {
+                    saved.step(commands);
+                    assert_eq!(saved.state_hash(), grid.state_hash());
+                }
+                if step == 256 / axis - 1 || step == 256 / axis {
+                    copy = Some(Sim::from_save_bytes(&grid.save_bytes().unwrap()).unwrap());
+                }
             }
+            assert!(grid.units()[0].target.is_none());
         }
-        assert!(grid.units()[0].target.is_none());
     }
 }
 
@@ -214,26 +217,122 @@ fn diagonal_carry_only_suppresses_a_spare_unusable_lepton() {
 fn diagonal_centres_stay_aligned_at_full_and_half_terrain_rates() {
     let mut rules = LandRules::default();
     rules.rough.track = Some(Decimal::HALF);
-    for ground in [Ground::Clear, Ground::Rough] {
-        for speed in [25, 102, 153, 179, 307, 358] {
+    // Whole-axis lengths of the equal steps that fit the configured
+    // budgets. For example 20^2 + 20^2 <= 29^2, but 21^2 + 21^2 > 29^2.
+    for (speed, axis) in [
+        (179, 20),
+        (25, 2),
+        (77, 8),
+        (102, 11),
+        (128, 14),
+        (153, 16),
+        (205, 23),
+        (230, 26),
+        (256, 28),
+        (307, 34),
+        (358, 40),
+    ] {
+        for (ground, divisor) in [(Ground::Clear, 1), (Ground::Rough, 2)] {
             let mut sim = course(ground, &rules);
             sim.units[0].speed = Fix::from_raw(speed);
             sim.units[0].facing = 32;
-            sim.step(&[drive(8, 0)]);
-            for _ in 1..=1280 {
-                let (heading, x, y) = pose(&sim);
+            let order = [drive(8, 0)];
+            let mut saved = None::<Sim>;
+            let length = 5 * 256;
+            let mut distance = 0;
+            for step in 1..=1280 {
+                let commands = if step == 1 { &order[..] } else { &[] };
+                sim.step(commands);
+                // The first step consumes phase 1, after spawning.
+                distance = ((step + 1) * axis / divisor - axis / divisor).min(length);
                 assert_eq!(
-                    (heading, x),
-                    (32, -y),
-                    "{ground:?} speed {speed} tick {}",
-                    sim.tick()
+                    pose(&sim),
+                    (32, distance, -distance),
+                    "{ground:?} speed {speed} step {step}"
                 );
-                if sim.units[0].target.is_none() {
+                assert_eq!(sim.units[0].target.is_none(), distance == length);
+                if let Some(copy) = &mut saved {
+                    copy.step(commands);
+                    assert_eq!(copy.state_hash(), sim.state_hash());
+                }
+                if speed == 179 && (distance == 760 || distance == 780) {
+                    saved = Some(Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap());
+                }
+                if distance == length {
                     break;
                 }
-                sim.step(&[]);
             }
-            assert_eq!(pose(&sim), (32, 1280, -1280));
+            assert_eq!(distance, length);
         }
     }
+}
+
+#[test]
+fn a_diagonal_stride_still_checks_the_next_occupant_and_bend() {
+    let mut moving = setup(true, 32, 179);
+    moving.set_field_timing(vec![0, 5]);
+    moving.step(&[drive(8, 0)]);
+    for _ in 1..38 {
+        moving.step(&[]);
+    }
+    assert_eq!(pose(&moving), (32, 760, -760));
+    assert_eq!(moving.units[0].path.front(), Some(&(6, 2)));
+
+    // Eight units on each axis reach the centre. The other twelve
+    // cannot be spent inside the next unit or around a corner.
+    let mut blocked = moving.clone();
+    let mut parked = spawn(Loco::Track, 0);
+    if let Command::Spawn { x, y, .. } = &mut parked {
+        (*x, *y) = (centre(7), centre(1));
+    }
+    blocked.step(&[parked]);
+    assert_eq!(pose(&blocked), (32, 768, -768));
+    assert_eq!(blocked.units[0].blocked, 1);
+
+    let mut bend = moving.clone();
+    bend.units[0].path = std::collections::VecDeque::from([(6, 2), (7, 2), (8, 1), (8, 0)]);
+    bend.step(&[]);
+    assert_eq!(pose(&bend), (32, 768, -768));
+    bend.step(&[]);
+    assert_eq!(pose(&bend), (36, 768, -768));
+
+    moving.step(&[]);
+    assert_eq!(pose(&moving), (32, 780, -780));
+}
+
+#[test]
+fn a_diagonal_stride_rescales_at_a_change_of_ground() {
+    let mut rules = LandRules::default();
+    rules.rough.track = Some(Decimal::HALF);
+    let mut sim = course(Ground::Rough, &rules);
+    sim.terrain.as_mut().unwrap().cell_mut(3, 5).unwrap().ground = Ground::Clear;
+    let u = &mut sim.units[0];
+    u.facing = 32;
+    u.speed = Fix::from_raw(1250);
+    u.x += Fix::from_raw(120);
+    u.y = u.y - Fix::from_raw(120);
+    // Of the 200 available, the first centre costs ceil(sqrt(2*136^2))
+    // or 193. Halving the remaining seven leaves three, two per axis.
+    sim.step(&[drive(5, 3)]);
+    assert_eq!(pose(&sim), (32, 258, -258));
+}
+
+#[test]
+fn a_fractional_diagonal_spends_the_whole_projected_step() {
+    let mut rules = LandRules::default();
+    rules.rough.track = Some(Decimal::HALF);
+    let mut sim = course(Ground::Rough, &rules);
+    sim.units[0].speed = Fix::from_raw(102);
+    sim.units[0].facing = 32;
+    // Start nine units along the line to put the next six-unit step
+    // five short of a centre after 22 pairs of steps.
+    sim.units[0].x += Fix::from_raw(9);
+    sim.units[0].y = sim.units[0].y - Fix::from_raw(9);
+    sim.step(&[drive(8, 0)]);
+    for _ in 1..44 {
+        sim.step(&[]);
+    }
+    assert_eq!(pose(&sim), (32, 251, -251));
+    sim.step(&[]);
+    assert_eq!(pose(&sim), (32, 257, -257));
 }

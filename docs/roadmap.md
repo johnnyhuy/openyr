@@ -1037,6 +1037,9 @@ Johnny on 2026-10-31.
 - [x] Calibrate vehicle reversal and travel on a measured flat route
       (#933). Resume and restart preserve the timing of older matches.
       Other vehicle speeds still need independent comparisons.
+- [x] Preserve the length of a diagonal step across tile centres (#1594).
+      Check the five-tile reversal at three refresh rates and compare
+      the moving hull and click target with equal steps on each axis.
 - [x] Replan changed destinations (#886), finish sub-cell moves within
       budget (#887) and carry spare distance along straight routes (#888).
 - [x] Keep a vehicle on course through the last fraction of a straight
