@@ -2771,6 +2771,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The fallback fits both headings when the bitmap exceeds 28 rows.
       Fitting fonts and the Select Engagement heading keep their face
       (`docs/formats/front-menu.md`).
+- [x] Show the resulting Skirmish mode in the map chooser (#1538, #96).
+      The highlight follows Free For All until a ready preview lacks three
+      distinct passable starts. The active roster still changes on accept
+      (`docs/formats/front-menu.md`).
 - [x] Keep Battle chooser labels inside their list rows (#1362, #96).
       Long mode labels fit their column. Oversized fonts use the fallback face
       in both lists, including the last visible map row. Authored compositor

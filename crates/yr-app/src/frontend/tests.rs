@@ -157,6 +157,111 @@ fn front_shell_button_captions_clear_the_focus_underline() {
 }
 
 #[test]
+fn battle_chooser_highlights_the_resulting_skirmish_mode() {
+    use crate::menu::{maps::MapChoice, setup::Field};
+
+    let mut starts = [None; 8];
+    starts[..3].copy_from_slice(&[Some((2, 2)), Some((8, 8)), Some((12, 12))]);
+    let compatible = Preview {
+        width: 1,
+        height: 1,
+        rgba: vec![64, 128, 64, 255],
+        authored: true,
+        setup: Default::default(),
+        starts,
+        free_for_all_starts: [true; 8],
+        map_rect: (0, 0, 20, 20),
+        local_rect: (0, 0, 20, 20),
+        generated_start_pixels: [None; 8],
+    };
+    let mut blocked = compatible.free_for_all_starts;
+    blocked[2] = false;
+    let blocked = Preview {
+        free_for_all_starts: blocked,
+        rgba: compatible.rgba.clone(),
+        ..compatible
+    };
+    let mut aliases = starts;
+    aliases[2] = aliases[0];
+    let aliased = Preview {
+        starts: aliases,
+        rgba: compatible.rgba.clone(),
+        ..compatible
+    };
+
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.entries.push(MapChoice {
+        asset: "AUTHOR.MAP".into(),
+        title: "Authored map".into(),
+    });
+    state.setup.set_starts(&starts, [true; 8]);
+    let art = Art::default();
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        for (label, current, preview, expected) in [
+            ("Battle on a compatible map", 0, Some(&compatible), 0),
+            ("Free For All while loading", 1, None, 1),
+            ("Free For All on a compatible map", 1, Some(&compatible), 1),
+            ("Free For All with a blocked start", 1, Some(&blocked), 0),
+            ("Free For All with aliased starts", 1, Some(&aliased), 0),
+        ] {
+            state.setup.set(Field::FreeForAll, current);
+            state.maps.ready = preview.map(|_| 0);
+            let mut resulting_setup = state.setup.clone();
+            if let Some(preview) = preview {
+                resulting_setup.set_starts(&preview.starts, preview.free_for_all_starts);
+            }
+            assert_eq!(resulting_setup.value(Field::FreeForAll), expected as i64);
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            let selected: Vec<_> = [137, 156, 175]
+                .into_iter()
+                .enumerate()
+                .filter_map(|(row, y)| {
+                    let start = (edge(y) * width as usize + edge(300)) * 4;
+                    (frame[start..start + 4] == [248, 0, 0, 255]).then_some(row)
+                })
+                .collect();
+            println!("{width}x{height}, {label}: highlighted {selected:?}, expected [{expected}]");
+            if selected != [expected] {
+                mismatches.push((width, height, label));
+            }
+            if let Some(out) = std::env::var_os("OPENYR_CHOOSER_MODE_PROOF").filter(|_| {
+                width == 800 && current == 1 && label == "Free For All on a compatible map"
+            }) {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("chooser-mode.png"),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "incorrect mode highlights: {mismatches:?}"
+    );
+}
+
+#[test]
 fn battle_chooser_headings_clear_both_list_borders() {
     let state = State {
         front: true,

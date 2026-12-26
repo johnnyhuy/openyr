@@ -293,3 +293,11 @@ issue = 1536
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "keyboard_hotkey_prompt_clears_the_focus_underline"
+
+[[scenario]]
+scope = "The chooser highlights the current mode while loading and predicts the accepted mode for a ready map"
+state = "implemented"
+issue = 1538
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "battle_chooser_highlights_the_resulting_skirmish_mode"
