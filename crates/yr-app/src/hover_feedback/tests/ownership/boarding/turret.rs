@@ -1,6 +1,8 @@
 use super::*;
 use map_unit_lifetime::voxel_part;
 
+mod release;
+
 fn battery(turret: &str, rocket: bool) -> (App, u32) {
     let (mut app, id, kind, weapon) = battery_scene(turret, rocket);
     for (n, (x, y)) in [(17, 17), (22, 17), (17, 22), (12, 17), (17, 12)]

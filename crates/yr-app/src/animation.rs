@@ -331,10 +331,16 @@ impl UnitAnimations {
             } else {
                 (position, u.facing)
             };
+            // A fixed gun uses the body heading. On release it must already
+            // face the shot, even when the position is still interpolating.
+            let fired = previous.shots != u.shots;
+            if fired && u.weapon_facing() == u.facing {
+                previous.from.1 = u.facing;
+            }
             self.has_motion |= previous.from != (position, u.facing);
             // At release the barrel must already meet the flash. During
             // tracking and recentering it can turn between displayed ticks.
-            previous.weapon_from = if continuous && previous.shots == u.shots {
+            previous.weapon_from = if continuous && !fired {
                 previous.weapon_facing
             } else {
                 u.weapon_facing()
@@ -354,7 +360,7 @@ impl UnitAnimations {
                 previous.fired_at = None;
                 previous.changed_at = tick;
             }
-            if u.shots != previous.shots {
+            if fired {
                 previous.fired_at = Some(tick);
             }
             previous.position = position;

@@ -610,6 +610,9 @@ Johnny on 2026-10-31.
       projectile. Check all 80 vehicle definitions with a control missile,
       plus moving targets, blast tilt, save continuation and the next move.
       Independent turn rates and off-centre pivots still need measurements.
+- [x] Face a fixed gun along the outgoing round on the firing tick (#1563).
+      Check the [release pose](formats/effects.md#display-frames-between-flight-steps),
+      clickable body and trail against an already aimed vehicle.
 - [x] Keep untrailed shells on the same visible path as a projectile with
       a line (#1417). Check firing points at eight headings for 11 vehicle
       weapons, turning targets, overlapping rounds, fog and reload.

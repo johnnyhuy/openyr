@@ -51,6 +51,22 @@ target = "yr-sim --test projectile_damage"
 test = "authored_flight_repeats_ordered_events_across_reload"
 
 [[scenario]]
+scope = "A fixed gun changing aim on release matches the pre-aimed frame, pick map and trail at five display phases"
+state = "implemented"
+issue = 1563
+groups = ["animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "fixed_gun_faces_the_shot_from_the_first_display_sample"
+
+[[scenario]]
+scope = "Fixed and independent guns preserve impact order, damage and vehicle reaction across a release-tick save"
+state = "implemented"
+issue = 1563
+groups = ["combat", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "release_keeps_the_turret_independent_and_damage_on_the_contact_tick"
+
+[[scenario]]
 scope = "Order acknowledgement and two departures with synthetic PCM"
 state = "implemented"
 groups = ["audio"]
