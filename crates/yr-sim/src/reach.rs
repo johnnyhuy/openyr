@@ -173,12 +173,10 @@ impl Sim {
         }
     }
 
-    pub(crate) fn rejects_target(&self, u: &Unit, target: u32) -> bool {
+    pub(super) fn rejects_target(&self, u: &Unit, target: crate::TargetInfo) -> bool {
         (self.minimum_ranges.0.contains_key(&u.kind) || self.target_rules.get(u.kind).is_some())
             && self.armament(u).is_some_and(|(mode, w)| {
-                self.target_info(target).is_some_and(|t| {
-                    self.targeting(u, mode, &w)(t.pos, t.air).is_none_or(|r| r.too_close)
-                })
+                self.targeting(u, mode, &w)(target.pos, target.air).is_none_or(|r| r.too_close)
             })
     }
 
@@ -186,13 +184,15 @@ impl Sim {
     /// its route or choose another hostile in the same tick.
     pub(crate) fn clear_invalid_target(&mut self, index: usize) {
         let u = &self.units[index];
-        if u.attack.is_some_and(|id| self.rejects_target(u, id)) {
+        let Some(id) = u.attack else { return };
+        // Removal and deployment can retire an ID without a death event.
+        if self
+            .target_info(id)
+            .map_or(self.uses_field_timing(), |t| self.rejects_target(u, t))
+        {
             let u = &mut self.units[index];
-            u.attack = None;
-            u.target = None;
+            u.abandon_target();
             u.drive_turn = None;
-            u.path.clear();
-            u.cancel_salvo();
         }
     }
 }

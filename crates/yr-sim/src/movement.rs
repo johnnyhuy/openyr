@@ -170,15 +170,16 @@ impl Unit {
         matches!(delta, 1..=64 | 192..=255)
     }
 
-    pub(super) fn has_fixed_destination(&self) -> bool {
+    // A pursuit can change its destination every tick. Only the exact
+    // waypoint checked in align_for_drive can reuse the previous heading.
+    pub(super) fn can_hold_course(&self) -> bool {
         self.target.is_some()
-            && self.attack.is_none()
             && self.harvest == crate::Harvest::Idle
-            && (self.guard.is_none() || self.guard == self.target)
+            && (self.attack.is_some() || self.guard.is_none() || self.guard == self.target)
     }
 
     pub(super) fn keep_course(&mut self, waypoint: (Fix, Fix)) {
-        if self.has_fixed_destination() && self.course_drift(waypoint) {
+        if self.can_hold_course() && self.course_drift(waypoint) {
             self.drive_leg = Some(waypoint);
         }
     }
@@ -437,7 +438,7 @@ impl Sim {
         let field = self.uses_field_timing();
         let u = &mut self.units[i];
         if (x, y) == (u.x, u.y)
-            || (field && rate != 0 && drive == Drive::Continue((x, y)) && u.has_fixed_destination())
+            || (field && rate != 0 && drive == Drive::Continue((x, y)) && u.can_hold_course())
         {
             return true;
         }
@@ -449,7 +450,7 @@ impl Sim {
             return true;
         }
         // Only a regular move finishes a turn after the order ends.
-        if field && u.guard.is_none() && u.has_fixed_destination() {
+        if field && u.guard.is_none() && u.attack.is_none() && u.can_hold_course() {
             u.drive_turn = Some(heading);
         }
         false

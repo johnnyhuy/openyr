@@ -38,6 +38,54 @@ target = "yr-app --bin openyr"
 test = "clear_attack_move_matches_the_moving_hull_and_click_target"
 
 [[scenario]]
+scope = "Pursuit follows the move control until the first shot at the range boundary"
+state = "implemented"
+issue = 1581
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "pursuit_crosses_the_same_waypoint_as_move_until_we_reach_range"
+
+[[scenario]]
+scope = "Pursuit holds a waypoint across reload and repeated attacks but honours a blocked cell or a new route"
+state = "implemented"
+issue = 1581
+groups = ["movement", "combat", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "pursuit_holds_only_the_current_waypoint_across_reload_and_repeated_orders"
+
+[[scenario]]
+scope = "An approaching target crossing into range on the movement step triggers a shot and clears the saved course"
+state = "implemented"
+issue = 1581
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "a_target_moving_into_range_during_the_step_releases_the_course_at_fire"
+
+[[scenario]]
+scope = "A pursuing vehicle and its click target follow the same path as a move to firing range"
+state = "implemented"
+issue = 1581
+groups = ["movement", "animation", "rendering", "combat"]
+target = "yr-app --bin openyr"
+test = "pursuit_stays_on_the_moving_hull_until_the_first_shot"
+
+[[scenario]]
+scope = "Removing or destroying a target clears its pursuit waypoint before saving"
+state = "implemented"
+issue = 1582
+groups = ["movement", "combat", "save-load"]
+target = "yr-sim --lib"
+test = "losing_the_attack_target_releases_the_pursuit_waypoint"
+
+[[scenario]]
+scope = "A guard resumes or engages another hostile on the tick its target disappears"
+state = "implemented"
+issue = 1582
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "a_guard_can_resume_or_reacquire_when_a_target_leaves_the_field"
+
+[[scenario]]
 scope = "Pause and resume during a visible stride"
 state = "implemented"
 groups = ["animation", "rendering"]

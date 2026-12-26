@@ -1040,6 +1040,11 @@ Johnny on 2026-10-31.
       save and reload, the displayed hull and its clickable area.
 - [x] Keep the same heading and arrival tick on a clear attack-move
       route. Interrupt the last step when a hostile enters range (#1577).
+- [x] Keep a pursuing vehicle on course through intermediate waypoints
+      (#1581). Check the first shot, hull and pick map against a move to
+      firing range. Honour blocked cells, changed routes and saves.
+- [x] Drop a missing attack target before scanning for another hostile
+      or resuming a guard order in a field match (#1582).
 - [x] Reject absent map tiles inside the terrain bounding rectangle (#105).
       Missing coordinates block movement, placement, setup searches and world
       orders; sparse support survives version-3 saves and changes setup keys.

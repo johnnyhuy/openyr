@@ -605,6 +605,15 @@ pub struct Unit {
 }
 
 impl Unit {
+    /// Release the pursuit but keep any guard destination for acquisition.
+    fn abandon_target(&mut self) {
+        self.attack = None;
+        self.cancel_salvo();
+        self.drive_leg = None;
+        self.target = None;
+        self.path.clear();
+    }
+
     /// Heading of the weapon in world space, independent of steering.
     pub fn weapon_facing(&self) -> u8 {
         self.turret_aim.unwrap_or(self.facing)
@@ -1073,14 +1082,17 @@ impl Sim {
                             if u.stance.is_some() {
                                 !self.can_attack_target(u, target)
                             } else {
-                                self.rejects_target(u, target)
+                                self.target_info(target)
+                                    .is_some_and(|t| self.rejects_target(u, t))
                             }
                         })
                     {
                         continue;
                     }
-                    if let Some(u) = self.interrupt_unit(id) {
+                    if let Some(u) = self.interrupt_route(id) {
+                        u.drive_turn = None;
                         if u.attack != Some(target) {
+                            u.drive_leg = None;
                             u.burst = None;
                         }
                         u.attack = Some(target);
@@ -1865,6 +1877,8 @@ impl Sim {
                 );
             }
             let u = &mut self.units[i];
+            // A shot can change the hull heading after the movement phase.
+            u.drive_leg = None;
             u.burst = next;
             u.shots += 1;
             u.cooldown = w.rof_ticks;
@@ -2163,10 +2177,7 @@ impl Sim {
             self.events.push(Event::Died { id });
             for u in &mut self.units {
                 if u.attack == Some(id) {
-                    u.burst = None;
-                    u.attack = None;
-                    u.target = None;
-                    u.path.clear();
+                    u.abandon_target();
                 }
             }
         }

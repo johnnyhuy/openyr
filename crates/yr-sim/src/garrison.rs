@@ -519,9 +519,7 @@ impl Sim {
                 if other.attack == Some(id)
                     || (other.attack == Some(building) && other.owner == controller)
                 {
-                    other.attack = None;
-                    other.target = None;
-                    other.path.clear();
+                    other.abandon_target();
                 }
             }
         }
