@@ -295,6 +295,26 @@ impl App {
             .map(|(direction, blocked)| Kind::Scroll(direction, blocked))
     }
 
+    /// A new pan starts on the display step that received the input.
+    /// A repeat or motion along the same edge keeps the full elapsed time.
+    pub(super) fn pan_input_at(&mut self, now: Instant, input: impl FnOnce(&mut Self)) {
+        let Some((sample, period)) = self
+            .due_frame(now)
+            .filter(|(sample, _)| *sample > self.next_frame && !self.menu.visible())
+        else {
+            input(self);
+            return;
+        };
+        let intent = |app: &Self| (app.keyboard_pan(), app.edge_scroll(app.camera_size()));
+        let before = intent(self);
+        input(self);
+        if intent(self) != before {
+            if let Some(last) = &mut self.camera.frame_at {
+                *last = (*last).max(sample - period);
+            }
+        }
+    }
+
     /// Shared redraw handler. A delayed frame never catches up with a large pan.
     pub(super) fn update_camera(&mut self, now: Instant, size: (u32, u32)) {
         let elapsed = self.camera.elapsed(now);

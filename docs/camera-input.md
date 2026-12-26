@@ -13,6 +13,20 @@ timestamps drive this presentation state. Simulation ticks, RNG and match
 saves are unchanged. The first redraw establishes the clock, and a single
 delayed redraw contributes at most 100 milliseconds.
 
+After a missed redraw, a new arrow or edge pan starts on the scheduled
+step when the window receives the input (#1604). Earlier missed steps
+do not move the camera in the new direction. Key repeats and movement
+along the same edge preserve the elapsed time of a held pan. Input
+delivery leaves the simulation clock and next redraw unchanged.
+
+The authored check replays the 100 Hz wake interval
+[measured in #1342](https://github.com/johnnyhuy/openyr/issues/1342#issuecomment-8105628566).
+The last draw uses step 16 at 160 ms. The test delivers a fresh pan
+at 243.790 ms just before the draw for step 24. At scroll setting 3
+the first step moves 6 screen pixels instead of 48. The camera, vehicle pose, frame and pick
+IDs match steady redraws on steps 24 and 25. The input is synthetic.
+The trace supplies the timing of the delay only.
+
 Long pans retain fractional map coordinates between redraws (#1390). Terrain
 and sprite anchors use the same position. At 120 Hz and 1.5x zoom, the camera
 moves five screen pixels per frame even far from the map origin. Explicit
