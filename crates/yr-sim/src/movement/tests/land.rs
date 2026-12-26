@@ -145,3 +145,95 @@ fn land_profile_rejects_invalid_rates_and_conflicting_save_fields() {
     let grid: TerrainGrid = serde_json::from_value(value).unwrap();
     assert!(grid.validate_save().is_err());
 }
+
+#[test]
+fn diagonal_carry_stays_on_the_direct_line_across_centres() {
+    for (sx, sy, heading) in [(1, -1, 32), (1, 1, 96), (-1, 1, 160), (-1, -1, 224)] {
+        let mut grid = setup(true, heading, 153);
+        let mut open = setup(false, heading, 153);
+        for sim in [&mut grid, &mut open] {
+            sim.set_field_timing(vec![0, 5]);
+        }
+        let order = [drive(3 + 3 * sx, 5 + 3 * sy)];
+        let mut copy = None::<Sim>;
+        for step in 1..=48 {
+            let commands = if step == 1 { &order[..] } else { &[] };
+            grid.step(commands);
+            open.step(commands);
+            let expected = (heading, sx * step * 16, sy * step * 16);
+            assert_eq!(pose(&open), expected, "direct step {step}");
+            assert_eq!(pose(&grid), expected, "routed step {step}");
+            if let Some(saved) = &mut copy {
+                saved.step(commands);
+                assert_eq!(saved.state_hash(), grid.state_hash());
+            }
+            if step == 15 || step == 16 {
+                copy = Some(Sim::from_save_bytes(&grid.save_bytes().unwrap()).unwrap());
+            }
+        }
+        assert!(grid.units()[0].target.is_none());
+    }
+}
+
+#[test]
+fn diagonal_carry_only_suppresses_a_spare_unusable_lepton() {
+    let mut slow = setup(true, 32, 1);
+    slow.set_field_timing(vec![0, 5]);
+    slow.step(&[drive(4, 4)]);
+    assert_eq!(pose(&slow), (32, 1, 0));
+
+    // On a straight cardinal route one lepton is enough to continue.
+    let mut east = setup(true, 64, 1606);
+    east.set_field_timing(vec![0, 5]);
+    east.step(&[drive(5, 5)]);
+    assert_eq!(pose(&east), (64, 257, 0));
+
+    // Two leptons after a diagonal crossing can advance both axes.
+    for (budget, distance) in [(364, 256), (365, 257)] {
+        let mut sim = setup(true, 32, budget * 25 / 4);
+        sim.set_field_timing(vec![0, 5]);
+        sim.step(&[drive(6, 2)]);
+        assert_eq!(pose(&sim), (32, distance, -distance));
+    }
+
+    // Reaching the centre still checks whether the next cell is held.
+    let mut blocked = setup(true, 32, 2275);
+    blocked.set_field_timing(vec![0, 5]);
+    blocked.step(&[spawn(Loco::Track, 0)]);
+    (blocked.units[1].x, blocked.units[1].y) = (centre(5), centre(3));
+    blocked.step(&[drive(5, 3)]);
+    assert_eq!(pose(&blocked), (32, 256, -256));
+    assert!(blocked.units[0].target.is_none());
+
+    let mut unscaled = setup(true, 32, 364);
+    unscaled.step(&[drive(6, 2)]);
+    assert_eq!(pose(&unscaled), (32, 257, -256));
+}
+
+#[test]
+fn diagonal_centres_stay_aligned_at_full_and_half_terrain_rates() {
+    let mut rules = LandRules::default();
+    rules.rough.track = Some(Decimal::HALF);
+    for ground in [Ground::Clear, Ground::Rough] {
+        for speed in [25, 102, 153, 179, 307, 358] {
+            let mut sim = course(ground, &rules);
+            sim.units[0].speed = Fix::from_raw(speed);
+            sim.units[0].facing = 32;
+            sim.step(&[drive(8, 0)]);
+            for _ in 1..=1280 {
+                let (heading, x, y) = pose(&sim);
+                assert_eq!(
+                    (heading, x),
+                    (32, -y),
+                    "{ground:?} speed {speed} tick {}",
+                    sim.tick()
+                );
+                if sim.units[0].target.is_none() {
+                    break;
+                }
+                sim.step(&[]);
+            }
+            assert_eq!(pose(&sim), (32, 1280, -1280));
+        }
+    }
+}

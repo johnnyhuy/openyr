@@ -13,6 +13,22 @@ target = "yr-app --bin openyr"
 test = "resuming_a_move_keeps_the_drawn_body_and_clickable_pixels_on_course"
 
 [[scenario]]
+scope = "Straight diagonal travel agrees with a direct route before and after a waypoint reload"
+state = "implemented"
+issue = 1573
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "diagonal_carry_stays_on_the_direct_line_across_centres"
+
+[[scenario]]
+scope = "Vehicle pixels and click targets match equal steps across a diagonal cell centre"
+state = "implemented"
+issue = 1573
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "diagonal_crossing_matches_equal_axis_steps_on_screen"
+
+[[scenario]]
 scope = "Reversal cadence at 60, 120 and 144 Hz, pending external calibration"
 state = "approximate"
 groups = ["movement", "animation"]

@@ -468,6 +468,7 @@ impl Sim {
             if !self.align_for_drive(i, (px, py), rate, turned) {
                 return;
             }
+            let diagonal_carry = moved && dx != 0 && dy != 0 && self.uses_field_timing();
             let u = &mut self.units[i];
             // Convert the unused part of this tick at the new ground speed.
             let next = grid
@@ -480,6 +481,12 @@ impl Sim {
                     (i64::from(remaining.raw()) * i64::from(next.raw()) / i64::from(factor.raw()))
                         as i32,
                 );
+                // A single lepton cannot advance both axes. We already
+                // moved this tick, so a minimum step would push the hull
+                // sideways off the line through the waypoint.
+                if diagonal_carry && remaining.raw() == 1 {
+                    return;
+                }
                 (u.x, u.y) = native::approach(u.x, u.y, px, py, remaining);
             }
             if corner {
