@@ -1,6 +1,7 @@
 use super::*;
 use map_unit_lifetime::voxel_part;
 
+mod motor;
 mod release;
 mod steering;
 
