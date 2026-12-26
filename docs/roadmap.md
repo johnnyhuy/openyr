@@ -2606,6 +2606,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Pointer-only checks keep complete save bytes unchanged, via
       [docs/order-feedback.md](order-feedback.md). Original appearance and
       physical Mac/Retina input remain open.
+- [x] Exercise recovery scrolling inside the pause dialog and check that
+      the surrounding margins leave partial wheel steps intact (#1551).
 - [x] Keep pause-menu recovery diagnostics readable (#234, #96, #97): measured
       word wrapping preserves paragraphs and long tokens without the prior
       400-character cutoff. Shared input/draw geometry supports keyboard and

@@ -463,7 +463,8 @@ fn retail_pause_recovery_scrolling_keeps_the_match_and_routes_inputs() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         app.frame_size = size;
         app.menu.message(diagnostic.clone(), Page::Save);
-        app.pointer_moved((100.0, 100.0));
+        // The wide layout has a 128-pixel margin on either side.
+        app.pointer_moved((f64::from(size.0) / 2., f64::from(size.1) / 2.));
         capture_recovery(&app, "first");
         app.menu_key_code(KeyCode::ArrowDown, None, false);
         assert_eq!(app.menu.message_scroll, 1);

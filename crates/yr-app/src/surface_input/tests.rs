@@ -251,6 +251,14 @@ fn menu_wheel_ignores_margins_inside_the_framebuffer() {
             ("map chooser", true, Page::ChooseMap),
             ("saved matches", false, Page::Load),
             (
+                "pause recovery",
+                false,
+                Page::Message {
+                    text: "Diagnostic line\n".repeat(80),
+                    back: Box::new(Page::Save),
+                },
+            ),
+            (
                 "recovery message",
                 true,
                 Page::Message {
