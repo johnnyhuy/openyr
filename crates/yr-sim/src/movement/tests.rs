@@ -305,6 +305,7 @@ fn field_timing_keeps_unmeasured_speeds_moving_without_adding_a_turn() {
 }
 
 mod land;
+mod occupancy;
 
 #[test]
 fn enclosed_ground_accepts_moves_and_stops_at_the_outer_edge_across_reload() {

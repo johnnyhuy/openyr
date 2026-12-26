@@ -136,6 +136,18 @@ fn scaled_step(delta: Fix, factor: Fix, tick: u64) -> Fix {
     Fix::from_raw(((phase + 1) * step / 256 - phase * step / 256) as i32)
 }
 
+fn stride_length(dx: i32, dy: i32) -> Fix {
+    let squared = (i64::from(dx).pow(2) + i64::from(dy).pow(2)) as u64;
+    Fix::from_raw(native::ceil_distance(squared) as i32)
+}
+
+// First point inside the destination cell on each axis.
+fn entry_corner(from: (u16, u16), to: (u16, u16)) -> (Fix, Fix) {
+    let edge =
+        |a: u16, b: u16| Fix::from_int(i32::from(b)) + Fix::from_raw(if a < b { 0 } else { 255 });
+    (edge(from.0, to.0), edge(from.1, to.1))
+}
+
 // Older matches store just the rates array and keep their original timing.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -477,6 +489,35 @@ impl Sim {
         false
     }
 
+    // An off-centre approach or an exact boundary can put a diagonal
+    // stride in a third cell. Check holders only when that actually happens.
+    fn avoid_occupied_side(
+        &mut self,
+        i: usize,
+        start: (u16, u16),
+        waypoint: (u16, u16),
+        (x, y): (Fix, Fix),
+    ) {
+        let u = &self.units[i];
+        let landed = crate::garrison::cell(u);
+        if landed == start || landed == waypoint || u.loco == Loco::Fly {
+            return;
+        }
+        if self.units.iter().any(|other| {
+            other.id != u.id && other.loco != Loco::Fly && crate::garrison::cell(other) == landed
+        }) {
+            // Redirect the ground-adjusted stride towards the shared corner.
+            // Keep the waypoint and check occupancy again next tick.
+            let u = &mut self.units[i];
+            let (cx, cy) = entry_corner(start, waypoint);
+            let stride = stride_length((u.x - x).raw(), (u.y - y).raw());
+            (u.x, u.y) = native::approach(x, y, cx, cy, stride);
+            if u.x == cx || u.y == cy {
+                (u.x, u.y) = (cx, cy);
+            }
+        }
+    }
+
     pub(super) fn follow_route(
         &mut self,
         i: usize,
@@ -513,10 +554,7 @@ impl Sim {
                 && self.uses_field_timing()
                 && infantry_positions(goal).contains(&target);
             let (px, py) = if corner {
-                let edge = |a: u16, b: u16| {
-                    Fix::from_int(i32::from(b)) + Fix::from_raw(if a < b { 0 } else { 255 })
-                };
-                (edge(start.0, goal.0), edge(start.1, goal.1))
+                entry_corner(start, goal)
             } else if waypoint == goal {
                 target
             } else {
@@ -537,6 +575,7 @@ impl Sim {
             }
             let diagonal_carry = moved && dx != 0 && dy != 0 && self.uses_field_timing();
             let u = &mut self.units[i];
+            let previous = (u.x, u.y);
             // Convert the unused part of this tick at the new ground speed.
             let next = grid
                 .speed_factor(u.loco, start.0, start.1)
@@ -564,6 +603,10 @@ impl Sim {
                 }
                 return;
             }
+            if field && start.0.abs_diff(waypoint.0) == 1 && start.1.abs_diff(waypoint.1) == 1 {
+                self.avoid_occupied_side(i, start, waypoint, previous);
+            }
+            let u = &mut self.units[i];
             factor = next;
             if (u.x, u.y) != (px, py) {
                 if field && rate != 0 {
@@ -576,12 +619,11 @@ impl Sim {
                 u.target = None;
                 return;
             }
-            let squared = (i64::from(dx).pow(2) + i64::from(dy).pow(2)) as u64;
-            remaining = remaining - Fix::from_raw(native::ceil_distance(squared) as i32);
+            remaining = remaining - stride_length(dx, dy);
             if remaining <= Fix::ZERO {
                 return;
             }
-            moved |= squared != 0;
+            moved |= dx != 0 || dy != 0;
         }
     }
 }

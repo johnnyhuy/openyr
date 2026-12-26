@@ -808,6 +808,15 @@ Walkers now cross the common corner before heading to their place (#1117).
 The tests cover both sides of all four diagonals on clear and rough
 ground and a save just after crossing.
 
+A vehicle or a lone walker can also step into an occupied side cell after
+a turn (#1592). Even a centred route can land on the two grid lines at
+once. For example, a step from (3.5, 5.5) to (4, 5) puts the unit in
+(4, 5) before it enters (4, 4). Field movement checks the cell at the end
+of the stride. If another ground unit holds that side cell, the mover
+spends the stride towards the first point inside the diagonal tile. The
+route still leads to the original waypoint. This applies the engine's
+occupancy rule. The precise path around another unit remains unmeasured.
+
 ### Passenger exit timing
 
 The earlier estimate of 19 ticks came from screenshot file times at

@@ -157,6 +157,30 @@ target = "yr-app --bin openyr"
 test = "diagonal_crossing_matches_equal_axis_steps_on_screen"
 
 [[scenario]]
+scope = "A diagonal stride on a cell boundary avoids a parked unit through reload without turning or delaying arrival"
+state = "implemented"
+issue = 1592
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "straight_diagonal_clears_a_parked_unit_without_an_extra_turn"
+
+[[scenario]]
+scope = "Off-centre walking and driving orders avoid both occupied sides of all four diagonals"
+state = "implemented"
+issue = 1592
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "off_centre_turns_keep_both_sides_of_a_diagonal_clear"
+
+[[scenario]]
+scope = "A diagonal redirect leaves both hulls selectable at half and whole ticks. The exact corner path needs independent measurement"
+state = "approximate"
+issue = 1592
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_diagonal_redirect_keeps_the_parked_vehicle_selectable"
+
+[[scenario]]
 scope = "Reversal cadence at 60, 120 and 144 Hz, pending external calibration"
 state = "approximate"
 groups = ["movement", "animation"]

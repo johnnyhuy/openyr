@@ -104,3 +104,100 @@ fn diagonal_crossing_matches_equal_axis_steps_on_screen() {
     }
     assert!(gaps.is_empty(), "{gaps:?}");
 }
+
+// Start a turn near the east edge of the tile. A parked vehicle holds
+// the tile immediately east, beside the new diagonal destination.
+#[test]
+fn a_diagonal_redirect_keeps_the_parked_vehicle_selectable() {
+    let (mut app, id, kind, _) = battery_scene("no", false);
+    let s = app.session.as_mut().unwrap();
+    s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
+    let centre = |n| Fix::from_int(n) + Fix::from_raw(128);
+    let parked = id + 1;
+    for (unit, x, speed, heading) in [(id, 17, 102, 64), (parked, 18, 0, 128)] {
+        s.step(&[
+            Command::Spawn {
+                kind,
+                x: centre(x),
+                y: centre(17),
+                loco: Loco::Track,
+                speed: Fix::from_raw(speed),
+                hp: 400,
+                armor: 3,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: unit,
+                owner: OWNER_PLAYER,
+            },
+            Command::SetMapUnitFacing {
+                id: unit,
+                facing: heading,
+            },
+        ]);
+    }
+    app.selected = [id].into();
+    app.center_world_at((18., 18.), (SIZE.0 - SIDEBAR_W, SIZE.1));
+    let proof = std::env::var_os("OPENYR_CORNER_PROOF").map(PathBuf::from);
+    if let Some(dir) = &proof {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let mut overlap = None;
+    let mut arrival = None;
+    for tick in 4..=48 {
+        let order = match tick {
+            4 => Some(Command::Move {
+                id,
+                x: centre(17) + Fix::from_raw(127),
+                y: centre(17),
+            }),
+            11 => Some(Command::Move {
+                id,
+                x: centre(18),
+                y: centre(18),
+            }),
+            _ => None,
+        };
+        let s = app.session.as_mut().unwrap();
+        s.step(order.as_slice());
+        assert_eq!(s.sim.tick(), tick);
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        let (x, y) = ((u.x - centre(17)).raw(), (u.y - centre(17)).raw());
+        if tick == 10 {
+            assert_eq!((x, y), (112, 0));
+        }
+        if (u.x.to_int_floor(), u.y.to_int_floor()) == (18, 17) {
+            overlap.get_or_insert(tick);
+        }
+        if (x, y) == (256, 256) {
+            arrival.get_or_insert(tick);
+        }
+        let heading = u.facing;
+        for phase in [0.5, 1.] {
+            app.session.as_mut().unwrap().present_motion(phase);
+            let frame = appearance::paint(&app);
+            let hits = app.object_hits.borrow();
+            for unit in [id, parked] {
+                assert!(
+                    hits.ids().contains(&unit),
+                    "tick {tick} phase {phase} unit {unit}"
+                );
+            }
+            if let Some(dir) = &proof {
+                let picked = |unit| hits.ids().iter().filter(|&&v| v == unit).count();
+                println!(
+                    "tick {tick} phase {phase} heading {heading} offset {x} {y} picks {} {}",
+                    picked(id),
+                    picked(parked)
+                );
+                std::fs::write(
+                    dir.join(format!("{tick}-{phase}.png")),
+                    yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert_eq!(overlap, None);
+    assert!(arrival.is_some());
+}
