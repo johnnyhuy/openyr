@@ -143,7 +143,125 @@ impl crate::Routes<'_> {
     }
 }
 
+struct PackingExit {
+    cell: (u16, u16),
+    destination: Option<(u16, u16)>,
+    path: Vec<(u16, u16)>,
+}
+
 impl Sim {
+    fn packing_exit(
+        &self,
+        yard: &crate::Building,
+        kind: u16,
+        vehicle: &crate::UnitSpec,
+        destination: Option<(u16, u16)>,
+    ) -> Option<PackingExit> {
+        let cell = self.undeploy_cell(yard, kind, vehicle)?;
+        let path = match destination {
+            Some(goal) => self.routes().yard_route(yard, vehicle, cell, goal)?,
+            None => Vec::new(),
+        };
+        Some(PackingExit {
+            cell,
+            destination,
+            path,
+        })
+    }
+
+    pub(super) fn order_packing(
+        &mut self,
+        id: u32,
+        building_kind: u16,
+        vehicle_kind: u16,
+        vehicle: crate::UnitSpec,
+        destination: Option<(u16, u16)>,
+        packing_ticks: u32,
+    ) {
+        let Ok(index) = self.buildings.binary_search_by_key(&id, |b| b.id) else {
+            return;
+        };
+        let Some(exit) =
+            self.packing_exit(&self.buildings[index], building_kind, &vehicle, destination)
+        else {
+            return;
+        };
+        if let Some(order) = self.buildings[index].packing.as_mut() {
+            // Retarget without restarting the countdown or changing the vehicle.
+            if order.vehicle_kind != vehicle_kind
+                || order.vehicle != vehicle
+                || order.destination == destination
+            {
+                return;
+            }
+            order.destination = destination;
+        } else if packing_ticks > 0 && self.buildings[index].role == crate::Role::ConstructionYard {
+            self.buildings[index].packing = Some(Box::new(crate::building::YardPacking {
+                last_tick: self.tick + u64::from(packing_ticks),
+                vehicle_kind,
+                vehicle,
+                destination,
+            }));
+        } else {
+            self.release_vehicle(index, vehicle_kind, vehicle, exit);
+        }
+        if destination.is_some() {
+            self.events
+                .push(crate::Event::YardMoveOrdered { vehicle_kind });
+        }
+    }
+
+    pub(super) fn finish_packing(&mut self) {
+        // Commands can cancel or redirect a yard even on the handover tick.
+        // Recheck the exit and route in building ID order before freeing any cell.
+        let mut index = 0;
+        while index < self.buildings.len() {
+            let b = &mut self.buildings[index];
+            if let Some(order) = b.packing.take_if(|p| p.last_tick <= self.tick) {
+                let yard = &self.buildings[index];
+                if let Some(exit) =
+                    self.packing_exit(yard, yard.kind, &order.vehicle, order.destination)
+                {
+                    self.release_vehicle(index, order.vehicle_kind, order.vehicle, exit);
+                    // Removing this yard shifted the next building into its slot.
+                    continue;
+                }
+            }
+            index += 1;
+        }
+    }
+
+    fn release_vehicle(
+        &mut self,
+        index: usize,
+        vehicle_kind: u16,
+        vehicle: crate::UnitSpec,
+        exit: PackingExit,
+    ) {
+        use crate::Fix;
+        let building = &self.buildings[index];
+        let building_kind = building.kind;
+        let hp = (i128::from(vehicle.hp) * i128::from(building.hp.min(building.max_hp))
+            / i128::from(building.max_hp)) as i64;
+        let owner = building.owner;
+        let building = self.buildings.remove(index);
+        self.release_structure(&building);
+        let id = self.spawn_owned(vehicle_kind, &vehicle, exit.cell, owner);
+        let unit = self.units.last_mut().expect("undeployed vehicle");
+        unit.hp = hp.max(1);
+        if let Some((x, y)) = exit.destination {
+            let centre = |v: u16| Fix::from_int(i32::from(v)) + Fix::from_raw(128);
+            unit.target = Some((centre(x), centre(y)));
+            unit.path = exit.path.into();
+        }
+        self.events.push(crate::Event::Undeployed {
+            id,
+            yard_id: (building.role == crate::Role::ConstructionYard).then_some(building.id),
+            vehicle_kind,
+            building_kind,
+        });
+    }
+
     pub(super) fn yard_turn_rate(&self, unit: &Unit) -> u8 {
         if !self.uses_yard_turns() {
             return 0;

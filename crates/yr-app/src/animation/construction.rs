@@ -59,8 +59,26 @@ impl Construction {
             .retain(|&id, start| placing(&self.placements, sim, id, *start));
     }
 
+    /// Reverse only the part already built. A new destination keeps the old deadline.
+    pub(crate) fn packing_ticks(&self, building: &Building, tick: u64) -> u32 {
+        let Some(duration) = self
+            .clips
+            .get(usize::from(building.kind))
+            .and_then(|clip| clip.as_ref()?.duration_ticks())
+        else {
+            return 0;
+        };
+        match self.started.get(&building.id) {
+            Some(&start) => u64::from(duration).min(tick.saturating_sub(start) + 1) as u32,
+            None => duration,
+        }
+    }
+
     pub(crate) fn frame(&self, building: &Building, tick: u64) -> Option<usize> {
-        let age = tick.checked_sub(*self.started.get(&building.id)?)?;
+        let age = match &building.packing {
+            Some(order) => order.last_tick.checked_sub(tick)?,
+            None => tick.checked_sub(*self.started.get(&building.id)?)?,
+        };
         self.clips
             .get(usize::from(building.kind))?
             .as_ref()?

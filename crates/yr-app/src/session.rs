@@ -2441,6 +2441,17 @@ impl Session {
             .find(|d| d.packs && d.building_kind == kind)
     }
 
+    pub(crate) fn valid_packing_order(&self, yard: &yr_sim::Building, tick: u64) -> bool {
+        let Some(order) = &yard.packing else {
+            return true;
+        };
+        self.packing_vehicle(yard.kind).is_some_and(|deployment| {
+            deployment.vehicle_kind == order.vehicle_kind
+                && deployment.vehicle == order.vehicle
+                && self.construction.frame(yard, tick).is_some()
+        })
+    }
+
     pub(crate) fn movable_yard(&self, id: u32) -> bool {
         self.match_config.mcv_repacks
             && self.sim.buildings().iter().any(|b| {
@@ -2489,6 +2500,11 @@ impl Session {
             building_kind: building.kind,
             vehicle_kind: deployment.vehicle_kind,
             vehicle: deployment.vehicle,
+            packing_ticks: if yard && self.sim.uses_yard_turns() {
+                self.construction.packing_ticks(building, self.sim.tick())
+            } else {
+                0
+            },
             destination,
         })
     }
@@ -2544,7 +2560,7 @@ impl Session {
         self.sim
             .buildings()
             .iter()
-            .any(|h| h.owner == PLAYER && h.role == b.factory.role())
+            .any(|h| h.owner == PLAYER && h.role == b.factory.role() && h.packing.is_none())
             && self.prerequisites_met(slot)
     }
 

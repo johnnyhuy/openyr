@@ -89,7 +89,7 @@ fn shed(panel: Panel) -> Vec<u8> {
     data
 }
 
-fn garage() -> Fixture {
+pub(super) fn garage() -> Fixture {
     let dir = tower_install();
     // Seven clear columns by three rows leave two cells past the gate.
     let tiles = concat!(
@@ -177,7 +177,7 @@ fn order(s: &Session, id: &str) -> Command {
     cmd
 }
 
-fn start(root: &str) -> Session {
+pub(super) fn start(root: &str) -> Session {
     session::load_with_config(
         root,
         MAP,

@@ -890,21 +890,17 @@ impl AudioScene {
                         self.effect(tick, &name);
                     }
                 }
-                Event::Undeployed {
-                    id,
-                    building_kind,
-                    yard_id,
-                    ..
-                } => {
-                    if yard_id.is_some()
-                        && session
-                            .sim
-                            .units()
-                            .iter()
-                            .any(|u| u.id == id && u.target.is_some())
+                Event::YardMoveOrdered { vehicle_kind } => {
+                    if let Some(name) = session
+                        .kinds
+                        .get(usize::from(vehicle_kind))
+                        .and_then(|kind| self.bank.rules.value(kind, "VoiceMove"))
+                        .map(str::to_owned)
                     {
-                        self.voice(tick, id, Bus::Response, &["VoiceMove"]);
+                        self.event(tick, &name, Bus::Response, 3);
                     }
+                }
+                Event::Undeployed { building_kind, .. } => {
                     let sound = session
                         .kinds
                         .get(usize::from(building_kind))

@@ -472,6 +472,14 @@ fn retail_mobile_opening_short_game_counts_packed_yards_but_not_escorts() {
         .id;
     s.step(&[s.undeploy(yard).unwrap()]);
     assert_eq!(s.outcome, Outcome::Ongoing);
+    // Only frame zero had been built when the player repacked.
+    assert!(s
+        .sim
+        .buildings()
+        .iter()
+        .any(|b| b.id == yard && s.construction_frame(b) == Some(0)));
+    s.step(&[]);
+    assert_eq!(s.outcome, Outcome::Ongoing);
     let id = s
         .sim
         .units()

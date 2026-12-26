@@ -477,6 +477,24 @@ impl Sim {
             if let Some(cell) = b.rally {
                 require(self.can_rally_to(b, cell), "invalid rally point")?;
             }
+            if let Some(order) = &b.packing {
+                require(
+                    b.role == crate::Role::ConstructionYard
+                        && b.owner == crate::OWNER_PLAYER
+                        && order.vehicle_kind != b.kind
+                        && order
+                            .last_tick
+                            .checked_sub(self.tick)
+                            .is_some_and(|age| age < u64::from(u32::MAX))
+                        && self.terrain.as_ref().is_some_and(|grid| {
+                            order
+                                .destination
+                                .is_none_or(|(x, y)| grid.cell(x, y).is_some())
+                        }),
+                    "invalid yard packing order",
+                )?;
+                unit(order.vehicle)?;
+            }
             if let Some(slaves) = b.slaves {
                 require(slaves.spec.sane(), "invalid slave roster")?;
                 require(
