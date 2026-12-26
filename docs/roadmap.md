@@ -1183,6 +1183,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Let a reserved walker take another approach when a waiting
       walker blocks the last step (#1599). Keep the order current when
       the carrier moves but the waiter stays beside it (#1600).
+- [x] Skip path searches when every approach to a transport is blocked.
+      Respect visibility in the preview and check again on the usual
+      retry tick (#1602).
 - [x] Show occupied and empty places beside the selected or hovered
       vehicle (#1102). See [passenger indicators](formats/shp.md#vehicle-passenger-indicators-1102).
 - [x] Walk passengers out one at a time and resume unloading

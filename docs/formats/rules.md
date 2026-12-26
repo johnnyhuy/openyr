@@ -734,6 +734,13 @@ the reservation stands. The walker retries at the usual blocked route
 interval. The trials above establish who boards first. The path and
 retry interval are simulation choices.
 
+Before searching for a route, OpenYR checks the cells beside the
+carrier (#1602). It skips the search if no free cell allows a legal
+last step, including the usual corner and height checks.
+The preview uses the same visible obstacles as the route search.
+A walker already in position can still board. A walker with a
+reservation checks the approaches again on each retry.
+
 ### Exit direction
 
 In a private offline match at speed 1, a single passenger boarded an

@@ -331,6 +331,14 @@ target = "yr-sim --lib"
 test = "a_blocked_reservation_survives_until_an_approach_opens"
 
 [[scenario]]
+scope = "A surrounded carrier skips path searches for the entry preview and order until an approach opens"
+state = "implemented"
+issue = 1602
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_sealed_carrier_skips_route_search_for_previews_and_orders"
+
+[[scenario]]
 scope = "A waiting walker saves the new carrier cell without moving and can board after Stop"
 state = "implemented"
 issue = 1600

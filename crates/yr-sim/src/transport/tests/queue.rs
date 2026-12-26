@@ -90,9 +90,11 @@ fn a_blocked_reservation_survives_until_an_approach_opens() {
     for p in [(9, 11), (10, 9), (10, 11), (11, 9), (11, 10), (11, 11)] {
         spawn(&mut s, 1, p);
     }
+    let searches = path::SEARCHES.get();
     while s.tick() < 45 {
         s.step(&[]);
     }
+    assert_eq!(path::SEARCHES.get(), searches, "all approaches occupied");
     assert!(s.passengers(1).is_empty());
     assert_eq!(entry_count(&s), 0);
     assert!(!s.transports.orders[&first].waiting);
@@ -100,13 +102,37 @@ fn a_blocked_reservation_survives_until_an_approach_opens() {
     assert_eq!(cell(s.ground_unit(first).unwrap()), (8, 10));
     let mut copy = resume(&s);
     for sim in [&mut s, &mut copy] {
+        let searches = path::SEARCHES.get();
         sim.step(&[Command::Remove { id: gap }]);
         for _ in 0..crate::BLOCKED_REPLAN_TICKS + 8 {
             sim.step(&[]);
         }
         assert_eq!(sim.passengers(1).first().map(|u| u.id), Some(first));
+        assert_eq!(path::SEARCHES.get(), searches + 1);
         assert_eq!(entry_count(sim), 1);
         assert_eq!(cell(sim.ground_unit(next).unwrap()), (9, 10));
     }
     assert_eq!(s.save_bytes().unwrap(), copy.save_bytes().unwrap());
+}
+
+#[test]
+fn a_sealed_carrier_skips_route_search_for_previews_and_orders() {
+    let mut s = one_seat();
+    let first = spawn(&mut s, 1, (2, 10));
+    let block = spawn(&mut s, 1, (9, 10));
+    // The diagonals are empty, but a wall blocks each corner.
+    for (x, y) in [(10, 9), (11, 10), (10, 11)] {
+        s.terrain.as_mut().unwrap().set_building(x, y, 1, 1, true);
+    }
+    let preview = |sim: &Sim| sim.boarding_group(&sim.units[0], sim.ground_unit(first).into_iter());
+    let searches = path::SEARCHES.get();
+    assert!(preview(&s).is_empty());
+    s.step(&[board(first)]);
+    assert!(s.transports.orders.is_empty());
+    assert_eq!(path::SEARCHES.get(), searches);
+    s.step(&[Command::Remove { id: block }]);
+    assert_eq!(preview(&s), [first]);
+    s.step(&[board(first)]);
+    assert_eq!(path::SEARCHES.get(), searches + 2);
+    assert_eq!(s.ground_unit(first).unwrap().path.back(), Some(&(9, 10)));
 }

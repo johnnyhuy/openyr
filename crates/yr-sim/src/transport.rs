@@ -181,6 +181,27 @@ fn beside(grid: path::Grid<'_>, from: Cell, goal: Cell) -> bool {
             && path::legal_step(grid, Loco::Foot, from, goal))
 }
 
+fn route_to_carrier(
+    grid: path::Grid<'_>,
+    start: Cell,
+    goal: Cell,
+    occupied: impl IntoIterator<Item = Cell>,
+) -> Option<Vec<Cell>> {
+    let arrived = |p| beside(grid, p, goal);
+    if arrived(start) {
+        return Some(Vec::new());
+    }
+    let avoid: Vec<_> = occupied.into_iter().collect();
+    // Even a route onto the carrier's own tile must pass through a
+    // usable neighbour. Skip the search if every approach is blocked.
+    if !crate::footprint_perimeter(goal, (1, 1))
+        .any(|p| grid.passable(Loco::Foot, p.0, p.1) && arrived(p) && !avoid.contains(&p))
+    {
+        return None;
+    }
+    path::find_path_until(grid, Loco::Foot, start, goal, &avoid, arrived)
+}
+
 fn available(u: &Unit, loco: Loco) -> bool {
     u.loco == loco
         && u.owner == OWNER_PLAYER
@@ -326,12 +347,7 @@ impl Sim {
 impl crate::Routes<'_> {
     fn boarding_path(&self, u: &Unit, host: &Unit) -> Option<Vec<Cell>> {
         let grid = self.grid(self.sim.terrain()?);
-        let goal = cell(host);
-        let arrived = |p| beside(grid, p, goal);
-        if arrived(cell(u)) {
-            return Some(Vec::new());
-        }
-        let avoid: Vec<_> = self
+        let occupied = self
             .sim
             .units
             .iter()
@@ -341,9 +357,8 @@ impl crate::Routes<'_> {
                     && self.knows(o)
                     && !self.sim.transports.approaching(o.id, host.id)
             })
-            .map(cell)
-            .collect();
-        path::find_path_until(grid, Loco::Foot, cell(u), goal, &avoid, arrived)
+            .map(cell);
+        route_to_carrier(grid, cell(u), cell(host), occupied)
     }
 
     /// A promised seat still shows Enter until the passenger boards.
@@ -423,13 +438,8 @@ impl Sim {
         // Try straight away, then use the normal retry interval if every
         // approach is blocked. Keep the reservation and the old route.
         if walker.blocked == 0 {
-            let grid = grid.into();
             let avoid = self.occupied_cells_except(i);
-            if let Some(route) =
-                path::find_path_until(grid, Loco::Foot, cell(walker), order.goal, &avoid, |p| {
-                    beside(grid, p, order.goal)
-                })
-            {
+            if let Some(route) = route_to_carrier(grid.into(), cell(walker), order.goal, avoid) {
                 self.start_approach(i, route);
                 return;
             }
