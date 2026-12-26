@@ -505,6 +505,10 @@ Right-click also dismisses the active prompt and keeps the Keyboard page and
 its focus. A later right-click returns to Options (#1518).
 Clicking the new-hotkey field gives it keyboard activation. After dismissal,
 Enter reopens capture there and preserves the saved binding (#1520).
+The new-hotkey prompt starts at y=400 and reserves the compact focus
+underline starting at y=420 (#1536). Text uses the fallback face if the
+bitmap exceeds 20 rows. The idle hint, capture prompt and proposed key
+keep their position and fit above the cue at 800x600 and 640x480.
 Standalone modifier presses leave the capture prompt active (#1356).
 Repeats from a rejected chord stay out of menu navigation after a plain
 key reaches Assign. A deliberate assignment still saves the binding.

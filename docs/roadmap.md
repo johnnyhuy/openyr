@@ -3092,6 +3092,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep focus on Reset All after a keyboard reset (#1313, #96, #97).
       The default binding saves, the pending key clears and the focus cue
       stays on Reset All (`docs/formats/front-menu.md`).
+- [x] Keep the new-hotkey prompt above its focus underline (#1536, #96).
+      The idle hint, capture prompt and proposed key fit at nominal and
+      compact sizes (`docs/formats/front-menu.md`).
 - [x] Keep tall Keyboard action captions clear of focus cues (#1514, #96).
       Authored nominal and compact frames keep Assign and Reset All above
       the underline and retain fitting fonts (`docs/formats/front-menu.md`).
