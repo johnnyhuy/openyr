@@ -168,10 +168,15 @@ impl App {
     }
 
     pub(super) fn pointer_wheel(&mut self, delta: MouseScrollDelta) {
-        if !self.pointer.active(self.camera_size(), self.cursor) {
+        let size = self.camera_size();
+        if !self.pointer.active(size, self.cursor) {
             return;
         }
         if self.menu.visible() {
+            let layout = Layout::for_state(&self.menu, size.0, size.1);
+            if layout.local(self.cursor).is_none() {
+                return;
+            }
             // The held thumb measures movement from its press position.
             if self.menu.page == Page::ChooseMap && self.menu.maps.drag.is_some() {
                 return;
@@ -189,7 +194,6 @@ impl App {
                     Some((self.menu.scroll, self.menu.last_saved_list_top()))
                 }
                 Page::Message { .. } | Page::Confirm(_) => {
-                    let size = self.camera_size();
                     if self.menu.front {
                         yr_app::frontend::dialog_scroll_bounds(&self.front_art, &self.menu, size)
                     } else {
@@ -217,7 +221,7 @@ impl App {
                 self.menu_scroll(whole);
             }
         } else {
-            self.match_wheel(delta, self.camera_size());
+            self.match_wheel(delta, size);
         }
     }
 }
