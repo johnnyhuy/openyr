@@ -619,6 +619,11 @@ frames show mechanical parts. Frames 5 through 10 withdraw the switch
 tray and frames 16 through 11 close the metal cover. Changing pages now
 retracts, reveals or replaces the affected sidebar rows. Unchanged rows
 stay visible. Navigation takes effect immediately, including during motion.
+Hovering an enabled incoming button shows its normal hover frame and
+caption during the drawer animation (#1540). Moving away lets that
+row show its current animation frame again. Disabled and outgoing rows
+keep their transitions. Authored frames check phases 0, 6 and 11 at
+800x600 and 640x480.
 The twelve presentation steps use the existing 15 Hz shell clock. Original
 wall-clock transition timing remains open in #96.
 

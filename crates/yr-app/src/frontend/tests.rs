@@ -74,6 +74,104 @@ fn battle_preview_errors_use_a_face_that_fits_both_reasons() {
 }
 
 #[test]
+fn front_shell_hover_reveals_buttons_during_transitions() {
+    use crate::{menu::ShellTransition, sidebar::art::Image};
+
+    let mut state = State {
+        front: true,
+        page: Page::Main,
+        ..Default::default()
+    };
+    let old_rows = state.shell_rows();
+    state.set(Page::Options);
+    let transition = ShellTransition::new(0, old_rows, state.shell_rows());
+    let art = Art {
+        buttons: (0..17)
+            .map(|phase| {
+                let color = match phase {
+                    2 => [96, 24, 8, 255],
+                    3 => [160, 40, 8, 255],
+                    4 => [208, 60, 8, 255],
+                    _ => [32 + phase * 8, 60, 72, 255],
+                };
+                Image {
+                    width: 156,
+                    height: 42,
+                    pixels: color.repeat(156 * 42),
+                }
+            })
+            .collect(),
+        ..Art::default()
+    };
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let point = |x, y| (f64::from(x) * layout.scale, f64::from(y) * layout.scale);
+        let keyboard = point(660, 210);
+        let network = point(660, 252);
+        assert_eq!(layout.hit(&state, keyboard), Some(Button::Keyboard));
+        assert_eq!(layout.hit(&state, network), None);
+        let render = |state: &State, phase, cursor| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase,
+                    cursor,
+                },
+            );
+            frame
+        };
+        let same_row = |a: &[u8], b: &[u8], y| {
+            (edge(y)..edge(y + 42)).all(|row| {
+                let start = (row * width as usize + edge(644)) * 4;
+                let end = (row * width as usize + edge(800)) * 4;
+                a[start..end] == b[start..end]
+            })
+        };
+        let normal_hover = render(&state, 0, keyboard);
+        let mut moving = state.clone();
+        moving.transition = Some(transition.clone());
+        for phase in [0, 6, 11] {
+            let idle = render(&moving, phase, (-1.0, -1.0));
+            let hovered = render(&moving, phase, keyboard);
+            let disabled = render(&moving, phase, network);
+            assert!(!same_row(&idle, &normal_hover, 199));
+            assert!(same_row(&hovered, &idle, 325), "outgoing row keeps moving");
+            assert!(same_row(&disabled, &idle, 241), "disabled row keeps moving");
+            if let Some(out) =
+                std::env::var_os("OPENYR_SHELL_HOVER_PROOF").filter(|_| width == 800 && phase == 6)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("shell-hover.png"),
+                    yr_render::png::encode_rgba(width, height, &hovered),
+                )
+                .unwrap();
+            }
+            let matches = same_row(&hovered, &normal_hover, 199);
+            println!(
+                "{width}x{height}, phase {phase}: moving Keyboard matches normal hover {matches}"
+            );
+            if !matches {
+                mismatches.push((width, height, phase));
+            }
+        }
+        assert!(same_row(&render(&moving, 12, keyboard), &normal_hover, 199));
+    }
+    assert!(
+        mismatches.is_empty(),
+        "missing hover feedback: {mismatches:?}"
+    );
+}
+
+#[test]
 fn front_shell_button_captions_clear_the_focus_underline() {
     let tall = authored_menu_font(32);
     let fitting = authored_menu_font(29);
