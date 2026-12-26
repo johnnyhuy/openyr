@@ -261,3 +261,72 @@ measured median overlay CPU time of 1.347 ms before and 0.430 ms after.
 The standard schedule had a worse elapsed 95th percentile despite lower
 CPU times. The slowest updated zoomed-out frame took 108.552 ms elapsed
 with 5.979 ms of thread CPU. It had no scheduler trace.
+
+## Live presentation gaps during a pan (#1342)
+
+Two frames took more than 25 ms to appear after the preceding frame in a
+[buffered Metal trace](https://github.com/johnnyhuy/openyr/issues/1342#issuecomment-8095744950).
+Both had already been submitted when the gap began. Two submissions later,
+the main thread waited on a semaphore inside `CAMetalLayer nextDrawable`.
+That identifies the wait in OpenYR. The reason for the display delay is
+still unknown.
+
+| Display frame | Gap (ms) | Later submission | Elapsed (ms) | Thread CPU (ms) | Blocked (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 383 | 58.332 | 385 | 50.744 | 1.545 | 49.122 |
+| 699 | 41.666 | 701 | 43.104 | 1.247 | 41.851 |
+
+A local build of 44664f6e ran XMP29U2 with seed 42 and Very Fast at
+1280 x 800, 120 Hz and zoom 1/1.1. A diagonal pan moved five pixels per
+display step and reversed every 40 steps. A vehicle received alternating
+orders every 60 ticks. Each run lasted 13 seconds. Measurements excluded
+the first half second and ended at the last available presentation time.
+
+An early probe blocked for about 49 ms writing a log line. I discarded that
+run and buffered both CPU samples and Metal presentation times in memory.
+I matched all 13,606 thread CPU readings to the return values of
+`thread_selfusage` in order, converted to nanoseconds. For each stage,
+I clipped the scheduler intervals to the bounding calls. The largest
+difference between stage durations on the two clocks was 15 microseconds.
+
+Drawing peaked at 8.904 ms across 1,462 traced frames and 8.791 ms across
+1,491 untraced frames. The latter had a maximum display gap of 16.666 ms.
+Positions and headings agreed at all 745 shared ticks. Tracing can affect
+scheduling. The earlier 131 and 159 ms samples remain unexplained.
+
+### Two or three drawables
+
+Six further untraced runs used limits of 3, 2, 2, 3, 3 and 2 with vertical
+sync enabled. At 120 Hz, 12.5 ms is one and a half refresh periods.
+
+| Limit | Median from submission end to display | Gaps of at least 12.5 ms | Per run |
+| ---: | ---: | ---: | ---: |
+| 3 | 30.853 ms | 56 of 4,429 (1.26%) | 10, 23, 23 |
+| 2 | 22.594 ms | 100 of 4,387 (2.28%) | 12, 24, 64 |
+
+With two drawables, the median fell by about one refresh and long
+gaps were more frequent. One run accounts for most of the difference.
+Both limits peaked at 49.999 ms and the vehicle poses agreed at all 739
+shared ticks. The default stays at three. These timings exclude the
+input path.
+
+### Replaying the missed redraws
+
+The intervals between event loop wakes were 56.619 and 48.278 ms.
+The test `delayed_redraws_keep_the_pan_pose_and_pick_map_in_step` moves
+those wake schedules to a turn and a straight drive on an authored route.
+It preserves the phase relative to the 60 Hz simulation tick and rounds
+the delay from each scheduled step to the nearest microsecond.
+
+| Scheduled steps in trace | Delay at each step (us) | Steps in test |
+| --- | --- | --- |
+| 399, 405, 407 | 688, 7308, 746 | 17, 23, 25 |
+| 728, 733, 735 | 1122, 7733, 662 | 88, 93, 95 |
+
+With a held right arrow the test compares the last draw before the gap
+and the next two draws with a run that draws every step. A deliberate
+one-step delay at step 23 changed the displayed heading from 202 to 200
+at tick 13 without changing the simulation hash. Restoring the scheduled
+step matched all six samples for camera position, vehicle pose, pixels,
+pick IDs and simulation hash. This checks recovery after a missed redraw.
+It cannot restore a frame the display missed.

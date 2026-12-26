@@ -1754,6 +1754,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Check shroud levels and hit IDs on reversal (#1548).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
+- [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the
+      missed redraws during a turn and a drive and compare two and three
+      drawables (#1342, `docs/animation-performance.md`).
 - [ ] Trace a comparable long stall during live presentation. The earlier
       159 ms and 131 ms samples lack scheduler data (#1342).
 - [x] Clip sidebar fills and images once per draw. Check the visible rows
