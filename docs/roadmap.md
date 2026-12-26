@@ -1456,6 +1456,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Start the engine on the first steering step (#1260). Finish the
       heading after Stop or a new move order (#1261). See the
       [turn trials](formats/rules.md#vehicle-movement-885-to-888).
+- [x] Start the engine when a tracked vehicle turns to drive on
+      attack-move or pursuit. Keep stationary aim quiet (#1575).
 - [x] Play the engine during construction vehicle turns before deployment
       and after packing, separately from placement (#1262).
 - [x] Preserve the spoken line between radio clicks (#938). Play the

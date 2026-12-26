@@ -881,6 +881,17 @@ delayed engine started at 9.69 s. Its pan stayed at +377.
 
 OpenYR starts the configured delay at the first visible steering step
 of a drive order or at the first displacement on an aligned route.
+Attack-move and pursuit update the destination as targets change.
+For a tracked vehicle using field timing, a change of hull heading
+with a driving destination starts the same delay (#1575). Turning to
+fire at a target already in range has no driving destination.
+
+An authored reversal at 15 ticks per second starts turning at tick 6
+and first changes position at tick 37. With no delay, the mixer plays
+the test tone on ticks 6 to 8 for all three orders. This checks the
+orders against each other. The offline trials above covered ordinary
+movement only.
+
 A [turn after Stop](rules.md#vehicle-movement-885-to-888) keeps the
 existing sound. A vehicle can also turn to unload (#1258).
 A bend keeps the trip active. Stopping, losing sight or removing the unit

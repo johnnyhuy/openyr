@@ -56,12 +56,12 @@ impl Motion {
         u: &yr_sim::Unit,
         visible: bool,
         was_visible: bool,
-        unload_turn: bool,
+        engine_turn: bool,
     ) -> Option<MovementCue> {
         let position = (u.x, u.y);
         let resuming = std::mem::take(&mut self.resuming);
         let moved = self.position != position
-            || unload_turn
+            || engine_turn
             || u.steering()
             || (u.deploying() && self.facing != u.facing);
         // Keep a trip through a bend, but release it when blocked or stopped.
@@ -459,16 +459,24 @@ impl AudioScene {
             let was_visible = std::mem::replace(&mut entity.in_sight, visible);
             if let Some(motion) = &mut entity.motion {
                 let restoring = motion.resuming && was_visible;
-                // An instant turn can finish in the tick that releases a passenger.
-                let unload_turn = motion.facing != u.facing
-                    && (sim.turning_to_unload(u.id)
+                // Pursuit and attack-move recalculate the heading each tick
+                // without latching a steering order. In-range aim has no route.
+                let driving = sim.uses_field_timing()
+                    && u.loco == yr_sim::terrain::Loco::Track
+                    && u.target.is_some()
+                    && u.rolling_out_of().is_none()
+                    && !u.disembarking();
+                let engine_turn = motion.facing != u.facing
+                    && (driving
+                        || sim.turning_to_unload(u.id)
+                        // An instant turn can finish on the passenger's exit tick.
                         || events.iter().any(|event| {
                             matches!(
                                 event,
                                 Event::Passenger { carrier, entered: false, .. } if *carrier == u.id
                             )
                         }));
-                if let Some(action) = motion.observe(u, visible, was_visible, unload_turn) {
+                if let Some(action) = motion.observe(u, visible, was_visible, engine_turn) {
                     // Rebuilding an audible loop after loading must leave
                     // the next sample and pitch for the next new event.
                     let saved = restoring.then(|| self.bank.history.clone());

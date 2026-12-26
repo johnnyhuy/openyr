@@ -1,6 +1,7 @@
 use super::*;
 use map_unit_lifetime::voxel_part;
 
+mod motor;
 mod release;
 
 fn battery(turret: &str, rocket: bool) -> (App, u32) {

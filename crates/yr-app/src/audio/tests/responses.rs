@@ -247,11 +247,20 @@ fn retail_entry_and_exit_sound_inventory_decodes_every_variant() {
 
 #[test]
 fn steering_starts_the_engine_before_travel_and_keeps_its_delay_after_stop() {
+    let id = 1;
+    let x = yr_sim::Fix::from_int(20);
+    let y = yr_sim::Fix::ZERO;
+    check_delayed_engine(Command::Move { id, x, y }, 5);
+    // Restore the second trip during steering, before Stop.
+    check_delayed_engine(Command::AttackMove { id, x, y }, 2);
+}
+
+fn check_delayed_engine(order: Command, restore_at: u32) {
     let assets = || {
         AssetFs::from_files(vec![
             (
                 "RULESMD.INI".into(),
-                b"[Scout]\nMoveSound=Motor\nVoiceMove=Drive".to_vec(),
+                b"[Scout]\nMoveSound=Motor\nVoiceMove=Drive\nVoiceAttack=Drive".to_vec(),
             ),
             (
                 "SOUNDMD.INI".into(),
@@ -271,11 +280,6 @@ fn steering_starts_the_engine_before_travel_and_keeps_its_delay_after_stop() {
         Output::Capture(Recorder::new(&dir.0).unwrap()),
     );
     scene.set_volumes([0, 10, 0]);
-    let order = Command::Move {
-        id: 1,
-        x: yr_sim::Fix::from_int(20),
-        y: yr_sim::Fix::ZERO,
-    };
     let mut restored = None;
     let reload = CaptureDir::new();
     for n in 1..=36 {
@@ -288,7 +292,7 @@ fn steering_starts_the_engine_before_travel_and_keeps_its_delay_after_stop() {
         session.sim.step(command.as_slice());
         assert_eq!(session.sim.units()[0].x, yr_sim::Fix::ZERO);
         scene.update(&session, &[]);
-        if n == 5 {
+        if n == restore_at {
             restored = Some(AudioScene::for_match(
                 SoundBank::new(assets(), "", Side::Allied),
                 &session,
