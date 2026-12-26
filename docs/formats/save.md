@@ -491,6 +491,18 @@ hostile terrain dimensions and truncated headers.
 
 Saves and proof captures contain derived retail data. Do not commit them.
 
+## Gathering after delivery
+
+A miner carrying a load to the refinery or unloading it can store a
+`resume_ore` cell (#1584). The saved cell must be on the map. The deposit
+can run out before unloading finishes, so the gathering loop checks it
+again after delivery. Stop or a replacement movement order clears the
+choice and keeps the cargo (#1585).
+
+The cell contributes to the state hash only when present. Saves without a
+queued deposit omit the field. Older readers can reject a save containing
+the new field.
+
 ## Building occupants
 
 New skirmishes with eligible structures store a per-kind garrison table,

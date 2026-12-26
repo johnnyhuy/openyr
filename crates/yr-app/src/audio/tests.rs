@@ -529,6 +529,16 @@ fn retail_miners_acknowledge_harvest_and_move_orders() {
             .find(|u| u.owner == OWNER_PLAYER && session.kinds[usize::from(u.kind)] == kind)
             .unwrap();
         let harvest = Command::Harvest { id: miner.id };
+        let (x, y, _) = session
+            .sim
+            .terrain()
+            .unwrap()
+            .nearest_resource((miner.x.to_int_floor() as u16, miner.y.to_int_floor() as u16))
+            .unwrap();
+        let clicked = Command::HarvestAt {
+            id: miner.id,
+            cell: (x, y),
+        };
         let movement = Command::Move {
             id: miner.id,
             x: miner.x,
@@ -540,8 +550,11 @@ fn retail_miners_acknowledge_harvest_and_move_orders() {
             AudioScene::capture(gamedir, "EB1.MMX", &session, out.to_str().unwrap()).unwrap();
 
         // The last order exercises a ruleset with only a movement response.
-        for (index, command) in [harvest, movement, harvest].into_iter().enumerate() {
-            if index == 2 {
+        for (index, command) in [harvest, movement, clicked, movement, clicked]
+            .into_iter()
+            .enumerate()
+        {
+            if index == 4 {
                 scene.bank.rules =
                     yr_formats::IniFile::parse(&format!("[{kind}]\nVoiceMove={move_voice}"));
             }
@@ -566,7 +579,16 @@ fn retail_miners_acknowledge_harvest_and_move_orders() {
                 Some(response.split_once('\t').unwrap().0)
             })
             .collect();
-        assert_eq!(responses, [harvest_voice, move_voice, move_voice]);
+        assert_eq!(
+            responses,
+            [
+                harvest_voice,
+                move_voice,
+                harvest_voice,
+                move_voice,
+                move_voice
+            ]
+        );
     }
 }
 

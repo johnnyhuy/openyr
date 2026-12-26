@@ -20,6 +20,7 @@ mod engineer;
 pub mod exploration;
 mod fix;
 mod garrison;
+mod harvest;
 mod hash;
 #[cfg(test)]
 mod impact_tests;
@@ -132,6 +133,11 @@ pub enum Command {
     /// Send a harvester into its auto-loop (ore -> refinery -> ore).
     Harvest {
         id: u32,
+    },
+    /// Start the gathering loop at a specific deposit.
+    HarvestAt {
+        id: u32,
+        cell: (u16, u16),
     },
     /// Mark a unit's economy role (scenario setup).
     AssignRole {
@@ -577,6 +583,9 @@ pub struct Unit {
     pub cargo: i64,
     pub bails: u8,
     harvest: Harvest,
+    /// A deposit chosen while the current load is on its way to a refinery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resume_ore: Option<(u16, u16)>,
     /// Consecutive ticks spent waiting on a cell another unit holds.
     blocked: u16,
     /// Structure this slave returns ore to. Ordinary units omit it.
@@ -851,6 +860,7 @@ impl Sim {
         self.cancel_entry(id);
         let unit = self.units.iter_mut().find(|u| u.id == id)?;
         unit.pending_yard = None;
+        unit.cancel_harvest();
         Some(unit)
     }
 
@@ -929,6 +939,7 @@ impl Sim {
                         cargo: 0,
                         bails: 0,
                         harvest: Harvest::Idle,
+                        resume_ore: None,
                         blocked: 0,
                         enslaver: None,
                         capacity: 0,
@@ -1052,13 +1063,8 @@ impl Sim {
                         }
                     }
                 }
-                Command::Harvest { id } => {
-                    if let Some(u) = self.units.iter_mut().find(|u| u.id == id) {
-                        if u.role == Role::Harvester && u.harvest == Harvest::Idle {
-                            u.harvest = Harvest::ToOre(u16::MAX, u16::MAX);
-                        }
-                    }
-                }
+                Command::Harvest { id } => self.order_harvest(id, None, sight),
+                Command::HarvestAt { id, cell } => self.order_harvest(id, Some(cell), sight),
                 Command::RepairVehicle { id, target } => {
                     if self.can_repair_vehicle(id, target) {
                         let host = self.interrupt_unit(id).unwrap();
@@ -1407,6 +1413,9 @@ impl Sim {
                     };
                     match target {
                         Some((ox, oy, _)) => {
+                            if (ox, oy) != (tx, ty) {
+                                garrison::stop_entry(&mut self.units[i]);
+                            }
                             self.units[i].harvest = Harvest::ToOre(ox, oy);
                             if (ox, oy) == cell {
                                 self.units[i].harvest = Harvest::Loading(self.gather_interval(i));
@@ -1420,7 +1429,8 @@ impl Sim {
                             }
                         }
                         None => {
-                            // No ore left: unload whatever we carry.
+                            // An exhausted deposit must not leave a route to empty ground.
+                            garrison::stop_entry(&mut self.units[i]);
                             if self.units[i].bails > 0 {
                                 if let Some(rc) = self.dock_cell(i) {
                                     self.units[i].harvest = Harvest::ToRefinery(rc.0, rc.1);
@@ -1501,7 +1511,11 @@ impl Sim {
                             value,
                             total: economy.credits,
                         });
-                        self.units[i].harvest = Harvest::ToOre(u16::MAX, u16::MAX);
+                        let (x, y) = self.units[i]
+                            .resume_ore
+                            .take()
+                            .unwrap_or((u16::MAX, u16::MAX));
+                        self.units[i].harvest = Harvest::ToOre(x, y);
                     }
                 }
             }
@@ -2344,6 +2358,7 @@ impl Sim {
             owner,
             cargo: 0,
             bails: 0,
+            resume_ore: None,
             harvest: if s.role == Role::Harvester {
                 Harvest::ToOre(u16::MAX, u16::MAX)
             } else {

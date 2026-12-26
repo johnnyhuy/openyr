@@ -8,6 +8,7 @@ mod frame_pacing;
 mod group_walk;
 mod gunner;
 mod loss;
+mod mining;
 mod particles;
 mod steering;
 mod turn_crop;

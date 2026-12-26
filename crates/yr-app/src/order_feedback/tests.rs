@@ -29,6 +29,19 @@ fn harvest_orders_name_the_action_in_feedback() {
     );
     assert_eq!(feedback.message(now), Some("Harvest order sent (1 unit)"));
     assert!(feedback.0.as_ref().unwrap().marker.is_none());
+    feedback.record(
+        Kind::Harvest,
+        &[Command::HarvestAt {
+            id: 7,
+            cell: (20, 17),
+        }],
+        (20.1, 17.9),
+        now,
+    );
+    assert!(matches!(
+        feedback.0.as_ref().unwrap().marker,
+        Some((Target::Ground(20.5, 17.5), PLAYER_COL))
+    ));
 }
 
 #[test]

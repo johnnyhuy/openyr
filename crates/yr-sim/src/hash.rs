@@ -188,6 +188,11 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
             h.write_u64(u64::from(t));
         }
     }
+    if let Some((x, y)) = u.resume_ore {
+        h.write_u64(0x4f5245);
+        h.write_u64(u64::from(x));
+        h.write_u64(u64::from(y));
+    }
     h.write_u64(u64::from(u.blocked));
     if u.enslaver.is_some() || u.capacity != 0 || u.gather_ticks != 0 {
         h.write_u64(0x534C4156);

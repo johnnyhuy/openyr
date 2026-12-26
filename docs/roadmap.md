@@ -904,6 +904,8 @@ Johnny on 2026-10-31.
       filtering and the named click acknowledgement are checked
       (`docs/formats/cursors.md`). The frame assignment is provisional
       pending a controlled original-game capture.
+- [x] Keep the clicked deposit through the cursor, order marker, voice
+      response and gathering trip (#1584). Ctrl+H starts automatic gathering.
 - [x] Align Shift-only cursor feedback with additive selection (#290, #98,
       #97). Shared resolution retains Select/Pointer without tactical orders,
       including when A is armed; normal and Ctrl+Shift orders remain intact.
@@ -1050,6 +1052,8 @@ Johnny on 2026-10-31.
       treating their records as missing ground.
 - [x] Route loaded gatherers to an open cell beside their own refinery
       and retry if all entrances are blocked (#889).
+- [x] Interrupt gathering on Stop or a new movement order while keeping
+      the cargo. A full miner delivers before resuming collection (#1585).
 - [x] Building placement, harvesting loop (production queues in M5 sidebar)
 - [x] Full-footprint refinery docking (#68, #69): harvesters deliver beside
       the retail 4x3 foundation and retain cargo if their refinery is lost.
