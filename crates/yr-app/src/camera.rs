@@ -295,6 +295,39 @@ impl App {
             .map(|(direction, blocked)| Kind::Scroll(direction, blocked))
     }
 
+    fn edge_pan(&self, size: (u32, u32)) -> Option<(f32, f32)> {
+        let (direction, blocked) = self.edge_scroll(size)?;
+        if blocked {
+            return Some((0., 0.));
+        }
+        let (x, y) = direction.axes();
+        Some((f32::from(x), f32::from(y)))
+    }
+
+    /// A new pan starts on the display step that received the input.
+    /// Continuing in the same direction keeps the full elapsed time, even
+    /// when an arrow key takes over from the edge.
+    pub(super) fn pan_input_at(&mut self, now: Instant, input: impl FnOnce(&mut Self)) {
+        let Some((sample, period)) = self
+            .due_frame(now)
+            .filter(|(sample, _)| *sample > self.next_frame && !self.menu.visible())
+        else {
+            input(self);
+            return;
+        };
+        let intent = |app: &Self| {
+            app.edge_pan(app.camera_size())
+                .unwrap_or_else(|| app.keyboard_pan())
+        };
+        let before = intent(self);
+        input(self);
+        if intent(self) != before {
+            if let Some(last) = &mut self.camera.frame_at {
+                *last = (*last).max(sample - period);
+            }
+        }
+    }
+
     /// Shared redraw handler. A delayed frame never catches up with a large pan.
     pub(super) fn update_camera(&mut self, now: Instant, size: (u32, u32)) {
         let elapsed = self.camera.elapsed(now);
@@ -313,14 +346,9 @@ impl App {
         let direction = if keyboard != (0.0, 0.0) {
             self.cancel_world_pointer_action();
             keyboard
-        } else if let Some((direction, blocked)) = self.edge_scroll(size) {
+        } else if let Some(direction) = self.edge_pan(size) {
             self.camera.follow = None;
-            let (x, y) = direction.axes();
-            if blocked {
-                (0.0, 0.0)
-            } else {
-                (f32::from(x), f32::from(y))
-            }
+            direction
         } else {
             (0.0, 0.0)
         };

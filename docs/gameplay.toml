@@ -551,6 +551,30 @@ target = "yr-app --bin openyr"
 test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
 
 [[scenario]]
+scope = "A fresh key or edge pan after a missed redraw matches the vehicle, camera and picks of a steady run"
+state = "implemented"
+issue = 1604
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "fresh_pan_after_a_gap_matches_regular_redraws"
+
+[[scenario]]
+scope = "An arrow continuing a pan from the screen edge preserves camera travel, vehicle pose and pick IDs across missed redraws"
+state = "implemented"
+issue = 1606
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "arrow_continuing_an_edge_pan_preserves_elapsed_time"
+
+[[scenario]]
+scope = "Held arrows and edge scrolling keep elapsed time while a reversal starts on its own display step"
+state = "implemented"
+issue = 1604
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "overdue_pan_keeps_held_time_but_starts_a_reversal_on_its_own_step"
+
+[[scenario]]
 scope = "Scheduler attribution for a live pan stall comparable to the earlier 131 and 159 ms outliers"
 state = "missing"
 issue = 1342

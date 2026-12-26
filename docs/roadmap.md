@@ -1826,6 +1826,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the
       missed redraws during a turn and a drive and compare two and three
       drawables (#1342, `docs/animation-performance.md`).
+- [x] Start fresh arrow and edge pans on the step that received the input.
+      Keep held movement through a missed redraw and compare the first
+      two frames and their pick IDs. Preserve travel when an arrow takes
+      over from the same edge (#1604, #1606, `docs/camera-input.md`).
 - [ ] Trace a comparable long stall during live presentation. The earlier
       159 ms and 131 ms samples lack scheduler data (#1342).
 - [x] Clip sidebar fills and images once per draw. Check the visible rows

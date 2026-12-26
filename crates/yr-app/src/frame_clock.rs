@@ -19,8 +19,8 @@ pub(super) fn window_period(window: &Window) -> Duration {
 }
 
 impl App {
-    /// Skip missed redraws without making a late wake the new time origin.
-    pub(super) fn frame_sample(&mut self, now: Instant) -> Option<Instant> {
+    /// Latest scheduled sample and its period, without consuming a redraw.
+    pub(super) fn due_frame(&self, now: Instant) -> Option<(Instant, Duration)> {
         let late = now.checked_duration_since(self.next_frame)?;
         let period = if self.menu.visible() {
             display_period(None)
@@ -28,6 +28,12 @@ impl App {
             self.display_period
         };
         let sample = now - Duration::from_nanos((late.as_nanos() % period.as_nanos()) as u64);
+        Some((sample, period))
+    }
+
+    /// Skip missed redraws without making a late wake the new time origin.
+    pub(super) fn frame_sample(&mut self, now: Instant) -> Option<Instant> {
+        let (sample, period) = self.due_frame(now)?;
         self.next_frame = sample + period;
         Some(sample)
     }

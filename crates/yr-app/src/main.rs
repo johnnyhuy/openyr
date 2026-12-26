@@ -2346,22 +2346,26 @@ impl ApplicationHandler for App {
                 self.invalidate_pointer()
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers_changed(m.state()),
-            WindowEvent::MouseInput { state, button, .. } => self.pointer_button(state, button),
-            WindowEvent::CursorMoved { position, .. } => {
-                self.pointer_moved((position.x, position.y))
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.pan_input_at(Instant::now(), |app| app.pointer_button(state, button))
             }
+            WindowEvent::CursorMoved { position, .. } => self.pan_input_at(Instant::now(), |app| {
+                app.pointer_moved((position.x, position.y))
+            }),
             WindowEvent::MouseWheel { delta, .. } => self.pointer_wheel(delta),
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic,
                 ..
-            } => self.keyboard_input(
-                event.physical_key,
-                event.state,
-                event.text.as_deref(),
-                event.repeat,
-                is_synthetic,
-            ),
+            } => self.pan_input_at(Instant::now(), |app| {
+                app.keyboard_input(
+                    event.physical_key,
+                    event.state,
+                    event.text.as_deref(),
+                    event.repeat,
+                    is_synthetic,
+                )
+            }),
             WindowEvent::RedrawRequested => {
                 if self.view.dirty {
                     self.blit();
