@@ -61,6 +61,14 @@ target = "yr-app --bin openyr"
 test = "factory_rollout_draws_and_picks_the_same_exposed_pixels_after_reload"
 
 [[scenario]]
+scope = "Paid orders lose placement at tick 12 and survive a save, one refund and a replacement yard"
+state = "implemented"
+issue = 1559
+groups = ["rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "paid_orders_wait_for_a_usable_yard_and_survive_reload"
+
+[[scenario]]
 scope = "Retreating target crosses a short waypoint without changing rocket cruise pacing"
 state = "implemented"
 issue = 1473

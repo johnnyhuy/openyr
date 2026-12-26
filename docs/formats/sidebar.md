@@ -137,6 +137,21 @@ per owner each tick. The two yard queues share power and stall together
 without a yard. The observations establish independent progress and
 refunds. Payment priority during a credit shortage remains unconfirmed.
 
+### Placement after yard loss (#1559)
+
+OpenYR checks the same owned yard as `Sim::place_produced` before it
+offers placement. Another base building can keep the site clear and in
+range. It cannot host the order. When the last yard goes, the active
+preview and prompt disappear and both pages stop flashing. Paid orders
+stay visible as No Yard. Right-click still refunds either order. A
+replacement yard restores Ready without charging for the order again.
+
+In the authored test, losing the first of two yards leaves the preview
+green at tick 11. Losing the second at tick 12 clears the preview. The
+test reloads both orders with zero credits, refunds one and places the
+other. This checks command handling. The original game's response to
+yard loss and the wording of the label remain unmeasured.
+
 ## Presentation and verification
 
 The window and `--frames` use the same panel, coordinates and queue state.

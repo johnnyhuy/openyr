@@ -957,7 +957,7 @@ fn slot_of(session: &yr_app::session::Session, id: &str) -> usize {
 }
 
 #[test]
-fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structures() {
+fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_paid_structures() {
     use yr_app::sidebar;
     let Some(mut session) = eb1_session(11) else {
         return;
@@ -1075,6 +1075,11 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
 
     build_ready(&mut session, plant);
     session.sim.set_credits(0);
+    assert!(
+        session.slot_available(plant),
+        "the plant is already paid for"
+    );
+    let paid = *session.slot_head(plant).unwrap();
     let yards: Vec<_> = session
         .sim
         .buildings()
@@ -1083,12 +1088,11 @@ fn eb1_sidebar_dims_unaffordable_and_missing_factories_but_keeps_ready_structure
         .map(|b| Command::Destroy { id: b.id })
         .collect();
     session.step(&yards);
-    assert_eq!(session.ready_structure(), Some(plant));
-    assert!(
-        session.slot_available(plant),
-        "already paid; still placeable"
-    );
-    panel(&session, "ready-without-yard");
+    assert_eq!(session.slot_head(plant), Some(&paid));
+    assert_eq!(session.ready_structure(), None);
+    assert!(!session.slot_available(plant));
+    assert!(sidebar::slots(&session, sidebar::Category::Structures).any(|slot| slot == plant));
+    panel(&session, "paid-without-yard");
 }
 
 /// Filtering changes presentation, never the queued kind or paid structure.

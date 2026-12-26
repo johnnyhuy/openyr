@@ -105,7 +105,8 @@ completion. This does not change production formulas or gradual payment.
 
 All entries in each current category fit in the 800-pixel-high frame.
 Unavailable cameos dim; paid structures remain bright while awaiting
-placement, even if the yard is lost. An active queue uses the retail
+placement, even if the yard is lost. The [No Yard label](sidebar.md#placement-after-yard-loss-1559)
+marks paid orders waiting for a new yard. An active queue uses the retail
 angular clock mask instead of a vertical wipe. Unfinished paid work does
 not dim a second time when credits fall below its original full price.
 Counts and placement outlines remain visible. Set
