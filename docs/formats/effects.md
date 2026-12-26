@@ -916,6 +916,15 @@ authored scene the two hits land on steps 15 and 16 even after the
 shooter is removed. A four-round test fires on steps 0, 1, 2 and 3,
 then starts the next burst at step 12 with a nine-tick reload.
 
+An occupied neutral building can lose its occupants after the firing
+phase (#1596). When the attacker drops the target, it cancels any
+unfired rounds in the same tick. In the authored test, the second
+round launches on tick 5 just before the first reduces the building
+from 100 to 25 hit points. A save on that tick keeps the second round
+in flight and nine ticks of reload. The second hit lands on tick 6.
+At 26 hit points the occupants stay inside and the attack continues.
+A building owned by a player remains a target even after evacuation.
+
 Fresh matches store the counts by kind and slot, separately from art
 identifiers. Pending rounds save the target, slot and number fired.
 Saves without the table keep the old single-shot behaviour. Counts

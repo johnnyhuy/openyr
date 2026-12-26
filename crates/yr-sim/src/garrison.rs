@@ -588,8 +588,9 @@ impl Sim {
         if b.owner == OWNER_NEUTRAL {
             for u in &mut self.units {
                 if u.attack == Some(b.id) {
-                    u.attack = None;
-                    stop_entry(u);
+                    // The hit can empty the building after this tick's firing phase.
+                    u.abandon_target();
+                    u.blocked = 0;
                 }
             }
         }
