@@ -277,3 +277,11 @@ issue = 1532
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_shell_button_captions_clear_the_focus_underline"
+
+[[scenario]]
+scope = "Options Scroll Rate leaves room for the speed value and slider at nominal and compact sizes"
+state = "implemented"
+issue = 1534
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_scroll_caption_clears_the_speed_and_slider"

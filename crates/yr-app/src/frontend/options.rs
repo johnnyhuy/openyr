@@ -159,17 +159,32 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
         }
         caption(c, art, (166, y), key, label, enabled);
     }
-    caption(c, art, (357, 306), "GUI:ScrollRate", "Scroll Rate", true);
+    const SCROLL_CAPTION_Y: i32 = 306;
+    const SCROLL_CAPTION_GAP: i32 = 4;
+    let (x, y, w, _) = Slider::Scroll.rect();
     let speed = match state.settings.scroll {
         0..=2 => "Slow",
         3 => "Medium",
         _ => "Fast",
     };
-    c.text((538 - c.face.width(speed), 306), speed, YELLOW, 16);
+    let body_face = c.face;
+    let caption_rows = (y - SLIDER_BEVEL - SCROLL_CAPTION_Y) as u32;
+    c.face.0 = body_face.0.filter(|font| {
+        font.lines <= caption_rows && body_face.width(speed) + SCROLL_CAPTION_GAP < w
+    });
+    let speed_x = x + w - c.face.width(speed);
+    let label = super::draw::fit(
+        c.face,
+        art.label("GUI:ScrollRate", "Scroll Rate"),
+        speed_x - SCROLL_CAPTION_GAP - x,
+    );
+    c.text((x, SCROLL_CAPTION_Y), &label, YELLOW, 80);
+    c.text((speed_x, SCROLL_CAPTION_Y), speed, YELLOW, 16);
+    c.face = body_face;
     slider(
         c,
         art,
-        (357, 330, 181),
+        (x, y, w),
         Slider::Scroll.thumb(state.settings.scroll),
         None,
     );
