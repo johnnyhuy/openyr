@@ -275,3 +275,84 @@ fn stationary_turret_keeps_its_bearing_through_a_rocket_hit() {
     assert!(tilted > 0);
     assert_eq!(app.session.as_ref().unwrap().vehicle_tilt(id), [0; 2]);
 }
+
+#[test]
+fn opposite_targets_turn_clockwise_between_releases() {
+    let turn = |mode, target| {
+        let (mut app, id) = battery(mode, false);
+        app.tick_session();
+        let s = app.session.as_mut().unwrap();
+        s.step(&[Command::Attack { id, target: id + 3 }]);
+        s.step(&[Command::Attack {
+            id,
+            target: id + target,
+        }]);
+        (app, id)
+    };
+    let mut comparisons = Vec::new();
+    for (mode, part) in [("no", "hull"), ("yes", "turret")] {
+        // The fourth target lies due north, halfway clockwise from west to east.
+        let (reference, _) = turn(mode, 4);
+        let expected_frame = appearance::paint(&reference);
+        let (mut app, id) = turn(mode, 1);
+        let saved = snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+        let mut headings = [0; 9];
+        let mut midpoint = None;
+        for (step, heading) in headings.iter_mut().enumerate() {
+            let s = app.session.as_mut().unwrap();
+            let phase = step as f32 / 8.;
+            assert!(s.present_motion(phase));
+            let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+            let hull = s.animations.pose(u).1;
+            let aim = s.animations.turret_pose(u).unwrap_or(hull);
+            *heading = aim;
+            let tick = s.sim.tick();
+            assert_eq!((u.shots, u.weapon_facing()), (1, 64));
+            assert_eq!(hull, if mode == "yes" { 32 } else { aim });
+            assert!(!s.present_motion(phase));
+            let frame = appearance::paint(&app);
+            let hits = app.object_hits.borrow();
+            assert!(hits.ids().contains(&id));
+            if let Some(out) = std::env::var_os("OPENYR_HALF_TURN_PROOF") {
+                let out = PathBuf::from(out);
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(
+                    out.join(format!("{part}-{step}.png")),
+                    yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame),
+                )
+                .unwrap();
+            }
+            if step == 4 {
+                let changed = frame
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(expected_frame.as_chunks::<4>().0)
+                    .filter(|(a, b)| a != b)
+                    .count();
+                let picks = hits
+                    .ids()
+                    .iter()
+                    .zip(reference.object_hits.borrow().ids())
+                    .filter(|(a, b)| a != b)
+                    .count();
+                println!("{part} tick {tick} phase {phase} aim {aim} expected 0 differing pixels {changed} picks {picks}");
+                midpoint = Some((changed, picks));
+            }
+            assert!(snapshot::encode(app.session.as_ref().unwrap()).unwrap() == saved);
+        }
+        comparisons.push((part, headings, midpoint));
+    }
+    for (part, headings, midpoint) in comparisons {
+        assert_eq!(
+            headings,
+            [192, 208, 224, 240, 0, 16, 32, 48, 64],
+            "{part} at tick 4"
+        );
+        assert_eq!(
+            midpoint,
+            Some((0, 0)),
+            "{part} colour and picking at tick 4"
+        );
+    }
+}
