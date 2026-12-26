@@ -309,3 +309,11 @@ issue = 1540
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_shell_hover_reveals_buttons_during_transitions"
+
+[[scenario]]
+scope = "Transparent active front-menu buttons show the backing during drawer animation"
+state = "implemented"
+issue = 1542
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_active_buttons_use_the_backdrop_during_transitions"
