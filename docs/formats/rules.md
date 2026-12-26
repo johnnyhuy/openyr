@@ -1215,12 +1215,27 @@ This is a prototype docking policy; exact docking cells, queue reservations
 and Chrono Miner teleportation still need Wine validation.
 
 The harvester must remain beside a live owned refinery throughout its
-30-tick unloading timer. Destroying the host or moving away preserves the
-cargo and restarts the approach; a replacement refinery allows delivery
-to resume (#69). No credits arrive at a destroyed or enemy refinery.
+30-tick unloading timer. Destroying the host preserves the cargo and
+restarts the approach when a replacement refinery is available (#69).
+No credits arrive at a destroyed or enemy refinery.
 These checks and the saved integer timer are part of the simulation.
 `Sim::refinery_unloading` reads elapsed ticks for presentation without
-advancing state or changing its hash. The snapshot layout is unchanged.
+advancing state or changing its hash.
+
+## Manual gathering orders
+
+A resource click chooses the first deposit of a trip (#1584). In the
+authored scene the miner starts at (17,17). Clicking gems at (20,17) used
+to turn it towards nearer ore at (15,17) on tick 3. It now travels east on
+that tick and carries a gem worth 50 on tick 64. Repeating the order leaves
+the loading timer alone. If another unit exhausts the patch, the gathering
+loop searches for another one.
+
+A click during delivery chooses where to gather after unloading. Stop and
+manual movement cancel the gathering trip and any queued deposit, keeping
+the load (#1585). Ctrl+H resumes automatic gathering. A full miner goes to
+a refinery first. These are OpenYR input rules. The original timing and
+behaviour during unloading have not been measured.
 
 ## Superweapons
 

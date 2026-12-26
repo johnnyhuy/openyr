@@ -538,7 +538,11 @@ fn frame_orders(
         let routes = sight.routes();
         for unit in units {
             if resource && unit.role == Role::Harvester && !attack_move {
-                action.commands.push(Command::Harvest { id: unit.id });
+                if routes.can_harvest_at(unit, cell) {
+                    action
+                        .commands
+                        .push(Command::HarvestAt { id: unit.id, cell });
+                }
             } else if routes.can_move_to(unit.id, x, y) {
                 action.commands.push(if attack_move {
                     Command::AttackMove { id: unit.id, x, y }
@@ -551,8 +555,12 @@ fn frame_orders(
             action.cursor = if action
                 .commands
                 .iter()
-                .any(|c| matches!(c, Command::Harvest { .. }))
+                .any(|c| matches!(c, Command::HarvestAt { .. }))
             {
+                // A mixed selection gives one acknowledgement. Let the miner speak.
+                action
+                    .commands
+                    .sort_by_key(|c| !matches!(c, Command::HarvestAt { .. }));
                 Kind::Harvest
             } else if attack_move {
                 Kind::AttackMove
@@ -768,7 +776,10 @@ mod tests {
         assert_eq!(harvest.cursor, Kind::Harvest);
         assert!(matches!(
             harvest.commands.as_slice(),
-            [Command::Harvest { id: 2 }]
+            [Command::HarvestAt {
+                id: 2,
+                cell: (5, 2)
+            }]
         ));
         let tank = orders(&sim, &[1].into(), (5, 2), false, false);
         assert_eq!(tank.cursor, Kind::Move);
@@ -778,7 +789,16 @@ mod tests {
         ));
         let mixed = orders(&sim, &[1, 2].into(), (5, 2), false, false);
         assert_eq!(mixed.cursor, Kind::Harvest);
-        assert_eq!(mixed.commands.len(), 2);
+        assert!(matches!(
+            mixed.commands.as_slice(),
+            [
+                Command::HarvestAt {
+                    id: 2,
+                    cell: (5, 2)
+                },
+                Command::Move { id: 1, .. }
+            ]
+        ));
         let attack_move = orders(&sim, &[2].into(), (5, 2), true, false);
         assert_eq!(attack_move.cursor, Kind::AttackMove);
         assert!(matches!(
@@ -787,6 +807,13 @@ mod tests {
         ));
         let plain = orders(&sim, &[2].into(), (4, 2), false, false);
         assert_eq!(plain.cursor, Kind::Move);
+        sim.enable_exploration(vec![1]);
+        let hidden = orders(&sim, &[2].into(), (5, 2), false, false);
+        assert_eq!(hidden.cursor, Kind::Move);
+        assert!(matches!(
+            hidden.commands.as_slice(),
+            [Command::Move { id: 2, .. }]
+        ));
     }
 
     #[test]

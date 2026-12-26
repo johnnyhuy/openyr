@@ -138,7 +138,8 @@ impl Feedback {
                 x.raw() as f32 / 256.0,
                 y.raw() as f32 / 256.0,
             )),
-            Command::Undeploy {
+            Command::HarvestAt { cell: (x, y), .. }
+            | Command::Undeploy {
                 destination: Some((x, y)),
                 ..
             } => Some(Target::Ground(f32::from(x) + 0.5, f32::from(y) + 0.5)),

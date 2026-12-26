@@ -457,6 +457,21 @@ impl Sim {
             if u.capacity > 0 {
                 require(u.bails <= u.capacity, "too many carried bails")?;
             }
+            if let Some((x, y)) = u.resume_ore {
+                require(
+                    u.role == crate::Role::Harvester
+                        && u.bails > 0
+                        && matches!(
+                            u.harvest,
+                            crate::Harvest::ToRefinery(..) | crate::Harvest::Unloading(_)
+                        )
+                        && self
+                            .terrain
+                            .as_ref()
+                            .is_some_and(|g| g.cell(x, y).is_some()),
+                    "invalid deposit after delivery",
+                )?;
+            }
             require(u.gather_ticks <= 10_000, "gather interval out of range")?;
             for &(x, y) in &u.path {
                 require(

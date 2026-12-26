@@ -74,6 +74,34 @@ impl Routes<'_> {
         grid.local_index(x, y).is_some_and(|i| hidden[i])
     }
 
+    /// A gatherer must be able to stand on the deposit itself. An adjacent
+    /// substitute, as used by Move, cannot yield a load.
+    pub fn can_harvest_at(&self, unit: &Unit, (x, y): (u16, u16)) -> bool {
+        let Some(grid) = self.sim.terrain() else {
+            return false;
+        };
+        let start = crate::garrison::cell(unit);
+        let view = self.grid(grid);
+        let goal = (x, y);
+        unit.role == crate::Role::Harvester
+            && unit.hp > 0
+            && unit.stance.is_none()
+            && self
+                .sight
+                .is_none_or(|s| s.cell(self.sim, x.into(), y.into()))
+            && grid.cell(x, y).is_some_and(|c| {
+                c.resource > 0
+                    && matches!(
+                        c.overlay,
+                        crate::terrain::Overlay::Ore | crate::terrain::Overlay::Gem
+                    )
+            })
+            && view.passable(unit.loco, x, y)
+            && (start == goal
+                || path::find_path_until(view, unit.loco, start, goal, &[], |p| p == goal)
+                    .is_some())
+    }
+
     pub fn can_move_to(&self, id: u32, tx: Fix, ty: Fix) -> bool {
         let Some(unit) = self.sim.units.iter().find(|u| u.id == id && u.hp > 0) else {
             return false;

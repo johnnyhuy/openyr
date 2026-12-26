@@ -632,7 +632,9 @@ impl AudioScene {
             Command::Move { id, .. } | Command::RepairVehicle { id, .. } => {
                 Some((id, &["VoiceMove"][..]))
             }
-            Command::Harvest { id } => Some((id, &["VoiceHarvest", "VoiceMove"][..])),
+            Command::Harvest { id } | Command::HarvestAt { id, .. } => {
+                Some((id, &["VoiceHarvest", "VoiceMove"][..]))
+            }
             Command::Attack { id, target } if session.sim.attack_uses_secondary(id, target) => {
                 Some((id, &["VoiceSecondaryWeaponAttack", "VoiceAttack"][..]))
             }

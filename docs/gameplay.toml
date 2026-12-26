@@ -671,3 +671,59 @@ issue = 1546
 groups = ["rendering"]
 target = "yr-app --bin openyr"
 test = "menu_wheel_ignores_margins_inside_the_framebuffer"
+
+[[scenario]]
+scope = "Clicking the farther deposit moves the miner and its pick target to the selected resource"
+state = "implemented"
+issue = 1584
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "clicking_distant_gems_overrides_the_nearer_ore"
+
+[[scenario]]
+scope = "A resource click redirects automatic gathering without resetting a repeated load"
+state = "implemented"
+issue = 1584
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_click_replaces_an_automatic_trip_and_repeated_clicks_keep_loading"
+
+[[scenario]]
+scope = "A queued deposit survives unloading and reload with the same state and cargo"
+state = "implemented"
+issue = 1584
+groups = ["save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_deposit_chosen_during_delivery_survives_a_save_without_resetting_the_timer"
+
+[[scenario]]
+scope = "Miner voices distinguish automatic gathering and targeted deposits from Move"
+state = "implemented"
+issue = 1584
+groups = ["audio"]
+target = "yr-app --lib"
+test = "retail_miners_acknowledge_harvest_and_move_orders"
+
+[[scenario]]
+scope = "Stop interrupts automatic gathering before the next drive step"
+state = "implemented"
+issue = 1585
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "stop_interrupts_the_trip_before_the_next_step"
+
+[[scenario]]
+scope = "Moving a miner away from a deposit preserves its partial load"
+state = "implemented"
+issue = 1585
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_new_move_replaces_the_trip_and_keeps_partial_cargo"
+
+[[scenario]]
+scope = "Stopping at the refinery clears the queued destination and prevents a duplicate delivery"
+state = "implemented"
+issue = 1585
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "stop_cancels_a_queued_patch_and_auto_delivers_a_full_load_before_mining"

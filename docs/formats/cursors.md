@@ -242,10 +242,13 @@ Frames 90 to 98 show gold stacked downward chevrons and frame 99 shows the
 same chevrons under a slash, via contact-sheet inspection of the decoded
 sheet. The shared resolver in `yr-app/src/interaction.rs` now maps a
 resource cell under a selected harvester to the harvest state, and the
-click issues `Command::Harvest` to each selected harvester. Other selected
-units keep their move order to the same cell, attack-move keeps its own
-state, and plain ground keeps the move state. The click acknowledgement
-names the harvest action. This mapping is a provisional native assignment
+click issues `Command::HarvestAt` with the chosen cell (#1584). The miner
+must have a route to that deposit under the current sight policy. The
+marker identifies its centre. Other selected units keep their move order
+to the same cell. A miner gives the voice response for the mixed order.
+Attack-move retains its own state. Unseen deposits give the same feedback
+as ordinary ground. Ctrl+H issues `Command::Harvest` without a marker.
+The cursor animation remains a provisional native assignment
 pending a controlled original-game capture, in the same posture as the
 other state assignments above.
 

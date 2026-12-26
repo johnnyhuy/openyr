@@ -1,0 +1,65 @@
+//! Manual orders and the automatic gathering loop share one destination.
+use crate::{garrison, Harvest, PlayerSight, Role, Sim, Unit, OWNER_PLAYER};
+
+#[cfg(test)]
+mod tests;
+
+impl Unit {
+    pub(super) fn cancel_harvest(&mut self) {
+        if self.harvest != Harvest::Idle {
+            self.harvest = Harvest::Idle;
+            self.resume_ore = None;
+            garrison::stop_entry(self);
+        }
+    }
+}
+
+impl Sim {
+    pub(super) fn order_harvest(&mut self, id: u32, cell: Option<(u16, u16)>, sight: PlayerSight) {
+        let Some(i) = self
+            .units
+            .iter()
+            .position(|u| u.id == id && u.hp > 0 && u.role == Role::Harvester)
+        else {
+            return;
+        };
+        let u = &self.units[i];
+        if let Some(cell) = cell {
+            let routes = if u.owner == OWNER_PLAYER {
+                self.player_routes(sight)
+            } else {
+                self.routes()
+            };
+            if !routes.can_harvest_at(u, cell) {
+                return;
+            }
+            // Repeating a click must not restart a turn or the loading timer.
+            match u.harvest {
+                Harvest::ToOre(x, y) if cell == (x, y) => return,
+                Harvest::Loading(_) if cell == garrison::cell(u) => return,
+                Harvest::ToRefinery(..) | Harvest::Unloading(_) => {
+                    self.units[i].resume_ore = Some(cell);
+                    return;
+                }
+                _ => {}
+            }
+        } else if u.harvest != Harvest::Idle {
+            return;
+        }
+        let full = u.bails >= self.carry_limit(i);
+        let Some(u) = self.interrupt_unit(id) else {
+            return;
+        };
+        garrison::stop_entry(u);
+        u.guard = None;
+        u.attack = None;
+        u.cancel_salvo();
+        if full {
+            u.resume_ore = cell;
+            u.harvest = Harvest::ToRefinery(u16::MAX, u16::MAX);
+        } else {
+            let (x, y) = cell.unwrap_or((u16::MAX, u16::MAX));
+            u.harvest = Harvest::ToOre(x, y);
+        }
+    }
+}
