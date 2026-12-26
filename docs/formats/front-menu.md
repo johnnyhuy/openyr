@@ -176,6 +176,13 @@ installed font exceeds the 28 pixels above the list borders at y=126
 the installed face. Authored 28- and 32-row fonts cover both headings at
 800x600 and 640x480.
 
+The Game Type highlight follows the current Skirmish mode while the
+preview loads (#1538). When the preview is ready, it shows the mode that
+Use Map will retain. A Free For All setup shows Battle for a map with
+fewer than three distinct passable starts. Accepting the map applies the
+existing fallback. Previewing or cancelling keeps the current roster.
+The highlight reports the mode. Set the mode through Skirmish setup.
+
 The Battle chooser measures mode labels and map titles against their list
 columns (#1362). Both lists use the fallback face when the bitmap glyphs
 exceed the 19-pixel row height. The 18 map rows retain their existing

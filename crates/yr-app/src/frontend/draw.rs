@@ -118,7 +118,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         super::setup::draw(&mut c, art, s, scene.preview, focus_extra_row);
     }
     if s.page == Page::ChooseMap {
-        chooser(&mut c, art, s);
+        chooser(&mut c, art, s, scene.preview);
     }
     if matches!(s.page, Page::Load | Page::Delete) {
         crate::menu::draw_saved_list(&mut c, s, 556, 526, [80, 24, 16, 255]);
@@ -434,7 +434,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         }
     }
 }
-fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
+fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&super::Preview>) {
     use crate::menu::maps::{ROW_HEIGHT, VISIBLE};
 
     const LIST_HEADING_Y: i32 = 98;
@@ -495,7 +495,18 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         }
     }
     c.rect((514, 127), (1, 345), edge);
-    c.rect((117, 128), (195, ROW_HEIGHT), [255, 0, 0, 255]);
+    let retain_free_for_all = state.setup.config.second_computer.is_some()
+        && preview.is_none_or(|preview| {
+            crate::match_config::has_three_distinct_starts(std::array::from_fn(|index| {
+                preview.starts[index].filter(|_| preview.free_for_all_starts[index])
+            }))
+        });
+    let active_mode = usize::from(retain_free_for_all);
+    c.rect(
+        (117, 128 + active_mode as i32 * ROW_HEIGHT),
+        (195, ROW_HEIGHT),
+        [255, 0, 0, 255],
+    );
     c.face.0 = body_face.0.filter(|font| font.lines <= ROW_HEIGHT as u32);
     for (row, (key, label)) in [
         ("GUI:Battle", "Battle"),
@@ -508,7 +519,7 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State) {
         c.text(
             (119, 128 + row as i32 * ROW_HEIGHT),
             &fit(c.face, art.label(key, label), 191),
-            if row == 0 {
+            if row == active_mode {
                 YELLOW
             } else {
                 [128, 128, 128, 255]
