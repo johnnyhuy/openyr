@@ -1302,6 +1302,7 @@ fn retail_turrets_aim_a_control_missile_without_steering_the_hull() {
     base.set_field_timing(vec![5; kinds.len()]);
     base.configure_turrets(&kinds, &rules);
     let mut mounts = Vec::new();
+    let mut shots = 0;
     for (kind, name) in kinds.iter().enumerate() {
         let turret = ini.section(name).is_some_and(|s| {
             s.get_bool("Turret") == Some(true) && s.get_bool("TurretSpins") != Some(true)
@@ -1311,10 +1312,10 @@ fn retail_turrets_aim_a_control_missile_without_steering_the_hull() {
         }
         let spawn = |x, y, weapon| Command::Spawn {
             kind: kind as u16,
-            x: Fix::from_int(x),
-            y: Fix::from_int(y),
+            x,
+            y,
             loco: yr_sim::terrain::Loco::Track,
-            speed: Fix::ZERO,
+            speed: Fix::from_raw(200),
             hp: 1000,
             armor: 4,
             weapon,
@@ -1329,20 +1330,49 @@ fn retail_turrets_aim_a_control_missile_without_steering_the_hull() {
             (5, 8, 192),
             (6, 6, 224),
         ] {
-            let mut sim = base.clone();
-            sim.step(&[
-                spawn(8, 8, Some(spec)),
-                Command::SetMapUnitFacing { id: 1, facing: 16 },
-                spawn(x, y, None),
-                Command::Attack { id: 1, target: 2 },
-            ]);
-            let u = &sim.units()[0];
-            assert_eq!((u.shots, u.weapon_facing()), (1, bearing), "{name}");
-            assert_eq!(u.facing, if turret { 16 } else { bearing }, "{name}");
+            let centre = Fix::from_int(8);
+            let (x, y) = (Fix::from_int(x), Fix::from_int(y));
+            // End at the same compass point from a different bearing.
+            // At this speed one field step covers 32 leptons.
+            let step = Fix::from_raw(32);
+            let (sx, sy, facing) = if x == centre {
+                (x - step, y, 64)
+            } else {
+                (x, y - step, 128)
+            };
+            for moving in [false, true] {
+                let mut sim = base.clone();
+                let mut orders = vec![
+                    spawn(centre, centre, Some(spec)),
+                    Command::SetMapUnitFacing { id: 1, facing: 16 },
+                    if moving {
+                        spawn(sx, sy, None)
+                    } else {
+                        spawn(x, y, None)
+                    },
+                    Command::Attack { id: 1, target: 2 },
+                ];
+                if moving {
+                    orders.push(Command::SetMapUnitFacing { id: 2, facing });
+                    orders.push(Command::Move { id: 2, x, y });
+                }
+                sim.step(&orders);
+                let [u, target] = sim.units() else {
+                    panic!("{name} missing unit")
+                };
+                assert_eq!((target.x, target.y), (x, y), "{name}");
+                assert_eq!(
+                    (u.shots, u.weapon_facing()),
+                    (1, bearing),
+                    "{name}, moving {moving}"
+                );
+                assert_eq!(u.facing, if turret { 16 } else { bearing }, "{name}");
+                shots += 1;
+            }
         }
     }
     println!(
-        "{} vehicles, {} aimed mounts {mounts:?}",
+        "{} vehicles, {shots} shots, {} aimed mounts {mounts:?}",
         kinds.len(),
         mounts.len()
     );

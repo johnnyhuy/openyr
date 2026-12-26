@@ -1182,6 +1182,24 @@ loses the shooter and resumes from a save after the first fade.
 This estimate does not model the turret pivot, a ballistic arc or
 changes of stance. Lateral sign and original flight height remain open.
 
+## Aim after movement
+
+OpenYR chooses a target before movement and checks range again when
+firing. A fixed gun takes the bearing between the two positions used by
+that second check (#1565). If they coincide it keeps the last heading.
+An independent turret still turns separately. Matches using legacy
+movement kernels keep the earlier fixed heading.
+
+In the authored test a target moves from (20, 16) to (20, 17) on tick 3.
+The defender at (17, 17) fires due east. The old hull still pointed at
+heading 48 even though the first step went 72 leptons along positive x.
+Its trail kept that launch offset after the hull caught up. At heading
+64 the fixed gun matches the east-facing turret through the hit on tick
+13 and the target's reaction on tick 14. Both tests use the same target
+motion because the visible path also depends on its previous position.
+This checks internal consistency. The original game's tracking rate and
+firing point remain unmeasured.
+
 ## Display frames between flight steps
 
 The desktop compositor samples a visible shot on the same fractional

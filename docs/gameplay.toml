@@ -73,6 +73,22 @@ target = "yr-sim --lib"
 test = "lepton_distance_matches_executed_retail_results"
 
 [[scenario]]
+scope = "Fixed weapons aim after movement for idle defence, attack-move, direct orders and pursuit through a reload"
+state = "implemented"
+issue = 1565
+groups = ["combat", "movement", "save-load", "determinism"]
+target = "yr-sim --test projectile_damage"
+test = "fixed_weapons_use_both_positions_after_movement_across_save_and_reload"
+
+[[scenario]]
+scope = "Compare the muzzle, flight, impact and clickable pixels of two mounts following the same crossing target"
+state = "implemented"
+issue = 1565
+groups = ["combat", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "defence_aims_at_the_crossing_target_on_the_release_tick"
+
+[[scenario]]
 scope = "Original replay command stream"
 state = "missing"
 issue = 689

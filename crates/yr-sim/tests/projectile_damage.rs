@@ -183,3 +183,152 @@ fn authored_flight_repeats_ordered_events_across_reload() {
     }
     assert_eq!(order.len(), 4, "tick 10 incomplete event sequence");
 }
+
+fn crossing_pair(sim: &mut Sim, (dx, dy): (i32, i32)) {
+    let spawn = |dx, dy, speed, weapon| Command::Spawn {
+        kind: 0,
+        x: Fix::from_int(2) + Fix::from_raw(dx),
+        y: Fix::from_int(5) + Fix::from_raw(dy),
+        loco: Loco::Track,
+        speed: Fix::from_raw(speed),
+        hp: 100,
+        armor: 0,
+        weapon,
+    };
+    let gun = WeaponSpec {
+        source: None,
+        damage: 20,
+        rof_ticks: 30,
+        range: Fix::ONE,
+        projectile_speed: Fix::from_raw(64),
+        verses: [yr_rules::Decimal::ONE; 11],
+    };
+    sim.step(&[
+        spawn(0, 0, 32, Some(gun)),
+        spawn(dx, dy, 39, None),
+        Command::AssignOwner {
+            id: 1,
+            owner: yr_sim::OWNER_PLAYER,
+        },
+    ]);
+}
+
+#[test]
+fn fixed_weapons_use_both_positions_after_movement_across_save_and_reload() {
+    use yr_sim::Event;
+    let attack = Command::Attack { id: 1, target: 2 };
+    let guard = Command::AttackMove {
+        id: 1,
+        x: Fix::from_int(9),
+        y: Fix::from_int(5),
+    };
+    for (order, pursue) in [
+        (None, false),
+        (Some(guard), false),
+        (Some(attack), false),
+        (Some(attack), true),
+    ] {
+        let mut sim = Sim::new(42);
+        crossing_pair(&mut sim, if pursue { (256, -44) } else { (225, -39) });
+        let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        let mut orders = vec![Command::AssignOwner {
+            id: 2,
+            owner: yr_sim::OWNER_ENEMY,
+        }];
+        orders.extend(order);
+        // On pursuit the shooter advances (31, -5). The target moves
+        // south 39 leptons. Both cases end with the same eastward shot.
+        let y = Fix::from_int(5) - Fix::from_raw(if pursue { 5 } else { 0 });
+        orders.push(Command::Move {
+            id: 2,
+            x: sim.units()[1].x,
+            y,
+        });
+        for tick in 2..=5 {
+            sim.step(&orders);
+            restored.step(&orders);
+            orders.clear();
+            let events = sim.drain_events();
+            assert_eq!(events, restored.drain_events());
+            assert_eq!(sim.state_hash(), restored.state_hash());
+            let saved = sim.save_bytes().unwrap();
+            assert!(saved == restored.save_bytes().unwrap());
+            let gun = &sim.units()[0];
+            let target = &sim.units()[1];
+            assert_eq!(gun.y, y);
+            assert_eq!(
+                (target.x - gun.x, target.y - gun.y),
+                (Fix::from_raw(225), Fix::ZERO)
+            );
+            assert_eq!(
+                (gun.shots, gun.weapon_facing()),
+                (1, 64),
+                "tick {tick}, order {order:?}, pursuit {pursue}"
+            );
+            assert_eq!(target.hp, if tick == 5 { 80 } else { 100 });
+            match tick {
+                2 => {
+                    assert!(matches!(
+                        events.as_slice(),
+                        [Event::Fired { .. }, Event::ProjectileMoved { .. }]
+                    ));
+                    restored = Sim::from_save_bytes(&saved).unwrap();
+                }
+                5 => assert!(matches!(
+                    events.as_slice(),
+                    [
+                        Event::ProjectileMoved { .. },
+                        Event::Impact { target: 2, .. },
+                        Event::Hit {
+                            target: 2,
+                            damage: 20,
+                            ..
+                        }
+                    ]
+                )),
+                _ => assert!(matches!(events.as_slice(), [Event::ProjectileMoved { .. }])),
+            }
+        }
+    }
+}
+
+#[test]
+fn stationary_and_legacy_shots_keep_their_original_bearing() {
+    for (mut sim, moving, expected) in [
+        (Sim::new(42), false, 54),
+        (Sim::new_with_legacy_kernels(42), true, 32),
+    ] {
+        crossing_pair(&mut sim, (225, -39));
+        let mut orders = vec![Command::Attack { id: 1, target: 2 }];
+        if moving {
+            orders.push(Command::Move {
+                id: 2,
+                x: sim.units()[1].x,
+                y: sim.units()[0].y,
+            });
+        }
+        sim.step(&orders);
+        let gun = &sim.units()[0];
+        assert_eq!((gun.shots, gun.facing), (1, expected));
+    }
+}
+
+#[test]
+fn a_target_reaching_the_shooter_has_no_new_bearing() {
+    let mut sim = Sim::new(42);
+    crossing_pair(&mut sim, (-39, 0));
+    let gun = &sim.units()[0];
+    sim.step(&[
+        Command::Attack { id: 1, target: 2 },
+        Command::Move {
+            id: 2,
+            x: gun.x,
+            y: gun.y,
+        },
+    ]);
+    let [gun, target] = sim.units() else {
+        panic!("expected both units")
+    };
+    assert_eq!((target.x, target.y), (gun.x, gun.y));
+    assert_eq!((gun.shots, gun.facing, target.hp), (1, 192, 80));
+}
