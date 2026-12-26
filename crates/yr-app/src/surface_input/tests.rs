@@ -244,6 +244,85 @@ mod drag;
 mod cancel;
 
 #[test]
+fn menu_wheel_ignores_margins_inside_the_framebuffer() {
+    let mut differences = Vec::new();
+    for (width, height) in [(1280, 800), (700, 480)] {
+        for (name, front, page) in [
+            ("map chooser", true, Page::ChooseMap),
+            ("saved matches", false, Page::Load),
+            (
+                "recovery message",
+                true,
+                Page::Message {
+                    text: "Diagnostic line\n".repeat(80),
+                    back: Box::new(Page::Main),
+                },
+            ),
+        ] {
+            let mut app = chooser();
+            app.resize_window((width, height), 1.0).unwrap();
+            app.menu.front = front;
+            app.menu.set(page);
+            app.menu.slots = (0..40)
+                .map(|i| yr_app::menu::Slot {
+                    name: format!("Match {i}"),
+                    path: PathBuf::from(format!("Match {i}.oyrsave")),
+                })
+                .collect();
+            app.menu.select_slot(2);
+            let size = app.camera_size();
+            assert_eq!(size, (width, height));
+            let layout = Layout::for_state(&app.menu, width, height);
+            let current = |app: &App| {
+                let top = match app.menu.page {
+                    Page::ChooseMap => app.menu.maps.top,
+                    Page::Load => app.menu.scroll,
+                    _ => app.menu.message_scroll,
+                };
+                (top, app.menu.wheel_remainder)
+            };
+            let middle = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+            let margin = (layout.origin.0 - 1.0, middle.1);
+            assert!(layout.local(middle).is_some() && layout.local(margin).is_none());
+            let half_row = MouseScrollDelta::LineDelta(0.0, -0.5);
+            app.pointer_moved(middle);
+            let top = current(&app).0;
+            app.pointer_wheel(half_row);
+            assert_eq!(current(&app), (top, 0.5));
+            app.pointer_moved(margin);
+            assert!(app.pointer.active(size, app.cursor));
+            app.pointer_wheel(MouseScrollDelta::LineDelta(0.0, -2.25));
+            let after_margin = current(&app);
+
+            if let Some(out) = std::env::var_os("OPENYR_MENU_MARGIN_WHEEL_PROOF")
+                .filter(|_| width == 1280 && name == "map chooser")
+            {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                app.compose(&mut frame, width, height);
+                std::fs::write(
+                    PathBuf::from(out).join("menu-margin-wheel.png"),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+
+            app.pointer_moved(middle);
+            app.pointer_wheel(half_row);
+            let after_return = current(&app);
+            println!("{width}x{height} {name}: top began at {top}, margin {after_margin:?}, return {after_return:?}");
+            if after_margin != (top, 0.5) || after_return != (top + 1, 0.0) {
+                differences.push((width, height, name, after_margin, after_return));
+            }
+            assert_eq!(app.menu.selected, Some(2));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "menu margins consumed wheel input: {differences:?}"
+    );
+}
+
+#[test]
 fn menu_wheel_accumulates_pixel_and_fractional_line_motion() {
     let mut app = chooser();
     app.pointer_moved((500.0, 300.0));

@@ -229,10 +229,13 @@ fn save_catalog_keeps_a_new_named_save_reachable_after_sixty_four_slots() {
         app.menu.front = false;
         app.open_menu(Page::Save);
         assert_eq!(app.menu.slots.len(), 65);
-        app.pointer_moved((100.0, 100.0));
+        let layout = yr_app::menu::Layout::for_state(&app.menu, size.0, size.1);
+        app.pointer_moved((
+            layout.origin.0 + 60.0 * layout.scale,
+            layout.origin.1 + 160.0 * layout.scale,
+        ));
         app.pointer_wheel(MouseScrollDelta::LineDelta(0.0, -100.0));
         assert_eq!(app.menu.scroll, 55);
-        let layout = yr_app::menu::Layout::for_state(&app.menu, size.0, size.1);
         let point = (
             layout.origin.0 + 60.0 * layout.scale,
             layout.origin.1 + (150.0 + 9.0 * 24.0 + 10.0) * layout.scale,

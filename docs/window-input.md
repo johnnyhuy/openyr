@@ -152,6 +152,11 @@ Wheel motion that moves or carries a fractional row in Battle, Load or Delete
 stops held list navigation (#1287). A repeat preserves the selected item and
 the partial scroll. An outward packet at the list boundary leaves ordinary
 repeats active. A fresh key press can navigate after scrolling.
+The centered menu canvas also bounds wheel input (#1546). A packet
+over the black margin inside the framebuffer leaves the list position
+and any partial row unchanged. Returning to the menu lets the next
+in-canvas packet complete that row. The front map chooser, pause Load
+list and front recovery dialog are checked at 1280x800 and 700x480.
 A held map chooser scrollbar thumb owns scrolling until release or
 cancellation (#498). Wheel packets during the drag cannot move the list or
 carry fractional motion past release. Fresh wheel input then scrolls normally.

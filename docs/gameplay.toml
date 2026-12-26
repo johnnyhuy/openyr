@@ -325,3 +325,11 @@ issue = 1544
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "options_checkbox_captions_stay_inside_their_rows"
+
+[[scenario]]
+scope = "Wheel input over a centered menu margin leaves list rows and fractional input intact"
+state = "implemented"
+issue = 1546
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "menu_wheel_ignores_margins_inside_the_framebuffer"
