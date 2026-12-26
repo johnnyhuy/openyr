@@ -348,12 +348,14 @@ pub fn draw(
             };
             canvas.text((sx + 2, y), &count.to_string(), TEXT, 6);
         }
-        let status = if session.slot_ready(slot) {
-            Some("Ready")
-        } else if session.slot_head(slot).is_some_and(|o| o.held) {
-            Some("On Hold")
-        } else {
-            None
+        let status = match session.slot_head(slot) {
+            Some(o) if o.factory.uses_yard() && o.done() => Some(if session.slot_ready(slot) {
+                "Ready"
+            } else {
+                "No Yard"
+            }),
+            Some(o) if o.held => Some("On Hold"),
+            _ => None,
         };
         if let Some(label) = status {
             let w = canvas.face.width(label);

@@ -754,6 +754,9 @@ Johnny on 2026-10-31.
 - [x] Keep [Structures and Defences](formats/sidebar.md#independent-yard-queues-1016)
       independent at one yard (#1016). Each page supports progress, hold,
       resume, cancel, placement and restore. Both draw on the same balance.
+- [x] Keep paid orders refundable when the last usable yard goes away.
+      Clear the placement preview and resume Ready when an owned yard
+      returns (#1559). See [the placement check](formats/sidebar.md#placement-after-yard-loss-1559).
 - [x] Retail Unicode text (#88): validated `GAME.FNT` parser and native
       sidebar glyphs for credits, queue counts, READY and hover tooltips.
       Text measures variable widths and wraps wide characters; all 29,655

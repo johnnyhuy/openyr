@@ -2656,12 +2656,22 @@ impl Session {
         })
     }
 
-    /// Finished yard orders in issue order. Both pages can await placement.
+    fn has_placement_yard(&self) -> bool {
+        self.sim
+            .production_host(PLAYER, Role::ConstructionYard)
+            .is_some()
+    }
+
+    fn placement_ready(&self, order: &yr_sim::BuildOrder) -> bool {
+        order.factory.uses_yard() && order.done() && self.has_placement_yard()
+    }
+
+    /// Placeable orders in issue order. Paid work waits for a replacement yard.
     pub fn ready_structures(&self) -> impl Iterator<Item = usize> + '_ {
         self.sim
             .production()
             .iter()
-            .filter(|o| o.factory.uses_yard() && o.done())
+            .filter(|o| self.placement_ready(o))
             .map(|o| usize::from(o.kind))
     }
 
@@ -2671,7 +2681,8 @@ impl Session {
     }
 
     pub fn slot_ready(&self, slot: usize) -> bool {
-        self.ready_structures().any(|ready| ready == slot)
+        self.slot_head(slot)
+            .is_some_and(|o| self.placement_ready(o))
     }
 
     /// Top-left footprint cell for slot `slot` with the cursor over map
@@ -2688,7 +2699,9 @@ impl Session {
     /// `origin` (the sim's own placement rules, for the ghost preview).
     pub fn can_place(&self, slot: usize, origin: (u16, u16)) -> bool {
         match self.buildables.get(slot).map(|b| b.product) {
-            Some(Product::Building(spec)) => self.sim.can_place(PLAYER, &spec, origin.0, origin.1),
+            Some(Product::Building(spec)) => {
+                self.has_placement_yard() && self.sim.can_place(PLAYER, &spec, origin.0, origin.1)
+            }
             _ => false,
         }
     }

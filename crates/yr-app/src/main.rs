@@ -967,6 +967,7 @@ impl App {
         });
         if self.placing.is_some_and(|slot| !session.slot_ready(slot)) {
             self.placing = None;
+            self.order_feedback.clear();
         }
         if session.outcome != Outcome::Ongoing && !self.announced {
             self.announced = true;
