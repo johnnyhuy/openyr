@@ -152,6 +152,11 @@ pub fn find_path_avoiding(
     find_path_until(grid.into(), loco, from, to, avoid, |cell| cell == to)
 }
 
+#[cfg(test)]
+std::thread_local! {
+    pub(crate) static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Search towards a reference cell and stop at the first acceptable stand.
 /// A refinery centre can guide the search even though its footprint is blocked.
 pub(crate) fn find_path_until(
@@ -162,6 +167,8 @@ pub(crate) fn find_path_until(
     avoid: &[(u16, u16)],
     arrived: impl Fn((u16, u16)) -> bool,
 ) -> Option<Vec<(u16, u16)>> {
+    #[cfg(test)]
+    SEARCHES.set(SEARCHES.get() + 1);
     let grid = view.terrain;
     let (w, h) = (grid.width(), grid.height());
     let n = w * h;

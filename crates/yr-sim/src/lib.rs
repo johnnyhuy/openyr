@@ -2861,9 +2861,12 @@ impl Sim {
                         && self.uses_field_timing()
                         && walker.can_stand_beside(o, goal))
             }) {
+                if walker.path.len() == 1 && self.transports.same_carrier(walker.id, holder.id) {
+                    self.try_boarding_detour(i, holder.id, grid);
+                    return true;
+                }
                 if walker.path.len() == 1
                     && (self.garrisons.shares_entrance(walker, holder)
-                        || self.transports.same_carrier(walker.id, holder.id)
                         || (self.uses_field_timing()
                             && start != goal
                             && walker.approaching_together(holder, goal)))

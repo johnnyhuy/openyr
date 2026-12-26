@@ -693,6 +693,11 @@ promised to someone else (#1137). Only waiting orders add the extra
 hash tag. Older orders omit the flag and keep their reservation. Earlier
 movement profiles reject waiting orders.
 
+When the vehicle changes cells but remains within boarding range,
+the waiting walker stays in place. Its order records the new carrier
+cell on that tick so a reload preserves both the seat and the queue
+(#1600).
+
 Loading counts passengers and reserved walkers against capacity. Each
 waiting walker must fit the carrier's size limit and the space still
 empty on board. Loading also checks the live carrier and rejects

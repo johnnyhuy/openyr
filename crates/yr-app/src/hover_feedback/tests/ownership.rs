@@ -616,6 +616,10 @@ fn world_feedback_ownership_handles_net_zero_right_press_and_existing_routes() {
 // Actual shared compositor and native handler state; no cursor sheet is supplied.
 // The JSON reports Kind rather than claiming synthetic pixels are retail art.
 fn capture(app: &App, name: &str) {
+    capture_at(app, name, Instant::now());
+}
+
+fn capture_at(app: &App, name: &str, now: Instant) {
     let Some(directory) = std::env::var_os("OPENYR_WORLD_FEEDBACK_PROOF") else {
         return;
     };
@@ -623,7 +627,7 @@ fn capture(app: &App, name: &str) {
     std::fs::create_dir_all(&directory).unwrap();
     let size = app.camera_size();
     let mut frame = vec![0; (size.0 * size.1 * 4) as usize];
-    app.compose(&mut frame, size.0, size.1);
+    app.compose_at(&mut frame, size.0, size.1, now);
     std::fs::write(
         directory.join(format!("{name}.png")),
         yr_render::png::encode_rgba(size.0, size.1, &frame),

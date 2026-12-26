@@ -1133,3 +1133,5 @@ fn two_carriers_lost_together_do_not_put_survivors_on_top_of_each_other() {
     assert!(s.units.windows(2).all(|pair| pair[0].id < pair[1].id));
     resume(&s);
 }
+
+mod queue;

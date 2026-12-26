@@ -212,3 +212,68 @@ fn retail_group_entry_mixes_the_host_on_its_side_of_the_field() {
         );
     }
 }
+
+#[test]
+fn a_shared_approach_plays_one_entry_cue_when_the_reserved_walker_boards() {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    app.sprites = Some(std::cell::RefCell::new(shuttle_bank()));
+    let mut s = fixture("1");
+    let host = garrison::spawn(&mut s, "MTNK", 18, 16, Loco::Track);
+    let first = garrison::spawn(&mut s, "E1", 12, 16, Loco::Foot);
+    let next = garrison::spawn(&mut s, "E1", 15, 16, Loco::Foot);
+
+    let dir = PreferenceDirectory::new();
+    fs::write(
+        dir.0.join("RULESMD.INI"),
+        "[MTNK]\nEnterTransportSound=Latch\n",
+    )
+    .unwrap();
+    fs::write(dir.0.join("SOUNDMD.INI"), "[Latch]\nSounds=click\n").unwrap();
+    let bytes = encode_wav(&Pcm {
+        sample_rate: 22050,
+        channels: 1,
+        samples: vec![1000; 2205],
+    })
+    .unwrap();
+    fs::write(dir.0.join("click.wav"), bytes).unwrap();
+    let path = dir.0.to_str().unwrap();
+    let mut audio = AudioScene::capture(path, "", &s, path).unwrap();
+    audio.set_volumes([0, 10, 0]);
+    app.audio = Some(audio);
+    app.session = Some(s);
+    app.selected = [first, next].into();
+    point_at(&mut app, host, SIZE);
+    assert_eq!(app.cursor_kind(SIZE), Kind::Enter);
+    click(&mut app);
+    assert_eq!(
+        app.pending,
+        [first, next].map(|id| Command::Board { id, carrier: host })
+    );
+    // Advance the simulation without letting capture speed decide when
+    // the order notice and target marker disappear.
+    let frame_time = Instant::now();
+    let mut boarded = None;
+    for step in 0..40 {
+        app.tick_session();
+        let s = app.session.as_ref().unwrap();
+        if !s.sim.passengers(host).is_empty() {
+            assert_eq!(s.sim.passengers(host)[0].id, first);
+            boarded.get_or_insert(s.sim.tick());
+        }
+        capture_at(&app, &format!("boarding-queue-{step:02}"), frame_time);
+    }
+    app.audio.take().unwrap().finish().unwrap();
+    let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
+    let tick = boarded.expect("the reserved walker should reach the shuttle");
+    let cues: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("\tLatch\t"))
+        .collect();
+    assert_eq!(cues, [format!("{tick}\tEffect\tLatch\tclick")]);
+    let s = app.session.as_ref().unwrap();
+    assert!(s.sight().contact(first).is_none());
+    assert!(s.sight().contact(next).is_some());
+    assert_eq!(app.selected, [next].into());
+    assert_eq!(app.cursor_kind(SIZE), Kind::NoEnter);
+}

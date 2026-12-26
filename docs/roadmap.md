@@ -1180,6 +1180,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Let more than one walker approach the [last transport seat](formats/rules.md#the-last-transport-seat-1137).
       Keep the earlier reservation, offer it to a waiting walker on
       cancellation and restore both orders after a save (#1137).
+- [x] Let a reserved walker take another approach when a waiting
+      walker blocks the last step (#1599). Keep the order current when
+      the carrier moves but the waiter stays beside it (#1600).
+- [x] Skip path searches when every approach to a transport is blocked.
+      Respect visibility in the preview and check again on the usual
+      retry tick (#1602).
 - [x] Show occupied and empty places beside the selected or hovered
       vehicle (#1102). See [passenger indicators](formats/shp.md#vehicle-passenger-indicators-1102).
 - [x] Walk passengers out one at a time and resume unloading
@@ -1187,6 +1193,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Stabilize transport reload frame comparisons in CI (#1167).
       Compare each pair at the same presentation time so the transient order
       notice cannot expire between frames (`docs/formats/save.md`).
+- [x] Hold the display clock steady while capturing the boarding queue
+      so the order marker stays visible on slower machines (#1603).
 - [x] Use the carrier's [heading](formats/rules.md#exit-direction) to
       choose a rear exit. Walk a second cell when clear and resume the
       turn and walk after a save (#1113).
