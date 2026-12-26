@@ -957,3 +957,92 @@ fn right_drag_keeps_the_ground_and_clickable_body_under_the_pointer() {
     assert_eq!(app.pending, pending);
     assert_eq!(app.session.as_ref().unwrap().sim.state_hash(), state);
 }
+
+#[test]
+fn delayed_redraws_keep_the_pan_pose_and_pick_map_in_step() {
+    // Wake phases in microseconds from the buffered Metal trace in #1342.
+    // Keep the odd/even phase when moving each gap to the authored route.
+    for wakes in [
+        [(17, 688), (23, 7308), (25, 746)],
+        [(88, 1122), (93, 7733), (95, 662)],
+    ] {
+        let first = wakes[0].0;
+        let (mut steady, id) = timed_route(120);
+        let (mut delayed, _) = timed_route(120);
+        let mut steady_terrain = crate::terrain_frame::TerrainFrame::default();
+        let mut delayed_terrain = crate::terrain_frame::TerrainFrame::default();
+        let mut image = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+        let mut recovered = image.clone();
+        let period = steady.display_period;
+        let start = steady.last_tick;
+        let delayed_start = delayed.last_tick;
+        for app in [&mut steady, &mut delayed] {
+            app.selected.clear();
+            app.pointer.inside = false;
+            app.view.zoom = 1. / 1.1;
+            app.view.center_on_cell(
+                app.map.as_ref().unwrap(),
+                (17., 17.),
+                (SIZE.0 - SIDEBAR_W, SIZE.1),
+            );
+            app.menu.settings.scroll = 3;
+            for _ in 0..first {
+                let sample = app.frame_sample(app.next_frame).unwrap();
+                app.present_match_frame(sample);
+            }
+            app.keys.insert(KeyCode::ArrowRight);
+        }
+        let origin = steady.view.cam_x;
+        let observe = |app: &App| {
+            let session = app.session.as_ref().unwrap();
+            let unit = session.sim.units().iter().find(|u| u.id == id).unwrap();
+            (
+                session.sim.tick(),
+                session.animations.pose(unit),
+                session.sim.state_hash(),
+            )
+        };
+        let mut previous = None;
+        let mut next = first;
+        for (i, phase) in wakes {
+            for frame in next..=i {
+                let at = steady.frame_sample(start + period * frame).unwrap();
+                steady.present_match_frame(at);
+                steady.draw_frame(&mut image, SIZE.0, SIZE.1, at, &mut steady_terrain);
+            }
+            next = i + 1;
+            let due = period * i;
+            let now = delayed_start + due + Duration::from_micros(phase);
+            let sample = delayed.frame_sample(now).unwrap();
+            assert_eq!(sample - delayed_start, due, "display step {i}");
+            delayed.present_match_frame(sample);
+            delayed.draw_frame(&mut recovered, SIZE.0, SIZE.1, now, &mut delayed_terrain);
+            let state = observe(&delayed);
+            assert_eq!(state, observe(&steady), "display step {i}");
+            assert_eq!(delayed.view.cam_x, steady.view.cam_x);
+            let distance = (delayed.view.cam_x - origin) * delayed.view.zoom;
+            // The key is down for the first sample as well as the recovery.
+            let expected = (i - first + 1) as f32 * 5.;
+            assert!(
+                (distance - expected).abs() < 0.01,
+                "display step {i} pan {distance}"
+            );
+            assert!(image == recovered, "display step {i} RGBA");
+            let hits = delayed.object_hits.borrow();
+            assert!(hits.ids().contains(&id));
+            assert!(
+                hits.ids() == steady.object_hits.borrow().ids(),
+                "display step {i} picks"
+            );
+            if let Some((pose, old_hits)) = &previous {
+                assert_ne!(*pose, state.1);
+                assert!(hits.ids() != old_hits, "stale pick map at display step {i}");
+            }
+            println!(
+                "step {i} tick {} pose {:?} pan {distance:.0} px matched",
+                state.0, state.1
+            );
+            previous = Some((state.1, hits.ids().to_vec()));
+        }
+    }
+}

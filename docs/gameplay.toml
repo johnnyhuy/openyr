@@ -98,7 +98,15 @@ target = "yr-app --bin openyr"
 test = "pan_draw_probe_reports_stages_without_changing_frame_or_pick_pixels"
 
 [[scenario]]
-scope = "Scheduler attribution of long pans during live monitor presentation"
+scope = "Camera, moving vehicle and pick map on the first two redraws after measured live stalls"
+state = "implemented"
+issue = 1342
+groups = ["movement", "animation", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
+
+[[scenario]]
+scope = "Scheduler attribution for a live pan stall comparable to the earlier 131 and 159 ms outliers"
 state = "missing"
 issue = 1342
 
