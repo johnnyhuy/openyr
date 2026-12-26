@@ -135,6 +135,8 @@ impl Foundation {
 
 #[derive(Clone)]
 pub struct Effect {
+    /// Live muzzle flashes follow the firing unit for the release tick.
+    pub shooter: Option<u32>,
     /// Only a direct hit can follow a unit during the contact tick.
     pub impact_target: Option<u32>,
     /// Flash offset in native pixels, independent of window lighting.
@@ -150,19 +152,24 @@ pub struct Effect {
 
 impl Effect {
     pub fn display_position(&self, session: Option<&Session>) -> (f32, f32) {
-        impact_position(session, self.born, self.impact_target, (self.x, self.y))
+        unit_position(
+            session,
+            self.born,
+            self.impact_target.or(self.shooter),
+            (self.x, self.y),
+        )
     }
 }
 
 impl Trail {
     pub fn display_end(&self, session: Option<&Session>) -> (f32, f32) {
-        impact_position(session, self.born, self.impact_target, self.to)
+        unit_position(session, self.born, self.impact_target, self.to)
     }
 }
 
 /// Keep the exact pose through depth sorting. Rounding down by even a
 /// fraction of a lepton can put a hit behind its own vehicle.
-fn impact_position(
+fn unit_position(
     session: Option<&Session>,
     born: u64,
     target: Option<u32>,
@@ -283,6 +290,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            shooter: None,
                             impact_target: None,
                             offset: (0., 0.),
                             name,
@@ -309,6 +317,7 @@ impl EffectScene {
                         self.push(
                             bank,
                             Effect {
+                                shooter: None,
                                 impact_target: None,
                                 offset: (0., 0.),
                                 window: None,
@@ -367,6 +376,7 @@ impl EffectScene {
                     self.push(
                         bank,
                         Effect {
+                            shooter: None,
                             impact_target: Some(target),
                             offset: (0., 0.),
                             window: None,
@@ -436,6 +446,7 @@ impl EffectScene {
                 self.push(
                     bank,
                     Effect {
+                        shooter: (firing && entity.foundation.is_none()).then_some(id),
                         impact_target: None,
                         offset: if firing {
                             session
@@ -494,6 +505,7 @@ impl EffectScene {
             self.push(
                 bank,
                 Effect {
+                    shooter: None,
                     impact_target: None,
                     offset: (0., 0.),
                     window: None,

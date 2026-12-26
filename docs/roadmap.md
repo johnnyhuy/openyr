@@ -649,6 +649,9 @@ Johnny on 2026-10-31.
       Check the trail join, moving targets, repeated launches and reload.
       All 20 loadouts keep their impact ticks in the stationary and
       crossing tests. Original launch timing remains open.
+- [x] Keep the muzzle flash and first ordinary round with a vehicle
+      driving into range (#1567). Check ramps, fog, trail endpoints,
+      immediate hits, picks and reload through the target reaction.
 - [x] Draw ordinary rockets from the observed firing point on the first
       redraw (#1463). Check 16 travelling loadouts and four with separate
       lift, paired releases, raised ground, fog and save continuation.

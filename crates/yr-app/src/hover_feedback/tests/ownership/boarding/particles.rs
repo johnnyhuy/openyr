@@ -10,6 +10,7 @@ mod fog;
 mod grade;
 mod height;
 mod impact_audio;
+mod moving_gun;
 mod moving_hit;
 mod pitch;
 mod raised_trail;

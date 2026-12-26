@@ -308,6 +308,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     };
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        shooter: None,
         impact_target: None,
         offset: (0., 0.),
         window: None,
@@ -356,6 +357,7 @@ fn retail_combat_art_respects_foreground_bodies_and_reconstructs_saved_flights()
     // Missing optional art must never fall back to a diamond or hide a body.
     let baseline = compose(&app);
     app.effects.active.push(yr_app::effects::Effect {
+        shooter: None,
         impact_target: None,
         offset: (0., 0.),
         window: None,
