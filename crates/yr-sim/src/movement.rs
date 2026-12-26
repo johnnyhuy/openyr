@@ -153,7 +153,33 @@ pub(super) enum VehicleTiming {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Drive {
+    Turned,
+    Start,
+    Continue((Fix, Fix)),
+}
+
 impl Unit {
+    // Integer steps truncate each axis separately. A short remainder can
+    // point across the route even though the waypoint has not changed.
+    pub(super) fn course_drift(&self, (x, y): (Fix, Fix)) -> bool {
+        let heading = native::facing((x - self.x).raw(), (y - self.y).raw());
+        let delta = heading.wrapping_sub(self.facing);
+        // Rounding can change the slope, but cannot reverse either axis.
+        matches!(delta, 1..=64 | 192..=255)
+    }
+
+    pub(super) fn ordinary_drive(&self) -> bool {
+        self.attack.is_none() && self.guard.is_none() && self.harvest == crate::Harvest::Idle
+    }
+
+    pub(super) fn keep_course(&mut self, waypoint: (Fix, Fix)) {
+        if self.ordinary_drive() && self.course_drift(waypoint) {
+            self.drive_leg = Some(waypoint);
+        }
+    }
+
     /// Project before scaling so slow diagonals keep their fractional motion.
     /// Return the available distance for a route that crosses a waypoint.
     fn advance_stride(&mut self, target: (Fix, Fix), speed: Fix, factor: Fix, tick: u64) -> Fix {
@@ -401,21 +427,23 @@ impl Sim {
         i: usize,
         (x, y): (Fix, Fix),
         rate: u8,
-        turned: bool,
+        drive: Drive,
     ) -> bool {
         let field = self.uses_field_timing();
         let u = &mut self.units[i];
-        if (x, y) == (u.x, u.y) {
+        if (x, y) == (u.x, u.y)
+            || (field && rate != 0 && drive == Drive::Continue((x, y)) && u.ordinary_drive())
+        {
             return true;
         }
         let heading = native::facing((x - u.x).raw(), (y - u.y).raw());
-        if turned {
+        if drive == Drive::Turned {
             return heading == u.facing;
         }
         if u.turn_towards(heading, rate) {
             return true;
         }
-        if field && u.attack.is_none() && u.guard.is_none() && u.harvest == crate::Harvest::Idle {
+        if field && u.ordinary_drive() {
             u.drive_turn = Some(heading);
         }
         false
@@ -427,9 +455,10 @@ impl Sim {
         grid: &TerrainGrid,
         goal: (u16, u16),
         target: (Fix, Fix),
-        turned: bool,
+        drive: Drive,
     ) {
         let (rate, mut remaining) = self.drive_step(i);
+        let field = self.uses_field_timing();
         let centre = |c: u16| Fix::from_int(i32::from(c)) + Fix::from_raw(128);
         let mut factor = Fix::ONE;
         let mut moved = false;
@@ -465,7 +494,7 @@ impl Sim {
                 return;
             }
             self.units[i].blocked = 0;
-            if !self.align_for_drive(i, (px, py), rate, turned) {
+            if !self.align_for_drive(i, (px, py), rate, drive) {
                 return;
             }
             let u = &mut self.units[i];
@@ -492,6 +521,9 @@ impl Sim {
             }
             factor = next;
             if (u.x, u.y) != (px, py) {
+                if field && rate != 0 {
+                    u.keep_course((px, py));
+                }
                 return;
             }
             u.path.pop_front();

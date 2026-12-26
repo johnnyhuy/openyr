@@ -80,6 +80,7 @@ impl Garrisons {
 }
 
 pub(crate) fn stop_entry(u: &mut Unit) {
+    u.drive_leg = None;
     u.target = None;
     u.path.clear();
     u.blocked = 0;

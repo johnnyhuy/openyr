@@ -119,6 +119,7 @@ fn battery_scene(turret: &str, rocket: bool) -> (App, u32, u16, yr_sim::WeaponSp
     (app, id, kind, weapon)
 }
 
+mod arrival;
 mod crossing;
 
 #[test]

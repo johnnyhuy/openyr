@@ -120,6 +120,10 @@ pub(crate) fn unit(h: &mut Hasher, u: &crate::Unit) {
         h.write_u64(u64::from_be_bytes(*b"DRIVETRN"));
         h.write_u64(u64::from(heading));
     }
+    if u.drive_leg.is_some() {
+        h.write_u64(u64::from_be_bytes(*b"DRIVELEG"));
+        point(h, u.drive_leg);
+    }
     if let Some((x, y)) = u.landing {
         h.write_u64(u64::from_be_bytes(*b"LANDCELL"));
         h.write_u64(u64::from(x));
