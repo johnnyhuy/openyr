@@ -451,6 +451,13 @@ y=470. The scroll control starts at (357,330). Fifteen original crop hashes
 cover both headings, the backdrop, labels, buttons, the lit Tooltips control
 and the three complete volume controls at original values 0, 7 and 7.
 
+The Scroll Rate caption fits the space before the right-aligned speed
+value, with at least four pixels between their text bounds (#1534).
+The pair uses the fallback face if the installed bitmap exceeds the
+22 rows above the top bevel or the speed value leaves no caption space.
+Fitting text keeps its position. The authored Options frames check a long
+translation and 22- and 32-row fonts at 800x600 and 640x480.
+
 The three localized volume captions fit the 129-pixel span above each track
 and value well before centering (#1488). Authored long captions match fitting
 references at 800x600 and 640x480. The captions begin at y=445 and have

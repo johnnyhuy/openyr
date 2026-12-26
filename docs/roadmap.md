@@ -1829,6 +1829,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Continue Options Tab navigation from the clicked slider (#1155, #96).
       Native handlers cover both directions at three framebuffer sizes, and
       the shared compositor shows the focus cue (`docs/formats/front-menu.md`).
+- [x] Keep the Scroll Rate caption clear of the speed value and slider
+      (#1534, #96). Long translations fit beside the value. The caption
+      and value use fallback glyphs when the bitmap would touch the bevel
+      (`docs/formats/front-menu.md`).
 - [x] Keep Options volume captions above their own controls (#1488, #96).
       Authored nominal and compact frames verify that long translations fit the
       existing slider and value well width (`docs/formats/front-menu.md`).

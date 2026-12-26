@@ -2767,6 +2767,95 @@ fn compact_skirmish_fields_show_complete_start_and_team_labels() {
 }
 
 #[test]
+fn options_scroll_caption_clears_the_speed_and_slider() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut state = State {
+        front: true,
+        page: Page::Options,
+        ..Default::default()
+    };
+    state.settings.scroll = 3;
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |label: &str, rows: Option<u32>| {
+            let mut art = rows.map_or_else(Art::default, authored_menu_font);
+            art.strings = Some(CsfFile {
+                version: 3,
+                entries: vec![CsfEntry {
+                    label: "GUI:ScrollRate".into(),
+                    value: Some(label.into()),
+                    sound: None,
+                }],
+            });
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8], (left, top, right, bottom)| {
+            let a = a.as_chunks::<4>().0;
+            let b = b.as_chunks::<4>().0;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let row = y * width as usize;
+                    let span = row + edge(left)..row + edge(right);
+                    a[span.clone()]
+                        .iter()
+                        .zip(&b[span])
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let visible = render("Scrolling camera responsiveness", None);
+        let expected = render("Scrolling camera", None);
+        let fitting = render("Scroll Rate", Some(22));
+        let fallback = render("Scroll Rate", None);
+        assert!(
+            changed(&fitting, &fallback, (357, 306, 538, 328)) > 0,
+            "a fitting bitmap stays visible"
+        );
+        assert_eq!(changed(&fitting, &fallback, (355, 328, 540, 354)), 0);
+        if let Some(out) =
+            std::env::var_os("OPENYR_OPTIONS_SCROLL_CAPTION_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("options-scroll.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let wide = changed(&visible, &expected, (350, 306, 632, 330));
+        let tall = changed(
+            &render("Scroll Rate", Some(32)),
+            &fallback,
+            (355, 306, 540, 354),
+        );
+        println!("{width}x{height} Scroll Rate: {wide} overlong-caption and {tall} tall-font pixels differ from the fitting reference");
+        differences.push((wide, tall));
+    }
+    assert_eq!(
+        differences,
+        [(0, 0); 2],
+        "the captions fit above the slider"
+    );
+}
+
+#[test]
 fn options_volume_captions_fit_their_controls() {
     use yr_formats::{CsfEntry, CsfFile};
 
