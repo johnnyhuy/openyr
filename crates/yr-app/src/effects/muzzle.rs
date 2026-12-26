@@ -210,6 +210,7 @@ struct LineEnd {
 }
 
 struct Path {
+    release_shift: (f32, f32),
     clipped: Option<f32>,
     origin: (f32, f32),
     length: f32,
@@ -228,6 +229,7 @@ impl Path {
             yr_render::firing_offset(facing, pair[usize::from(follow_up)])
         });
         Some(Self {
+            release_shift: (0., 0.),
             clipped: None,
             origin,
             length,
@@ -239,8 +241,10 @@ impl Path {
     fn offset(&self, travelled: f32, beneath: u32) -> (f32, f32) {
         let portion = 1. - (travelled / self.length).clamp(0., 1.);
         (
-            portion * self.origin.0,
-            portion * self.origin.1 + grade(self.start, self.end, beneath, portion),
+            self.release_shift.0 + portion * self.origin.0,
+            self.release_shift.1
+                + portion * self.origin.1
+                + grade(self.start, self.end, beneath, portion),
         )
     }
 }
@@ -482,25 +486,45 @@ impl Session {
         sight.point(at.0, at.1).then_some((at, on_line))
     }
 
+    // The first displayed step starts on the moving gun. Its displacement
+    // reaches zero at the end of the tick, independently of flight distance.
+    fn release_shift(&self, shooter: Option<u32>, site: Position) -> (f32, f32) {
+        let world = (site.0.raw() as f32 / 256., site.1.raw() as f32 / 256.);
+        let pose = super::unit_position(Some(self), self.sim.tick(), shooter, site);
+        if pose == world {
+            return (0., 0.);
+        }
+        let height = |cell| crate::interaction::ground_height(self.sim.terrain(), cell);
+        let (dx, dy) = (pose.0 - world.0, pose.1 - world.1);
+        (
+            (dx - dy) * 30.,
+            (dx + dy - (height(pose) - height(world))) * 15.,
+        )
+    }
+
     fn place_round(
         &self,
         p: &yr_sim::Projectile,
         shot: &mut ProjectileFrame,
         target: Position,
         path: Option<&mut Path>,
-        leg: Option<&mut Trail>,
+        mut leg: Option<&mut Trail>,
         launch: Option<(u64, Position)>,
     ) {
         let from = (p.x, p.y);
         let mut behind = None;
+        let mut shift = (0., 0.);
         if let Some((at, on_line)) =
             launch.and_then(|(age, prev)| self.launch_sample(p, target, age, prev))
         {
+            if let Some((0, site)) = launch {
+                shift = self.release_shift(p.origin.map(|o| o.shooter), site);
+            }
             shot.position = at;
             if on_line {
                 behind = Some(distance(at, from));
                 shot.tip = None;
-                if let Some(line) = leg {
+                if let Some(line) = leg.as_deref_mut() {
                     line.to = at;
                 }
             } else {
@@ -513,7 +537,17 @@ impl Session {
                 );
             }
         }
-        let Some(path) = path else { return };
+        let Some(path) = path else {
+            // A ground line can survive missing mount metadata.
+            if shift != (0., 0.) {
+                shot.offset = shift;
+                for segment in leg.into_iter().chain(&mut shot.tip) {
+                    segment.offsets = [shift; 2];
+                }
+            }
+            return;
+        };
+        path.release_shift = shift;
         let height = |p| elevation(self.sim.terrain(), p);
         let travelled = path.length;
         path.length += distance(from, target);
@@ -787,6 +821,12 @@ impl Session {
                 paths[id].offset(start, height(leg.from)),
                 paths[id].offset(end, height(leg.to)),
             ];
+            // A shot that arrived immediately has no surviving body to place.
+            if leg.born == tick && start == 0. && leg.impact_target.is_some() {
+                let (dx, dy) = self.release_shift(leg.shooter, leg.from);
+                leg.offsets[0].0 += dx;
+                leg.offsets[0].1 += dy;
+            }
         }
         trails.retain(|t| t.from != t.to);
         (shots, trails)

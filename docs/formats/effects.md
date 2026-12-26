@@ -1199,6 +1199,21 @@ in that first display interval caused a lurch. For example, a four-cell
 Aegis shot at a stationary target moved 125.8 native pixels and then 8.4.
 Spreading the travel over both intervals gives 67.1 pixels each (#1465).
 
+A vehicle can finish moving into range and fire on the same tick (#1567).
+In the authored test it drives east by a quarter of a cell on tick 3.
+At the first redraw the flash and shot used to appear 7.5 native pixels
+right and 3.75 down from the displayed mount. The east ramp cancels
+the vertical difference. The control fires from the parked endpoint.
+
+For the release tick, project the difference between the visible gun
+and its recorded firing position, including the terrain lift. Apply it
+to the first ordinary round and its whole visible line. The displacement
+reaches zero at the tick boundary. A line that already reached its
+target moves only at the firing end. A hidden gun or a restored session
+without a previous pose uses the recorded origin. This checks the
+renderer against its own vehicle pose. Original release timing and
+missile lift remain unmeasured.
+
 Predict the remaining steps on a copy of the projectile, using the
 visible aim. Share the last partial step across the display intervals.
 For example, if the simulation travels 80, 80 and 20 leptons, the

@@ -138,6 +138,38 @@ target = "yr-app --bin openyr"
 test = "pursuing_rockets_keep_cruising_through_a_short_waypoint_step"
 
 [[scenario]]
+scope = "Moving muzzle flash, first round and trail share the displayed firing point on level ground and ramps"
+state = "implemented"
+issue = 1567
+groups = ["animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_keeps_flash_and_first_round_on_the_displayed_mount"
+
+[[scenario]]
+scope = "Reload after release preserves the hit, vehicle response and click targets"
+state = "implemented"
+issue = 1567
+groups = ["combat", "save-load", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_release_rejoins_saved_flight_before_damage_and_reaction"
+
+[[scenario]]
+scope = "A line reaching the target on release moves only at the firing end"
+state = "implemented"
+issue = 1567
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_keeps_immediate_contact_at_the_target"
+
+[[scenario]]
+scope = "A missing mount retains the observed origin and fog stops tracking the gun"
+state = "implemented"
+issue = 1567
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_gun_respects_visibility_and_a_line_without_mount_metadata"
+
+[[scenario]]
 scope = "Rocket shares the last two visible pursuit intervals"
 state = "implemented"
 issue = 1474
