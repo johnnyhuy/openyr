@@ -583,13 +583,15 @@ fn saved_course_is_bound_to_the_active_waypoint() {
             valid.state_hash()
         );
     }
-    for bad in 0..5 {
+    for bad in 0..7 {
         let mut invalid = sim.clone();
         match bad {
             0 => invalid.units[0].drive_leg = Some((centre(6), centre(8))),
             1 => invalid.units[0].drive_turn = Some(160),
             2 => invalid.units[0].target = None,
             3 => invalid.units[0].facing = 32,
+            4 => invalid.units[0].guard = Some((centre(4), centre(6))),
+            5 => invalid.units[0].attack = Some(2),
             _ => invalid.set_field_timing(vec![0, 0]),
         }
         assert!(invalid.save_bytes().is_err());
@@ -625,5 +627,94 @@ fn off_axis_steps_keep_the_approach_heading_in_each_quadrant() {
                 (dx, dy) = (-dy, dx);
             }
         }
+    }
+}
+
+fn advance(x: i32, y: i32) -> Command {
+    Command::AttackMove {
+        id: 1,
+        x: centre(x),
+        y: centre(y),
+    }
+}
+
+#[test]
+fn attack_move_keeps_course_until_a_redirect_or_contact() {
+    for grid in [false, true] {
+        let mut sim = setup(grid, 64, 102);
+        sim.set_field_timing(vec![0, 5]);
+        sim.units[0].owner = crate::OWNER_PLAYER;
+        sim.units[0].weapon = Some(crate::WeaponSpec {
+            source: None,
+            damage: 5,
+            rof_ticks: 10,
+            range: Fix::from_int(4),
+            projectile_speed: Fix::ZERO,
+            verses: [yr_rules::Decimal::ONE; crate::combat::ARMOR_COUNT],
+        });
+        sim.step(&[drive(9, 5)]);
+        let mut control = sim.clone();
+        sim.step(&[advance(3, 6)]);
+        control.step(&[drive(3, 6)]);
+        let mut stopped = sim.clone();
+        stopped.step(&[Command::Stop { id: 1 }]);
+        assert_eq!(pose(&stopped), pose(&sim));
+        assert!(stopped.units[0].target.is_none());
+        while sim.tick() < 35 {
+            assert_eq!(pose(&sim), pose(&control), "tick {}", sim.tick());
+            sim.step(&[]);
+            control.step(&[]);
+        }
+        assert_eq!(pose(&sim), (131, 1, 255));
+        let bytes = sim.save_bytes().unwrap();
+        let mut restored = Sim::from_save_bytes(&bytes).unwrap();
+        let mut repeated = sim.clone();
+        let mut changed = sim.clone();
+        let mut contact = sim.clone();
+        let repeat = [advance(3, 6)];
+
+        for tick in 36..=44 {
+            sim.step(&[]);
+            restored.step(&[]);
+            repeated.step(if tick == 36 { &repeat } else { &[] });
+            control.step(&[]);
+            assert_eq!(sim.state_hash(), restored.state_hash());
+            assert_eq!(pose(&sim), pose(&control), "grid={grid} tick={tick}");
+            assert_eq!(pose(&repeated), pose(&control), "reissued at tick 36");
+            assert!(sim.units[0].target.is_none());
+        }
+
+        changed.step(&[advance(4, 6)]);
+        assert_eq!(pose(&changed), (127, 1, 255));
+        assert!(changed.units[0].drive_leg.is_none());
+
+        // Acquiring a target on the last step must still stop the hull.
+        contact.step(&[
+            Command::Spawn {
+                kind: 0,
+                x: centre(5),
+                y: centre(6),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: 2,
+                owner: crate::OWNER_ENEMY,
+            },
+        ]);
+        let u = &contact.units[0];
+        assert_eq!(
+            (u.attack, u.shots, u.target, u.drive_leg),
+            (Some(2), 1, None, None)
+        );
+        assert_eq!(
+            (u.x, u.y),
+            (centre(3) + Fix::from_raw(1), centre(6) - Fix::from_raw(1))
+        );
+        assert_eq!(contact.units[1].hp, 95);
+        contact.save_bytes().unwrap();
     }
 }

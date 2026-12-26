@@ -1092,7 +1092,11 @@ impl Sim {
                     }
                 }
                 Command::AttackMove { id, x, y } => {
-                    if let Some(u) = self.interrupt_unit(id).filter(|u| u.stance.is_none()) {
+                    if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
+                        u.drive_turn = None;
+                        if u.target != Some((x, y)) {
+                            u.drive_leg = None;
+                        }
                         u.burst = None;
                         u.attack = None;
                         u.guard = Some((x, y));

@@ -5,7 +5,7 @@ fn centre(cell: i32) -> Fix {
 }
 
 fn vehicle(y: i32, facing: u8) -> (App, u32) {
-    let (mut app, id, kind, _) = battery_scene("no", false);
+    let (mut app, id, kind, weapon) = battery_scene("no", false);
     let s = app.session.as_mut().unwrap();
     s.sim.set_terrain(yr_sim::TerrainGrid::new(0, 0, 32, 32));
     s.step(&[
@@ -17,7 +17,7 @@ fn vehicle(y: i32, facing: u8) -> (App, u32) {
             speed: Fix::from_raw(102),
             hp: 400,
             armor: 3,
-            weapon: None,
+            weapon: Some(weapon),
         },
         Command::AssignOwner {
             id,
@@ -28,40 +28,74 @@ fn vehicle(y: i32, facing: u8) -> (App, u32) {
     (app, id)
 }
 
+fn redirect(id: u32, tick: u64, attack_move: bool) -> Option<Command> {
+    match tick {
+        3 => Some(Command::Move {
+            id,
+            x: centre(22),
+            y: centre(17),
+        }),
+        4 if attack_move => Some(Command::AttackMove {
+            id,
+            x: centre(17),
+            y: centre(18),
+        }),
+        4 => Some(Command::Move {
+            id,
+            x: centre(17),
+            y: centre(18),
+        }),
+        _ => None,
+    }
+}
+
 #[test]
 fn redirected_vehicle_settles_on_the_parked_pose_and_pick_mask() {
+    check_arrival(false);
+}
+
+#[test]
+fn clear_attack_move_matches_the_moving_hull_and_click_target() {
+    check_arrival(true);
+}
+
+fn check_arrival(attack_move: bool) {
     let (mut moving, id) = vehicle(17, 64);
-    let (mut parked, _) = vehicle(18, 131);
+    let (mut control, key) = if attack_move {
+        (vehicle(17, 64).0, "OPENYR_ADVANCE_PROOF")
+    } else {
+        (vehicle(18, 131).0, "OPENYR_STRIDE_PROOF")
+    };
+    let proof = std::env::var_os(key).map(PathBuf::from);
+    if let Some(dir) = &proof {
+        std::fs::create_dir_all(dir).unwrap();
+    }
     let mut gaps = Vec::new();
     for tick in 3..=45 {
         let s = moving.session.as_mut().unwrap();
-        let order = |x, y| Command::Move {
-            id,
-            x: centre(x),
-            y: centre(y),
-        };
-        match tick {
-            3 => s.step(&[order(22, 17)]),
-            4 => s.step(&[order(17, 18)]),
-            _ => s.step(&[]),
+        s.step(redirect(id, tick, attack_move).as_slice());
+        let reference = control.session.as_mut().unwrap();
+        if attack_move {
+            reference.step(redirect(id, tick, false).as_slice());
+        } else {
+            reference.step(&[]);
         }
-        parked.session.as_mut().unwrap().step(&[]);
         assert_eq!(s.sim.tick(), tick);
         if tick < 30 {
             continue;
         }
         for phase in [0.5, 1.] {
-            for app in [&mut moving, &mut parked] {
+            for app in [&mut moving, &mut control] {
                 app.session.as_mut().unwrap().present_motion(phase);
             }
             let image = appearance::paint(&moving);
-            let reference = appearance::paint(&parked);
+            let reference = appearance::paint(&control);
             let hits = moving.object_hits.borrow();
             assert!(hits.ids().contains(&id));
             let picks = hits
                 .ids()
                 .iter()
-                .zip(parked.object_hits.borrow().ids())
+                .zip(control.object_hits.borrow().ids())
                 .filter(|(a, b)| a != b)
                 .count();
             let pixels = image
@@ -78,19 +112,25 @@ fn redirected_vehicle_settles_on_the_parked_pose_and_pick_mask() {
                 "tick {tick} phase {phase} heading {} offset {x} {y} pixels {pixels} picks {picks}",
                 u.facing
             );
-            if let Some(dir) = std::env::var_os("OPENYR_STRIDE_PROOF") {
-                let dir = PathBuf::from(dir);
-                std::fs::create_dir_all(&dir).unwrap();
+            if let Some(dir) = &proof {
+                if attack_move {
+                    std::fs::write(
+                        dir.join(format!("move-{tick}-{phase}.png")),
+                        yr_render::png::encode_rgba(SIZE.0, SIZE.1, &reference),
+                    )
+                    .unwrap();
+                }
                 std::fs::write(
                     dir.join(format!("step-{tick}-{phase}.png")),
                     yr_render::png::encode_rgba(SIZE.0, SIZE.1, &image),
                 )
                 .unwrap();
             }
-            if tick < 36 {
+            if !attack_move && tick < 36 {
                 assert!(pixels > 0 && picks > 0);
             }
-            if tick >= 37 && (x, y, u.facing, pixels, picks) != (0, 0, 131, 0, 0) {
+            let mismatch = (attack_move || tick >= 37) && (pixels != 0 || picks != 0);
+            if mismatch || tick >= 37 && (x, y, u.facing) != (0, 0, 131) {
                 gaps.push((tick, phase, x, y, u.facing, pixels, picks));
             }
         }

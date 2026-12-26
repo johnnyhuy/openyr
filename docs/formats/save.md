@@ -156,6 +156,8 @@ tracked vehicle stores that point in `drive_leg` (#1571). It contributes
 to the hash only while present. The next movement step consumes it.
 A new waypoint requires fresh alignment. The loader checks the route,
 turn rate and remaining direction, and rejects simultaneous steering.
+An attack-move can carry the same point while its destination matches
+the guard order and it has no combat target (#1577).
 Earlier saves omit the point and calculate the next heading from the
 remaining distance.
 
