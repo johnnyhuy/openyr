@@ -7,11 +7,70 @@ const SPEED: f64 = 600.0;
 const EDGE: f64 = 12.0;
 const MAX_FRAME: Duration = Duration::from_millis(100);
 
+/// Hold a pointer drag in screen pixels. Converting every step back to
+/// map coordinates loses the half-pixel ties of the original projection.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Axis {
+    base: f64,
+    zoom: f32,
+    drag: f64,
+}
+
+impl Default for Axis {
+    fn default() -> Self {
+        Self::new(0., 1.)
+    }
+}
+
+impl Axis {
+    pub(super) fn new(base: f64, zoom: f32) -> Self {
+        Self {
+            base,
+            zoom,
+            drag: 0.,
+        }
+    }
+
+    pub(super) fn project(self, point: f32) -> f64 {
+        // Preserve the original half-pixel ties of directly positioned views.
+        let screen = if f64::from(self.base as f32) == self.base {
+            f64::from((point - self.base as f32) * self.zoom)
+        } else {
+            (f64::from(point) - self.base) * f64::from(self.zoom)
+        };
+        screen + self.drag
+    }
+
+    pub(super) fn map_at(self, pixel: f64) -> f64 {
+        self.base + (pixel - self.drag) / f64::from(self.zoom)
+    }
+
+    fn pan(self, step: f64) -> Self {
+        if step == 0. {
+            self
+        } else {
+            Self::new(self.map_at(0.) + step, self.zoom)
+        }
+    }
+
+    fn for_view(self, current: f32, zoom: f32) -> Self {
+        // Direct positioning can replace either axis independently.
+        let origin = self.map_at(0.);
+        if origin as f32 != current {
+            Self::new(f64::from(current), zoom)
+        } else if self.zoom != zoom {
+            Self::new(origin, zoom)
+        } else {
+            self
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Input {
     frame_at: Option<Instant>,
     // Keep fractions smaller than the spacing between distant f32 map coordinates.
-    pan_position: (f64, f64),
+    pan_position: (Axis, Axis),
     pub(super) edge_armed: bool,
     pub(super) follow: Option<u32>,
 }
@@ -23,23 +82,41 @@ impl Input {
         })
     }
 
-    pub(super) fn origin(&self, view: &View) -> (f64, f64) {
-        // A directly positioned view can move either axis independently.
-        let axis = |last: f64, current: f32| {
-            if last as f32 == current {
-                last
-            } else {
-                f64::from(current)
-            }
-        };
+    pub(super) fn projection(&self, view: &View) -> (Axis, Axis) {
         (
-            axis(self.pan_position.0, view.cam_x),
-            axis(self.pan_position.1, view.cam_y),
+            self.pan_position.0.for_view(view.cam_x, view.zoom),
+            self.pan_position.1.for_view(view.cam_y, view.zoom),
         )
     }
 
+    pub(super) fn screen_point(&self, view: &View, point: (f32, f32)) -> (f32, f32) {
+        let (x, y) = self.projection(view);
+        (x.project(point.0) as f32, y.project(point.1) as f32)
+    }
+
+    pub(super) fn origin(&self, view: &View) -> (f64, f64) {
+        let (x, y) = self.projection(view);
+        (x.map_at(0.), y.map_at(0.))
+    }
+
+    fn set_axes(&mut self, view: &mut View, x: Axis, y: Axis) {
+        self.pan_position = (x, y);
+        view.cam_x = x.map_at(0.) as f32;
+        view.cam_y = y.map_at(0.) as f32;
+    }
+
     pub(super) fn reset_pan_position(&mut self, view: &View) {
-        self.pan_position = (f64::from(view.cam_x), f64::from(view.cam_y));
+        self.pan_position = (
+            Axis::new(f64::from(view.cam_x), view.zoom),
+            Axis::new(f64::from(view.cam_y), view.zoom),
+        );
+    }
+
+    pub(super) fn drag(&mut self, view: &mut View, dx: f64, dy: f64) {
+        let (mut x, mut y) = self.projection(view);
+        x.drag += dx;
+        y.drag += dy;
+        self.set_axes(view, x, y);
     }
 
     fn pan(&mut self, view: &mut View, direction: (f32, f32), elapsed: Duration) {
@@ -47,29 +124,33 @@ impl Input {
         let length = dx.hypot(dy);
         if length > 0.0 && !elapsed.is_zero() {
             let step = SPEED * elapsed.as_secs_f64() / (f64::from(view.zoom) * length);
-            let (x, y) = self.origin(view);
-            self.pan_position = (x + dx * step, y + dy * step);
-            view.cam_x = self.pan_position.0 as f32;
-            view.cam_y = self.pan_position.1 as f32;
+            let (x, y) = self.projection(view);
+            self.set_axes(view, x.pan(dx * step), y.pan(dy * step));
             view.dirty = true;
         }
     }
 
     fn constrain(&mut self, view: &mut View, map: &yr_render::RenderedMap, viewport: (u32, u32)) {
-        let before = self.origin(view);
+        let (x, y) = self.projection(view);
         let (spare_x, spare_y) = view.scroll_space(map, viewport);
-        let clamp = |position: f64, spare: f64| {
-            if spare <= 0.0 {
+        let clamp = |axis: Axis, spare: f64| {
+            let position = axis.map_at(0.);
+            let bounded = if spare <= 0.0 {
                 spare * 0.5
             } else {
                 position.clamp(0.0, spare)
+            };
+            // Discard overscroll only on the blocked axis. The first
+            // reverse step must move away from the edge immediately.
+            if bounded == position {
+                axis
+            } else {
+                Axis::new(bounded, view.zoom)
             }
         };
-        let position = (clamp(before.0, spare_x), clamp(before.1, spare_y));
-        self.pan_position = position;
-        view.cam_x = position.0 as f32;
-        view.cam_y = position.1 as f32;
-        view.dirty |= before != position;
+        let (next_x, next_y) = (clamp(x, spare_x), clamp(y, spare_y));
+        self.set_axes(view, next_x, next_y);
+        view.dirty |= x != next_x || y != next_y;
     }
 
     fn available_scroll(
@@ -93,16 +174,6 @@ impl Input {
             }
         };
         Direction::from_axes(axis(x, px, spare_x), axis(y, py, spare_y))
-    }
-}
-
-// Keep the existing half-pixel ties for directly positioned views. During a
-// pan, round only after projecting the full origin into screen coordinates.
-pub(super) fn project(point: f32, origin: f64, zoom: f32) -> f64 {
-    if f64::from(origin as f32) == origin {
-        f64::from((point - origin as f32) * zoom)
-    } else {
-        (f64::from(point) - origin) * f64::from(zoom)
     }
 }
 
