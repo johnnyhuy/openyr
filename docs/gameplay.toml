@@ -235,6 +235,14 @@ target = "yr-sim --lib"
 test = "only_losing_the_target_interrupts_a_two_round_garrison_attack"
 
 [[scenario]]
+scope = "A repeated order after forced evacuation cannot revive a cancelled missile or refund the first slot"
+state = "implemented"
+issue = 1597
+groups = ["combat", "save-load"]
+target = "yr-sim --lib"
+test = "repeating_an_attack_after_evacuation_cannot_revive_the_second_missile"
+
+[[scenario]]
 scope = "A turret firing straight ahead leaves the steering pose and click map intact in both turn directions"
 state = "implemented"
 issue = 1569

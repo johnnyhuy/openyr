@@ -985,6 +985,13 @@ now occur at ticks 1, 2, 81 and 82, and the single launches at 1 and 401.
 These are engine measurements. The exact gap and start of regeneration
 still need independent calibration.
 
+If evacuation ends an attack, the launcher drops the reserved second
+release even when another order names the same building (#1597). In
+the authored test, the first missile launches on tick 4. An unrelated
+hit leaves the building at either 25 or 26 HP. After another attack
+order on tick 5, only the occupied building at 26 HP draws the second
+missile on tick 8. The first missile reaches either building on tick 20.
+
 For the second muzzle and missile, apply SecondSpawnOffset in model
 coordinates before projection. BSUB specifies a shift of -70 on its
 forward axis. In the absence of that setting, the renderer mirrors the

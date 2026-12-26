@@ -241,3 +241,5 @@ impl Sim {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::paired as paired_launcher_rules;
