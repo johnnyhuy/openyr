@@ -55,7 +55,12 @@ const SETTLE: u64 = 18;
 const MAX_ANGLE: f64 = 64.;
 const FREQUENCY: f64 = std::f64::consts::FRAC_PI_6;
 
-fn level(lean: &[i8; 2]) -> bool {
+pub(in crate::effects) fn valid_tilt(tilt: [i8; 2]) -> bool {
+    tilt.into_iter()
+        .all(|x| x.unsigned_abs() <= MAX_ANGLE as u8)
+}
+
+pub(in crate::effects) fn level(lean: &[i8; 2]) -> bool {
     *lean == [0; 2]
 }
 
@@ -119,11 +124,8 @@ impl Rock {
             || self.id == 0
             || self.id >= sight.sim.next_id_peek()
             || (level(&self.tilt) && level(&self.lean))
-            || self
-                .tilt
-                .iter()
-                .chain(&self.lean)
-                .any(|x| x.unsigned_abs() > MAX_ANGLE as u8)
+            || !valid_tilt(self.tilt)
+            || !valid_tilt(self.lean)
         {
             return Err(INVALID.into());
         }

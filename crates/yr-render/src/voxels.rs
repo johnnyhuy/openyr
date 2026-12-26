@@ -81,9 +81,20 @@ pub(crate) fn unit_rotation(heading: u8) -> u16 {
 /// Project forward, lateral and height from the firing pose into native
 /// pixels. One cell occupies 256 leptons along either horizontal map axis.
 pub fn firing_offset(facing: u8, offset: [i16; 3]) -> (f32, f32) {
+    tilted_firing_offset(facing, offset, [0; 2])
+}
+
+/// Apply the same map-axis lean as the barrel, in 1/256 radians.
+pub fn tilted_firing_offset(facing: u8, offset: [i16; 3], tilt: [i8; 2]) -> (f32, f32) {
     let scale = crate::HALF_W as f32 * std::f32::consts::SQRT_2 / 256.;
     let local = offset.map(|d| f32::from(d) * scale);
-    let [x, y, _] = Projection::new(unit_rotation(facing)).apply(local);
+    let projection = Projection::new(unit_rotation(facing));
+    let point = if tilt == [0; 2] {
+        local
+    } else {
+        lean(tilt, projection)(local)
+    };
+    let [x, y, _] = projection.apply(point);
     (x, y)
 }
 
@@ -623,19 +634,25 @@ fn tilted(mut pose: Transform, tilt: [i8; 2], projection: Projection) -> Transfo
     if tilt == [0, 0] {
         return pose;
     }
+    let rotate = lean(tilt, projection);
+    for col in 0..4 {
+        [pose[0][col], pose[1][col], pose[2][col]] =
+            rotate([pose[0][col], pose[1][col], pose[2][col]]);
+    }
+    pose
+}
+
+fn lean(tilt: [i8; 2], projection: Projection) -> impl Fn([f32; 3]) -> [f32; 3] {
     let [x, y] = tilt.map(f32::from);
     let length = x.hypot(y);
     let dx = (x * projection.cos + y * projection.sin) / length;
     let dy = (y * projection.cos - x * projection.sin) / length;
     let (sin, cos) = (length / 256.).sin_cos();
-    for col in 0..4 {
-        let along = dx * pose[0][col] + dy * pose[1][col];
-        let shift = (cos - 1.) * along + sin * pose[2][col];
-        pose[0][col] += dx * shift;
-        pose[1][col] += dy * shift;
-        pose[2][col] = cos * pose[2][col] - sin * along;
+    move |[x, y, z]| {
+        let along = dx * x + dy * y;
+        let shift = (cos - 1.) * along + sin * z;
+        [x + dx * shift, y + dy * shift, cos * z - sin * along]
     }
-    pose
 }
 
 // Model +X points towards the nose. Rotate the full authored pose,
@@ -874,6 +891,23 @@ mod tests {
     use crate::retail_support::install_dir;
     use yr_formats::vxl::{Voxel, VxlLimb};
     const IDENTITY: Transform = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+
+    #[test]
+    fn firing_point_tracks_barrel_translation_at_every_heading() {
+        let offset = [150_i16, -35, 80];
+        let mut barrel = IDENTITY;
+        for (row, d) in barrel.iter_mut().zip(offset) {
+            row[3] = f32::from(d) * (30. * 2_f32.sqrt() / 256.);
+        }
+        for facing in 0..=255 {
+            let projection = Projection::new(unit_rotation(facing));
+            for tilt in [[0, 0], [44, 0], [-16, 51], [0, -64]] {
+                let pose = tilted(barrel, tilt, projection);
+                let [x, y, _] = projection.apply(pose.map(|row| row[3]));
+                assert_eq!(tilted_firing_offset(facing, offset, tilt), (x, y));
+            }
+        }
+    }
 
     fn limb(name: &str) -> VxlLimb {
         VxlLimb {

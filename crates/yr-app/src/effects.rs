@@ -452,7 +452,14 @@ impl EffectScene {
                             session
                                 .particle_sources
                                 .muzzles
-                                .point(entity.kind_id, entity.facing, mode, secondary, follow_up)
+                                .point(
+                                    entity.kind_id,
+                                    entity.facing,
+                                    mode,
+                                    secondary,
+                                    follow_up,
+                                    session.particles.vehicle_tilt(id, tick, 0.),
+                                )
                                 .map_or((0., 0.), |(_, p)| p)
                         } else {
                             (0., 0.)

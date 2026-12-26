@@ -2,6 +2,7 @@ use super::*;
 use map_unit_lifetime::voxel_part;
 
 mod release;
+mod rocking;
 mod steering;
 
 fn battery(turret: &str, rocket: bool) -> (App, u32) {
@@ -36,24 +37,33 @@ fn battery(turret: &str, rocket: bool) -> (App, u32) {
 }
 
 fn battery_scene(turret: &str, rocket: bool) -> (App, u32, u16, yr_sim::WeaponSpec) {
-    let (mut app, _, _) = scene(SIZE);
-    prepare_scene(&mut app);
     let (weapon_id, config) = if rocket {
         ("Rocket", particles::ROCKET)
     } else {
         ("Beacon", "[MTNK]\nPrimary=Beacon\n[Beacon]\nDamage=5\nRange=9\nROF=8\nSpeed=80\nProjectile=Bolt\nWarhead=Tag\n\
          [Bolt]\nImage=none\n[Tag]\nVerses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%\n")
     };
+    let art = "[MTNK]\nPrimaryFireFLH=150,0,80\n[DART]\nUseLineTrail=yes\n\
+                LineTrailColor=255,160,32\nLineTrailColorDecrement=26\n";
+    armed_vehicle(turret, weapon_id, config, art)
+}
+
+fn armed_vehicle(
+    turret: &str,
+    weapon_id: &str,
+    config: &str,
+    art: &str,
+) -> (App, u32, u16, yr_sim::WeaponSpec) {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
     let rules = format!("{config}[MTNK]\nTurret={turret}\nROT=5\n");
-    let mut files = if rocket {
+    let mut files = if weapon_id == "Rocket" {
         particles::rocket_files()
     } else {
         Vec::new()
     };
     let mut assets = files.clone();
-    let art = b"[MTNK]\nPrimaryFireFLH=150,0,80\n[DART]\nUseLineTrail=yes\n\
-                LineTrailColor=255,160,32\nLineTrailColorDecrement=26\n";
-    assets.push(("ARTMD.INI".into(), art.to_vec()));
+    assets.push(("ARTMD.INI".into(), art.as_bytes().to_vec()));
     let mut s = session_with_files(&rules, &rules, assets);
     s.sim.set_ai(None);
     let hull = voxel_part([34, 20, 9], [-17., -10., 0.], |x, y, z| {

@@ -16,6 +16,7 @@ use yr_sim::{Event, Fix};
 mod raised;
 use raised::MissilePoints;
 mod rocking;
+pub(super) use rocking::{level, valid_tilt};
 use rocking::{Blast, Rock, MAX_ROCKS};
 
 const INVALID: &str = "invalid saved particle or vehicle impact history";
@@ -23,37 +24,8 @@ type Point = (Fix, Fix);
 // Leave room in the u16 save block when smoke, lines and impacts are all full.
 const MAX_LAUNCHES: usize = 128;
 
-/// Model kind, facing, weapon mode, secondary and paired fire, followed
-/// by the length of the already faded path in leptons and the launch
-/// elevation. Saves without an elevation start at the base level.
-#[derive(Clone, Copy, Serialize, Deserialize)]
-pub struct TrailLaunch(
-    pub(super) u16,
-    pub(super) u8,
-    pub(super) Option<u8>,
-    pub(super) bool,
-    pub(super) bool,
-    pub(super) f32,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub(super) Option<u32>,
-);
-
-impl TrailLaunch {
-    pub(super) fn matches(&self, muzzles: &Muzzles, weapon: u64) -> bool {
-        let Self(kind, _, mode, secondary, ..) = *self;
-        muzzles.source(kind, mode, secondary) == Some(weapon)
-    }
-
-    pub(super) fn at(mut self, grid: Option<&yr_sim::TerrainGrid>, position: Point) -> Self {
-        let height = elevation(grid, position);
-        self.6 = (height != 0).then_some(height);
-        self
-    }
-
-    pub(in crate::effects) fn valid_height(&self) -> bool {
-        // A cell at the maximum level can still have a rising ramp.
-        self.6.is_none_or(|h| h <= 256 * 256)
-    }
-}
+mod launch;
+pub use launch::TrailLaunch;
 
 #[derive(Default)]
 struct Faded(BTreeMap<Joint, Option<TrailLaunch>>);
@@ -62,8 +34,7 @@ impl Faded {
     fn advance(&mut self, t: &Trail) {
         let key = t.next();
         let launch = t.launch.map(|mut launch| {
-            let TrailLaunch(_, _, _, _, _, travelled, _) = &mut launch;
-            *travelled += distance(t.from, t.to);
+            launch.travelled += distance(t.from, t.to);
             launch
         });
         self.0
@@ -432,9 +403,7 @@ impl Particles {
                 break;
             }
             if t.launch.is_none() && !t.raised() {
-                t.launch = history
-                    .trail_launch(&sources.muzzles, t)
-                    .map(|launch| launch.at(grid, t.from));
+                t.launch = history.trail_launch(&sources.muzzles, t, grid);
                 count += usize::from(t.launch.is_some());
             }
         }
@@ -558,9 +527,16 @@ impl Particles {
                     (last.checked_add(delta).ok_or(INVALID)?, Some(id))
                 }
             };
-            if let Some(record @ TrailLaunch(kind, _, mode, secondary, _, travelled, _)) = launch {
+            if let Some(record) = launch {
+                let TrailLaunch {
+                    kind,
+                    mode,
+                    secondary,
+                    travelled,
+                    ..
+                } = record;
                 launches += 1;
-                if !record.valid_height() || launches > MAX_LAUNCHES
+                if !record.valid_pose() || launches > MAX_LAUNCHES
                     || usize::from(kind) >= kinds
                     || (secondary && mode.is_some())
                     || !travelled.is_finite()

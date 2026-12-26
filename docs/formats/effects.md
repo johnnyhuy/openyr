@@ -1261,6 +1261,22 @@ without a previous pose uses the recorded origin. This checks the
 renderer against its own vehicle pose. Original release timing and
 missile lift remain unmeasured.
 
+A blast can leave the barrel tilted when the vehicle fires back (#1579).
+Sample the map-axis lean at the start of the firing tick. Rotate the
+configured mount around the same ground anchor as the barrel, using
+the weapon heading even when the hull faces elsewhere. The flash,
+ordinary round and line share this point. A later swing cannot steer
+a released shot. Losing sight of the shot breaks the path.
+
+In the authored fixture a hit on tick 16 leaves the east-facing gun
+leaning east by 44/256 radians on tick 18. For a mount 150 leptons
+forward and 80 high, the rotated coordinates are
+`(150 cos(a) + 80 sin(a), 80 cos(a) - 150 sin(a))`, where `a = 44/256`.
+That projects to (18.923, 1.831) native pixels. The old level mount
+gave (17.578, -2.693). The stationary target takes 80 damage on
+tick 32 in both cases. This checks the internal rotation. Original
+blast strength and the firing phase remain unmeasured.
+
 Predict the remaining steps on a copy of the projectile, using the
 visible aim. Share the last partial step across the display intervals.
 For example, if the simulation travels 80, 80 and 20 leptons, the

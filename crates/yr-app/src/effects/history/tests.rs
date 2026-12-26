@@ -9,6 +9,7 @@ fn unit(tick: u64) -> Cue {
         y: Fix::ONE,
         source: Source::Unit {
             site: None,
+            tilt: [0; 2],
             follow_up: false,
             secondary: false,
             kind: 0,
@@ -54,6 +55,7 @@ fn malformed_effect_history_does_not_replace_a_live_session() {
         bad_row(&rows.replace("\"kind\":0", "\"kind\":1")),
         bad_row(&rows.replace("\"x\":256", "\"x\":-1")),
         bad_row(&rows.replace("\"facing\":16", "\"other\":16")),
+        bad_row(&rows.replace("\"facing\":16", "\"facing\":16,\"tilt\":[65,0]")),
         replacement(&serde_json::to_vec(&[unit(2), unit(1)]).unwrap()),
         replacement(
             &serde_json::to_vec(&(0..=MAX_EFFECTS).map(|_| unit(1)).collect::<Vec<_>>()).unwrap(),
@@ -118,10 +120,16 @@ fn unobserved_activity_never_enters_history() {
         shooter: s.sim.units()[0].id,
         target: 2,
     };
-    let cue = Cue::observe(s.sight(), &s.animations, &[], &event).unwrap();
+    let cue = Cue::observe(s.sight(), (&s.animations, &s.particles), &[], &event).unwrap();
     assert!(!s.sight().point(cue.x, cue.y));
     let mut history = History::default();
-    history.observe(s.sight(), &s.animations, s.kinds.len(), &[false], &event);
+    history.observe(
+        s.sight(),
+        (&s.animations, &s.particles),
+        s.kinds.len(),
+        &[false],
+        &event,
+    );
     assert!(history.cues.is_empty());
 }
 
@@ -152,7 +160,13 @@ fn visible_cues_evict_the_oldest_before_writing_a_save() {
                 damage: i64::MAX,
             }),
         };
-        history.observe(s.sight(), &s.animations, s.kinds.len(), &[false], &event);
+        history.observe(
+            s.sight(),
+            (&s.animations, &s.particles),
+            s.kinds.len(),
+            &[false],
+            &event,
+        );
     }
     assert_eq!(history.cues.len(), MAX_EFFECTS);
     assert!(
@@ -339,15 +353,16 @@ fn destruction_history_caps_large_foundations_and_skips_hidden_sites() {
         shells: vec![
             (
                 u32::MAX,
-                crate::effects::TrailLaunch(
-                    u16::MAX,
-                    u8::MAX,
-                    None,
-                    false,
-                    false,
-                    1.2345678e22,
-                    Some(65536)
-                )
+                crate::effects::TrailLaunch {
+                    kind: u16::MAX,
+                    facing: u8::MAX,
+                    mode: None,
+                    secondary: false,
+                    follow_up: false,
+                    travelled: 1.2345678e22,
+                    height: 65536,
+                    tilt: [-45; 2]
+                }
             );
             shells::MAX_SHELLS
         ],
@@ -397,15 +412,33 @@ fn infantry_death_needs_a_visible_victim_and_a_known_lethal_weapon() {
             damage: 100,
         }),
     };
-    history.observe(s.sight(), &s.animations, 1, &[false], &hit(Some(17)));
+    history.observe(
+        s.sight(),
+        (&s.animations, &s.particles),
+        1,
+        &[false],
+        &hit(Some(17)),
+    );
     assert!(history.cues.is_empty());
     s.step(&[yr_sim::Command::AssignOwner {
         id: 1,
         owner: yr_sim::OWNER_PLAYER,
     }]);
-    history.observe(s.sight(), &s.animations, 1, &[false], &hit(None));
+    history.observe(
+        s.sight(),
+        (&s.animations, &s.particles),
+        1,
+        &[false],
+        &hit(None),
+    );
     assert!(history.cues.is_empty());
-    history.observe(s.sight(), &s.animations, 1, &[false], &hit(Some(17)));
+    history.observe(
+        s.sight(),
+        (&s.animations, &s.particles),
+        1,
+        &[false],
+        &hit(Some(17)),
+    );
     assert!(matches!(
         history.cues[0].source,
         Source::InfantryDeath {

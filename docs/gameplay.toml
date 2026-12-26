@@ -218,6 +218,22 @@ target = "yr-app --bin openyr"
 test = "pursuing_rockets_keep_cruising_through_a_short_waypoint_step"
 
 [[scenario]]
+scope = "Return fire shares the tilted barrel pose at release through reload, contact and target reaction"
+state = "implemented"
+issue = 1579
+groups = ["animation", "combat", "rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "rocking_gun_releases_the_flash_line_and_shell_from_the_same_mount"
+
+[[scenario]]
+scope = "A visible round keeps its release angle after launcher loss until it crosses fog"
+state = "implemented"
+issue = 1579
+groups = ["combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "losing_the_gun_preserves_a_visible_shot_but_a_sight_gap_breaks_the_path"
+
+[[scenario]]
 scope = "Moving muzzle flash, first round and trail share the displayed firing point on level ground and ramps"
 state = "implemented"
 issue = 1567
