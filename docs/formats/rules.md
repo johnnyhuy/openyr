@@ -96,6 +96,20 @@ the displayed position. A skipped tick, a jump over two cells on either
 axis or a newly seen unit starts at the current pose. Headless output uses
 the exact tick. Rendering does not advance the simulation.
 
+In a field match, a single lepton left after a waypoint cannot advance
+both axes of a diagonal (#1573). The unit has already moved this tick,
+so it stops at the centre until the next tick. A full tick with a budget
+of one lepton still makes progress. Straight cardinal moves can use a
+spare lepton and the next cell still has to be free.
+
+In the authored test, a budget of 24 leptons advances 16 on each axis.
+At the first centre, step 16, the old route went one lepton farther on
+x and changed heading from 32 to 31 on the next step. The updated
+route matches direct travel for all 48 steps. A second check compares
+the displayed vehicle and click map with one move order per step.
+All 22 views agree. These are internal checks of a straight path.
+This speed has no independent timing measurement.
+
 New sessions carry unused movement through straight waypoints, checking
 occupancy and rescaling the remainder at each new centre for terrain speed.
 A bend waits for the next tick. The last segment aims at the requested

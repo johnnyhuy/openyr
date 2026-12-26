@@ -122,6 +122,7 @@ fn battery_scene(turret: &str, rocket: bool) -> (App, u32, u16, yr_sim::WeaponSp
 
 mod arrival;
 mod crossing;
+mod diagonal;
 
 #[test]
 fn stationary_turret_keeps_drive_heading() {

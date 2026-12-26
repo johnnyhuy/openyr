@@ -1024,6 +1024,9 @@ Johnny on 2026-10-31.
       cancelled restart and fresh Random2 setup (`docs/formats/save.md`).
 - [x] Unit movement on the grid (A*, occupancy)
 - [x] Turn moving vehicles using each type's configured rate (#885).
+- [x] Keep equal displacements on both axes when a straight diagonal
+      crosses a cell centre with one lepton left (#1573). Compare movement
+      on the grid with a direct route and check the hull and click map.
 - [x] Calibrate vehicle reversal and travel on a measured flat route
       (#933). Resume and restart preserve the timing of older matches.
       Other vehicle speeds still need independent comparisons.
