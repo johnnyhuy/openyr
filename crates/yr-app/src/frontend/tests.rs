@@ -3076,6 +3076,85 @@ fn compact_skirmish_fields_show_complete_start_and_team_labels() {
 }
 
 #[test]
+fn options_checkbox_captions_stay_inside_their_rows() {
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let state = State {
+        front: true,
+        page: Page::Options,
+        keyboard_focus: true,
+        focus: 3,
+        ..Default::default()
+    };
+    assert_eq!(state.buttons()[3], (Button::Tooltips, true));
+    let long = "Show extra tooltips on the battlefield";
+    let clipped: String = long.chars().take(21).collect();
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let render = |rows: Option<u32>, label: &str| {
+            let mut art = rows.map_or_else(Art::default, authored_menu_font);
+            art.strings = Some(CsfFile {
+                version: 3,
+                entries: vec![CsfEntry {
+                    label: "GUI:Tooltips".into(),
+                    value: Some(label.into()),
+                    sound: None,
+                }],
+            });
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let changed = |a: &[u8], b: &[u8], (left, top, right, bottom)| {
+            (edge(top)..edge(bottom))
+                .flat_map(|y| {
+                    let row = y * width as usize;
+                    row + edge(left)..row + edge(right)
+                })
+                .filter(|&i| a[i * 4..i * 4 + 4] != b[i * 4..i * 4 + 4])
+                .count()
+        };
+        let visible = render(None, long);
+        if let Some(out) =
+            std::env::var_os("OPENYR_OPTIONS_CHECKBOX_PROOF").filter(|_| width == 800)
+        {
+            std::fs::write(
+                std::path::PathBuf::from(out).join("options-checkbox.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+        let wide = changed(&visible, &render(None, &clipped), (140, 306, 632, 330));
+        let fallback = render(None, "Tooltips");
+        let tall = changed(
+            &render(Some(32), "Tooltips"),
+            &fallback,
+            (140, 306, 336, 386),
+        );
+        let fitting = render(Some(16), "Tooltips");
+        assert!(changed(&fitting, &fallback, (166, 306, 336, 322)) > 0);
+        assert_eq!(changed(&fitting, &fallback, (140, 322, 336, 330)), 0);
+        println!("{width}x{height} Options checkboxes: {wide} long-label and {tall} tall-font pixels differ");
+        differences.push((wide, tall));
+    }
+    assert_eq!(differences, [(0, 0); 2], "checkbox text exceeds the row");
+}
+
+#[test]
 fn options_scroll_caption_clears_the_speed_and_slider() {
     use yr_formats::{CsfEntry, CsfFile};
 
