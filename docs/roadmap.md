@@ -943,6 +943,11 @@ Johnny on 2026-10-31.
 
 ## M4: Simulation v1
 
+- [x] Aim fixed weapons from the firing position to the target after
+      movement (#1565). Check idle defence, attack-move, direct fire,
+      pursuit, saves and [a target crossing the line of fire](formats/effects.md#aim-after-movement).
+      Original tracking rates still need measurement.
+
 - [x] Preserve native scaled projectile damage in saves (#424). Derive the
       applied-damage bound from supported raw damage and verse limits while
       retaining raw-field bounds, wire encoding and damage/timing behavior.

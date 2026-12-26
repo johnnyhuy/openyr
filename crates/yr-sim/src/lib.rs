@@ -1809,9 +1809,15 @@ impl Sim {
             }
             // Both units may have moved since acquisition, including on
             // the step that first brings the target into range.
+            let (dx, dy) = (ex - u.x, ey - u.y);
             if self.has_turret(u) {
-                let delta = (ex - u.x, ey - u.y);
-                self.units[i].aim_turret(delta.0, delta.1);
+                self.units[i].aim_turret(dx, dy);
+            } else if !self.rng.is_legacy() && (dx, dy) != (Fix::ZERO, Fix::ZERO) {
+                // A fixed gun aims with the hull. At point blank range
+                // there is no new bearing, so keep the approach heading.
+                let gun = &mut self.units[i];
+                gun.drive_turn = None;
+                gun.facing = native::facing(dx.raw(), dy.raw());
             }
             let u = &self.units[i];
             self.events.push(Event::Fired {

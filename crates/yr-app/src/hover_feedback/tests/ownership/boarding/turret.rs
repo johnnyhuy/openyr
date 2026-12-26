@@ -2,6 +2,37 @@ use super::*;
 use map_unit_lifetime::voxel_part;
 
 fn battery(turret: &str, rocket: bool) -> (App, u32) {
+    let (mut app, id, kind, weapon) = battery_scene(turret, rocket);
+    for (n, (x, y)) in [(17, 17), (22, 17), (17, 22), (12, 17), (17, 12)]
+        .into_iter()
+        .enumerate()
+    {
+        let unit = id + n as u32;
+        app.pending.extend([
+            Command::Spawn {
+                kind,
+                x: Fix::from_int(x),
+                y: Fix::from_int(y),
+                loco: Loco::Track,
+                speed: Fix::from_raw(48),
+                hp: 400,
+                armor: 3,
+                weapon: (n == 0 || rocket && n == 3).then_some(weapon),
+            },
+            Command::AssignOwner {
+                id: unit,
+                owner: OWNER_PLAYER,
+            },
+            Command::SetMapUnitFacing {
+                id: unit,
+                facing: 32,
+            },
+        ]);
+    }
+    (app, id)
+}
+
+fn battery_scene(turret: &str, rocket: bool) -> (App, u32, u16, yr_sim::WeaponSpec) {
     let (mut app, _, _) = scene(SIZE);
     prepare_scene(&mut app);
     let (weapon_id, config) = if rocket {
@@ -83,34 +114,10 @@ fn battery(turret: &str, rocket: bool) -> (App, u32) {
     app.view.zoom = 2.;
     app.center_world_at((17., 17.), (SIZE.0 - SIDEBAR_W, SIZE.1));
     app.pointer.inside = false;
-    for (n, (x, y)) in [(17, 17), (22, 17), (17, 22), (12, 17), (17, 12)]
-        .into_iter()
-        .enumerate()
-    {
-        let unit = id + n as u32;
-        app.pending.extend([
-            Command::Spawn {
-                kind,
-                x: Fix::from_int(x),
-                y: Fix::from_int(y),
-                loco: Loco::Track,
-                speed: Fix::from_raw(48),
-                hp: 400,
-                armor: 3,
-                weapon: (n == 0 || rocket && n == 3).then_some(weapon),
-            },
-            Command::AssignOwner {
-                id: unit,
-                owner: OWNER_PLAYER,
-            },
-            Command::SetMapUnitFacing {
-                id: unit,
-                facing: 32,
-            },
-        ]);
-    }
-    (app, id)
+    (app, id, kind, weapon)
 }
+
+mod crossing;
 
 #[test]
 fn stationary_turret_keeps_drive_heading() {
