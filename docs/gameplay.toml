@@ -93,6 +93,46 @@ target = "yr-app --bin openyr"
 test = "resuming_a_move_keeps_the_drawn_body_and_clickable_pixels_on_course"
 
 [[scenario]]
+scope = "A five-tile diagonal keeps its per-axis distance through tile centres on full and half-speed terrain"
+state = "implemented"
+issue = 1594
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "diagonal_centres_stay_aligned_at_full_and_half_terrain_rates"
+
+[[scenario]]
+scope = "A straight diagonal crosses a centre but still stops at a bend or an occupied next tile"
+state = "implemented"
+issue = 1594
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_diagonal_stride_still_checks_the_next_occupant_and_bend"
+
+[[scenario]]
+scope = "A six-unit half-speed stride uses the last unit after a five-unit approach to the centre"
+state = "implemented"
+issue = 1594
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_fractional_diagonal_spends_the_whole_projected_step"
+
+[[scenario]]
+scope = "A diagonal step entering slower terrain rescales its remaining distance"
+state = "implemented"
+issue = 1594
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_diagonal_stride_rescales_at_a_change_of_ground"
+
+[[scenario]]
+scope = "The hull and click map match equal 20-unit steps across five tiles. Independent timing covers only one flat route"
+state = "approximate"
+issue = 1594
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "five_tile_drive_matches_equal_steps_in_the_frame_and_click_map"
+
+[[scenario]]
 scope = "Straight diagonal travel agrees with a direct route before and after a waypoint reload"
 state = "implemented"
 issue = 1573

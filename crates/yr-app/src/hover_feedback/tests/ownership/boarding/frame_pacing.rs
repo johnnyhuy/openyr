@@ -412,7 +412,7 @@ fn display_cadence_interpolates_a_reversal_without_changing_travel_time() {
         }
         let s = app.session.as_ref().unwrap();
         println!("DISPLAY {hz} Hz first={first:?} arrival={arrival:?} samples={samples} max_step={stride:.3} tick={} hash={:016x}",s.sim.tick()-tick,s.sim.state_hash());
-        assert_eq!((first, arrival), (Some(32), Some(96)));
+        assert_eq!((first, arrival), (Some(32), Some(95)));
         assert_eq!(s.sim.tick() - tick, 120);
         assert_eq!(prior, 19.5);
         assert!(samples >= hz);
