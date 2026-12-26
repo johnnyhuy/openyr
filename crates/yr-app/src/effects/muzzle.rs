@@ -88,17 +88,28 @@ impl Muzzles {
         mode: Option<u8>,
         secondary: bool,
         follow_up: bool,
+        tilt: [i8; 2],
     ) -> Option<(u64, (f32, f32))> {
         let points = self.mount(kind, mode, secondary)?;
         let offset = points.offsets?[usize::from(follow_up)];
-        Some((points.source, yr_render::firing_offset(facing, offset)))
+        Some((
+            points.source,
+            yr_render::tilted_firing_offset(facing, offset, tilt),
+        ))
     }
 
     fn missile_mount(&self, launch: yr_sim::Launch, source: u64) -> (f32, f32) {
         [false, true]
             .into_iter()
             .filter_map(|secondary| {
-                self.point(launch.kind, launch.facing, None, secondary, launch.second)
+                self.point(
+                    launch.kind,
+                    launch.facing,
+                    None,
+                    secondary,
+                    launch.second,
+                    [0; 2],
+                )
             })
             .find(|(weapon, _)| *weapon == source)
             .map_or((0., 0.), |(_, p)| p)
@@ -220,20 +231,29 @@ struct Path {
 
 impl Path {
     fn from_launch(launch: TrailLaunch, muzzles: &Muzzles, weapon: u64) -> Option<Self> {
-        let TrailLaunch(kind, facing, mode, secondary, follow_up, length, height) = launch;
+        let TrailLaunch {
+            kind,
+            facing,
+            mode,
+            secondary,
+            follow_up,
+            travelled: length,
+            height,
+            tilt,
+        } = launch;
         let mount = muzzles.mount(kind, mode, secondary)?;
         if mount.source != weapon {
             return None;
         }
         let origin = mount.offsets.map_or((0., 0.), |pair| {
-            yr_render::firing_offset(facing, pair[usize::from(follow_up)])
+            yr_render::tilted_firing_offset(facing, pair[usize::from(follow_up)], tilt)
         });
         Some(Self {
             release_shift: (0., 0.),
             clipped: None,
             origin,
             length,
-            start: height.unwrap_or_default(),
+            start: height,
             end: 0,
         })
     }
@@ -316,7 +336,7 @@ impl Session {
                     let (dx, dy) = self.sim.projectile_motion_towards(&probe, aim);
                     let next = (probe.x + dx, probe.y + dy);
                     length += distance(at, next);
-                    if i == age && next == (p.x, p.y) && length == launch.5 {
+                    if i == age && next == (p.x, p.y) && length == launch.travelled {
                         return Some((age, at));
                     }
                     at = next;
@@ -579,7 +599,7 @@ impl Session {
         let Some(to) = shot.course.map(|c| c.endpoint) else {
             // A directional sheet still needs a heading. Use the firing
             // bearing or one unambiguous visible leg, never an unseen turn.
-            shot.motion = launch.map(|l| bearing(l.1)).or_else(|| {
+            shot.motion = launch.map(|l| bearing(l.facing)).or_else(|| {
                 let shooter = p.origin?.shooter;
                 let mut legs = self
                     .particles
@@ -846,7 +866,7 @@ mod tests {
         bank.register(0, rules.techno("A").unwrap(), &rules, &art);
         bank.register(1, rules.techno("B").unwrap(), &rules, &art);
         let check = |slot, secondary, name, (x, y): (f32, f32)| {
-            let (weapon, (dx, dy)) = bank.point(0, 64, slot, secondary, false).unwrap();
+            let (weapon, (dx, dy)) = bank.point(0, 64, slot, secondary, false, [0; 2]).unwrap();
             assert_eq!(weapon, rules.weapons.get(name).unwrap().source_id());
             assert!((dx - x).abs() < 0.01 && (dy - y).abs() < 0.01);
         };
@@ -854,9 +874,9 @@ mod tests {
         check(Some(0), false, "W", (30., 15.));
         check(None, true, "S", (30., -15.));
         check(Some(2), false, "T", (0., -36.742));
-        assert!(bank.point(0, 64, Some(1), false, false).is_none());
-        assert!(bank.point(0, 64, Some(0), true, false).is_none());
-        assert!(bank.point(1, 64, None, false, false).is_none());
+        assert!(bank.point(0, 64, Some(1), false, false, [0; 2]).is_none());
+        assert!(bank.point(0, 64, Some(0), true, false, [0; 2]).is_none());
+        assert!(bank.point(1, 64, None, false, false, [0; 2]).is_none());
     }
 
     #[test]
@@ -875,7 +895,9 @@ mod tests {
                 (1, [10, 15, -20], [-50, 17, -17]),
             ] {
                 for (next, offset) in [(false, first), (true, second)] {
-                    let (_, got) = bank.point(kind, facing, None, kind == 1, next).unwrap();
+                    let (_, got) = bank
+                        .point(kind, facing, None, kind == 1, next, [0; 2])
+                        .unwrap();
                     assert_eq!(got, yr_render::firing_offset(facing, offset));
                 }
             }
@@ -936,7 +958,7 @@ mod tests {
                 let offset = art.value(&t.image, field).map(|v| coordinates(v).unwrap());
                 for facing in (0..=255u8).step_by(32) {
                     assert_eq!(
-                        bank.point(kind, facing, mode, secondary, false),
+                        bank.point(kind, facing, mode, secondary, false, [0; 2]),
                         offset.map(|p| (weapon.source_id(), yr_render::firing_offset(facing, p))),
                         "{} {field} {} at {facing}",
                         t.id,

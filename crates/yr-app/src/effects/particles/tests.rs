@@ -38,7 +38,17 @@ fn a_fading_line_only_passes_the_launch_to_one_visible_continuation() {
     let b = (Fix::from_int(4), Fix::from_int(5));
     let c = (Fix::from_int(5), Fix::from_int(5));
     let mut first = rules.trail(99, Some(1), a, b, 1).unwrap();
-    first.launch = Some(TrailLaunch(0, 32, Some(16), false, true, 100., None));
+    let launch = TrailLaunch {
+        kind: 0,
+        facing: 32,
+        mode: Some(16),
+        secondary: false,
+        follow_up: true,
+        travelled: 100.,
+        height: 768,
+        tilt: [12, -8],
+    };
+    first.launch = Some(launch);
     let next = rules.trail(99, Some(1), b, c, 2).unwrap();
     let mut sim = Sim::new(0);
     sim.step(&[]);
@@ -58,10 +68,13 @@ fn a_fading_line_only_passes_the_launch_to_one_visible_continuation() {
     };
     particles.update(&rules, Sight::new(&sim, false), &[movement]);
     assert_eq!(particles.trails.len(), 1);
-    assert!(matches!(
+    assert_eq!(
         particles.trails[0].launch,
-        Some(TrailLaunch(0, 32, Some(16), false, true, 1380., None))
-    ));
+        Some(TrailLaunch {
+            travelled: 1380.,
+            ..launch
+        })
+    );
     for (incoming, outgoing) in [(1, 2), (2, 1)] {
         let mut faded = Faded::default();
         for _ in 0..incoming {
@@ -315,15 +328,16 @@ fn particles_at_all_caps_fit_in_the_history_length() {
                 u64::MAX,
                 end,
                 end,
-                (i < MAX_LAUNCHES).then_some(TrailLaunch(
-                    u16::MAX,
-                    u8::MAX,
-                    Some(255),
-                    false,
-                    false,
-                    12345678.,
-                    Some(65536),
-                )),
+                (i < MAX_LAUNCHES).then_some(TrailLaunch {
+                    kind: u16::MAX,
+                    facing: u8::MAX,
+                    mode: None,
+                    secondary: false,
+                    follow_up: false,
+                    travelled: 12345678.,
+                    height: 65536,
+                    tilt: [-45; 2],
+                }),
             )
         })
         .collect();

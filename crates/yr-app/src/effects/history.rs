@@ -98,6 +98,8 @@ enum Source {
     Unit {
         kind: u16,
         facing: u8,
+        #[serde(default, skip_serializing_if = "super::particles::level")]
+        tilt: [i8; 2],
         #[serde(default, skip_serializing_if = "Option::is_none")]
         site: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,11 +155,12 @@ fn foundation(b: &Building) -> Foundation {
 impl Cue {
     fn observe(
         sight: Sight<'_>,
-        previous: &UnitAnimations,
+        previous: (&UnitAnimations, &super::Particles),
         sites: &[Site],
         event: &Event,
     ) -> Option<Self> {
         let sim = sight.sim;
+        let (previous, particles) = previous;
         let site_before = |id| {
             sites
                 .binary_search_by_key(&id, |s| s.id)
@@ -198,6 +201,7 @@ impl Cue {
                     Source::Unit {
                         kind,
                         facing,
+                        tilt: particles.vehicle_tilt(shooter, sim.tick(), 0.),
                         site: sim.defence_facing(shooter).map(|_| shooter),
                         mode,
                         secondary,
@@ -284,6 +288,7 @@ impl Cue {
                 }
                 Source::Unit {
                     kind,
+                    tilt,
                     site,
                     mode,
                     secondary,
@@ -291,8 +296,10 @@ impl Cue {
                     ..
                 } => {
                     usize::from(kind) < kinds
+                        && super::particles::valid_tilt(tilt)
                         && site.is_none_or(|id| {
-                            valid_id(id)
+                            tilt == [0; 2]
+                                && valid_id(id)
                                 && mode.is_none()
                                 && !secondary
                                 && (!follow_up || sim.has_projectile_burst(kind, None, false))
@@ -354,6 +361,7 @@ impl Cue {
             Source::Unit {
                 kind,
                 facing,
+                tilt,
                 site,
                 mode,
                 secondary,
@@ -362,7 +370,7 @@ impl Cue {
                 offset = session
                     .particle_sources
                     .muzzles
-                    .point(kind, facing, mode, secondary, follow_up)
+                    .point(kind, facing, mode, secondary, follow_up, tilt)
                     .map_or((0., 0.), |(_, p)| p);
                 (
                     bank.muzzle_effect_for_mode(kind_name(kind)?, facing, mode, secondary)?,
@@ -423,7 +431,7 @@ impl History {
     pub(crate) fn update(
         &mut self,
         sight: Sight<'_>,
-        previous: &UnitAnimations,
+        previous: (&UnitAnimations, &super::Particles),
         kinds: usize,
         blast_kinds: &[bool],
         first_event: usize,
@@ -432,7 +440,7 @@ impl History {
         let sim = sight.sim;
         self.aims.update(sight, &sim.events()[first_event..]);
         self.shells
-            .update(sight, sources, &sim.events()[first_event..]);
+            .update(sight, sources, previous.1, &sim.events()[first_event..]);
         while self
             .cues
             .front()
@@ -448,7 +456,7 @@ impl History {
     fn observe(
         &mut self,
         sight: Sight<'_>,
-        previous: &UnitAnimations,
+        previous: (&UnitAnimations, &super::Particles),
         kinds: usize,
         blast_kinds: &[bool],
         event: &Event,
@@ -591,7 +599,15 @@ impl History {
         tick: u64,
         launch: super::TrailLaunch,
     ) -> impl Iterator<Item = (u64, (Fix, Fix))> + '_ {
-        let super::TrailLaunch(kind, facing, mode, secondary, follow_up, ..) = launch;
+        let super::TrailLaunch {
+            kind,
+            facing,
+            mode,
+            secondary,
+            follow_up,
+            tilt,
+            ..
+        } = launch;
         self.cues
             .iter()
             .rev()
@@ -600,6 +616,7 @@ impl History {
                 let Source::Unit {
                     kind: k,
                     facing: f,
+                    tilt: t,
                     mode: m,
                     secondary: s,
                     follow_up: b,
@@ -608,7 +625,7 @@ impl History {
                 else {
                     return None;
                 };
-                ((kind, facing, mode, secondary, follow_up) == (k, f, m, s, b))
+                ((kind, facing, mode, secondary, follow_up, tilt) == (k, f, m, s, b, t))
                     .then_some((tick - cue.born, (cue.x, cue.y)))
             })
     }
@@ -619,6 +636,7 @@ impl History {
         &self,
         muzzles: &super::muzzle::Muzzles,
         trail: &super::Trail,
+        grid: Option<&yr_sim::TerrainGrid>,
     ) -> Option<super::TrailLaunch> {
         let cues = &self.cues;
         let start = cues.partition_point(|cue| cue.born < trail.born);
@@ -629,6 +647,7 @@ impl History {
                 let Source::Unit {
                     kind,
                     facing,
+                    tilt,
                     mode,
                     secondary,
                     follow_up,
@@ -640,8 +659,19 @@ impl History {
                 if (cue.x, cue.y) != trail.from {
                     return None;
                 }
-                let launch = super::TrailLaunch(kind, facing, mode, secondary, follow_up, 0., None);
-                launch.matches(muzzles, trail.source).then_some(launch)
+                let launch = super::TrailLaunch {
+                    kind,
+                    facing,
+                    mode,
+                    secondary,
+                    follow_up,
+                    travelled: 0.,
+                    height: 0,
+                    tilt,
+                };
+                launch
+                    .matches(muzzles, trail.source)
+                    .then(|| launch.at(grid, trail.from))
             });
         let launch = matches.next()?;
         matches.next().is_none().then_some(launch)

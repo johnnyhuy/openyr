@@ -30,7 +30,7 @@ struct Shell {
 
 impl Shell {
     fn advance(&mut self, from: Point, step: f32) {
-        let TrailLaunch(_, _, _, _, _, travelled, _) = &mut self.launch;
+        let travelled = &mut self.launch.travelled;
         let age = self.leg.map_or_else(
             || (*travelled / step).round() as u64,
             |(age, _)| age.saturating_add(1),
@@ -67,7 +67,13 @@ impl Shells {
         });
     }
 
-    pub(super) fn update(&mut self, sight: Sight<'_>, sources: &Sources, events: &[Event]) {
+    pub(super) fn update(
+        &mut self,
+        sight: Sight<'_>,
+        sources: &Sources,
+        particles: &crate::effects::Particles,
+        events: &[Event],
+    ) {
         let sim = sight.sim;
         if sim.projectiles().is_empty() {
             self.0.clear();
@@ -95,8 +101,17 @@ impl Shells {
                 continue;
             }
             let key = Key(shooter, weapon, pos);
-            let launch = TrailLaunch(kind, facing, mode, secondary, follow_up, 0., None)
-                .at(sim.terrain(), pos);
+            let launch = TrailLaunch {
+                kind,
+                facing,
+                mode,
+                secondary,
+                follow_up,
+                travelled: 0.,
+                height: 0,
+                tilt: particles.vehicle_tilt(shooter, sim.tick(), 0.),
+            }
+            .at(sim.terrain(), pos);
             // A returning round and a new one may occupy the same point.
             if previous.insert(key, launch.into()).is_some() {
                 previous.remove(&key);
@@ -176,8 +191,15 @@ impl Shells {
                 .get(i as usize)
                 .and_then(Key::body)
                 .ok_or(INVALID)?;
-            let TrailLaunch(kind, _, mode, secondary, follow_up, travelled, _) = launch;
-            if !launch.valid_height()
+            let TrailLaunch {
+                kind,
+                mode,
+                secondary,
+                follow_up,
+                travelled,
+                ..
+            } = launch;
+            if !launch.valid_pose()
                 || last.is_some_and(|j| i <= j)
                 || usize::from(kind) >= kinds
                 || mode.is_some_and(|m| m >= 64 || secondary)
@@ -204,17 +226,27 @@ mod tests {
     use super::*;
     use yr_sim::{Command, WeaponSpec};
 
+    const LAUNCH: TrailLaunch = TrailLaunch {
+        kind: 0,
+        facing: 64,
+        mode: None,
+        secondary: false,
+        follow_up: false,
+        travelled: 256.,
+        height: 0,
+        tilt: [0; 2],
+    };
+
     #[test]
     fn shell_display_age_stays_at_its_limit_after_another_step() {
-        let launch = TrailLaunch(0, 64, None, false, false, 256., None);
         let (from, next) = ((Fix::ZERO, Fix::ZERO), (Fix::ONE, Fix::ZERO));
-        let mut shell = Shell::from(launch);
+        let mut shell = Shell::from(LAUNCH);
         shell.advance(from, 256.);
         assert_eq!(shell.leg, Some((1, from)));
         shell.leg = Some((u64::MAX, from));
         shell.advance(next, 256.);
         assert_eq!(shell.leg, Some((u64::MAX, next)));
-        assert_eq!(shell.launch.5, 768.);
+        assert_eq!(shell.launch.travelled, 768.);
     }
 
     #[test]
@@ -244,7 +276,7 @@ mod tests {
             Command::Attack { id: 1, target: 2 },
         ]);
         assert_eq!(sim.projectiles().len(), 1);
-        let good = TrailLaunch(0, 64, None, false, false, 256., None);
+        let good = LAUNCH;
         let restored = Shells::restore(&sim, 1, vec![(0, good)]).unwrap();
         assert_eq!(restored.save(&sim).len(), 1);
         for bad in [
@@ -252,16 +284,46 @@ mod tests {
             vec![(1, good)],
             vec![(0, good); 2],
             vec![(0, good); MAX_SHELLS + 1],
-            vec![(0, TrailLaunch(1, 64, None, false, false, 256., None))],
-            vec![(0, TrailLaunch(0, 64, Some(64), false, false, 256., None))],
-            vec![(0, TrailLaunch(0, 64, Some(1), true, false, 256., None))],
-            vec![(0, TrailLaunch(0, 64, None, false, true, 256., None))],
-            vec![(0, TrailLaunch(0, 64, None, false, false, 256., Some(65537)))],
-            vec![(0, TrailLaunch(0, 64, None, false, false, f32::NAN, None))],
-            vec![(0, TrailLaunch(0, 64, None, false, false, 0., None))],
-            vec![(0, TrailLaunch(0, 64, None, false, false, f32::MAX, None))],
         ] {
             assert!(Shells::restore(&sim, 1, bad).is_err());
+        }
+        for bad in [
+            TrailLaunch { kind: 1, ..good },
+            TrailLaunch {
+                mode: Some(64),
+                ..good
+            },
+            TrailLaunch {
+                mode: Some(1),
+                secondary: true,
+                ..good
+            },
+            TrailLaunch {
+                follow_up: true,
+                ..good
+            },
+            TrailLaunch {
+                height: 65537,
+                ..good
+            },
+            TrailLaunch {
+                tilt: [-65, 0],
+                ..good
+            },
+            TrailLaunch {
+                travelled: f32::NAN,
+                ..good
+            },
+            TrailLaunch {
+                travelled: 0.,
+                ..good
+            },
+            TrailLaunch {
+                travelled: f32::MAX,
+                ..good
+            },
+        ] {
+            assert!(Shells::restore(&sim, 1, vec![(0, bad)]).is_err());
         }
     }
 }

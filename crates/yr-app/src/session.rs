@@ -2794,7 +2794,7 @@ impl Session {
         let sight = crate::visibility::Sight::new(&self.sim, self.explored_terrain_fog);
         self.effect_history.update(
             sight,
-            &self.animations,
+            (&self.animations, &self.particles),
             self.kinds.len(),
             &self.blast_kinds,
             first_event,

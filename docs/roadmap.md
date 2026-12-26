@@ -655,6 +655,9 @@ Johnny on 2026-10-31.
 - [x] Keep the muzzle flash and first ordinary round with a vehicle
       driving into range (#1567). Check ramps, fog, trail endpoints,
       immediate hits, picks and reload through the target reaction.
+- [x] Rotate the firing point with a vehicle rocking after a hit (#1579).
+      Keep the release angle on ordinary rounds and trails through a
+      reload or launcher loss. Check both turret modes and fog.
 - [x] Draw ordinary rockets from the observed firing point on the first
       redraw (#1463). Check 16 travelling loadouts and four with separate
       lift, paired releases, raised ground, fog and save continuation.

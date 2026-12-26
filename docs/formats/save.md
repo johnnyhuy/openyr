@@ -733,7 +733,8 @@ While untrailed rounds retain firing points (#1417), the payload is
 an object with a `cues` array (possibly empty) and a `shells` array of
 1 to 128 pairs. Each pair stores a zero-based index into the simulation's
 ordered projectile list and a launch tuple (kind, facing, weapon mode,
-secondary flag, follow-up flag, distance travelled in leptons).
+secondary flag, follow-up flag, distance travelled in leptons and
+optional launch elevation). A tilted mount uses the compact form below.
 The indices must increase and resolve to distinct ordinary rounds.
 The reader checks the slot combination and distance, then drops entries
 that are out of sight or no longer match the installed firing point.
@@ -746,7 +747,7 @@ tick (`born`), fixed-point position (`x`, `y`) and one `source` variant.
 | Variant | Fields |
 | --- | --- |
 | `Window` | Host ID, occupant kind and window slot |
-| `Unit` | Unit kind, facing and optional zero-based carrier weapon mode at emission |
+| `Unit` | Unit kind, facing, optional carrier weapon mode, site, secondary and follow-up flags and optional tilt at emission |
 | `VehicleDestroyed` | Last visible vehicle kind (version 13, #1223) |
 | `Impact` | Target ID, weapon key and positive damage |
 | `BuildingDestroyed` | Building ID, kind, foundation cell and size, visible sample mask (version 14, #1225) |
@@ -850,6 +851,17 @@ within the u16 byte limit even at their caps. The reader checks the
 kind, slot combination and distance, then resolves the firing point
 from the current art. Earlier four-field segments can still use a
 matching firing cue. Earlier readers may reject the longer record.
+
+For both shells and line segments a level launch can append a seventh
+field for a nonzero elevation in leptons. Missing elevation means zero.
+A tilted launch (#1579) uses
+`[kind, facing, mode, flags, travelled, elevation, [x, y]]`.
+Bit 0 selects the secondary weapon and bit 1 marks a follow-up shot.
+Combining the flags leaves room for both signed angles within the
+existing byte limit. The reader rejects other bits, elevations above
+65536 and angles outside -64 to 64 per axis. The pair gives map-axis
+lean in 1/256 radians at release. A unit cue omits `tilt` when level.
+Older readers can reject saves containing a tilted launch or cue.
 
 Coordinates are raw fixed-point values. Birth ticks must be positive,
 in order and no later than the saved tick. Puff IDs increase within a
