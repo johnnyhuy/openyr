@@ -334,7 +334,7 @@ impl UnitAnimations {
             // A fixed gun uses the body heading. On release it must already
             // face the shot, even when the position is still interpolating.
             let fired = previous.shots != u.shots;
-            if fired && u.weapon_facing() == u.facing {
+            if fired && !sim.has_turret(u) {
                 previous.from.1 = u.facing;
             }
             self.has_motion |= previous.from != (position, u.facing);
@@ -415,9 +415,8 @@ impl UnitAnimations {
         let Some((phase, state)) = self.phase.zip(self.units.get(&u.id)) else {
             return (aim != u.facing).then_some(aim);
         };
-        if aim == u.facing
-            && (state.weapon_from == state.from.1 || state.fired_at == Some(state.seen_at))
-        {
+        // Share the hull transform only if both ends of the turn agree.
+        if aim == u.facing && state.weapon_from == state.from.1 {
             return None;
         }
         Some(blend_heading(state.weapon_from, aim, phase))
