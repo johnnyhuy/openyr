@@ -1193,6 +1193,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Stabilize transport reload frame comparisons in CI (#1167).
       Compare each pair at the same presentation time so the transient order
       notice cannot expire between frames (`docs/formats/save.md`).
+- [x] Hold the display clock steady while capturing the boarding queue
+      so the order marker stays visible on slower machines (#1603).
 - [x] Use the carrier's [heading](formats/rules.md#exit-direction) to
       choose a rear exit. Walk a second cell when clear and resume the
       turn and walk after a save (#1113).

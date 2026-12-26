@@ -250,6 +250,9 @@ fn a_shared_approach_plays_one_entry_cue_when_the_reserved_walker_boards() {
         app.pending,
         [first, next].map(|id| Command::Board { id, carrier: host })
     );
+    // Advance the simulation without letting capture speed decide when
+    // the order notice and target marker disappear.
+    let frame_time = Instant::now();
     let mut boarded = None;
     for step in 0..40 {
         app.tick_session();
@@ -258,7 +261,7 @@ fn a_shared_approach_plays_one_entry_cue_when_the_reserved_walker_boards() {
             assert_eq!(s.sim.passengers(host)[0].id, first);
             boarded.get_or_insert(s.sim.tick());
         }
-        capture(&app, &format!("boarding-queue-{step:02}"));
+        capture_at(&app, &format!("boarding-queue-{step:02}"), frame_time);
     }
     app.audio.take().unwrap().finish().unwrap();
     let log = fs::read_to_string(dir.0.join("audio-cues.tsv")).unwrap();
