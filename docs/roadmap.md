@@ -1057,6 +1057,9 @@ Johnny on 2026-10-31.
       treating their records as missing ground.
 - [x] Route loaded gatherers to an open cell beside their own refinery
       and retry if all entrances are blocked (#889).
+- [x] Keep a tracked miner on course over the last fraction of a cell
+      when driving to ore or a refinery berth (#1587). Compare the hull,
+      clickable area and timed work against a regular move.
 - [x] Interrupt gathering on Stop or a new movement order while keeping
       the cargo. A full miner delivers before resuming collection (#1585).
 - [x] Building placement, harvesting loop (production queues in M5 sidebar)

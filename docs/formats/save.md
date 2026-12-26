@@ -163,6 +163,14 @@ A pursuit can carry the point while the attack target still exists
 The target may have moved since the route was chosen. Firing or losing
 the target drops the point. The record layout stays the same, though
 older readers can reject a saved pursuit with a pending waypoint.
+A miner can also carry a pending waypoint while travelling (#1587).
+The route must end at the current target. An outbound route ends at
+the chosen deposit. A returning miner carries cargo and heads to a
+perimeter cell. A destroyed host can disappear after the movement phase,
+so the next gathering phase checks for a live refinery. Loading and
+unloading cannot carry this waypoint. Older readers can reject saves
+with a pending miner waypoint.
+
 Earlier saves omit the point and calculate the next heading from the
 remaining distance.
 

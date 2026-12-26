@@ -122,8 +122,8 @@ holds its course to the next waypoint (#1571, #1577). Each step rounds
 the two axes separately. When this changes the bearing to the same
 waypoint, the next step keeps the hull heading. Stop, a different
 destination or a new waypoint requires a fresh alignment. Attack-move
-still checks for hostiles before every step. Harvesters retain their
-own steering while gathering and returning ore.
+still checks for hostiles before every step. Tracked miners can keep
+the same heading on a trip to ore or to a refinery (#1587).
 
 The authored test starts with a 16-lepton eastbound step at ROT 5 and
 redirects south to a cell centre. The remaining vector shrinks from
@@ -156,6 +156,18 @@ Removing a target from the field can leave no death event (#1582).
 In a field match, release the missing target and its route before
 acquisition. An existing guard order can resume or find another
 hostile on that tick. The authored test removes the target on tick 36.
+
+On the same route, a tracked miner holds its heading to the next
+waypoint while its path ends at the deposit or the chosen docking cell.
+A different route, an obstruction or Stop interrupts the approach. A
+miner starts work on entering the destination cell, so the Move control
+stops at that boundary. Both trips begin work on simulation tick 45,
+previously 59. The first load arrives on tick 66 and the refinery pays
+on tick 76. The loading and unloading timers are unchanged.
+
+In the display test, the miner used to differ from the move control
+halfway through tick 37 by 682 pixels and 92 pick IDs. All 56 samples
+from ticks 34 to 61 now agree. The display test starts one tick later.
 
 This tests continuity within OpenYR.
 The exact timing of this manoeuvre in the original remains unmeasured.

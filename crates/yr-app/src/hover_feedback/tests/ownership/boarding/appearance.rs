@@ -146,6 +146,34 @@ pub(super) fn paint(app: &App) -> Vec<u8> {
     paint_at(app, Instant::now())
 }
 
+pub(super) fn compare_views(
+    moving: &mut App,
+    control: &mut App,
+    id: u32,
+    phase: f32,
+) -> (Vec<u8>, Vec<u8>, usize, usize) {
+    moving.session.as_mut().unwrap().present_motion(phase);
+    control.session.as_mut().unwrap().present_motion(phase);
+    let image = paint(moving);
+    let reference = paint(control);
+    let hits = moving.object_hits.borrow();
+    assert!(hits.ids().contains(&id));
+    let picks = hits
+        .ids()
+        .iter()
+        .zip(control.object_hits.borrow().ids())
+        .filter(|(a, b)| a != b)
+        .count();
+    let pixels = image
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference.as_chunks::<4>().0)
+        .filter(|(a, b)| a != b)
+        .count();
+    (image, reference, pixels, picks)
+}
+
 fn paint_at(app: &App, now: Instant) -> Vec<u8> {
     let (w, h) = SIZE;
     let mut frame = vec![0; (w * h * 4) as usize];
