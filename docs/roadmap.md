@@ -1747,6 +1747,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Reuse a column lookup for short runs of cached terrain and shroud
       during fractional diagonal pans. Compare colours, hit tests and unit
       poses with fresh draws and the previous renderer (#1445).
+- [x] Reuse matching columns across gaps when scrolling below 100% zoom.
+      Check shroud levels and hit IDs on reversal (#1548).
 - [ ] Identify the cause of the intermittent 159 ms pan stall (#1342).
 - [x] Apply the slope of the ground to moving units, camera tracking and
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).

@@ -67,6 +67,7 @@ struct Overlap {
 enum RowCopy<'a> {
     Spans(&'a [Span]),
     Indexed { start: usize, columns: Vec<usize> },
+    Gapped(Vec<(usize, usize)>),
 }
 
 impl RowCopy<'_> {
@@ -75,6 +76,11 @@ impl RowCopy<'_> {
             Self::Spans(spans) => {
                 for span in *spans {
                     row[span.new.clone()].copy_from_slice(&source[span.old.clone()]);
+                }
+            }
+            Self::Gapped(pairs) => {
+                for &(new, old) in pairs {
+                    row[new] = source[old];
                 }
             }
             Self::Indexed { start, columns } => {
@@ -142,16 +148,24 @@ impl Overlap {
     }
 
     fn row_copy(&self) -> RowCopy<'_> {
-        // Fractional movement at 110% can split a row into hundreds of
-        // short runs. Use one lookup per cached pixel for dense rows.
-        // Keep bulk copies for long runs and gaps inside the overlap.
+        // Long runs benefit from bulk copies. For short runs, plan the
+        // column lookups once and reuse them for every row of both layers.
         let cached = self.destination.len() - self.missing.len();
+        if self.spans.len() <= cached / 16 {
+            return RowCopy::Spans(&self.spans);
+        }
         let start = self.spans[0].new.start;
-        if self.spans.len() > cached / 16 && self.spans.last().unwrap().new.end - start == cached {
+        if self.spans.last().unwrap().new.end - start == cached {
             let columns = self.spans.iter().flat_map(|s| s.old.clone()).collect();
             RowCopy::Indexed { start, columns }
         } else {
-            RowCopy::Spans(&self.spans)
+            // Zooming out can leave gaps inside a row. Keep the default
+            // shroud level in those columns until the ground is sampled.
+            let mut pairs = Vec::with_capacity(cached);
+            for span in &self.spans {
+                pairs.extend(span.new.clone().zip(span.old.clone()));
+            }
+            RowCopy::Gapped(pairs)
         }
     }
 
@@ -572,6 +586,29 @@ mod tests {
             copy.copy(&source, &mut row);
             for (x, &value) in row.iter().enumerate() {
                 assert_eq!(value, axis.source(x).map_or(0, |old| source[old]));
+            }
+        }
+    }
+
+    #[test]
+    fn zoomed_out_pan_skips_short_copies_and_preserves_shroud_gaps() {
+        let zoom = 1. / 1.2 / 1.2;
+        let step = 2.34375 / f64::from(zoom);
+        let size = 1280;
+        let mask: Vec<_> = (0..size).map(|i| (i % 127) as u8).collect();
+        for (before, after) in [(10., 10. + step), (10. + step, 10.)] {
+            let axis = Overlap::axis((before, zoom), (after, zoom), size).unwrap();
+            let copy = axis.row_copy();
+            assert!(
+                !matches!(copy, RowCopy::Spans(_)),
+                "{} short copies, {} missing columns",
+                axis.spans.len(),
+                axis.missing.len()
+            );
+            let mut row = vec![127; mask.len()];
+            copy.copy(&mask, &mut row);
+            for (x, &shade) in row.iter().enumerate() {
+                assert_eq!(shade, axis.source(x).map_or(127, |old| mask[old]));
             }
         }
     }

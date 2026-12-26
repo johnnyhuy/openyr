@@ -107,6 +107,38 @@ fn report_draw_stages(stage: &str, index: i32, timings: &[DrawStageTiming]) {
 #[test]
 #[ignore = "manual CPU frame sampling with local game data"]
 fn battlefield_frame_pacing() {
+    // A 120 Hz camera pans by five screen pixels per frame. Tracking and
+    // diagonal scrolling also exercise fractions of a map pixel.
+    let diagonal = 5.0 / 2f32.sqrt();
+    measure_pan_stages(&[
+        ("warmup", 1., 0., 0.),
+        ("fixed", 1., 0., 0.),
+        ("pan", 1., 5., 0.),
+        ("follow", 1., 2.34375, 0.),
+        ("wheel", 1.1, 5., 0.),
+        ("keyboard", 1.2, 5., 0.),
+        ("zoom-out", 1. / 1.2, 5., 0.),
+        ("diagonal", 1.1, diagonal, diagonal),
+    ]);
+}
+
+#[test]
+#[ignore = "manual CPU frame sampling with local game data"]
+fn zoomed_out_pan_frame_pacing() {
+    let diagonal = 5.0 / 2f32.sqrt();
+    measure_pan_stages(&[
+        ("warmup", 1., 0., 0.),
+        ("fixed", 1., 0., 0.),
+        ("diag-wheel", 1. / 1.1, diagonal, diagonal),
+        ("diag-key", 1. / 1.2, diagonal, diagonal),
+        ("diag-twice", 1. / 1.2 / 1.2, diagonal, diagonal),
+        ("diag-half", 0.5, diagonal, diagonal),
+        ("follow-out", 1. / 1.2, 2.34375, 0.),
+        ("follow-twice", 1. / 1.2 / 1.2, 2.34375, 0.),
+    ]);
+}
+
+fn measure_pan_stages(schedule: &[(&str, f32, f32, f32)]) {
     let dir = retail_directory().expect("set OPENYR_GAMEDIR");
     let root = dir.to_str().unwrap();
     let map = "XMP29U2.MAP";
@@ -140,19 +172,7 @@ fn battlefield_frame_pacing() {
     let mut stages = std::env::var_os("OPENYR_DRAW_STAGE_TIMING").map(|_| Vec::with_capacity(4));
     let initial = (app.view.cam_x, app.view.cam_y);
     let epoch = Instant::now();
-    // A 120 Hz camera pans by five screen pixels per frame. Tracking and
-    // diagonal scrolling also exercise fractions of a map pixel.
-    let diagonal = 5.0 / 2f32.sqrt();
-    for (stage, zoom, dx, dy) in [
-        ("warmup", 1., 0., 0.),
-        ("fixed", 1., 0., 0.),
-        ("pan", 1., 5., 0.),
-        ("follow", 1., 2.34375, 0.),
-        ("wheel", 1.1, 5., 0.),
-        ("keyboard", 1.2, 5., 0.),
-        ("zoom-out", 1. / 1.2, 5., 0.),
-        ("diagonal", 1.1, diagonal, diagonal),
-    ] {
+    for &(stage, zoom, dx, dy) in schedule {
         app.view.zoom = zoom;
         app.view.cam_x = initial.0 + 20. * dx / zoom;
         app.view.cam_y = initial.1 + 20. * dy / zoom;
@@ -185,6 +205,9 @@ fn battlefield_frame_pacing() {
             let mut hasher = DefaultHasher::new();
             hasher.write(&frame);
             println!("PIXEL {stage} {i} {} {pos:?}", hasher.finish());
+            let mut picks = DefaultHasher::new();
+            std::hash::Hash::hash(app.object_hits.borrow().ids(), &mut picks);
+            println!("PICK {stage} {i} {}", picks.finish());
             report_frame_timing(stage, i, &simulation, &draw);
             if let Some(timings) = &stages {
                 report_draw_stages(stage, i, timings);
