@@ -1042,6 +1042,11 @@ Johnny on 2026-10-31.
       save and reload, the displayed hull and its clickable area.
 - [x] Keep the same heading and arrival tick on a clear attack-move
       route. Interrupt the last step when a hostile enters range (#1577).
+- [x] Keep an attack-move detour on repeated clicks (#1589). Check the
+      blocked wait, a reload, contact and the clickable moving hull.
+- [x] Check a stored route against new foundations before crossing
+      a tile or a diagonal corner, including spare movement after a
+      waypoint (#1590). Replan or stop outside a sealed area.
 - [x] Keep a pursuing vehicle on course through intermediate waypoints
       (#1581). Check the first shot, hull and pick map against a move to
       firing range. Honour blocked cells, changed routes and saves.

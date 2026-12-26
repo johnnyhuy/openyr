@@ -137,6 +137,27 @@ the first difference appeared halfway through tick 37. A separate
 check puts an enemy in range on the last step. The vehicle stops and
 fires instead of travelling the remaining distance.
 
+Repeating an attack-move to the same point during travel keeps the
+route and any wait for another unit (#1589). In a field match the
+unit still checks for enemies each tick. A new destination starts a
+fresh wait. A route used to chase an enemy belongs to that pursuit.
+
+In the authored test a friendly vehicle holds (4, 5) on the way from
+(3, 5) to (7, 5). After ten blocked ticks the route goes via (4, 4).
+A repeat on tick 13 used to discard the detour and delay arrival from
+tick 121 to 131. Repeating every ten ticks kept the vehicle at its
+start through tick 172. Both orders now match a single click through
+arrival on tick 121. The display test starts one tick later and checks
+the hull and pick map at half and whole ticks from 12 through 122.
+
+Before spending movement on a saved path, field units check the next
+step against the current terrain, including both sides of a diagonal
+(#1590). A new foundation can block that step even when there is
+distance left after reaching a waypoint. Drop the path, keep the order
+and plan again next tick. In the same four-cell corridor, a building
+placed at (5, 5) on tick 3 used to overlap the vehicle on tick 25.
+The unit now goes around it, or stops at (4, 5) if a wall seals the map.
+
 During pursuit (#1581), recalculate the destination from the target
 each tick. Keep the course only to the same waypoint. Repeating an
 attack against the same target leaves that step intact. A blocked

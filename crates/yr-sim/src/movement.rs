@@ -494,6 +494,16 @@ impl Sim {
             let u = &self.units[i];
             let start = (u.x.to_int_floor() as u16, u.y.to_int_floor() as u16);
             let waypoint = u.path.front().copied().unwrap_or(goal);
+            // Construction can close the next tile or a diagonal corner
+            // after planning. Keep the order and replan on the next tick.
+            if field
+                && !u.path.is_empty()
+                && !crate::path::legal_step(grid.into(), u.loco, start, waypoint)
+            {
+                self.units[i].path.clear();
+                self.units[i].blocked = 0;
+                return;
+            }
             // A straight line to an off-centre place can briefly occupy
             // either side of a diagonal. Cross the common corner first.
             let corner = waypoint == goal
