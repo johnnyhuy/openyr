@@ -285,3 +285,11 @@ issue = 1534
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "options_scroll_caption_clears_the_speed_and_slider"
+
+[[scenario]]
+scope = "The new-hotkey prompt fits above the focus underline at nominal and compact sizes"
+state = "implemented"
+issue = 1536
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "keyboard_hotkey_prompt_clears_the_focus_underline"

@@ -3090,6 +3090,100 @@ fn localized_keyboard_action_captions_fit_the_buttons() {
 }
 
 #[test]
+fn keyboard_hotkey_prompt_clears_the_focus_underline() {
+    use crate::menu::options::AttackKey;
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (awaiting_key, proposed_key) in
+            [(false, None), (true, None), (false, Some(AttackKey::G))]
+        {
+            let state = State {
+                front: true,
+                page: Page::Keyboard,
+                awaiting_key,
+                proposed_key,
+                keyboard_focus: true,
+                focus: 0,
+                ..Default::default()
+            };
+            let render = |rows: Option<u32>, keyboard_focus| {
+                let mut art = rows.map_or_else(Art::default, authored_menu_font);
+                // Isolate the prompt from the heading above the editor.
+                art.strings = Some(CsfFile {
+                    version: 3,
+                    entries: vec![CsfEntry {
+                        label: "GUI:PressShortcut".into(),
+                        value: Some(String::new()),
+                        sound: None,
+                    }],
+                });
+                let mut state = state.clone();
+                state.keyboard_focus = keyboard_focus;
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    &art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let layout = Layout::for_state(&state, width, height);
+            assert_eq!(state.buttons()[0], (Button::NewKey, true));
+            let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+            let changed = |a: &[u8], b: &[u8], top, bottom| {
+                let a = a.as_chunks::<4>().0;
+                let b = b.as_chunks::<4>().0;
+                (edge(top)..edge(bottom))
+                    .map(|y| {
+                        let row = y * width as usize;
+                        let span = row + edge(94)..row + edge(285);
+                        a[span.clone()]
+                            .iter()
+                            .zip(&b[span])
+                            .filter(|(a, b)| a != b)
+                            .count()
+                    })
+                    .sum::<usize>()
+            };
+            let fallback = render(None, true);
+            let visible = render(Some(32), true);
+            let fitting = render(Some(20), true);
+            assert!(changed(&fitting, &fallback, 400, 420) > 0);
+            assert_eq!(changed(&fitting, &fallback, 420, 432), 0);
+            assert!(changed(&fitting, &render(Some(20), false), 420, 422) > 0);
+            if let Some(out) = std::env::var_os("OPENYR_HOTKEY_PROMPT_PROOF")
+                .filter(|_| width == 800 && awaiting_key)
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("hotkey-prompt.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+            let prompt = changed(&visible, &fallback, 400, 420);
+            let strip = changed(&visible, &fallback, 420, 432);
+            println!("{width}x{height}, awaiting={awaiting_key}, proposed={proposed_key:?}: {prompt} prompt and {strip} lower pixels differ from fallback");
+            differences.push((prompt, strip));
+        }
+    }
+    assert_eq!(
+        differences,
+        [(0, 0); 6],
+        "the tall prompt enters the underline"
+    );
+}
+
+#[test]
 fn keyboard_action_captions_clear_the_focus_underline() {
     use crate::menu::options::AttackKey;
 

@@ -252,7 +252,13 @@ pub(super) fn keyboard(c: &mut Canvas<'_>, art: &Art, state: &State) {
             .proposed_key
             .map_or("Select to edit", |key| key.label())
     };
-    c.text((99, 400), proposed, YELLOW, 32);
+    const PROMPT_Y: i32 = 400;
+    // The compact focus underline starts at y=420.
+    const PROMPT_ROWS: u32 = (420 - PROMPT_Y) as u32;
+    let body_face = c.face;
+    c.face.0 = body_face.0.filter(|font| font.lines <= PROMPT_ROWS);
+    c.text((99, PROMPT_Y), proposed, YELLOW, 32);
+    c.face = body_face;
     let assigned = if state.reserved_key {
         "Reserved"
     } else if state.proposed_key == Some(state.settings.attack_key) {
@@ -266,7 +272,6 @@ pub(super) fn keyboard(c: &mut Canvas<'_>, art: &Art, state: &State) {
     const ACTION_TEXT_INSET: i32 = 3;
     // Leave room for the compact focus underline even when focus is elsewhere.
     const ACTION_TEXT_ROWS: u32 = (ACTION_HEIGHT - ACTION_TEXT_INSET - 2) as u32;
-    let body_face = c.face;
     c.face.0 = body_face.0.filter(|font| font.lines <= ACTION_TEXT_ROWS);
     for (y, key, label, enabled) in [
         (398, "GUI:Assign", "Assign", state.proposed_key.is_some()),
