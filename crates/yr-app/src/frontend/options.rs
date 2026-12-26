@@ -130,6 +130,14 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
         c.image((513, 87), im);
     }
     c.text((354, 88), "Window size", DISABLED, 24);
+    const CHECKBOX_SIZE: i32 = 18;
+    const CHECKBOX_LABEL_X: i32 = 166;
+    const CHECKBOX_RIGHT: i32 = 336;
+    // Keep the last two rows clear for the compact Tooltips underline.
+    let body_face = c.face;
+    c.face.0 = body_face
+        .0
+        .filter(|font| font.lines <= (CHECKBOX_SIZE - 2) as u32);
     for (y, key, label, checked, enabled) in [
         (
             306,
@@ -149,16 +157,27 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
         if let Some(im) = image {
             c.image((140, y), im);
         } else {
-            bevel(c, 140, y, 18, 18);
+            bevel(c, 140, y, CHECKBOX_SIZE, CHECKBOX_SIZE);
             if checked {
                 c.text((144, y), "X", YELLOW, 1);
             }
         }
         if !enabled {
-            c.shade((140, y), (18, 18));
+            c.shade((140, y), (CHECKBOX_SIZE, CHECKBOX_SIZE));
         }
-        caption(c, art, (166, y), key, label, enabled);
+        let label = super::draw::fit(
+            c.face,
+            art.label(key, label),
+            CHECKBOX_RIGHT - CHECKBOX_LABEL_X,
+        );
+        c.text(
+            (CHECKBOX_LABEL_X, y),
+            &label,
+            if enabled { YELLOW } else { DISABLED },
+            80,
+        );
     }
+    c.face = body_face;
     const SCROLL_CAPTION_Y: i32 = 306;
     const SCROLL_CAPTION_GAP: i32 = 4;
     let (x, y, w, _) = Slider::Scroll.rect();
@@ -167,7 +186,6 @@ pub(super) fn draw(c: &mut Canvas<'_>, art: &Art, state: &State) {
         3 => "Medium",
         _ => "Fast",
     };
-    let body_face = c.face;
     let caption_rows = (y - SLIDER_BEVEL - SCROLL_CAPTION_Y) as u32;
     c.face.0 = body_face.0.filter(|font| {
         font.lines <= caption_rows && body_face.width(speed) + SCROLL_CAPTION_GAP < w

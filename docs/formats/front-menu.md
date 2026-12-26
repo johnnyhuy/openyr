@@ -458,6 +458,13 @@ y=470. The scroll control starts at (357,330). Fifteen original crop hashes
 cover both headings, the backdrop, labels, buttons, the lit Tooltips control
 and the three complete volume controls at original values 0, 7 and 7.
 
+Tooltips, Target Lines and See Hidden Objects fit their captions into
+the column from x=166 to x=336 (#1544). A bitmap taller than 16 rows
+uses the fallback face for those captions and the text checkmark. The
+last two rows remain available for the compact keyboard underline.
+Authored frames check a long Tooltips caption and both font heights
+at 800x600 and 640x480.
+
 The Scroll Rate caption fits the space before the right-aligned speed
 value, with at least four pixels between their text bounds (#1534).
 The pair uses the fallback face if the installed bitmap exceeds the

@@ -317,3 +317,11 @@ issue = 1542
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_shell_active_buttons_use_the_backdrop_during_transitions"
+
+[[scenario]]
+scope = "Options checkbox captions leave the neighboring column and compact focus underline clear"
+state = "implemented"
+issue = 1544
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "options_checkbox_captions_stay_inside_their_rows"
