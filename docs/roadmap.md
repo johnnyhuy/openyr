@@ -1207,8 +1207,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Move a selected yard with a ground order when repacking is enabled
       (#1020). Keep the vehicle selected and check the route before packing.
       See [yard movement](formats/skirmish-setup.md#moving-a-yard-1020).
-- [ ] Keep the yard visible while it packs. Measure when the vehicle takes
-      over, the foundation clears and the engine starts (#1265).
+- [x] Keep the yard visible and selectable while it packs. Transfer the
+      footprint and selection on conversion and start the engine on the
+      first steering or travel step. Cover Stop, retargeting, late blockers,
+      paid queues and saves during [packing](formats/skirmish-setup.md#packing-before-driving-1265).
+- [ ] Measure normal-rate packing for ground orders and D on all three
+      sides, including the sidebar, selection and footprint timing (#1265).
 
 - [x] Run two computer controllers in the free-for-all simulation (#695).
       Each owner pays for its own production and can target either rival.

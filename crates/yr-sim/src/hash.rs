@@ -293,6 +293,17 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
             h.write_u64(u64::from(x));
             h.write_u64(u64::from(y));
         }
+        if let Some(order) = &b.packing {
+            h.write_u64(0x5041434b);
+            h.write_u64(order.last_tick);
+            h.write_u64(u64::from(order.vehicle_kind));
+            order.vehicle.hash(&mut h);
+            h.write_u64(
+                order
+                    .destination
+                    .map_or(0, |(x, y)| 1 + (u64::from(x) << 16) + u64::from(y)),
+            );
+        }
         if let Some(slaves) = b.slaves {
             h.write_u64(0x534C4156);
             h.write_u64(u64::from(slaves.spec.kind));

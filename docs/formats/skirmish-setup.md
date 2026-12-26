@@ -415,6 +415,30 @@ surviving yard can continue it immediately. These are OpenYR queue rules.
 The offline observation did not establish how paid work transfers or
 how long packing takes.
 
+### Packing before driving (#1265)
+
+The [reduced turn rate trial](audio.md#mcv-deployment-707-1262) separated
+the spoken reply from the engine start. The yard remained visible between
+the events. Normal turn rates, the Deploy key and the exact time the
+foundation becomes passable still need independent measurements.
+
+OpenYR plays the [construction frames](shp.md#construction-after-placement-1003)
+in reverse for a ground order or D. The estimate uses each clip's own
+frame count and delay. An unfinished yard reverses only the ticks it has
+already shown. Without a usable clip or with the older instant deployment
+rules, conversion stays immediate. Mobile refineries keep their own rules.
+
+The yard keeps its footprint, health, selection and clickable pixels.
+It stops hosting production on the order tick. A second yard can take
+over the paid queue. Otherwise the queue waits. Stop returns the yard
+to service. A replacement destination keeps the original deadline.
+
+On the tick after the last frame, the simulation checks the vehicle cell
+and the entire route again. If either is blocked the yard stays in place.
+Otherwise the vehicle takes over with the yard's current health fraction.
+Selection follows only if the player still has that yard selected.
+D alone leaves the vehicle stationary.
+
 ## Demonstration sessions
 
 On EB1.MMX with seed 7 and Yuri at start 1, the buildings around the

@@ -191,6 +191,7 @@ fn tower_install() -> super::map_unit_lifetime::Fixture {
 }
 
 mod crane;
+mod packing;
 mod powered;
 mod rollout;
 
@@ -307,6 +308,14 @@ fn construction_restores_exact_pixels_and_stops_on_pack_or_removal() {
             Command::Destroy { id }
         };
         s.step(&[cmd]);
+        if pack {
+            // At age nine the first ten ticks of construction have played.
+            for age in (0..10).rev() {
+                let yard = &s.sim.buildings()[0];
+                assert_eq!(s.construction_frame(yard), Some(age / 3));
+                s.step(&[]);
+            }
+        }
         assert!(s.sim.buildings().is_empty());
         assert_eq!(&snapshot::encode(&s).unwrap()[8..12], &4u32.to_le_bytes());
     }

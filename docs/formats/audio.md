@@ -665,8 +665,16 @@ and MoveSound to BuildingRepaired. Deploying played the 1.80 s engine
 marker while the vehicle was still turning. The placement sound began
 15.14 s later. Packing the yard with a ground order played the 0.27 s
 reply first, then the engine marker 1.22 s later. The vehicle turned
-on the spot before driving. OpenYR packs in a single step, so these
-two starts are closer together (#1265).
+on the spot before driving. This trial establishes the order of the
+sounds. It does not give a fixed packing delay for other turn rates.
+
+OpenYR now sends the vehicle's move reply when the simulation accepts
+the ground order. The engine starts on the first steering or travel step
+after [packing](skirmish-setup.md#packing-before-driving-1265). In the
+three installed-data tests the reply played on tick 61 and the engine
+started on ticks 90, 92 and 88 for the Allied, Soviet and Yuri vehicles.
+A saved six-stage fixture has one reply at tick 21, a save at tick 28
+and one engine start at tick 39 after reload.
 
 The placement must be visible on the step that creates the structure
 (#1018). In a staggered mobile opening on The Alamo, the computer placed
@@ -878,7 +886,7 @@ existing sound. A vehicle can also turn to unload (#1258).
 A bend keeps the trip active. Stopping, losing sight or removing the unit
 releases its loop. Restoring an active trip skips the start effect.
 An MCV that packs with a ground order gets its move response on the
-packing tick. The first steering step triggers `MCVMoveStart` once, even
+order tick. The first steering step triggers `MCVMoveStart` once, even
 if the vehicle started turning on the tick it appeared (#1035).
 The initial audio scene suppresses this start for an existing route.
 

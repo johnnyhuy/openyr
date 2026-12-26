@@ -471,6 +471,14 @@ fn restore_with_cancel(
             }
         }
     }
+    for yard in sim.buildings().iter().filter(|b| b.packing.is_some()) {
+        if !h.config.mcv_repacks
+            || !sim.uses_yard_turns()
+            || !session.valid_packing_order(yard, sim.tick())
+        {
+            return Err("save yard packing order does not match this setup".into());
+        }
+    }
     if !sim.restore_transports(session.transport_rules.as_ref()) {
         return Err("save transport rules do not match this setup".into());
     }

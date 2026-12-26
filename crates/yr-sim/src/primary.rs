@@ -25,7 +25,7 @@ impl Sim {
     fn first_factory(&self, owner: u8, role: Role) -> Option<&Building> {
         self.buildings
             .iter()
-            .find(|b| b.owner == owner && b.role == role && b.hp > 0)
+            .find(|b| b.owner == owner && b.role == role && b.hp > 0 && b.packing.is_none())
     }
 
     pub fn production_host(&self, owner: u8, role: Role) -> Option<&Building> {
@@ -40,11 +40,14 @@ impl Sim {
             })
             .and_then(|id| self.buildings.binary_search_by_key(&id, |b| b.id).ok())
             .map(|i| &self.buildings[i])
-            .filter(|b| b.owner == owner && b.role == role && b.hp > 0);
+            .filter(|b| b.owner == owner && b.role == role && b.hp > 0 && b.packing.is_none());
         preferred.or_else(|| self.first_factory(owner, role))
     }
 
     pub fn is_primary_factory(&self, b: &Building) -> bool {
+        if b.packing.is_some() {
+            return false;
+        }
         let Some(key) = b.factory() else { return false };
         if let Some(id) = self
             .economies
@@ -92,7 +95,7 @@ impl Sim {
         let Some(b) = self
             .buildings
             .iter()
-            .find(|b| b.id == id && b.owner == OWNER_PLAYER && b.hp > 0)
+            .find(|b| b.id == id && b.owner == OWNER_PLAYER && b.hp > 0 && b.packing.is_none())
         else {
             return;
         };

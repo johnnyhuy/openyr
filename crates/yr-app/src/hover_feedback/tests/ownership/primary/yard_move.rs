@@ -210,7 +210,11 @@ fn retail_yard_move_clears_the_sidebar_and_keeps_the_vehicle_selected() {
     };
     let root = dir.to_str().unwrap();
     let map = "XMP29U2.MAP";
-    for country in [Country::America, Country::Russia, Country::Yuri] {
+    for (country, ticks) in [
+        (Country::America, 29),
+        (Country::Russia, 31),
+        (Country::Yuri, 27),
+    ] {
         let vehicle = country.side().force()[0];
         let proof = std::env::var_os("OPENYR_YARD_PRIVATE").map(|d| PathBuf::from(d).join(vehicle));
         let mut app = new_app(root.into(), map.into(), 1);
@@ -240,7 +244,9 @@ fn retail_yard_move_clears_the_sidebar_and_keeps_the_vehicle_selected() {
             .iter()
             .find(|b| b.owner == OWNER_PLAYER && b.role == Role::ConstructionYard)
             .unwrap();
-        assert_eq!(app.selected, [yard.id].into());
+        let yard_id = yard.id;
+        assert_eq!(s.construction_frame(yard), None);
+        assert_eq!(app.selected, [yard_id].into());
         assert!(sidebar::slots(s, sidebar::Category::Structures)
             .next()
             .is_some());
@@ -273,10 +279,17 @@ fn retail_yard_move_clears_the_sidebar_and_keeps_the_vehicle_selected() {
             let s = app.session.as_ref().unwrap();
             let mut arrived = false;
             if step > 0 {
-                assert!(s.sim.buildings().iter().all(|b| b.owner != OWNER_PLAYER));
                 assert!(sidebar::slots(s, sidebar::Category::Structures)
                     .next()
                     .is_none());
+            }
+            if (1..=ticks).contains(&step) {
+                let yard = s.sim.buildings().iter().find(|b| b.id == yard_id).unwrap();
+                assert_eq!(app.selected, [yard_id].into());
+                assert_eq!(s.construction_frame(yard), Some(ticks - step));
+                assert!(s.sim.units().iter().all(|u| u.owner != OWNER_PLAYER));
+            } else if step > ticks {
+                assert!(s.sim.buildings().iter().all(|b| b.owner != OWNER_PLAYER));
                 let u = s
                     .sim
                     .units()
@@ -337,7 +350,9 @@ fn retail_yard_move_clears_the_sidebar_and_keeps_the_vehicle_selected() {
                     .map(|(tick, _)| tick.parse::<u64>().unwrap())
             })
             .collect();
-        assert_eq!(steering, Some(61), "{vehicle}");
+        assert_eq!(cues.matches("\tResponse\t").count(), 1, "{vehicle} {cues}");
+        println!("{vehicle} response 61, reverse frames {ticks}, steering {steering:?}, engine {starts:?}, departure {departure:?}");
+        assert_eq!(steering, Some(61 + ticks as u64), "{vehicle}");
         assert!(steering.unwrap() < departure.unwrap(), "{vehicle}");
         assert_eq!(starts, [steering.unwrap()], "{vehicle} {cues}");
     }

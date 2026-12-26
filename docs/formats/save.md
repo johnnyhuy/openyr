@@ -183,6 +183,15 @@ The heading supplies the remaining distance. Saving validates the vehicle
 and product and rejects conflicting orders. The order leaves the unit on
 cancellation or placement. No pending field is written for other units.
 
+While [packing](skirmish-setup.md#packing-before-driving-1265), the building
+stores `packing` with the last visible tick, vehicle kind and specification,
+and an optional destination. All four values enter the simulation hash.
+The countdown selects the reversed frame, including after a reload.
+The simulation validates the deadline, owner, role, product and map bounds.
+Match restore checks the repacking rule, vehicle recipe and clip range.
+Only a live packing order writes this field. A saved order has already
+received its voice response. The route is checked again at handover.
+
 The absence of the table preserves the earlier instant turns and grid
 steps on both resume and restart, including Random2 matches from before
 this change. Earlier worker refinery layouts retain their original setup

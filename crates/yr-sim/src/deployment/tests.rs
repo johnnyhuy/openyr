@@ -211,6 +211,7 @@ fn yard_anchor_keeps_the_vehicle_in_the_back_middle_cell() {
         building_kind: 1,
         vehicle_kind: 0,
         vehicle,
+        packing_ticks: 0,
         destination: None,
     }]);
     let u = sim.units().last().unwrap();
@@ -252,6 +253,7 @@ fn yard_move_rechecks_obstructions_and_reservations_before_packing() {
             building_kind: 1,
             vehicle_kind: 0,
             vehicle,
+            packing_ticks: 0,
             destination: Some(goal),
         };
         assert!(sim.can_relocate_yard(id, 1, &vehicle, goal));
@@ -371,6 +373,7 @@ fn yard_preview_keeps_a_partly_seen_foundation_blocked() {
         building_kind: 1,
         vehicle_kind: 0,
         vehicle,
+        packing_ticks: 0,
         destination: Some(goal),
     }]);
     assert_eq!(sim.buildings()[0].id, yard);
@@ -395,4 +398,83 @@ fn yard_preview_keeps_a_partly_seen_foundation_blocked() {
         Some(CellKnowledge::Visible)
     );
     assert!(!preview(&sim));
+}
+
+#[test]
+fn packing_rechecks_the_exit_and_retains_the_original_deadline_on_retarget() {
+    let (mut sim, deploy) = start(128, 5);
+    sim.step(&[deploy]);
+    sim.drain_events();
+    let id = sim.buildings()[0].id;
+    let order = |x| Command::Undeploy {
+        id,
+        building_kind: 1,
+        vehicle_kind: 0,
+        vehicle: crate::UnitSpec {
+            loco: Loco::Track,
+            speed: Fix::from_raw(64),
+            hp: 1000,
+            armor: 0,
+            weapon: None,
+            role: Role::Combat,
+        },
+        packing_ticks: 3,
+        destination: Some((x, 8)),
+    };
+    sim.step(&[order(15), order(15)]);
+    assert!(matches!(
+        sim.drain_events().as_slice(),
+        [Event::YardMoveOrdered { vehicle_kind: 0 }]
+    ));
+    let mut continued = sim.clone();
+    continued.step(&[]);
+    sim.step(&[order(3)]);
+    assert_ne!(sim.state_hash(), continued.state_hash());
+    let pack = sim.buildings()[0].packing.as_ref().unwrap();
+    assert_eq!((pack.last_tick, pack.destination), (5, Some((3, 8))));
+    let mut restored = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    sim.step(&[]);
+    restored.step(&[]);
+    assert!(sim.units().is_empty());
+    assert_eq!(restored.state_hash(), sim.state_hash());
+    for fault in ["clock", "destination", "health", "role"] {
+        let mut bad = sim.clone();
+        let b = &mut bad.buildings[0];
+        let order = b.packing.as_mut().unwrap();
+        match fault {
+            "clock" => order.last_tick = 4,
+            "destination" => order.destination = Some((22, 8)),
+            "health" => order.vehicle.hp = 0,
+            _ => b.role = Role::Refinery,
+        }
+        assert_ne!(sim.state_hash(), bad.state_hash());
+        assert!(bad.save_bytes().is_err(), "{fault}");
+    }
+    for cmd in [
+        spawn(8),
+        spawn(3),
+        Command::Stop { id },
+        Command::Destroy { id },
+    ] {
+        let mut interrupted = restored.clone();
+        interrupted.drain_events();
+        interrupted.step(&[cmd]);
+        assert!(!interrupted
+            .events()
+            .iter()
+            .any(|e| matches!(e, Event::Undeployed { .. })));
+        if matches!(cmd, Command::Destroy { .. }) {
+            assert!(interrupted.buildings().is_empty());
+        } else {
+            assert!(interrupted.buildings()[0].packing.is_none());
+            assert!(!interrupted.terrain().unwrap().passable(Loco::Track, 8, 8));
+            assert!(interrupted.is_primary_factory(&interrupted.buildings()[0]));
+        }
+    }
+    sim.step(&[]);
+    restored.step(&[]);
+    assert_eq!(restored.state_hash(), sim.state_hash());
+    assert!(sim.buildings().is_empty());
+    assert!(sim.terrain().unwrap().passable(Loco::Track, 8, 8));
+    assert_eq!(sim.units()[0].target.unwrap().0.to_int_floor(), 3);
 }

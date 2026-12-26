@@ -61,6 +61,18 @@ pub struct Building {
     /// Slave gatherers maintained by this structure. Omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slaves: Option<SlaveMiner>,
+    /// The yard keeps its footprint until the last packing tick has been drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packing: Option<Box<YardPacking>>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct YardPacking {
+    pub last_tick: u64,
+    pub vehicle_kind: u16,
+    pub vehicle: crate::UnitSpec,
+    pub destination: Option<(u16, u16)>,
 }
 
 impl Building {
@@ -113,6 +125,7 @@ mod tests {
             base_normal: true,
             rally: None,
             slaves: None,
+            packing: None,
         }
     }
 

@@ -403,17 +403,20 @@ impl App {
         if code == KeyCode::KeyS {
             let before = self.pending.len();
             self.pending.retain(|cmd| match cmd {
-                Command::Undeploy {
-                    id,
-                    destination: Some(_),
-                    ..
-                } => !self.selected.contains(id),
+                Command::Undeploy { id, .. } => !self.selected.contains(id),
                 _ => true,
             });
             if self.pending.len() != before {
                 self.order_feedback.clear();
                 self.view.dirty = true;
-                return true;
+                if !session
+                    .sim
+                    .buildings()
+                    .iter()
+                    .any(|b| b.packing.is_some() && self.selected.contains(&b.id))
+                {
+                    return true;
+                }
             }
         }
         let harvest = code == KeyCode::KeyH;
@@ -457,7 +460,7 @@ impl App {
                     .iter()
                     .filter(|b| {
                         self.selected.contains(&b.id)
-                            && (session.sim.can_evacuate(b) || b.rally.is_some()
+                            && (b.packing.is_some() || session.sim.can_evacuate(b) || b.rally.is_some()
                                 || self.pending.iter().any(|cmd| matches!(cmd, Command::SetRally { id, .. } if *id == b.id)))
                     })
                     .map(|b| Command::Stop { id: b.id }),

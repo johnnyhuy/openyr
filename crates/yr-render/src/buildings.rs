@@ -306,6 +306,11 @@ impl ConstructionClip {
     pub fn frame(self, age: u64) -> Option<usize> {
         self.0.frame_once(age)
     }
+
+    pub fn duration_ticks(self) -> Option<u32> {
+        let count = (self.0.end - self.0.start) as u64;
+        u32::try_from(count.checked_mul(self.0.delay.get())?).ok()
+    }
 }
 
 fn load_layer(

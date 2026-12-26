@@ -54,6 +54,43 @@ state = "missing"
 issue = 689
 
 [[scenario]]
+scope = "Reverse the available yard frames and retain the footprint and picking through a saved ground order"
+state = "approximate"
+issue = 1265
+groups = ["movement", "animation", "rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "packing_yard_keeps_its_footprint_and_click_targets_until_the_vehicle_turns"
+
+[[scenario]]
+scope = "Separate a yard movement reply from engine start across a mid-pack save"
+state = "implemented"
+issue = 1265
+groups = ["movement", "audio", "save-load"]
+target = "yr-app --bin openyr"
+test = "packing_replies_at_the_order_and_starts_the_engine_once_after_reload"
+
+[[scenario]]
+scope = "Stop during packing restores the production host and paid work"
+state = "implemented"
+issue = 1265
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "stop_cancels_a_packing_yard_and_resumes_paid_work"
+
+[[scenario]]
+scope = "Yard destination replacement, blocked release and the saved countdown"
+state = "implemented"
+issue = 1265
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "packing_rechecks_the_exit_and_retains_the_original_deadline_on_retarget"
+
+[[scenario]]
+scope = "Normal-rate packing duration, sidebar, selection and footprint timing for ground orders and D"
+state = "missing"
+issue = 1265
+
+[[scenario]]
 scope = "Exposed factory rollout pixels and click targets after reload"
 state = "implemented"
 groups = ["rendering", "save-load"]
