@@ -140,8 +140,15 @@ impl<'a> BuildingAnimations<'a> {
 }
 
 fn blend_heading(from: u8, to: u8, phase: f32) -> u8 {
-    let arc = to.wrapping_sub(from) as i8;
-    from.wrapping_add_signed((f32::from(arc) * phase).round() as i8)
+    // Match Unit::turn_towards. A clockwise half turn needs positive 128.
+    let clockwise = i16::from(to.wrapping_sub(from));
+    let arc = if clockwise > 128 {
+        clockwise - 256
+    } else {
+        clockwise
+    };
+    let step = (f32::from(arc) * phase).round() as i16;
+    (i16::from(from) + step) as u8
 }
 
 struct Observation {
@@ -550,6 +557,56 @@ mod tests {
             hp: 1000,
             armor: 0,
             weapon,
+        }
+    }
+
+    #[test]
+    fn displayed_half_turn_matches_eight_steering_steps() {
+        let mut sim = Sim::new(42);
+        sim.set_vehicle_turn_rates(Some(vec![16]));
+        let mut vehicle = spawn(0, None);
+        let Command::Spawn { loco, .. } = &mut vehicle else {
+            unreachable!()
+        };
+        *loco = yr_sim::terrain::Loco::Track;
+        sim.step(&[vehicle, Command::SetMapUnitFacing { id: 1, facing: 192 }]);
+        let order = Command::Move {
+            id: 1,
+            x: Fix::from_int(5),
+            y: Fix::ZERO,
+        };
+        for step in 1..=8 {
+            sim.step(if step == 1 {
+                std::slice::from_ref(&order)
+            } else {
+                &[]
+            });
+            assert_eq!(
+                blend_heading(192, 64, step as f32 / 8.),
+                sim.units()[0].facing
+            );
+        }
+    }
+
+    #[test]
+    fn display_turns_follow_the_short_arc_with_clockwise_ties() {
+        for from in 0..=u8::MAX {
+            for to in 0..=u8::MAX {
+                let clockwise = to.wrapping_sub(from);
+                let counter = from.wrapping_sub(to);
+                let distance = clockwise.min(counter);
+                for step in 0u8..=8 {
+                    let phase = f32::from(step) / 8.;
+                    let drawn = blend_heading(from, to, phase);
+                    let travelled = if clockwise <= counter {
+                        drawn.wrapping_sub(from)
+                    } else {
+                        from.wrapping_sub(drawn)
+                    };
+                    let expected = (u16::from(distance) * u16::from(step) + 4) / 8;
+                    assert_eq!(u16::from(travelled), expected, "{from} to {to} at {phase}");
+                }
+            }
         }
     }
 

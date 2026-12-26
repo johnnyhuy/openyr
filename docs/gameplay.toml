@@ -20,6 +20,30 @@ target = "yr-app --bin openyr"
 test = "display_cadence_interpolates_a_reversal_without_changing_travel_time"
 
 [[scenario]]
+scope = "A displayed half turn agrees with eight slower steering steps"
+state = "implemented"
+issue = 1561
+groups = ["movement", "animation"]
+target = "yr-app --lib"
+test = "displayed_half_turn_matches_eight_steering_steps"
+
+[[scenario]]
+scope = "All 256 heading pairs per starting direction take the shorter arc with clockwise ties"
+state = "implemented"
+issue = 1561
+groups = ["animation"]
+target = "yr-app --lib"
+test = "display_turns_follow_the_short_arc_with_clockwise_ties"
+
+[[scenario]]
+scope = "Hull and turret midway through a reversal match the colour and pick map of a direct aim"
+state = "implemented"
+issue = 1561
+groups = ["animation", "combat", "rendering"]
+target = "yr-app --bin openyr"
+test = "opposite_targets_turn_clockwise_between_releases"
+
+[[scenario]]
 scope = "Seed 42 projectile launch and impact event sequence"
 state = "implemented"
 groups = ["combat", "replay", "save-load", "determinism"]

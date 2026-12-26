@@ -59,6 +59,14 @@ still need measurements. The shorter arc wins, with ties clockwise.
 Travel begins on alignment. The same simulation steps apply to every
 preset, so a slower preset stretches the entire match.
 
+The display uses the same clockwise tie when a single tick changes the
+hull or weapon heading by exactly 128 steps (#1561). A signed byte used
+to reverse that turn. The authored test switches targets from west to
+east between shots. Halfway through tick 4, the hull or turret points
+north. Its frame and clickable pixels match a direct aim north. Eight
+slower steering steps trace the same headings. This checks consistency
+within OpenYR. The original game's intermediate poses remain unmeasured.
+
 In the five-diagonal-cell fixture, the first movement occurs at step 32
 and arrival at step 96. The previous calibration (#933) used 16 heading
 steps and 112 leptons per tick at Normal, giving steps 8 and 24. Older

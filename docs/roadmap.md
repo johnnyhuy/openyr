@@ -1769,6 +1769,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       picking on the twelve common incline shapes (#1308, `docs/formats/tmp.md`).
 - [x] Resume a paused move or turn from the displayed pose without
       rewinding the body or its clickable pixels (#1392).
+- [x] Turn the body and turret clockwise between opposite headings.
+      Compare the midpoint with a direct aim and its clickable pixels
+      (#1561, [vehicle movement](formats/rules.md#vehicle-movement-885-to-888)).
 - [x] Use the selected speed for redraw pacing, capture and estimates (#877).
       Authored checks cover exact 10/15/30/60 Hz pacing, bounded redraw stalls,
       pause and result handling, saved-speed WAV duration and sidebar tooltips
