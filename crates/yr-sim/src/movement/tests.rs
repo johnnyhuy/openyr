@@ -508,3 +508,122 @@ fn turret_profile_and_bearing_are_validated_and_follow_the_save() {
     }
     assert!(sim.save_bytes().is_err());
 }
+
+fn approaching_centre(grid: bool, destination: i32) -> Sim {
+    let mut sim = setup(grid, 64, 102);
+    sim.set_field_timing(vec![0, 5]);
+    sim.step(&[drive(9, 5)]);
+    assert_eq!(pose(&sim), (64, 16, 0));
+    sim.step(&[drive(3, destination)]);
+    while sim.tick() < 35 {
+        sim.step(&[]);
+    }
+    assert_eq!(pose(&sim), (131, 1, 255));
+    sim
+}
+
+#[test]
+fn redirected_drive_finishes_the_same_stride_after_reload() {
+    for grid in [false, true] {
+        let mut sim = approaching_centre(grid, 6);
+        let mut copy = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+        for tick in 36..=44 {
+            sim.step(&[]);
+            copy.step(&[]);
+            assert_eq!(sim.state_hash(), copy.state_hash());
+            assert_eq!(pose(&sim), (131, 0, 256), "grid={grid} tick={tick}");
+            assert!(sim.units()[0].target.is_none());
+            assert!(sim.units()[0].drive_leg.is_none());
+            assert!(!sim.units()[0].steering());
+        }
+    }
+}
+
+#[test]
+fn only_an_uninterrupted_approach_keeps_its_heading() {
+    for grid in [false, true] {
+        let mut sim = approaching_centre(grid, 6);
+        let mut repeated = sim.clone();
+        repeated.step(&[drive(3, 6)]);
+        assert_eq!(pose(&repeated), (131, 0, 256));
+        let mut changed = sim.clone();
+        changed.step(&[drive(4, 6)]);
+        assert_eq!(pose(&changed), (127, 1, 255));
+        assert!(changed.units()[0].steering());
+
+        // The same tiny displacement needs a real turn from a fresh start.
+        sim.step(&[Command::Stop { id: 1 }]);
+        assert_eq!(pose(&sim), (131, 1, 255));
+        sim.step(&[drive(3, 6)]);
+        assert_eq!(pose(&sim), (135, 1, 255));
+        assert!(sim.units()[0].steering());
+    }
+
+    let mut next = approaching_centre(true, 7);
+    next.step(&[]);
+    assert_eq!(pose(&next), (131, 0, 256));
+    next.step(&[]);
+    assert_eq!(pose(&next), (128, 0, 272));
+}
+
+#[test]
+fn saved_course_is_bound_to_the_active_waypoint() {
+    let sim = approaching_centre(true, 7);
+    let mut old = sim.clone();
+    old.units[0].drive_leg = None;
+    assert_ne!(old.state_hash(), sim.state_hash());
+    assert_eq!(
+        old.setup_fingerprint_bytes().unwrap(),
+        sim.setup_fingerprint_bytes().unwrap()
+    );
+    for valid in [sim.clone(), old] {
+        let bytes = valid.save_bytes().unwrap();
+        assert_eq!(
+            Sim::from_save_bytes(&bytes).unwrap().state_hash(),
+            valid.state_hash()
+        );
+    }
+    for bad in 0..5 {
+        let mut invalid = sim.clone();
+        match bad {
+            0 => invalid.units[0].drive_leg = Some((centre(6), centre(8))),
+            1 => invalid.units[0].drive_turn = Some(160),
+            2 => invalid.units[0].target = None,
+            3 => invalid.units[0].facing = 32,
+            _ => invalid.set_field_timing(vec![0, 0]),
+        }
+        assert!(invalid.save_bytes().is_err());
+    }
+}
+
+#[test]
+fn off_axis_steps_keep_the_approach_heading_in_each_quadrant() {
+    for grid in [false, true] {
+        for (speed, offset, heading, steps) in [(102, 16, 131u8, 18), (179, 5, 129u8, 10)] {
+            let (mut dx, mut dy) = (-offset, 256);
+            for quadrant in 0..4 {
+                let facing = heading.wrapping_add(quadrant * 64);
+                let mut sim = setup(grid, facing, speed);
+                sim.set_field_timing(vec![0, 5]);
+                let order = Command::Move {
+                    id: 1,
+                    x: centre(3) + Fix::from_raw(dx),
+                    y: centre(5) + Fix::from_raw(dy),
+                };
+                for step in 1..=steps {
+                    let before = pose(&sim);
+                    sim.step(if step == 1 {
+                        std::slice::from_ref(&order)
+                    } else {
+                        &[]
+                    });
+                    assert_ne!(pose(&sim), before);
+                    assert_eq!(pose(&sim).0, facing);
+                    assert_eq!(sim.units[0].target.is_none(), step == steps);
+                }
+                assert_eq!(pose(&sim), (facing, dx, dy));
+                (dx, dy) = (-dy, dx);
+            }
+        }
+    }
+}

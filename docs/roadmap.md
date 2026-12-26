@@ -1029,6 +1029,9 @@ Johnny on 2026-10-31.
       Other vehicle speeds still need independent comparisons.
 - [x] Replan changed destinations (#886), finish sub-cell moves within
       budget (#887) and carry spare distance along straight routes (#888).
+- [x] Keep a vehicle on course through the last fraction of a straight
+      step after a redirect (#1571). Check the turn at the next waypoint,
+      save and reload, the displayed hull and its clickable area.
 - [x] Reject absent map tiles inside the terrain bounding rectangle (#105).
       Missing coordinates block movement, placement, setup searches and world
       orders; sparse support survives version-3 saves and changes setup keys.

@@ -95,6 +95,7 @@ impl Sim {
             unit.exit_from = None;
             unit.rollout = None;
             unit.drive_turn = None;
+            unit.drive_leg = None;
             unit.turret_aim = None;
             if let Some(weapon) = &mut unit.weapon {
                 weapon.source = None;
@@ -298,7 +299,8 @@ impl Sim {
                     "invalid infantry stance",
                 )?;
             }
-            if let Some(heading) = u.drive_turn {
+            point((u.x, u.y))?;
+            if u.drive_turn.is_some() || u.drive_leg.is_some() {
                 require(
                     self.uses_field_timing()
                         && u.loco == crate::terrain::Loco::Track
@@ -306,13 +308,33 @@ impl Sim {
                             .vehicle_turn_rates()
                             .and_then(|rates| rates.get(usize::from(u.kind)))
                             .is_some_and(|&rate| rate > 0)
-                        && heading != u.facing
+                        && u.drive_turn != Some(u.facing)
                         && !u.walking_out()
                         && !u.deploying()
                         && !self.transports.unloading.contains(&u.id)
                         && !self.turning_to_unload(u.id)
                         && self.ground_unit(u.id).is_some(),
                     "invalid vehicle steering",
+                )?;
+            }
+            if let Some(waypoint) = u.drive_leg {
+                point(waypoint)?;
+                // An unreachable destination can resolve to the centre of
+                // the current tile, with no further cells in the path.
+                let cell = u
+                    .path
+                    .front()
+                    .copied()
+                    .unwrap_or_else(|| crate::garrison::cell(u));
+                require(
+                    !u.steering()
+                        && u.ordinary_drive()
+                        && u.target.is_some()
+                        && (u.x, u.y) != waypoint
+                        && u.course_drift(waypoint)
+                        && (u.target == Some(waypoint)
+                            || self.terrain.is_some() && crate::garrison::centre(cell) == waypoint),
+                    "invalid vehicle waypoint",
                 )?;
             }
             if let Some(order) = &u.pending_yard {
@@ -331,7 +353,6 @@ impl Sim {
                 )?;
                 product(Product::Building(order.building))?;
             }
-            point((u.x, u.y))?;
             if let Some(carrier) = u.exit_from {
                 require(
                     carrier > 0

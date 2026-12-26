@@ -6,6 +6,22 @@ target = "yr-app --bin openyr"
 test = "authored_route_matches_each_tick_with_uneven_refresh_and_sim_reload"
 
 [[scenario]]
+scope = "A vehicle redirected between tile centres finishes its stride across a reload"
+state = "implemented"
+issue = 1571
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "redirected_drive_finishes_the_same_stride_after_reload"
+
+[[scenario]]
+scope = "The arriving hull and click map stay aligned with a separately parked vehicle"
+state = "implemented"
+issue = 1571
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "redirected_vehicle_settles_on_the_parked_pose_and_pick_mask"
+
+[[scenario]]
 scope = "Pause and resume during a visible stride"
 state = "implemented"
 groups = ["animation", "rendering"]
