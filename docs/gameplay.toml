@@ -103,6 +103,19 @@ state = "missing"
 issue = 1342
 
 [[scenario]]
+scope = "Changing a turning vehicle's clear border preserves colour, shadow coverage and pick IDs at six scales"
+state = "implemented"
+issue = 1555
+groups = ["animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "turning_vehicle_crop_preserves_body_shadow_and_pick_pixels"
+
+[[scenario]]
+scope = "Native vehicle landmark movement across three independently observed slow turns"
+state = "missing"
+issue = 983
+
+[[scenario]]
 scope = "Clipped panel rows preserve source stride, transparency and partial images"
 state = "implemented"
 issue = 1553
