@@ -1184,6 +1184,20 @@ changes of stance. Lateral sign and original flight height remain open.
 
 ## Display frames between flight steps
 
+When a fixed gun changes aim and fires in the same tick, the first
+redraw uses the firing heading (#1563). Position still follows the
+movement clock. A separate turret takes the firing bearing without
+turning the hull. Tracking between shots still uses fractional headings.
+
+In the authored test a west-facing vehicle fires east on tick 3. Its
+frame and click map match an east-facing start at all five release
+samples. The line starts at the configured firing point. The round
+travels five cells at 72 leptons per tick, including its first step on
+release. Both weapon mounts hit on tick 20, deduct 80 health and rock
+the target by tick 21. A save on tick 3 preserves this sequence. This
+checks OpenYR's handling of its own firing events. Absolute muzzle
+positions and original firing timing remain unmeasured.
+
 The desktop compositor samples a visible shot on the same fractional
 clock as unit movement (#1397). It adds a fraction of the current homing
 step to the projectile's saved position, rounded to the nearest lepton.

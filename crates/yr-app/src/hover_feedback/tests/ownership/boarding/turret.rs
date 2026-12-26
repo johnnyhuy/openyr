@@ -1,6 +1,8 @@
 use super::*;
 use map_unit_lifetime::voxel_part;
 
+mod release;
+
 fn battery(turret: &str, rocket: bool) -> (App, u32) {
     let (mut app, _, _) = scene(SIZE);
     prepare_scene(&mut app);
