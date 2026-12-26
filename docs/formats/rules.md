@@ -122,8 +122,8 @@ holds its course to the next waypoint (#1571, #1577). Each step rounds
 the two axes separately. When this changes the bearing to the same
 waypoint, the next step keeps the hull heading. Stop, a different
 destination or a new waypoint requires a fresh alignment. Attack-move
-still checks for hostiles before every step. Pursuit and harvesting
-retain their own steering.
+still checks for hostiles before every step. Harvesters retain their
+own steering while gathering and returning ore.
 
 The authored test starts with a 16-lepton eastbound step at ROT 5 and
 redirects south to a cell centre. The remaining vector shrinks from
@@ -136,6 +136,26 @@ half and whole ticks from 30 to 45 with a regular move. Before #1577
 the first difference appeared halfway through tick 37. A separate
 check puts an enemy in range on the last step. The vehicle stops and
 fires instead of travelling the remaining distance.
+
+During pursuit (#1581), recalculate the destination from the target
+each tick. Keep the course only to the same waypoint. Repeating an
+attack against the same target leaves that step intact. A blocked
+cell, a new waypoint or a shot ends it. A vehicle that fires after
+moving uses the latest target bearing. It can turn again on the next
+tick if the target retreats.
+
+In the same redirect test, put the target four cells south and give
+the pursuer a two-cell range. Turning towards the tiny remainder and
+back again used to delay the first shot until tick 66. The pursuer
+now crosses the first centre on tick 36 and fires on tick 52. In
+the display test the first shot moves from tick 67 to tick 53.
+All 72 half and whole tick views match a regular move to firing range,
+including the clickable hull.
+
+Removing a target from the field can leave no death event (#1582).
+In a field match, release the missing target and its route before
+acquisition. An existing guard order can resume or find another
+hostile on that tick. The authored test removes the target on tick 36.
 
 This tests continuity within OpenYR.
 The exact timing of this manoeuvre in the original remains unmeasured.

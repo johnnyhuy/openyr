@@ -328,7 +328,8 @@ impl Sim {
                     .unwrap_or_else(|| crate::garrison::cell(u));
                 require(
                     !u.steering()
-                        && u.has_fixed_destination()
+                        && u.can_hold_course()
+                        && u.attack.is_none_or(|id| self.target_pos(id).is_some())
                         && (u.x, u.y) != waypoint
                         && u.course_drift(waypoint)
                         && (u.target == Some(waypoint)

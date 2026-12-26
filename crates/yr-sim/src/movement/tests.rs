@@ -718,3 +718,209 @@ fn attack_move_keeps_course_until_a_redirect_or_contact() {
         contact.save_bytes().unwrap();
     }
 }
+
+fn chase() -> Sim {
+    let mut sim = setup(true, 64, 102);
+    sim.set_field_timing(vec![0, 5]);
+    sim.units[0].owner = crate::OWNER_PLAYER;
+    sim.units[0].weapon = Some(crate::WeaponSpec {
+        source: None,
+        damage: 5,
+        rof_ticks: 240,
+        range: Fix::from_int(2),
+        projectile_speed: Fix::ZERO,
+        verses: [yr_rules::Decimal::ONE; crate::combat::ARMOR_COUNT],
+    });
+    sim.step(&[
+        drive(9, 5),
+        Command::Spawn {
+            kind: 0,
+            x: centre(3),
+            y: centre(9),
+            loco: Loco::Track,
+            speed: Fix::from_raw(1024),
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 2,
+            owner: crate::OWNER_PLAYER,
+        },
+    ]);
+    sim
+}
+
+const ATTACK: Command = Command::Attack { id: 1, target: 2 };
+
+#[test]
+fn pursuit_crosses_the_same_waypoint_as_move_until_we_reach_range() {
+    let mut sim = chase();
+    let mut control = sim.clone();
+    let orders = [drive(3, 7)];
+    let mut first_gap = None;
+    let mut fired = None;
+    for tick in 3..=72 {
+        sim.step(if tick == 3 { &[ATTACK] } else { &[] });
+        control.step(if tick == 3 { &orders } else { &[] });
+        if sim.units[0].shots > 0 {
+            fired.get_or_insert(tick);
+        }
+        if pose(&sim) != pose(&control) {
+            first_gap.get_or_insert((tick, pose(&sim), pose(&control)));
+        }
+        if (33..=54).contains(&tick) || fired == Some(tick) {
+            println!(
+                "tick {tick} pursuit {:?} move {:?} hp {}",
+                pose(&sim),
+                pose(&control),
+                sim.units[1].hp
+            );
+        }
+    }
+    assert_eq!((first_gap, fired), (None, Some(52)));
+    assert_eq!(sim.units[1].hp, 95);
+}
+
+fn approaching_on_attack() -> Sim {
+    let mut sim = chase();
+    sim.step(&[ATTACK]);
+    while sim.tick() < 35 {
+        sim.step(&[]);
+    }
+    assert_eq!(pose(&sim), (131, 1, 255));
+    sim
+}
+
+#[test]
+fn losing_the_attack_target_releases_the_pursuit_waypoint() {
+    let mut sim = approaching_on_attack();
+    let mut destroyed = sim.clone();
+    sim.step(&[Command::Remove { id: 2 }]);
+    let gun = &sim.units[0];
+    assert_eq!((gun.attack, gun.target, gun.drive_leg), (None, None, None));
+    assert_eq!(pose(&sim), (131, 1, 255));
+    assert!(gun.path.is_empty());
+    sim.save_bytes().unwrap();
+
+    destroyed.units[1].hp = 0;
+    destroyed.reap_dead();
+    assert!(destroyed.units[0].drive_leg.is_none());
+    destroyed.save_bytes().unwrap();
+}
+
+#[test]
+fn pursuit_holds_only_the_current_waypoint_across_reload_and_repeated_orders() {
+    let mut sim = approaching_on_attack();
+    let bytes = sim.save_bytes().unwrap();
+    let mut restored = Sim::from_save_bytes(&bytes).unwrap();
+    let mut repeated = sim.clone();
+    let mut redirected = sim.clone();
+    let mut stopped = sim.clone();
+    let mut blocked = sim.clone();
+    let mut moving = sim.clone();
+    let mut contact = sim.clone();
+    for tick in 36..=54 {
+        sim.step(&[]);
+        repeated.step(&[ATTACK]);
+        restored.step(&[]);
+        assert_eq!(sim.state_hash(), restored.state_hash());
+        assert_eq!(sim.state_hash(), repeated.state_hash());
+        assert_eq!(sim.units[1].hp, if tick < 52 { 100 } else { 95 });
+    }
+
+    stopped.step(&[Command::Stop { id: 1 }]);
+    assert_eq!(pose(&stopped), (131, 1, 255));
+    assert!(stopped.units[0].target.is_none());
+    assert!(stopped.units[0].drive_leg.is_none());
+    redirected.step(&[drive(8, 6)]);
+    assert_eq!(pose(&redirected), (127, 1, 255));
+
+    // A waiting vehicle cannot carry the leg through an occupied cell.
+    blocked.step(&[Command::Spawn {
+        kind: 0,
+        x: centre(3),
+        y: centre(6),
+        loco: Loco::Track,
+        speed: Fix::ZERO,
+        hp: 100,
+        armor: 0,
+        weapon: None,
+    }]);
+    assert_eq!(pose(&blocked), (131, 1, 255));
+    assert_eq!(blocked.units[0].blocked, 1);
+    assert!(blocked.units[0].drive_leg.is_none());
+
+    // The target crossed into a new column since the last acquisition.
+    moving.units[1].x = centre(10);
+    moving.step(&[]);
+    assert_eq!(pose(&moving), (127, 1, 255));
+    assert_ne!(moving.units[0].path.front(), Some(&(3, 6)));
+
+    contact.units[1].y = centre(7);
+    contact.step(&[]);
+    assert_eq!(pose(&contact), (128, 1, 255));
+    assert_eq!(contact.units[0].shots, 1);
+    assert!(contact.units[0].drive_leg.is_none());
+    contact.save_bytes().unwrap();
+}
+
+#[test]
+fn a_guard_can_resume_or_reacquire_when_a_target_leaves_the_field() {
+    let mut guard = approaching_on_attack();
+    let dest = (centre(8), centre(6));
+    guard.units[0].guard = Some(dest);
+    let mut replacement = guard.clone();
+    guard.step(&[Command::Remove { id: 2 }]);
+    assert_eq!(
+        (guard.units[0].target, guard.units[0].attack),
+        (Some(dest), None)
+    );
+    assert_eq!(pose(&guard), (127, 1, 255));
+    guard.save_bytes().unwrap();
+    replacement.step(&[
+        Command::Remove { id: 2 },
+        Command::Spawn {
+            kind: 0,
+            x: centre(4),
+            y: centre(6),
+            loco: Loco::Track,
+            speed: Fix::ZERO,
+            hp: 100,
+            armor: 0,
+            weapon: None,
+        },
+        Command::AssignOwner {
+            id: 3,
+            owner: crate::OWNER_ENEMY,
+        },
+    ]);
+    assert_eq!(
+        (replacement.units[0].attack, replacement.units[0].shots),
+        (Some(3), 1)
+    );
+    assert_eq!(replacement.units[1].hp, 95);
+    assert!(replacement.units[0].drive_leg.is_none());
+    replacement.save_bytes().unwrap();
+}
+
+#[test]
+fn a_target_moving_into_range_during_the_step_releases_the_course_at_fire() {
+    let mut sim = chase();
+    sim.step(&[ATTACK]);
+    while sim.tick() < 34 {
+        sim.step(&[]);
+    }
+    // Both vehicles move. The target arrives just inside the two-cell range.
+    sim.units[1].speed = Fix::from_raw(1032);
+    sim.step(&[Command::Move {
+        id: 2,
+        x: centre(3),
+        y: centre(7),
+    }]);
+    let gun = &sim.units[0];
+    assert_eq!(pose(&sim), (128, 1, 255));
+    assert_eq!((sim.units[1].y - gun.y).raw(), 511);
+    assert_eq!((gun.shots, gun.drive_leg, sim.units[1].hp), (1, None, 95));
+    sim.save_bytes().unwrap();
+}

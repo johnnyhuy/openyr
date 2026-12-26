@@ -158,6 +158,11 @@ A new waypoint requires fresh alignment. The loader checks the route,
 turn rate and remaining direction, and rejects simultaneous steering.
 An attack-move can carry the same point while its destination matches
 the guard order and it has no combat target (#1577).
+A pursuit can carry the point while the attack target still exists
+(#1581). The loader checks the target ID and the waypoint separately.
+The target may have moved since the route was chosen. Firing or losing
+the target drops the point. The record layout stays the same, though
+older readers can reject a saved pursuit with a pending waypoint.
 Earlier saves omit the point and calculate the next heading from the
 remaining distance.
 
