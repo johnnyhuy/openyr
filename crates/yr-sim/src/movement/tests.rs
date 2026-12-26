@@ -924,3 +924,5 @@ fn a_target_moving_into_range_during_the_step_releases_the_course_at_fire() {
     assert_eq!((gun.shots, gun.drive_leg, sim.units[1].hp), (1, None, 95));
     sim.save_bytes().unwrap();
 }
+
+mod detour;

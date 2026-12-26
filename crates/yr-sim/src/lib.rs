@@ -1110,16 +1110,28 @@ impl Sim {
                     }
                 }
                 Command::AttackMove { id, x, y } => {
+                    let field = self.uses_field_timing();
                     if let Some(u) = self.interrupt_route(id).filter(|u| u.stance.is_none()) {
                         u.drive_turn = None;
                         if u.target != Some((x, y)) {
                             u.drive_leg = None;
                         }
+                        // Repeating the order must not undo a detour around
+                        // another unit. A pursuit has its own route.
+                        if !field
+                            || u.guard != Some((x, y))
+                            || u.target != u.guard
+                            || u.attack.is_some()
+                        {
+                            u.path.clear();
+                            if field {
+                                u.blocked = 0;
+                            }
+                        }
                         u.burst = None;
                         u.attack = None;
                         u.guard = Some((x, y));
                         u.target = Some((x, y));
-                        u.path.clear();
                     }
                 }
                 Command::Stop { id } => {

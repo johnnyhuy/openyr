@@ -218,3 +218,90 @@ fn pursuit_stays_on_the_moving_hull_until_the_first_shot() {
     }
     assert_eq!((first_gap, fired), (None, Some(53)));
 }
+
+// Reissuing the same attack-move just as a detour becomes available
+// must not send the vehicle back to the occupied cell.
+#[test]
+fn repeated_attack_move_matches_a_single_order_around_a_friendly_vehicle() {
+    let scene = || {
+        let (mut app, id) = vehicle(17, 64);
+        let s = app.session.as_mut().unwrap();
+        let kind = s.sim.units().iter().find(|u| u.id == id).unwrap().kind;
+        let blocker = s.sim.next_id_peek();
+        s.step(&[
+            Command::Spawn {
+                kind,
+                x: centre(18),
+                y: centre(17),
+                loco: Loco::Track,
+                speed: Fix::ZERO,
+                hp: 400,
+                armor: 3,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id: blocker,
+                owner: OWNER_PLAYER,
+            },
+            Command::SetMapUnitFacing {
+                id: blocker,
+                facing: 128,
+            },
+        ]);
+        app.selected = [id].into();
+        app.center_world_at((19.5, 17.5), (SIZE.0 - SIDEBAR_W, SIZE.1));
+        (app, id)
+    };
+    let (mut moving, id) = scene();
+    let (mut control, other) = scene();
+    assert_eq!(id, other);
+    let proof = std::env::var_os("OPENYR_DETOUR_PROOF").map(PathBuf::from);
+    if let Some(dir) = &proof {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let order = [Command::AttackMove {
+        id,
+        x: centre(21),
+        y: centre(17),
+    }];
+    let mut gap = None;
+    let mut arrival = None;
+    for tick in 4..=122 {
+        let s = moving.session.as_mut().unwrap();
+        s.step(if tick % 10 == 4 { &order } else { &[] });
+        control
+            .session
+            .as_mut()
+            .unwrap()
+            .step(if tick == 4 { &order } else { &[] });
+        assert_eq!(s.sim.tick(), tick);
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        let (heading, x, y) = (u.facing, (u.x - centre(17)).raw(), (u.y - centre(17)).raw());
+        if (x, y) == (1024, 0) {
+            arrival.get_or_insert(tick);
+        }
+        if tick < 12 {
+            continue;
+        }
+        for phase in [0.5, 1.] {
+            let (image, reference, pixels, picks) =
+                appearance::compare_views(&mut moving, &mut control, id, phase);
+            if pixels != 0 || picks != 0 {
+                gap.get_or_insert((tick, phase, pixels, picks));
+            }
+            if let Some(dir) = &proof {
+                println!("tick {tick} phase {phase} heading {heading} offset {x} {y} pixels {pixels} picks {picks}");
+                if tick % 2 == 0 && phase == 1. {
+                    for (key, frame) in [("repeat", image), ("single", reference)] {
+                        std::fs::write(
+                            dir.join(format!("{key}-{tick}.png")),
+                            yr_render::png::encode_rgba(SIZE.0, SIZE.1, &frame),
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!((gap, arrival), (None, Some(122)));
+}

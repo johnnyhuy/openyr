@@ -38,6 +38,54 @@ target = "yr-app --bin openyr"
 test = "clear_attack_move_matches_the_moving_hull_and_click_target"
 
 [[scenario]]
+scope = "Only an unchanged attack-move keeps the wait for a free path in a field match"
+state = "implemented"
+issue = 1589
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "attack_move_wait_belongs_to_the_current_route"
+
+[[scenario]]
+scope = "Repeated attack-move orders follow the single click detour through arrival and reload"
+state = "implemented"
+issue = 1589
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "repeated_attack_move_follows_the_same_detour_after_a_reload"
+
+[[scenario]]
+scope = "A detouring unit responds to a new blocker, Stop, a redirect and enemy contact"
+state = "implemented"
+issue = 1589
+groups = ["movement", "combat"]
+target = "yr-sim --lib"
+test = "detouring_attack_move_still_obeys_contact_stop_and_a_new_destination"
+
+[[scenario]]
+scope = "The visible hull and click map match one attack-move when the order repeats every ten ticks"
+state = "implemented"
+issue = 1589
+groups = ["movement", "animation", "rendering"]
+target = "yr-app --bin openyr"
+test = "repeated_attack_move_matches_a_single_order_around_a_friendly_vehicle"
+
+[[scenario]]
+scope = "A new foundation forces a detour or a stop outside a sealed wall through reload"
+state = "implemented"
+issue = 1590
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "fresh_foundations_interrupt_cached_routes_and_still_allow_a_detour"
+
+[[scenario]]
+scope = "Foundations block a diagonal corner and an extra step with spare movement"
+state = "implemented"
+issue = 1590
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "stored_route_checks_diagonal_corners_and_spare_distance"
+
+[[scenario]]
 scope = "Pursuit follows the move control until the first shot at the range boundary"
 state = "implemented"
 issue = 1581
