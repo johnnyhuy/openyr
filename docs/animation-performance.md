@@ -116,6 +116,8 @@ Sum simulation and draw times per frame. Frame zero of the wheel, keyboard,
 zoom-out and diagonal stages changes the scale. Compare these four frames
 separately from the remaining scrolling frames. Compare every `PIXEL` line
 to check the frame hash and unit pose, including warm-up and fixed frames.
+Each `PICK` line hashes the full object ID buffer after drawing. Compare
+these lines too, including frames on which the camera changes direction.
 
 At 1280 x 800, changing scale used to redraw all 1,024,000 terrain pixels.
 Matching map samples across scales reduced the median number needing fresh
@@ -146,8 +148,8 @@ both terrain and shroud on every row.
 When the cached destination is contiguous and the average run is shorter
 than 16 pixels, the renderer now builds one source column list for the
 viewport. Every cached row uses that list for both colour and shroud.
-Longer runs and rows with internal gaps keep the slice copies. Newly
-exposed pixels still go through normal shading.
+Longer runs keep the slice copies. The next section covers internal gaps.
+Newly exposed pixels still go through normal shading.
 
 Repeat the paired benchmark above and compare frames 1 through 119 of
 the diagonal stage separately. Frame zero includes a zoom change. Over
@@ -164,3 +166,50 @@ earlier build presented 99.42 frames per second and the updated one
 presented 99.57. Both missed some refreshes. One interval on the updated
 build covered three refreshes. These runs measure one machine and do
 not establish a frame rate guarantee.
+
+## Scrolling below 100% zoom (#1548)
+
+After two keyboard zoom-out steps, moving 2.34375 screen pixels from map
+position 10 split the first 1,280-pixel row into 647 cached runs and 564
+missing columns. Copying each short run once for colour and once for
+shroud repeats that cost for every cached row. The renderer now pairs
+each cached destination column with its source once per view. It leaves
+gaps untouched so freshly sampled ground starts with the clear shroud
+level. The same rule for choosing short runs applies at every zoom.
+
+Set `OPENYR_GAMEDIR` and run both schedules on each build with stage
+timing off. For a comparison against bebd5f08, use the same test files
+and test-only object ID accessor on both builds.
+
+```sh
+export CARGO_PROFILE_RELEASE_LTO=off
+cargo test --locked --release -p yr-app --bin openyr -- zoomed_out_pan_frame_pacing --ignored --nocapture
+cargo test --locked --release -p yr-app --bin openyr -- battlefield_frame_pacing --ignored --nocapture
+```
+
+The extra schedule runs 120 frames per stage on XMP29U2 at 1280 x 800.
+It pans diagonally by five screen pixels after one wheel step, after one
+and two keyboard steps, and at half zoom. It then tests horizontal
+tracking at both keyboard scales.
+The camera reverses at frames 40 and 80. Each frame advances one simulation
+tick. The timings cover simulation and drawing before presentation.
+
+In five alternating pairs on arm64 macOS, median elapsed time across all
+3,600 zoomed-out scrolling frames fell from 7.93 to 5.92 ms. The 95th
+percentile fell from 10.399 to 7.215 ms. Median thread CPU fell from 7.80 to
+5.87 ms. The count above 8.33 ms fell from 1,170 to 88. At half zoom the
+median stayed close to 5.95 ms. Some pans at that scale have no matching
+columns to reuse.
+
+The existing camera schedule held at a 3.68 ms median across 3,600
+scrolling frames per build. Across both schedules all 9,600 pairs matched
+for frame and hit ID hashes, unit position and facing. The authored
+scene also compares every colour, shroud level and hit ID against a
+fresh draw on both sides of a reversal.
+
+The slowest updated frame still took 82.34 ms elapsed with 7.17 ms of
+thread CPU. A separate macOS System Trace run peaked at 16.15 ms with
+6.08 ms of thread CPU on tracking frame 49 after one zoom-out step.
+The scheduler preempted the thread 27 times for 10.07 ms in that frame.
+The trace cannot explain the untraced 82 ms frame or the earlier 159 ms
+stall (#1342). These timings do not establish a display frame rate.

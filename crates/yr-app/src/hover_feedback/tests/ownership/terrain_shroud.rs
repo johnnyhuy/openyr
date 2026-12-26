@@ -1492,6 +1492,8 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
         (rgba, mask, ids)
     };
     let mut cache = crate::terrain_frame::TerrainFrame::default();
+    let zoomed_out = 1. / 1.2 / 1.2;
+    let step = 2.34375 / zoomed_out;
     for cell in [(8, 5), (10, 5)] {
         flat_scout(&mut app, cell);
         for (x, y, zoom) in [
@@ -1511,6 +1513,11 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
             (0., 0., 0.8),
             (0.375, -2.875, 0.8),
             (-3.5, -1.25, 0.8),
+            (0., 0., zoomed_out),
+            (step, 0., zoomed_out),
+            (0., 0., zoomed_out),
+            (-step, step, zoomed_out),
+            (0., 0., zoomed_out),
             (0., 0., 1.2),
             (1.5, 0.25, 4.),
             (0., 0., 0.25),

@@ -11,6 +11,11 @@ pub(super) struct ObjectHits {
 }
 
 impl ObjectHits {
+    #[cfg(test)]
+    pub(super) fn ids(&self) -> &[u32] {
+        &self.ids
+    }
+
     pub(super) fn begin(&mut self, size: (u32, u32), camera: (f64, f64, f32)) -> &mut [u32] {
         self.size = size;
         self.camera = camera;

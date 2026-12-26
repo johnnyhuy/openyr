@@ -103,6 +103,22 @@ state = "missing"
 issue = 1342
 
 [[scenario]]
+scope = "Zoomed-out pans reuse short runs and leave uncached shroud columns untouched"
+state = "implemented"
+issue = 1548
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "zoomed_out_pan_skips_short_copies_and_preserves_shroud_gaps"
+
+[[scenario]]
+scope = "Cached scrolling matches a fresh draw for terrain, shroud and hit IDs across reversals"
+state = "implemented"
+issue = 1548
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges"
+
+[[scenario]]
 scope = "Localized Skirmish settings captions fit the native form at 800x600 and 640x480"
 state = "implemented"
 issue = 1486
