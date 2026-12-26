@@ -172,6 +172,112 @@ fn front_shell_hover_reveals_buttons_during_transitions() {
 }
 
 #[test]
+fn front_shell_active_buttons_use_the_backdrop_during_transitions() {
+    use crate::{menu::ShellTransition, sidebar::art::Image};
+
+    let mut state = State {
+        front: true,
+        page: Page::Main,
+        ..Default::default()
+    };
+    let old_rows = state.shell_rows();
+    state.set(Page::Options);
+    let transition = ShellTransition::new(0, old_rows, state.shell_rows());
+    let art = Art {
+        buttons: (0..17)
+            .map(|phase| {
+                let color = match phase {
+                    2 => [96, 24, 8, 255],
+                    3 => [160, 40, 8, 255],
+                    4 => [208, 60, 8, 255],
+                    _ => [48, 128, 160, 255],
+                };
+                let pixels = (0..156 * 42)
+                    .flat_map(|index| {
+                        let (x, y) = (index % 156, index / 156);
+                        if phase <= 4 && !((8..148).contains(&x) && (5..37).contains(&y)) {
+                            [0; 4]
+                        } else {
+                            color
+                        }
+                    })
+                    .collect();
+                Image {
+                    width: 156,
+                    height: 42,
+                    pixels,
+                }
+            })
+            .collect(),
+        button_back: Some(Image {
+            width: 168,
+            height: 42,
+            pixels: [16, 24, 32, 255].repeat(168 * 42),
+        }),
+        ..Art::default()
+    };
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at: i32| (f64::from(at) * layout.scale).ceil() as usize;
+        let hover = (660.0 * layout.scale, 210.0 * layout.scale);
+        let off = (-1.0, -1.0);
+        assert_eq!(layout.hit(&state, hover), Some(Button::Keyboard));
+        for (cursor, pressed, keyboard_focus) in [
+            (hover, None, false),
+            (hover, Some(Button::Keyboard), false),
+            (off, None, true),
+        ] {
+            let render = |animated: bool| {
+                let mut state = state.clone();
+                state.pressed = pressed;
+                state.keyboard_focus = keyboard_focus;
+                state.transition = animated.then(|| transition.clone());
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    &art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 6,
+                        cursor,
+                    },
+                );
+                frame
+            };
+            let animated = render(true);
+            let steady = render(false);
+            let row = (edge(199)..edge(241)).flat_map(|y| {
+                let start = y * width as usize;
+                start + edge(644)..start + edge(800)
+            });
+            let changed = row
+                .filter(|&i| animated[i * 4..i * 4 + 4] != steady[i * 4..i * 4 + 4])
+                .count();
+            println!("{width}x{height}, pressed={pressed:?}, focus={keyboard_focus}: {changed} differed from the steady button");
+            differences.push(changed);
+            if let Some(out) = std::env::var_os("OPENYR_SHELL_TRANSPARENCY_PROOF")
+                .filter(|_| width == 800 && cursor == hover && pressed.is_none())
+            {
+                std::fs::write(
+                    std::path::PathBuf::from(out).join("shell-transparency.png"),
+                    yr_render::png::encode_rgba(width, height, &animated),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert_eq!(
+        differences, [0; 6],
+        "the moving frame shows through the button"
+    );
+}
+
+#[test]
 fn front_shell_button_captions_clear_the_focus_underline() {
     let tall = authored_menu_font(32);
     let fitting = authored_menu_font(29);

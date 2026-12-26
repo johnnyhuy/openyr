@@ -205,18 +205,12 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Page::ChooseMap => !s.maps.list_focus,
             _ => true,
         };
-    let mut moving = [false; 9];
-    if let Some(transition) = &s.transition {
-        for (row, active) in moving.iter_mut().enumerate() {
-            if let Some(image) = transition
-                .frame(row, scene.phase)
-                .and_then(|i| art.buttons.get(i))
-            {
-                c.image((644, 199 + row as i32 * 42), image);
-                *active = true;
-            }
-        }
-    }
+    let mut moving: [Option<&Image>; 9] = std::array::from_fn(|row| {
+        s.transition
+            .as_ref()
+            .and_then(|transition| transition.frame(row, scene.phase))
+            .and_then(|i| art.buttons.get(i))
+    });
     let buttons = s.buttons();
     for (index, (button, enabled)) in buttons.iter().copied().enumerate() {
         let (x, y, w, h) = l.button(index, button);
@@ -234,13 +228,14 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             continue;
         }
         let is_hovered = hovered == Some(button);
-        if x == 644
-            && (199..=535).contains(&y)
-            && moving[((y - 199) / 42) as usize]
-            && !is_hovered
-            && !(button_focus && s.focus == index)
-        {
-            continue;
+        if x == 644 && (199..=535).contains(&y) {
+            let animation = &mut moving[((y - 199) / 42) as usize];
+            let show_button = is_hovered || (button_focus && s.focus == index);
+            if animation.is_some() && !show_button {
+                continue;
+            }
+            // The button's transparent pixels should expose the shell backing.
+            *animation = None;
         }
         let phase = s.button_phase(button, scene.phase, is_hovered);
         if let Some(im) = art
@@ -326,6 +321,11 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 (w - 24, focus_height),
                 YELLOW,
             );
+        }
+    }
+    for (row, image) in moving.into_iter().enumerate() {
+        if let Some(image) = image {
+            c.image((644, 199 + row as i32 * 42), image);
         }
     }
     const VERSION_Y: u32 = 581;
