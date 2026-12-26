@@ -237,7 +237,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         if x == 644
             && (199..=535).contains(&y)
             && moving[((y - 199) / 42) as usize]
-            && !(is_hovered && s.pressed == Some(button))
+            && !is_hovered
             && !(button_focus && s.focus == index)
         {
             continue;

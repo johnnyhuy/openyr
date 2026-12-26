@@ -301,3 +301,11 @@ issue = 1538
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "battle_chooser_highlights_the_resulting_skirmish_mode"
+
+[[scenario]]
+scope = "An enabled incoming front-menu button shows its label and hover frame during drawer transitions"
+state = "implemented"
+issue = 1540
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_hover_reveals_buttons_during_transitions"
