@@ -315,6 +315,38 @@ target = "yr-app --bin openyr"
 test = "release_keeps_the_turret_independent_and_damage_on_the_contact_tick"
 
 [[scenario]]
+scope = "A reserved passenger walks around a waiting passenger after a reload in either unit ID order"
+state = "implemented"
+issue = 1599
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_reserved_passenger_walks_around_the_waiter_after_reload"
+
+[[scenario]]
+scope = "A reserved passenger waits for a free approach and boards once after it opens"
+state = "implemented"
+issue = 1599
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_blocked_reservation_survives_until_an_approach_opens"
+
+[[scenario]]
+scope = "A waiting walker saves the new carrier cell without moving and can board after Stop"
+state = "implemented"
+issue = 1600
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_stationary_waiter_follows_the_carrier_cell_across_a_save"
+
+[[scenario]]
+scope = "Clicking a one-seat transport sends both walkers and plays the entry cue once on admission"
+state = "implemented"
+issue = 1599
+groups = ["movement", "audio"]
+target = "yr-app --bin openyr"
+test = "a_shared_approach_plays_one_entry_cue_when_the_reserved_walker_boards"
+
+[[scenario]]
 scope = "Order acknowledgement and two departures with synthetic PCM"
 state = "implemented"
 groups = ["audio"]

@@ -727,6 +727,13 @@ actually fill, any walker who no longer fits stops. The entry sound
 and filled indicator both follow admission. See the
 [save checks](save.md#ground-transports).
 
+Two walkers can aim for the same cell. If the waiting walker gets
+there first, OpenYR looks for another open cell beside the carrier
+for the walker with the reservation (#1599). If none is reachable,
+the reservation stands. The walker retries at the usual blocked route
+interval. The trials above establish who boards first. The path and
+retry interval are simulation choices.
+
 ### Exit direction
 
 In a private offline match at speed 1, a single passenger boarded an

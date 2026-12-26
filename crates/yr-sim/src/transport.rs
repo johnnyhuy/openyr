@@ -412,6 +412,31 @@ impl Sim {
         );
     }
 
+    /// Two walkers bound for the same vehicle can share a route. A waiter
+    /// cannot free the last step until the reserved passenger gets aboard.
+    pub(crate) fn try_boarding_detour(&mut self, i: usize, holder: u32, grid: &crate::TerrainGrid) {
+        let walker = &self.units[i];
+        let order = self.transports.orders[&walker.id];
+        if order.waiting || !self.transports.orders[&holder].waiting {
+            return;
+        }
+        // Try straight away, then use the normal retry interval if every
+        // approach is blocked. Keep the reservation and the old route.
+        if walker.blocked == 0 {
+            let grid = grid.into();
+            let avoid = self.occupied_cells_except(i);
+            if let Some(route) =
+                path::find_path_until(grid, Loco::Foot, cell(walker), order.goal, &avoid, |p| {
+                    beside(grid, p, order.goal)
+                })
+            {
+                self.start_approach(i, route);
+                return;
+            }
+        }
+        self.units[i].blocked = walker.blocked.saturating_add(1) % crate::BLOCKED_REPLAN_TICKS;
+    }
+
     pub(crate) fn admit_passengers(&mut self) {
         if self.transports.orders.is_empty() {
             return;
@@ -467,6 +492,11 @@ impl Sim {
             }
             if order.waiting {
                 // Keep the order active at the door while the reserved walker travels.
+                if order.goal != goal {
+                    self.transports
+                        .orders
+                        .insert(id, Boarding { goal, ..order });
+                }
                 let u = &mut self.units[i];
                 u.target = Some((u.x, u.y));
                 continue;
