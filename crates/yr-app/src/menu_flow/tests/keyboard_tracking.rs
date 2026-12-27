@@ -133,6 +133,76 @@ fn held_dialog_navigation_preserves_pointer_clicks() {
     );
 }
 
+#[test]
+fn held_dialog_clicks_survive_standalone_modifiers() {
+    use winit::keyboard::ModifiersState;
+
+    let temp = Scratch::new();
+    let path = temp.0.join("keep.oyrsave");
+    let saved = b"protected fixture bytes";
+    std::fs::write(&path, saved).unwrap();
+    let mut failures = Vec::new();
+    for front in [false, true] {
+        for size in [(640, 480), (800, 600)] {
+            for (button, destination, label) in [
+                (Button::Back, Page::Load, "return"),
+                (Button::Decline, Page::Delete, "no"),
+            ] {
+                for (code, modifiers) in [
+                    (KeyCode::ShiftLeft, ModifiersState::SHIFT),
+                    (KeyCode::ControlRight, ModifiersState::CONTROL),
+                    (KeyCode::AltRight, ModifiersState::ALT),
+                    (KeyCode::SuperLeft, ModifiersState::SUPER),
+                ] {
+                    let mut app = new_app(String::new(), String::new(), 1);
+                    app.resize_window(size, 1.0).unwrap();
+                    app.save_path = temp.0.join("active.oyrsave");
+                    app.menu.front = front;
+                    if button == Button::Back {
+                        app.menu
+                            .message("The saved match is still available.".into(), Page::Load);
+                    } else {
+                        app.open_menu(Page::Delete);
+                        app.menu.select_slot(0);
+                        app.apply_menu_effect(Effect::RequestDelete);
+                        assert_eq!(app.menu.page, Page::Confirm(Intent::Delete(path.clone())));
+                    }
+                    let dialog = app.menu.page.clone();
+                    app.pointer_moved(button_position(&app, button));
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                    assert_eq!(app.menu.pressed, Some(button));
+
+                    let modifier = PhysicalKey::Code(code);
+                    app.keyboard_input(modifier, ElementState::Pressed, None, false, false);
+                    app.modifiers_changed(modifiers);
+                    let retained = app.menu.pressed == Some(button);
+                    assert_eq!(app.menu.page, dialog);
+                    let capture = front && size == (800, 600) && code == KeyCode::ShiftLeft;
+                    if capture {
+                        capture_recovery(&app, &format!("dialog-{label}-modifier"));
+                    }
+                    app.pointer_button(ElementState::Released, MouseButton::Left);
+                    app.modifiers_changed(ModifiersState::empty());
+                    app.keyboard_input(modifier, ElementState::Released, None, false, false);
+                    assert_eq!(std::fs::read(&path).unwrap(), saved);
+                    assert!(app.pending.is_empty() && app.menu.pressed.is_none());
+                    if capture {
+                        capture_recovery(&app, &format!("dialog-{label}-released"));
+                        println!("{button:?} with Shift held. Press retained: {retained}. Release reached {destination:?}: {}.", app.menu.page == destination);
+                    }
+                    if !retained || app.menu.page != destination {
+                        failures.push((front, size, button, code));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "modifier interrupted clicks {failures:?}"
+    );
+}
+
 fn local(app: &App, x: i32, y: i32) -> (f64, f64) {
     let l = Layout::for_state(&app.menu, app.frame_size.0, app.frame_size.1);
     (

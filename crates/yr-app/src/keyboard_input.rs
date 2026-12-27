@@ -197,7 +197,8 @@ impl App {
             let desktop_chord = (self.alt_key || self.super_key)
                 && (matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) || setup_key);
             let hotkey_capture = self.menu.page == Page::Keyboard && self.menu.awaiting_key;
-            let guarded_modifier_press = (self.menu.slider_drag.is_some()
+            let guarded_modifier_press = (self.menu.pressed.is_some()
+                || self.menu.slider_drag.is_some()
                 || self.menu.setup.drag.is_some()
                 || hotkey_capture)
                 && matches!(
