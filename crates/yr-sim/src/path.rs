@@ -294,6 +294,13 @@ enum Target<'a> {
     Guided(detour::Guide<'a>),
 }
 
+// Octile distance used for queue order. Faster surfaces can cost less.
+fn estimate(i: usize, goal: usize, width: usize) -> i64 {
+    let dx = (i % width).abs_diff(goal % width) as i64;
+    let dy = (i / width).abs_diff(goal / width) as i64;
+    25_600 * (dx + dy) + (36_200 - 2 * 25_600) * dx.min(dy)
+}
+
 fn search(
     view: Grid<'_>,
     loco: Loco,
@@ -314,13 +321,7 @@ fn search(
             cells.at(i % w, i / w).blocked = i != goal;
         }
     }
-    let heuristic = |i: usize| -> i64 {
-        let (x, y) = ((i % w) as i64, (i / w) as i64);
-        let (gx, gy) = ((goal % w) as i64, (goal / w) as i64);
-        let (dx, dy) = ((x - gx).abs(), (y - gy).abs());
-        // Octile distance at the minimum cell cost scale.
-        25_600 * (dx + dy) + (36_200 - 2 * 25_600) * dx.min(dy)
-    };
+    let heuristic = |i: usize| estimate(i, goal, w);
     // A row-major index orders ties by y, then x.
     let mut open = BinaryHeap::new();
     cells.at(start % w, start / w).cost = 0;

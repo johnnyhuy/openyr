@@ -1062,8 +1062,9 @@ Johnny on 2026-10-31.
 - [x] Share terrain costs across nearby formation stops without changing
       the assigned places or the routes. Mixed groups keep separate costs
       for walkers and vehicles (#1626).
-- [ ] Reduce planning time on fast roads when the original search order
-      can favour a different route from the cheapest one (#1627).
+- [x] Share detours across fast roads without changing the route chosen
+      by each vehicle. Retry with the full search when skipping a step
+      could change the queue order (#1627).
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement
