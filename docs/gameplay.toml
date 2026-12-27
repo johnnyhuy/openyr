@@ -142,6 +142,38 @@ target = "yr-sim --lib"
 test = "a_stranded_start_cannot_connect_two_passable_banks"
 
 [[scenario]]
+scope = "A move to an enclosed courtyard stops searching locally when the gate is sealed or occupied"
+state = "implemented"
+issue = 1622
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_sealed_courtyard_does_not_search_the_whole_outside"
+
+[[scenario]]
+scope = "An open gate on the far side of a large enclosure keeps every waypoint of the weighted route"
+state = "implemented"
+issue = 1622
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_large_enclosure_still_allows_a_distant_gate"
+
+[[scenario]]
+scope = "An outside approach remains reachable even when its reference cell is sealed off"
+state = "implemented"
+issue = 1622
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_long_approach_can_stop_beside_an_isolated_reference_cell"
+
+[[scenario]]
+scope = "Move and attack-move approach a closed ring and enter an open one across reloads"
+state = "approximate"
+issue = 1108
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "enclosed_ground_accepts_moves_and_stops_at_the_outer_edge_across_reload"
+
+[[scenario]]
 scope = "A new foundation forces a detour or a stop outside a sealed wall through reload"
 state = "implemented"
 issue = 1590

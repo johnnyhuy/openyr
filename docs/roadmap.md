@@ -1044,6 +1044,12 @@ Johnny on 2026-10-31.
       route for the cursor (#1619). Keep weighted routes for issued orders.
 - [x] Share a successful detour with other selected units on visited cells
       when they can retrace the steps to a passable start (#1620).
+- [x] Stop searching the outside of an enclosure once every possible
+      approach to an exact destination has been ruled out (#1622). Keep
+      the weighted route through any open gate and allow a unit to stop
+      beside a building even when its centre is inaccessible.
+- [ ] Reduce the cost of issuing group orders through a distant opening
+      in a cliff without changing the chosen routes (#1623).
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement

@@ -10,7 +10,7 @@ mod preview;
 use crate::terrain::{Loco, TerrainGrid};
 pub(crate) use preview::MovePreviews;
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, VecDeque};
 
 /// Fixed neighbour order: N, NE, E, SE, S, SW, W, NW (map cells, y down).
 pub(crate) const DIRS: [(i32, i32); 8] = [
@@ -160,7 +160,7 @@ pub fn find_path_avoiding(
     if !grid.passable(loco, to.0, to.1) {
         return None;
     }
-    find_path_until(grid.into(), loco, from, to, avoid, |cell| cell == to)
+    search(grid.into(), loco, from, to, avoid, None)
 }
 
 #[cfg(test)]
@@ -181,6 +181,7 @@ struct Visit {
     parent: usize,
     closed: bool,
     blocked: bool,
+    reaches_goal: bool,
 }
 
 const UNSEEN: Visit = Visit {
@@ -188,6 +189,7 @@ const UNSEEN: Visit = Visit {
     parent: usize::MAX,
     closed: false,
     blocked: false,
+    reaches_goal: false,
 };
 
 struct SearchCells {
@@ -218,6 +220,47 @@ impl SearchCells {
         });
         &mut page[offset]
     }
+
+    // Walk backwards from an exact destination. A* remains responsible for
+    // every route and tie break. We can only prove that no route exists.
+    fn goal_is_isolated(
+        &mut self,
+        view: Grid<'_>,
+        loco: Loco,
+        pending: &mut VecDeque<usize>,
+    ) -> bool {
+        let Some(next) = pending.pop_front() else {
+            return false;
+        };
+        let grid = view.terrain;
+        let w = grid.width();
+        let (cx, cy) = (next % w, next / w);
+        let cell = grid.cell_at_local(cx, cy);
+        for (dx, dy) in DIRS {
+            let (x, y) = (cx as i32 + dx, cy as i32 + dy);
+            if x < 0 || y < 0 || x as usize >= w || y as usize >= grid.height() {
+                continue;
+            }
+            let (x, y) = (x as usize, y as usize);
+            let visit = self.at(x, y);
+            // Stop checking on contact with the forward search. Test this
+            // first because even a blocked starting cell can have an exit.
+            if visit.cost != i64::MAX {
+                pending.clear();
+                return false;
+            }
+            if visit.blocked || visit.reaches_goal {
+                continue;
+            }
+            let previous = grid.cell_at_local(x, y);
+            if view.passable(loco, previous.0, previous.1) && legal_step(view, loco, previous, cell)
+            {
+                visit.reaches_goal = true;
+                pending.push_back(y * w + x);
+            }
+        }
+        pending.is_empty()
+    }
 }
 
 /// Search towards a reference cell and stop at the first acceptable stand.
@@ -229,6 +272,17 @@ pub(crate) fn find_path_until(
     to: (u16, u16),
     avoid: &[(u16, u16)],
     arrived: impl Fn((u16, u16)) -> bool,
+) -> Option<Vec<(u16, u16)>> {
+    search(view, loco, from, to, avoid, Some(&arrived))
+}
+
+fn search(
+    view: Grid<'_>,
+    loco: Loco,
+    from: (u16, u16),
+    to: (u16, u16),
+    avoid: &[(u16, u16)],
+    stand: Option<&dyn Fn((u16, u16)) -> bool>,
 ) -> Option<Vec<(u16, u16)>> {
     #[cfg(test)]
     SEARCHES.set(SEARCHES.get() + 1);
@@ -249,21 +303,14 @@ pub(crate) fn find_path_until(
         // Octile distance at the minimum cell cost scale.
         25_600 * (dx + dy) + (36_200 - 2 * 25_600) * dx.min(dy)
     };
-    // (f, h, y, x) packed so Reverse gives a total, deterministic order.
-    let key = |f: i64, hh: i64, i: usize| (Reverse(f), Reverse(hh), Reverse(i / w), Reverse(i % w));
-    type HeapKey = (
-        Reverse<i64>,
-        Reverse<i64>,
-        Reverse<usize>,
-        Reverse<usize>,
-        usize,
-    );
-    let mut open: BinaryHeap<HeapKey> = BinaryHeap::new();
+    // A row-major index orders ties by y, then x.
+    let mut open = BinaryHeap::new();
     cells.at(start % w, start / w).cost = 0;
     let h0 = heuristic(start);
-    let (a, b, c, d) = key(h0, h0, start);
-    open.push((a, b, c, d, start));
-    while let Some((_, _, _, _, cur)) = open.pop() {
+    open.push(Reverse((h0, h0, start)));
+    let mut expanded = 0usize;
+    let mut pending = VecDeque::new();
+    while let Some(Reverse((_, _, cur))) = open.pop() {
         let current = cells.at(cur % w, cur / w);
         if current.closed {
             continue;
@@ -271,7 +318,7 @@ pub(crate) fn find_path_until(
         current.closed = true;
         let cost_so_far = current.cost;
         let from_cell = grid.cell_at_local(cur % w, cur / w);
-        if arrived(from_cell) {
+        if stand.map_or(cur == goal, |arrived| arrived(from_cell)) {
             let mut path = Vec::new();
             let mut at = cur;
             while at != start {
@@ -280,6 +327,17 @@ pub(crate) fn find_path_until(
             }
             path.reverse();
             return Some(path);
+        }
+        // Leave short routes alone. A stand may be outside an enclosure
+        // even if its reference cell is inaccessible. For longer exact
+        // routes, check one cell from the goal for every eight from here.
+        expanded += 1;
+        if expanded == 64 && stand.is_none() {
+            cells.at(goal % w, goal / w).reaches_goal = true;
+            pending.push_back(goal);
+        }
+        if expanded.is_multiple_of(8) && cells.goal_is_isolated(view, loco, &mut pending) {
+            return None;
         }
         let (cx, cy) = ((cur % w) as i32, (cur / w) as i32);
         for (dx, dy) in DIRS {
@@ -301,8 +359,7 @@ pub(crate) fn find_path_until(
                 next.parent = cur;
                 let ni = ny as usize * w + nx as usize;
                 let hh = heuristic(ni);
-                let (a, b, c, d) = key(ng + hh, hh, ni);
-                open.push((a, b, c, d, ni));
+                open.push(Reverse((ng + hh, hh, ni)));
             }
         }
     }
@@ -324,6 +381,71 @@ mod tests {
             }
         }
         TerrainGrid::from_tiles(0, 0, 5, 5, tiles.into_iter())
+    }
+
+    #[test]
+    fn a_sealed_courtyard_does_not_search_the_whole_outside() {
+        let mut grid = TerrainGrid::new(7, 11, 256, 256);
+        let (start, goal) = ((125, 139), (139, 139));
+        grid.set_building(135, 135, 8, 2, true);
+        grid.set_building(135, 141, 8, 2, true);
+        grid.set_building(135, 137, 2, 4, true);
+        grid.set_building(141, 137, 2, 4, true);
+        let before = INITIALISED_CELLS.get();
+        assert_eq!(find_path(&grid, Loco::Track, start, goal), None);
+        let cells = INITIALISED_CELLS.get() - before;
+        assert!(cells <= 4096, "closed ring initialised {cells} cells");
+
+        let gate = (138, 135);
+        grid.set_building(gate.0, gate.1, 1, 2, false);
+        let route = find_path(&grid, Loco::Track, start, goal).unwrap();
+        assert!(route.contains(&gate));
+        assert_eq!(route.last(), Some(&goal));
+        let before = INITIALISED_CELLS.get();
+        assert_eq!(
+            find_path_avoiding(&grid, Loco::Track, start, goal, &[gate]),
+            None
+        );
+        let cells = INITIALISED_CELLS.get() - before;
+        assert!(cells <= 4096, "occupied gate initialised {cells} cells");
+    }
+
+    #[test]
+    fn a_large_enclosure_still_allows_a_distant_gate() {
+        let mut grid = TerrainGrid::new(0, 0, 256, 256);
+        let start = (20, 128);
+        let goal = (128, 128);
+        for x in [120, 135] {
+            grid.set_building(x, 120, 1, 16, true);
+        }
+        for y in [120, 135] {
+            grid.set_building(120, y, 16, 1, true);
+        }
+        let before = INITIALISED_CELLS.get();
+        assert_eq!(find_path(&grid, Loco::Foot, start, goal), None);
+        let cells = INITIALISED_CELLS.get() - before;
+        assert!(cells < 8192, "large ring initialised {cells} cells");
+        let gate = (135, 133);
+        grid.set_building(gate.0, gate.1, 1, 1, false);
+        let exact = find_path_avoiding(&grid, Loco::Foot, start, goal, &[start, goal]).unwrap();
+        assert!(exact.contains(&gate));
+        let full = find_path_until((&grid).into(), Loco::Foot, start, goal, &[], |p| p == goal);
+        assert_eq!(Some(exact), full);
+    }
+
+    #[test]
+    fn a_long_approach_can_stop_beside_an_isolated_reference_cell() {
+        let mut grid = TerrainGrid::new(0, 0, 128, 5);
+        grid.set_building(100, 0, 3, 5, true);
+        grid.set_building(101, 2, 1, 1, false);
+        let start = (0, 2);
+        let reference = (101, 2);
+        assert_eq!(find_path(&grid, Loco::Foot, start, reference), None);
+        let stand = (99, 2);
+        let route = find_path_until((&grid).into(), Loco::Foot, start, reference, &[], |p| {
+            p == stand
+        });
+        assert_eq!(route.unwrap().last(), Some(&stand));
     }
 
     #[test]
