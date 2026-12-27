@@ -37,4 +37,4 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView", "NSResponder", "objc2-quartz-core"] }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDrawable", "block2", "objc2-core-foundation"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CABase", "CALayer", "CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }

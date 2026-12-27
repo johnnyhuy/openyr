@@ -3,8 +3,10 @@ use super::{camera, set_px, SIDEBAR_W};
 use yr_render::RenderedMap;
 use yr_sim::{Sim, OWNER_PLAYER};
 
+pub(super) const SLOP: u32 = 6;
+
 pub(super) fn exceeds_threshold(a: (f64, f64), b: (f64, f64)) -> bool {
-    (a.0 - b.0).abs() > 6.0 || (a.1 - b.1).abs() > 6.0
+    (a.0 - b.0).abs() > f64::from(SLOP) || (a.1 - b.1).abs() > f64::from(SLOP)
 }
 
 #[derive(Clone, Copy)]

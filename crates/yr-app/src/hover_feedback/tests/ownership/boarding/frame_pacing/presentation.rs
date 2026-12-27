@@ -197,3 +197,5 @@ fn skipped_drawables_keep_the_visible_body_until_a_replacement_appears() {
     click(&mut app, at, LATEST);
     assert_eq!(app.selected, [id].into());
 }
+
+mod press;

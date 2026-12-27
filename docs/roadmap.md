@@ -1882,6 +1882,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       against the live match (#1609, `docs/camera-input.md`).
 - [x] Use the frame confirmed by Metal for clicks and selection while
       newer frames wait for display (#1640, `docs/camera-input.md`).
+- [x] Resolve a moving edge using the display time at button down when
+      Metal reports it before release. Check vacated ground and camera
+      reversals (#1641, `docs/camera-input.md`).
+- [ ] Check clicks released before the display report arrives (#1641).
 - [ ] Trace a comparable long stall during live presentation. The earlier
       159 ms and 131 ms samples lack scheduler data (#1342).
 - [x] Clip sidebar fills and images once per draw. Check the visible rows

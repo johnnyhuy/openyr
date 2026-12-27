@@ -107,15 +107,34 @@ and ordered a move on the second.
 
 Each Metal drawable reports when it appears. OpenYR keeps the body IDs,
 camera projection and visible unit positions together. A button or key
-event uses the last confirmed frame throughout the event. Hover feedback
-for a new draw uses that draw's own positions. A dropped frame or an
+event starts with the last confirmed frame. Hover feedback for a new
+draw uses that draw's own positions. A dropped frame or an
 older callback cannot advance the display to the wrong image.
 
 The app keeps at most five earlier maps and the current draw. A new
 surface size, a menu transition or a replacement match clears the history.
 Without a matching presentation report, input uses the current draw.
-The callback can arrive after the display changes. An event in that
-interval can still use the previous frame.
+
+The callback can arrive after the display changes (#1641). At 100 Hz
+the screen showed vehicle 104 at (544, 362) on tick 57. The last report
+still described tick 56, when that pixel was clear ground.
+
+A world click uses the frame visible when the app received the press.
+The app still issues the order on release. On macOS the app records the
+press on the Metal clock. Each candidate keeps the camera, unit positions
+and a square of at most 13 by 13 IDs. The six pixels either side cover
+the existing click tolerance. The release pixel decides the hit within
+that square. A wider drag uses the release frame for box selection.
+
+On release the app takes the latest reported frame that appeared at or
+before the press. A repeat presentation of the same map retains its
+first display time. A dropped frame has no display time. The app checks
+current sight, ownership and survival before accepting the target.
+
+If the button comes up before Metal reports the frame, the previous
+frame can still supply the hit. The app never waits for a callback.
+This rule uses the time of input handling. It does not account for time
+the OS held the input before delivery.
 
 The test van is at (127, 291) on step 62 and (186, 267) on step 68.
 At tick 42 a click at the first point must select the van until the
