@@ -56,12 +56,17 @@ A PR with no screenshot, GIF, video, or terminal recording is an incomplete slic
 - Keep retail assets, captures, saves, local paths and credentials private.
   Use authored fixtures or a redacted terminal recording for public evidence.
   Never host proof in commits or releases.
-- Write the PR body under `.tmp/`. Include the change, exact commands and
-  results, proof with ticks or timestamps where relevant, then reviewer notes.
-  Check `gh issue comment --help` or `gh pr edit --help` for `--attach` and
-  upgrade gh if needed. Attach shareable images and videos directly. Read back
-  the post and verify each attachment URL, even on failure. Retry only missing
-  files. Reuse a verified issue attachment in the PR body.
+- Write the PR body and Markdown report under `.tmp/`. Summarise the change,
+  commands, results and reviewer notes in the body. Publish the full report
+  in the PR's Artifacts tab with `gh pr-artifact publish`, `--name
+  verification-report`, the full tested `--commit` and one `--attach` per
+  referenced image or video. See [the commands](docs/runtime-proof.md#pull-request-artifacts).
+- Read the artifact back and verify the commit, contents and every upload,
+  even after an error. Retry only missing files. Link the verified report
+  from the PR description. Refresh the report after a new push. CI publishes
+  its own separate `ci-verification` report.
+- For evidence requested on an issue, use `gh issue comment --attach` and
+  verify the comment. Reuse a verified issue attachment in the report.
 - Run output must carry the PR URL and the proof link, and must state which capture paths were permission-blocked so the next run skips them.
 
 ## Gameplay verification

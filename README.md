@@ -178,7 +178,9 @@ The helper records source and executable hashes and refuses changed artifacts.
 This avoids stale executables from shared Cargo target directories. Frame exports
 include PNGs, `audio.wav` and `audio-cues.tsv`; keep retail-derived outputs outside
 Git. [Runtime proof instructions](docs/runtime-proof.md) and [contributor rules](AGENTS.md)
-cover verification and publishing evidence.
+cover verification and publishing evidence. Look in each pull request's
+**Artifacts** tab for the CI result and the contributor's verification report.
+Check the commit before relying on screenshots or measurements.
 
 Inspect your own assets with `mix-dump`:
 

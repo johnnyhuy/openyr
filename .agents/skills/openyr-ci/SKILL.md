@@ -29,4 +29,11 @@ input and succeeds after correction. Run the widest applicable task once.
 On macOS, `mise run ci` includes `mise run check`. Elsewhere use `check`
 and report what still needs macOS. Distinguish optional skips from exercised
 fixtures. Record the first failure, fix and final counts. Follow `AGENTS.md`
-for redacted terminal evidence and check the remote result on the exact head.
+for redacted terminal evidence. Publish it as `verification-report` using
+`docs/runtime-proof.md`. Check the required job on the exact head before
+merging. The separate `ci-verification` artifact summarises that run.
+
+For report failures, inspect the PR artifacts workflow and the triggering CI
+attempt. Run `mise run test:proof` for matching, stale-run and read-back
+fixtures. Keep the publisher on trusted default-branch code. Never pass
+PR scripts, logs or downloaded build outputs to this write-enabled job.

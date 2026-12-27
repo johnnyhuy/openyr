@@ -72,3 +72,51 @@ invalid receipts and failed Rust compilation.
 These tests run in required CI. Native OpenYR proof additionally builds the
 actual app through the isolated path and runs a retail-backed headless check;
 physical macOS/Retina, audio-device and original-game checks remain separate.
+
+## Pull request artifacts
+
+Open the PR's **Artifacts** tab and check the commit on each report.
+[GitHub's reference](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts)
+explains the preview and how to enable it. A completed PR run of CI triggers
+`ci-verification`. It lists the outcome, links to the run attempt and flags
+missing step results. The required macOS `test` check still decides whether
+the PR can merge.
+
+Publish local evidence in `verification-report`. Keep the report and images
+in a new directory under `.tmp/`. Include the tested commit, baseline,
+commands and results, reviewer notes and limitations. For gameplay, identify
+the input, tick and display phase. Share only authored fixtures or redacted
+terminal evidence. Keep installed game files, derived images and audio,
+saves, local paths and credentials private.
+
+Set `PR` to the pull request URL and `SHA` to the full tested head. Check
+that the PR still has that head. Run these commands from the report directory.
+Install `github/gh-pr-artifact` with `gh extension install github/gh-pr-artifact`
+if the extension is missing.
+
+```sh
+gh pr-artifact publish --help
+gh pr-artifact list "$PR" --commit all --json number,name,creator,commitOid,url
+gh pr-artifact publish "$PR" --name verification-report --commit "$SHA" \
+  --body-file report.md --attach ./before.png --attach ./after.png
+```
+
+Reference the same paths in the Markdown, for example
+`![Vehicle before the click](./before.png)`. Supply one `--attach` for each
+new image or video. For a redacted recording, use its filename in both
+places. Reuse any previously verified GitHub attachment URL directly.
+
+Read back the result even if publication failed. Use the returned artifact
+number for `NUMBER`. Check the author, commit, content and each URL before
+linking the report from the PR description.
+
+```sh
+gh pr-artifact list "$PR" --commit "$SHA" --json number,name,creator,commitOid,url
+gh pr-artifact view "$PR" "$NUMBER" --json name,creator,commitOid,body,url
+```
+
+A partial upload can succeed. Preserve working URLs and retry only missing
+files. Publishing again under your own existing name updates that report.
+After a push, verify the new head and repeat the relevant checks before
+publishing the next version. If publication is blocked, keep the evidence
+private and report the error. Never commit proof or create a release to host it.
