@@ -98,9 +98,38 @@ impl From<(f32, f32)> for PointerHit {
     }
 }
 
-pub fn at_frame(
+/// Ground anchors for the frame the player can see. Input can advance the
+/// simulation before a redraw, so a newly arrived unit may have no anchor.
+#[derive(Clone, Copy)]
+pub enum UnitPositions<'a> {
+    Animated(&'a crate::animation::UnitAnimations),
+    /// Visible anchors in ascending simulation ID order.
+    Drawn(&'a [(u32, (f32, f32))]),
+}
+
+impl<'a> From<&'a crate::animation::UnitAnimations> for UnitPositions<'a> {
+    fn from(frame: &'a crate::animation::UnitAnimations) -> Self {
+        Self::Animated(frame)
+    }
+}
+
+impl UnitPositions<'_> {
+    pub fn get(self, unit: &yr_sim::Unit) -> Option<(f32, f32)> {
+        match self {
+            Self::Animated(frame) => Some(frame.pose(unit).0),
+            Self::Drawn(anchors) => {
+                let i = anchors
+                    .binary_search_by_key(&unit.id, |entry| entry.0)
+                    .ok()?;
+                Some(anchors[i].1)
+            }
+        }
+    }
+}
+
+pub fn at_frame<'a>(
     session: &Session,
-    frame: &crate::animation::UnitAnimations,
+    frame: impl Into<UnitPositions<'a>>,
     selected: &std::collections::BTreeSet<u32>,
     hit: impl Into<PointerHit>,
     attack_move: bool,
@@ -140,7 +169,7 @@ pub fn at_frame(
     }
     let mut action = frame_orders(
         session.sight(),
-        frame,
+        frame.into(),
         selected,
         hit,
         attack_move,
@@ -213,7 +242,7 @@ fn orders(
 ) -> Action {
     frame_orders(
         crate::visibility::Sight::new(sim, true),
-        &Default::default(),
+        UnitPositions::Animated(&Default::default()),
         selected,
         (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5).into(),
         attack_move,
@@ -313,7 +342,7 @@ fn transport_action(
 
 fn frame_orders(
     sight: crate::visibility::Sight<'_>,
-    frame: &crate::animation::UnitAnimations,
+    frame: UnitPositions<'_>,
     selected: &std::collections::BTreeSet<u32>,
     hit: PointerHit,
     attack_move: bool,
@@ -326,7 +355,7 @@ fn frame_orders(
         }
         _ => None,
     };
-    let point = body.map_or(hit.ground, |u| frame.pose(u).0);
+    let point = body.and_then(|u| frame.get(u)).unwrap_or(hit.ground);
     let cell = (point.0.floor() as i32, point.1.floor() as i32);
     let coordinate = u16::try_from(cell.0).ok().zip(u16::try_from(cell.1).ok());
     let Some(cell) =
@@ -350,7 +379,7 @@ fn frame_orders(
                 if (u.owner == OWNER_PLAYER) != friendly || u.hp <= 0 {
                     return None;
                 }
-                let ((x, y), _) = frame.pose(u);
+                let (x, y) = frame.get(u)?;
                 if (x.floor() as i32, y.floor() as i32) != (i32::from(cell.0), i32::from(cell.1))
                     || (!friendly && !sight.unit(u))
                 {
@@ -649,7 +678,7 @@ mod tests {
         let target = |sim: &Sim, point: (f32, f32)| {
             let action = frame_orders(
                 crate::visibility::Sight::new(sim, true),
-                &Default::default(),
+                UnitPositions::Animated(&Default::default()),
                 &[1].into(),
                 point.into(),
                 false,
@@ -695,7 +724,7 @@ mod tests {
             assert_eq!(frame.pose(u).0, (x, 2.0));
             let picked = frame_orders(
                 crate::visibility::Sight::new(&sim, true),
-                &frame,
+                (&frame).into(),
                 &Default::default(),
                 (x, 2.0).into(),
                 false,

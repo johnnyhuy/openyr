@@ -623,6 +623,54 @@ target = "yr-app --bin openyr"
 test = "delivered_orders_keep_their_tick_across_speeds_and_display_rates"
 
 [[scenario]]
+scope = "Movement orders survive a gap at 28 points along a vehicle route"
+state = "implemented"
+issue = 1609
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "redirects_keep_the_displayed_destination_across_cell_boundaries"
+
+[[scenario]]
+scope = "The first two frames after a redirect match a steady run with the displayed ground order"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "late_redirect_keeps_the_move_offered_on_bare_ground"
+
+[[scenario]]
+scope = "A selection box uses the displayed position through multiple late events and expires on redraw"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_box_uses_the_drawn_anchor_until_the_next_frame"
+
+[[scenario]]
+scope = "A painted vehicle still takes a direct click after missed ticks"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_body_click_still_selects_the_painted_vehicle"
+
+[[scenario]]
+scope = "A camera change or replacement match invalidates previous unit positions"
+state = "implemented"
+issue = 1609
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "missed_ticks_do_not_preserve_targets_across_view_or_match_changes"
+
+[[scenario]]
+scope = "Late clicks and selection boxes respect current ownership, visibility and survival"
+state = "implemented"
+issue = 1609
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "missed_ticks_recheck_ownership_sight_and_survival"
+
+[[scenario]]
 scope = "Scheduler attribution for a live pan stall comparable to the earlier 131 and 159 ms outliers"
 state = "missing"
 issue = 1342

@@ -187,6 +187,9 @@ impl App {
             if self.accum < ONE_TICK {
                 break;
             }
+            if !stepped && !self.order_elapsed.is_zero() {
+                self.object_hits.get_mut().remember_anchors(session);
+            }
             self.accum -= ONE_TICK;
             self.tick_session();
             stepped = true;
@@ -909,7 +912,6 @@ impl App {
                 self.menu.setup.config = session.match_config.clone();
                 self.sidebar_view = Default::default();
                 self.terrain_frame = Default::default();
-                self.object_hits = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = boundary_masks;
                 self.menu.map_name = map_name.clone();

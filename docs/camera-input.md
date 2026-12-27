@@ -55,6 +55,18 @@ simulation hash, pixels and pick IDs. The inputs are synthetic and the
 timing rule is an OpenYR consistency check. Original input timing
 remains unmeasured.
 
+At 100 Hz a click at 703.790 ms can arrive while tick 39 is still on
+screen (#1609). The displayed vehicle has not reached the clicked cell.
+At tick 43 the simulation has moved it into that cell. Picking the later
+position changed Move to Select on 13 of 28 redirects in the test route.
+
+Before the first missed tick runs for an input, OpenYR keeps the visible
+unit positions with the painted hit IDs. A painted body takes priority.
+On bare ground the cursor and selection box use the displayed positions.
+The live match still determines which units are alive, visible and under
+player control. A different view cannot use those positions. Drawing the
+next frame or replacing the match discards them.
+
 Long pans retain fractional map coordinates between redraws (#1390). Terrain
 and sprite anchors use the same position. At 120 Hz and 1.5x zoom, the camera
 moves five screen pixels per frame even far from the map origin. Explicit

@@ -205,6 +205,7 @@ impl App {
             yr_app::effects::EffectScene::resume(&session, &mut bank.borrow_mut())
         });
         self.last_title = None;
+        self.object_hits = Default::default();
         self.session = Some(session);
     }
 
@@ -290,7 +291,7 @@ impl App {
             &session.sim,
             &self.view,
             &self.camera,
-            &session.animations,
+            self.object_hits.borrow().positions(self, session),
         ));
         self.selection_audio();
         self.view.dirty = true;
@@ -311,7 +312,7 @@ impl App {
         let hit = self.order_point(pos)?;
         let mut action = yr_app::interaction::at_frame(
             session,
-            &session.animations,
+            self.object_hits.borrow().positions(self, session),
             &self.selected,
             hit,
             self.attack_move_requested(),
