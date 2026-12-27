@@ -70,6 +70,22 @@ target = "yr-app --bin openyr"
 test = "repeated_attack_move_matches_a_single_order_around_a_friendly_vehicle"
 
 [[scenario]]
+scope = "Short vehicle routes initialise only nearby search cells across a map offset"
+state = "implemented"
+issue = 1616
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "short_routes_only_initialise_nearby_cells"
+
+[[scenario]]
+scope = "A nearby move still finds the only opening at the far map edge and fails when it is occupied"
+state = "implemented"
+issue = 1616
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_nearby_goal_can_require_a_detour_to_the_far_edge"
+
+[[scenario]]
 scope = "A new foundation forces a detour or a stop outside a sealed wall through reload"
 state = "implemented"
 issue = 1590

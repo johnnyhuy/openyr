@@ -65,23 +65,31 @@ impl<'a> Grid<'a> {
     }
 }
 
-fn enter_cost(grid: Grid<'_>, loco: Loco, x: u16, y: u16, diag: bool) -> Option<i64> {
-    let f = grid.speed_factor(loco, x, y)?;
-    // Cost inversely proportional to speed: 100% ground = 25600.
-    let base = 6_553_600i64 / i64::from(f.raw()).max(1);
-    Some(if diag { base * 141 / 100 } else { base })
-}
-
-// Share the same step and corner checks between the search and a direct approach.
-pub(crate) fn legal_step(
+// Reuse the destination speed for the cost calculation after checking the step.
+fn step_speed(
     grid: Grid<'_>,
     loco: Loco,
     (x, y): (u16, u16),
     (nx, ny): (u16, u16),
-) -> bool {
-    grid.passable(loco, nx, ny)
-        && grid.terrain.height_allows_step(loco, x, y, nx, ny)
-        && (x == nx || y == ny || (grid.passable(loco, nx, y) && grid.passable(loco, x, ny)))
+) -> Option<crate::Fix> {
+    let speed = grid.speed_factor(loco, nx, ny)?;
+    let clear = grid.terrain.height_allows_step(loco, x, y, nx, ny)
+        && (x == nx || y == ny || (grid.passable(loco, nx, y) && grid.passable(loco, x, ny)));
+    clear.then_some(speed)
+}
+
+pub(crate) fn legal_step(grid: Grid<'_>, loco: Loco, from: (u16, u16), to: (u16, u16)) -> bool {
+    step_speed(grid, loco, from, to).is_some()
+}
+
+fn enter_cost(speed: crate::Fix, diagonal: bool) -> i64 {
+    // Cost inversely proportional to speed: 100% ground = 25600.
+    let base = 6_553_600i64 / i64::from(speed.raw()).max(1);
+    if diagonal {
+        base * 141 / 100
+    } else {
+        base
+    }
 }
 
 /// Path from `from` to `to` (both map cells), excluding `from`,
@@ -155,6 +163,53 @@ pub fn find_path_avoiding(
 #[cfg(test)]
 std::thread_local! {
     pub(crate) static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static INITIALISED_CELLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+// A cursor preview can search once per selected unit. Allocate cell records
+// only in the parts of the map reached by this search or its avoid list.
+const SIDE: usize = 16;
+type Page = [Visit; SIDE * SIDE];
+
+#[derive(Clone, Copy)]
+struct Visit {
+    cost: i64,
+    // Every cell except the start gets a parent before it enters the heap.
+    parent: usize,
+    closed: bool,
+    blocked: bool,
+}
+
+const UNSEEN: Visit = Visit {
+    cost: i64::MAX,
+    parent: usize::MAX,
+    closed: false,
+    blocked: false,
+};
+
+struct SearchCells {
+    columns: usize,
+    pages: Vec<Option<Box<Page>>>,
+}
+
+impl SearchCells {
+    fn new(width: usize, height: usize) -> Self {
+        let columns = width.div_ceil(SIDE);
+        Self {
+            columns,
+            pages: vec![None; columns * height.div_ceil(SIDE)],
+        }
+    }
+
+    fn at(&mut self, x: usize, y: usize) -> &mut Visit {
+        let slot = (y / SIDE) * self.columns + x / SIDE;
+        let page = self.pages[slot].get_or_insert_with(|| {
+            #[cfg(test)]
+            INITIALISED_CELLS.set(INITIALISED_CELLS.get() + SIDE * SIDE);
+            Box::new([UNSEEN; SIDE * SIDE])
+        });
+        &mut page[(y % SIDE) * SIDE + x % SIDE]
+    }
 }
 
 /// Search towards a reference cell and stop at the first acceptable stand.
@@ -171,16 +226,12 @@ pub(crate) fn find_path_until(
     SEARCHES.set(SEARCHES.get() + 1);
     let grid = view.terrain;
     let (w, h) = (grid.width(), grid.height());
-    let n = w * h;
-    let mut g_score = vec![i64::MAX; n];
-    let mut came: Vec<Option<usize>> = vec![None; n];
-    let mut closed = vec![false; n];
     let start = grid.local_index(from.0, from.1)?;
     let goal = grid.local_index(to.0, to.1)?;
-    let mut blocked = vec![false; n];
+    let mut cells = SearchCells::new(w, h);
     for &(x, y) in avoid {
         if let Some(i) = grid.local_index(x, y) {
-            blocked[i] = i != goal;
+            cells.at(i % w, i / w).blocked = i != goal;
         }
     }
     let heuristic = |i: usize| -> i64 {
@@ -200,21 +251,24 @@ pub(crate) fn find_path_until(
         usize,
     );
     let mut open: BinaryHeap<HeapKey> = BinaryHeap::new();
-    g_score[start] = 0;
+    cells.at(start % w, start / w).cost = 0;
     let h0 = heuristic(start);
     let (a, b, c, d) = key(h0, h0, start);
     open.push((a, b, c, d, start));
     while let Some((_, _, _, _, cur)) = open.pop() {
-        if closed[cur] {
+        let current = cells.at(cur % w, cur / w);
+        if current.closed {
             continue;
         }
-        closed[cur] = true;
-        if arrived(grid.cell_at_local(cur % w, cur / w)) {
+        current.closed = true;
+        let cost_so_far = current.cost;
+        let from_cell = grid.cell_at_local(cur % w, cur / w);
+        if arrived(from_cell) {
             let mut path = Vec::new();
             let mut at = cur;
             while at != start {
                 path.push(grid.cell_at_local(at % w, at / w));
-                at = came[at].expect("path chain leads to start");
+                at = cells.at(at % w, at / w).parent;
             }
             path.reverse();
             return Some(path);
@@ -225,23 +279,19 @@ pub(crate) fn find_path_until(
             if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h {
                 continue;
             }
-            let (mx, my) = grid.cell_at_local(nx as usize, ny as usize);
-            let diag = dx != 0 && dy != 0;
-            let (fx, fy) = grid.cell_at_local(cx as usize, cy as usize);
-            if !legal_step(view, loco, (fx, fy), (mx, my)) {
-                continue;
-            }
-            let Some(cost) = enter_cost(view, loco, mx, my, diag) else {
+            let to_cell = grid.cell_at_local(nx as usize, ny as usize);
+            let Some(speed) = step_speed(view, loco, from_cell, to_cell) else {
                 continue;
             };
-            let ni = ny as usize * w + nx as usize;
-            if blocked[ni] {
+            let next = cells.at(nx as usize, ny as usize);
+            if next.blocked {
                 continue;
             }
-            let ng = g_score[cur] + cost;
-            if ng < g_score[ni] {
-                g_score[ni] = ng;
-                came[ni] = Some(cur);
+            let ng = cost_so_far + enter_cost(speed, dx != 0 && dy != 0);
+            if ng < next.cost {
+                next.cost = ng;
+                next.parent = cur;
+                let ni = ny as usize * w + nx as usize;
                 let hh = heuristic(ni);
                 let (a, b, c, d) = key(ng + hh, hh, ni);
                 open.push((a, b, c, d, ni));
@@ -266,6 +316,53 @@ mod tests {
             }
         }
         TerrainGrid::from_tiles(0, 0, 5, 5, tiles.into_iter())
+    }
+
+    #[test]
+    fn short_routes_only_initialise_nearby_cells() {
+        let grid = TerrainGrid::new(7, 11, 512, 512);
+        let before = INITIALISED_CELLS.get();
+        let path = find_path(&grid, Loco::Track, (37, 41), (41, 45)).unwrap();
+        assert_eq!(path, [(38, 42), (39, 43), (40, 44), (41, 45)]);
+        let cells = INITIALISED_CELLS.get() - before;
+        assert!(
+            (path.len()..=1024).contains(&cells),
+            "initialised {cells} cells"
+        );
+    }
+
+    #[test]
+    fn a_nearby_goal_can_require_a_detour_to_the_far_edge() {
+        let mut grid = TerrainGrid::new(0, 0, 65, 65);
+        grid.set_building(31, 0, 1, 64, true);
+        let start = (30, 1);
+        let goal = (32, 1);
+        let gap = (31, 64);
+        let route = find_path(&grid, Loco::Track, start, goal).unwrap();
+        assert!(route.contains(&gap));
+        assert_eq!(route.last(), Some(&goal));
+        assert_eq!(
+            find_path_avoiding(&grid, Loco::Track, start, goal, &[gap]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_detour_across_partial_blocks_keeps_tie_order_and_goal_access() {
+        let grid = TerrainGrid::new(7, 11, 35, 37);
+        let start = (37, 41);
+        let goal = (41, 45);
+        let path = find_path_avoiding(
+            &grid,
+            Loco::Track,
+            start,
+            goal,
+            &[start, (38, 42), goal, (42, 45)],
+        )
+        .unwrap();
+        assert_eq!(path, [(38, 41), (39, 42), (40, 43), (41, 44), goal]);
+        let direct = find_path(&grid, Loco::Track, start, goal).unwrap();
+        assert_eq!(direct, [(38, 42), (39, 43), (40, 44), goal]);
     }
 
     #[test]

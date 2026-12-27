@@ -1033,6 +1033,9 @@ Johnny on 2026-10-31.
       pre-Random2 match. Authored checks compare the complete starting save,
       cancelled restart and fresh Random2 setup (`docs/formats/save.md`).
 - [x] Unit movement on the grid (A*, occupancy)
+- [x] Allocate A* search records in 16 x 16 blocks as each preview or
+      order needs them. Keep the same route through partial blocks and
+      allow a short move to detour to the far edge of the map (#1616).
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement
