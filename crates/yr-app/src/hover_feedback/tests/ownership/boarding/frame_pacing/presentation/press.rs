@@ -178,29 +178,37 @@ fn queued_press_keeps_the_vehicle_and_ground_from_before_delivery() {
 }
 
 #[test]
-fn queued_press_survives_seven_newer_draws_before_dispatch() {
-    let (mut app, id, at, reports) = queued();
-    reports[1].presented(1.04);
-    let centre = (146., 283.);
-    app.selected.clear();
-    app.displayed_input(|app| assert_eq!(app.world_action(centre).unwrap().select, Some(id)));
-    reports[2].presented(1.06);
-    app.displayed_input(|app| assert_eq!(app.world_action(centre).unwrap().select, None));
-    reports[3].presented(1.062);
-    let axes = app.camera.projection(&app.view);
-    // Frame 886 was visible at the press in #1645. The app handled
-    // it after drawing 893, with 889 already on screen.
-    for i in 0..5 {
-        let hits = app.object_hits.get_mut();
-        hits.begin(SIZE, axes);
-        let next = hits.submission(app.session.as_ref().unwrap());
-        if i == 0 {
-            next.presented(1.065);
+fn queued_press_survives_eight_newer_draws_before_dispatch() {
+    for (newer, keeps_target) in [(7, true), (8, true), (9, false)] {
+        let (mut app, id, at, reports) = queued();
+        reports[1].presented(1.04);
+        let centre = (146., 283.);
+        app.selected.clear();
+        app.displayed_input(|app| assert_eq!(app.world_action(centre).unwrap().select, Some(id)));
+        reports[2].presented(1.06);
+        app.displayed_input(|app| assert_eq!(app.world_action(centre).unwrap().select, None));
+        reports[3].presented(1.062);
+        let axes = app.camera.projection(&app.view);
+        // Two newer maps already exist. The longest reported presses in
+        // #1645 arrived after eight newer draws.
+        for i in 0..newer - 2 {
+            let hits = app.object_hits.get_mut();
+            hits.begin(SIZE, axes);
+            let next = hits.submission(app.session.as_ref().unwrap());
+            if i == 0 {
+                next.presented(1.065);
+            }
         }
+        delivered_press(&mut app, at, centre, Some((1.05, centre)));
+        assert!(app.pending.is_empty());
+        release(&mut app, at, centre);
+        assert_eq!(
+            app.selected.contains(&id),
+            keeps_target,
+            "press after {newer} newer draws"
+        );
+        assert!(app.pending.is_empty());
     }
-    delivered_press(&mut app, at, centre, Some((1.05, centre)));
-    release(&mut app, at, centre);
-    assert_eq!(app.selected, [id].into());
 }
 
 #[test]

@@ -111,7 +111,7 @@ event starts with the last confirmed frame. Hover feedback for a new
 draw uses that draw's own positions. A dropped frame or an
 older callback cannot advance the display to the wrong image.
 
-The app keeps at most seven earlier maps and the current draw. A new
+The app keeps at most eight earlier maps and the current draw. A new
 surface size, a menu transition or a replacement match clears the history.
 Without a matching presentation report, input uses the current draw.
 
@@ -129,8 +129,11 @@ The display had advanced to frame 889 in 27.791 ms.
 The app compares the native event time with Metal display times only
 when the window, button and mapped pixel agree. If the event is missing,
 its time is invalid or the press predates the retained maps, the app
-uses delivery time. Eight 1280 by 800 body maps use 31.25 MiB, excluding
-the unit positions. This caps memory even when the window is hidden.
+uses delivery time. Two presses in the native test arrived eight draws
+after their target frame. The authored test now checks selection
+after seven and eight newer draws and the fallback after nine. Nine
+1280 by 800 body maps use 35.16 MiB, excluding unit positions. This
+caps memory even when the window is hidden.
 
 Each candidate keeps the camera, unit positions and a square of at most
 13 by 13 IDs. The six pixels either side cover

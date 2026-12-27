@@ -16,8 +16,8 @@ use yr_app::{
 pub(super) mod metal;
 mod press;
 
-// A press in #1645 waited seven draws, including three display changes.
-const HISTORY: usize = 7;
+// The longest queued presses measured in #1645 waited eight draws.
+const HISTORY: usize = 8;
 
 #[derive(Default)]
 struct Frame {
