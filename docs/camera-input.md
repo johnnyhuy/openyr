@@ -6,6 +6,14 @@ releasing the modifier alone cannot restart the held arrow. A key release or
 fresh press restores normal panning. Control and Shift keep their existing
 camera behavior. Pointer pan, edge-scroll and simulation policies are unchanged.
 
+If the pointer reaches an edge while an arrow is held, pressing Command
+or Option can hand control to edge scrolling (#1610). A change of direction
+starts on the step that received the modifier. Continuing in the same
+direction keeps the elapsed time. Control and Shift leave the arrow in
+charge. The test compares this handoff with releasing the arrow after
+seven missed redraws at 100 Hz. At scroll setting 3 the first step of a
+reversal moves 6 pixels, while continuing moves 48.
+
 At the default scroll setting, arrow keys and optional edge scrolling move
 the world camera at 600 framebuffer pixels per second, divided by world zoom.
 Diagonal movement has the same speed as movement along one axis. Redraw

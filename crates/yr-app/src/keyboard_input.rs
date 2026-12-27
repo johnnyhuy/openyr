@@ -20,6 +20,14 @@ const SKIRMISH_ADJUSTMENT_KEYS: &[KeyCode] = &[
 
 impl App {
     pub(super) fn modifiers_changed(&mut self, modifiers: winit::keyboard::ModifiersState) {
+        self.modifiers_changed_at(Instant::now(), modifiers);
+    }
+
+    pub(super) fn modifiers_changed_at(
+        &mut self,
+        now: Instant,
+        modifiers: winit::keyboard::ModifiersState,
+    ) {
         let desktop_was_active = self.super_key || self.alt_key;
         let control_was_active = self.control;
         self.shift = modifiers.shift_key();
@@ -28,8 +36,9 @@ impl App {
         self.alt_key = modifiers.alt_key();
         let desktop_started = !desktop_was_active && (self.super_key || self.alt_key);
         if !self.menu.visible() && desktop_started {
-            // An arrow can precede the desktop modifier without another key event.
-            self.suppress_held_keys();
+            // Clearing an arrow can hand the pan to a different screen edge
+            // without another key event. Start that direction on this step.
+            self.pan_input_at(now, Self::suppress_held_keys);
             self.view.dirty = true;
         }
         // A tap of a modifier between system repeats still interrupts the adjustment.
