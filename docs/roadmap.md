@@ -1055,8 +1055,9 @@ Johnny on 2026-10-31.
 - [x] Finish ordinary vehicle moves around a parked three by three group
       without stopping a queue that can still advance (#1628). The choice
       of nearby stops still needs independent measurement.
-- [ ] Share the detour work across distinct infantry formation stops
-      without changing their assigned places (#1626).
+- [x] Share terrain costs across nearby formation stops without changing
+      the assigned places or the routes. Mixed groups keep separate costs
+      for walkers and vehicles (#1626).
 - [ ] Reduce planning time on fast roads when the original search order
       can favour a different route from the cheapest one (#1627).
 - [x] Turn moving vehicles using each type's configured rate (#885).

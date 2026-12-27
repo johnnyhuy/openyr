@@ -6,10 +6,18 @@ use std::collections::BinaryHeap;
 
 type Cell = (u16, u16);
 
-pub(crate) struct MoveRoutes<'a> {
-    grid: &'a TerrainGrid,
+#[derive(Default)]
+struct Detour {
     candidate: Option<(Loco, Cell)>,
     costs: Option<Costs>,
+}
+
+pub(crate) struct MoveRoutes<'a> {
+    grid: &'a TerrainGrid,
+    // A mixed formation can use different speeds on the same ground.
+    // Keep at most two distance fields, regardless of the number of stops.
+    walkers: Detour,
+    others: Detour,
     failed: Option<(Loco, Cell)>,
     ground: MovePreviews,
 }
@@ -18,8 +26,8 @@ impl<'a> MoveRoutes<'a> {
     pub(crate) fn new(grid: &'a TerrainGrid) -> Self {
         Self {
             grid,
-            candidate: None,
-            costs: None,
+            walkers: Detour::default(),
+            others: Detour::default(),
             failed: None,
             ground: MovePreviews::default(),
         }
@@ -40,32 +48,53 @@ impl<'a> MoveRoutes<'a> {
 
     pub(crate) fn route(&mut self, loco: Loco, from: Cell, to: Cell) -> Option<Vec<Cell>> {
         let grid = self.grid;
-        if self.candidate == Some((loco, to)) && grid.passable(loco, from.0, from.1) {
+        let detour = if loco == Loco::Foot {
+            &mut self.walkers
+        } else {
+            &mut self.others
+        };
+        let nearby = detour.candidate.filter(|&(kind, anchor)| {
+            kind == loco
+                && anchor.0.abs_diff(to.0).max(anchor.1.abs_diff(to.1))
+                    <= crate::GOAL_SEARCH_CELLS as u16
+                && grid.passable(loco, from.0, from.1)
+        });
+        if let Some((_, anchor)) = nearby {
             let start = grid.local_index(from.0, from.1)?;
             let goal = grid.local_index(to.0, to.1)?;
-            let costs = self.costs.get_or_insert_with(|| Costs::new(grid, goal));
-            let Some(guide) = costs.guide(grid, loco, start) else {
+            let reference = grid.local_index(anchor.0, anchor.1)?;
+            let costs = detour
+                .costs
+                .get_or_insert_with(|| Costs::new(grid, reference));
+            if let Some(guide) = costs.guide(grid, loco, start, goal) {
+                if let Some(route) = search(grid.into(), loco, from, to, &[], Target::Guided(guide))
+                {
+                    return Some(route.path);
+                }
+                // A different stop may need more room than we allowed.
+                // A retry at the reference itself means the heap order
+                // is unsafe even on the cheapest paths.
+                if anchor == to {
+                    detour.candidate = None;
+                }
+            } else if anchor == to {
+                // Failure to reach the reference says nothing about a
+                // different destination across a wall.
                 self.failed.get_or_insert((loco, to));
                 return None;
-            };
-            if let Some(route) = search(grid.into(), loco, from, to, &[], Target::Guided(guide)) {
-                return Some(route.path);
             }
-            // A faster surface or a long diagonal can change the heap order.
-            // Stop filtering for this tick if a skipped step could win a tie.
-            self.candidate = None;
         }
         let Some(route) = search(grid.into(), loco, from, to, &[], Target::Exact) else {
             self.failed.get_or_insert((loco, to));
             return None;
         };
         // Only allocate distances after one route has already
-        // explored a substantial part of the map. Keep one field per tick.
-        if self.costs.is_none()
-            && self.candidate.is_none()
+        // explored a substantial part of the map.
+        if detour.costs.is_none()
+            && detour.candidate.is_none()
             && route.expanded >= 1024.max(grid.width() * grid.height() / 8)
         {
-            self.candidate = Some((loco, to));
+            detour.candidate = Some((loco, to));
         }
         Some(route.path)
     }
@@ -88,7 +117,13 @@ impl Costs {
 
     // Extend reverse Dijkstra just far enough for the next start. Charge
     // the speed of the cell entered in the original direction of travel.
-    fn guide(&mut self, grid: &TerrainGrid, loco: Loco, start: usize) -> Option<Guide<'_>> {
+    fn guide(
+        &mut self,
+        grid: &TerrainGrid,
+        loco: Loco,
+        start: usize,
+        goal: usize,
+    ) -> Option<Guide<'_>> {
         let (w, h) = (grid.width(), grid.height());
         while let Some(&Reverse((cost, cur))) = self.open.peek() {
             if cost > self.distance[start] {
@@ -124,41 +159,59 @@ impl Costs {
                 }
             }
         }
-        (self.distance[start] != i64::MAX).then_some(Guide {
+        // Distances through the start cost are final. If the new stop
+        // lies beyond that range, use the ordinary search.
+        let base = self.distance[start];
+        let offset = self.distance[goal];
+        if base == i64::MAX || offset > base {
+            return None;
+        }
+        Some(Guide {
             distance: &self.distance,
-            min_extra: i64::MAX,
+            base,
+            // At the reference, retain every cheapest route. For another
+            // stop, allow a round trip between it and the reference.
+            // Directional costs can make this estimate too small. An
+            // exhausted or unsafe search retries without the limit.
+            limit: base + 2 * offset,
+            skipped: i64::MAX,
             peak: 0,
         })
     }
 }
 
-// Keep every cheapest step. A* still visits them in the original (f,h,y,x)
-// order, so equal costs choose the same parents. A discarded route costs
-// at least min_extra more wherever it rejoins a cheapest route. It could
-// close that cell first only if its priority can tie or beat a previous peak.
-// In that case the caller must run the unfiltered search.
+// Cost so far plus distance to the reference cannot decrease along a
+// route, even when distances are capped at the settled start cost. Once
+// a route exceeds the limit, every continuation stays above the limit.
+// A* still orders the retained cells by (f, h, y, x).
 pub(super) struct Guide<'a> {
     distance: &'a [i64],
-    min_extra: i64,
+    base: i64,
+    limit: i64,
+    skipped: i64,
     peak: i64,
 }
 
 impl Guide<'_> {
-    pub(super) fn allows(&mut self, cur: usize, next: usize, step: i64) -> bool {
-        // All distances through the start cost are final. An unsettled
-        // neighbour is at least as far away as the current cell.
-        let saved = (self.distance[cur] - self.distance[next]).max(0);
-        let extra = step - saved;
-        if extra == 0 {
+    fn bound(&self, cell: usize, cost: i64) -> i64 {
+        cost + self.distance[cell].min(self.base)
+    }
+
+    pub(super) fn allows(&mut self, next: usize, cost: i64) -> bool {
+        let bound = self.bound(next, cost);
+        if bound <= self.limit {
             return true;
         }
-        self.min_extra = self.min_extra.min(extra);
+        self.skipped = self.skipped.min(bound);
         false
     }
 
-    pub(super) fn order_is_safe(&mut self, priority: i64) -> bool {
+    pub(super) fn order_is_safe(&mut self, cur: usize, cost: i64, priority: i64) -> bool {
+        // A discarded path reaching this cell would pay at least the
+        // difference in bounds. Its heuristic here would be identical.
+        // Retry if its priority could have beaten or tied an earlier pop.
         self.peak = self.peak.max(priority);
-        self.peak - priority < self.min_extra
+        self.peak - priority < self.skipped - self.bound(cur, cost)
     }
 }
 
@@ -188,7 +241,7 @@ mod tests {
             let path = routes.route(Loco::Track, start, goal).unwrap();
             assert_eq!(path, expected);
             assert_eq!(SEARCHES.get() - before, 1);
-            assert_eq!(routes.costs.is_some(), index != 0);
+            assert_eq!(routes.others.costs.is_some(), index != 0);
             if index == 1 {
                 assert!(path.contains(&(39, 11)));
             }
@@ -206,6 +259,49 @@ mod tests {
                 routes.route(loco, from, to),
                 find_path(&grid, loco, from, to)
             );
+        }
+    }
+
+    #[test]
+    fn nearby_formation_stops_can_choose_opposite_ends_of_a_cliff() {
+        let mut grid = TerrainGrid::new(7, 11, 64, 64);
+        for y in 12..74 {
+            grid.cell_mut(39, y).unwrap().ground = Ground::Cliff;
+        }
+        let mut routes = MoveRoutes::new(&grid);
+        let start = (36, 42);
+        let mut count = 0;
+        for y in 40..=46 {
+            let goal = (44, y);
+            let expected = find_path(&grid, Loco::Foot, start, goal).unwrap();
+            let before = SEARCHES.get();
+            let path = routes.route(Loco::Foot, start, goal).unwrap();
+            count += SEARCHES.get() - before;
+            assert_eq!(path, expected);
+            if y == 40 {
+                assert!(path.contains(&(39, 11)));
+            }
+            if y == 46 {
+                assert!(path.contains(&(39, 74)));
+            }
+        }
+        assert!(routes.walkers.costs.is_some());
+        assert_eq!(count, 7);
+    }
+
+    #[test]
+    fn a_nearby_stop_can_be_reachable_across_a_wall_from_the_reference() {
+        let mut grid = TerrainGrid::new(0, 0, 32, 32);
+        for y in 0..32 {
+            grid.cell_mut(16, y).unwrap().ground = Ground::Cliff;
+        }
+        let mut routes = MoveRoutes::new(&grid);
+        let anchor = (15, 16);
+        let goal = (17, 16);
+        routes.walkers.candidate = Some((Loco::Foot, anchor));
+        for (from, to) in [((4, 16), goal), ((29, 16), goal), ((4, 16), anchor)] {
+            let path = routes.route(Loco::Foot, from, to);
+            assert_eq!(path, find_path(&grid, Loco::Foot, from, to));
         }
     }
 
@@ -231,10 +327,10 @@ mod tests {
         let expected = find_path(&grid, Loco::Track, start, goal).unwrap();
         assert!(expected.iter().all(|&(_, y)| y == 2));
         let mut routes = MoveRoutes::new(&grid);
-        routes.candidate = Some((Loco::Track, goal));
+        routes.others.candidate = Some((Loco::Track, goal));
         let before = SEARCHES.get();
         assert_eq!(routes.route(Loco::Track, start, goal), Some(expected));
         assert_eq!(SEARCHES.get() - before, 2, "retry with the original queue");
-        assert!(routes.candidate.is_none());
+        assert!(routes.others.candidate.is_none());
     }
 }

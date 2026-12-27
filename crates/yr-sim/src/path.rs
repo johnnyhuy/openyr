@@ -337,7 +337,7 @@ fn search(
         let cost_so_far = current.cost;
         let from_cell = grid.cell_at_local(cur % w, cur / w);
         if let Target::Guided(guide) = &mut target {
-            if !guide.order_is_safe(priority) {
+            if !guide.order_is_safe(cur, cost_so_far, priority) {
                 return None;
             }
         }
@@ -377,9 +377,9 @@ fn search(
                 continue;
             };
             let ni = ny as usize * w + nx as usize;
-            let step = enter_cost(speed, dx != 0 && dy != 0);
+            let ng = cost_so_far + enter_cost(speed, dx != 0 && dy != 0);
             if let Target::Guided(guide) = &mut target {
-                if !guide.allows(cur, ni, step) {
+                if !guide.allows(ni, ng) {
                     continue;
                 }
             }
@@ -387,7 +387,6 @@ fn search(
             if next.blocked {
                 continue;
             }
-            let ng = cost_so_far + step;
             if ng < next.cost {
                 next.cost = ng;
                 next.parent = cur;
