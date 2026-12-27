@@ -102,14 +102,16 @@ impl App {
         state: ElementState,
         button: MouseButton,
     ) {
-        if self.surface_ready
-            && self.pointer.active(self.camera_size(), self.cursor)
-            && matches!(button, MouseButton::Left | MouseButton::Right)
-            && !self.catch_up_before_order(now)
-        {
-            return;
-        }
-        self.pan_input_at(now, |app| app.pointer_button(state, button));
+        self.displayed_input(|app| {
+            if app.surface_ready
+                && app.pointer.active(app.camera_size(), app.cursor)
+                && matches!(button, MouseButton::Left | MouseButton::Right)
+                && !app.catch_up_before_order(now)
+            {
+                return;
+            }
+            app.pan_input_at(now, |app| app.pointer_button(state, button));
+        });
     }
 
     pub(super) fn pointer_button(&mut self, state: ElementState, button: MouseButton) {

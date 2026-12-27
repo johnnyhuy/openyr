@@ -112,19 +112,21 @@ impl App {
         repeat: bool,
         is_synthetic: bool,
     ) {
-        if let PhysicalKey::Code(code) = physical_key {
-            if state == ElementState::Pressed
-                && !repeat
-                && !is_synthetic
-                && self.pointer.focused
-                && self.is_unit_order_key(code)
-                && !self.catch_up_before_order(now)
-            {
-                return;
+        self.displayed_input(|app| {
+            if let PhysicalKey::Code(code) = physical_key {
+                if state == ElementState::Pressed
+                    && !repeat
+                    && !is_synthetic
+                    && app.pointer.focused
+                    && app.is_unit_order_key(code)
+                    && !app.catch_up_before_order(now)
+                {
+                    return;
+                }
             }
-        }
-        self.pan_input_at(now, |app| {
-            app.keyboard_input_at(now, physical_key, state, text, repeat, is_synthetic);
+            app.pan_input_at(now, |app| {
+                app.keyboard_input_at(now, physical_key, state, text, repeat, is_synthetic);
+            })
         });
     }
 

@@ -1,5 +1,5 @@
 //! Shared visible-world bounds for rubber-band drawing and unit picking.
-use super::{camera, set_px, View, SIDEBAR_W};
+use super::{camera, set_px, SIDEBAR_W};
 use yr_render::RenderedMap;
 use yr_sim::{Sim, OWNER_PLAYER};
 
@@ -54,11 +54,9 @@ impl Bounds {
         self,
         map: &'a RenderedMap,
         sim: &'a Sim,
-        view: &View,
-        camera: &camera::Input,
+        (cam_x, cam_y): (camera::Axis, camera::Axis),
         positions: impl Into<yr_app::interaction::UnitPositions<'a>>,
     ) -> impl Iterator<Item = u32> + 'a {
-        let (cam_x, cam_y) = camera.projection(view);
         let positions = positions.into();
         sim.units().iter().filter_map(move |u| {
             if u.owner != OWNER_PLAYER || u.hp <= 0 {

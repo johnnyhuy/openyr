@@ -999,6 +999,46 @@ target = "yr-app --bin openyr"
 test = "missed_ticks_recheck_ownership_sight_and_survival"
 
 [[scenario]]
+scope = "Vehicle clicks change from Select to Move only after the newer frame appears"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "clicks_follow_the_presented_vehicle_while_newer_frames_are_queued"
+
+[[scenario]]
+scope = "Ground orders and drag selection share the displayed camera and anchors"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "delayed_ground_orders_and_boxes_use_one_projection_per_event"
+
+[[scenario]]
+scope = "Delayed body hits still check current ownership, sight and survival"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "delayed_hits_still_require_current_ownership_sight_and_survival"
+
+[[scenario]]
+scope = "A late display callback cannot revive targets after resize or match replacement"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_callbacks_cannot_restore_targets_after_resize_or_match_replacement"
+
+[[scenario]]
+scope = "Dropped drawables preserve the confirmed vehicle through a long gap"
+state = "implemented"
+issue = 1640
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "skipped_drawables_keep_the_visible_body_until_a_replacement_appears"
+
+[[scenario]]
 scope = "Scheduler attribution for a live pan stall comparable to the earlier 131 and 159 ms outliers"
 state = "missing"
 issue = 1342

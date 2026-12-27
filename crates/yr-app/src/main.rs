@@ -226,7 +226,7 @@ impl App {
     }
 
     fn window_to_map(&self, pos: (f64, f64)) -> (f32, f32) {
-        let (x, y) = self.camera.projection(&self.view);
+        let (x, y) = self.input_projection();
         (x.map_at(pos.0) as f32, y.map_at(pos.1) as f32)
     }
 
@@ -289,8 +289,7 @@ impl App {
         self.selected.extend(bounds.ids(
             map,
             &session.sim,
-            &self.view,
-            &self.camera,
+            self.input_projection(),
             self.object_hits.borrow().positions(self, session),
         ));
         self.selection_audio();
@@ -2201,6 +2200,8 @@ impl ApplicationHandler for App {
             }
         };
         let size = window.inner_size();
+        #[cfg(target_os = "macos")]
+        object_hits::metal::install(&window);
         let surface = SurfaceTexture::new(size.width.max(1), size.height.max(1), window.clone());
         let frame =
             window_size::frame_for_surface((size.width, size.height), window.scale_factor());
@@ -2376,8 +2377,9 @@ impl ApplicationHandler for App {
                 if self.view.dirty {
                     self.blit();
                 }
-                if let Some(p) = &mut self.pixels {
-                    let _ = p.render();
+                if let Some(p) = &self.pixels {
+                    let session = self.session.as_ref().filter(|_| !self.menu.visible());
+                    self.object_hits.get_mut().render(p, session);
                 }
                 // Keep native title work out of the path to frame submission.
                 if let Some(title) = self.next_match_title(Instant::now()) {

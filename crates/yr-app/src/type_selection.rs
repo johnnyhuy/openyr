@@ -87,8 +87,7 @@ impl App {
                 .ids(
                     map,
                     &session.sim,
-                    &self.view,
-                    &self.camera,
+                    self.input_projection(),
                     self.object_hits.borrow().positions(self, session),
                 )
                 .collect();
