@@ -5,7 +5,7 @@ const VACATED: (f64, f64) = (114., 290.);
 
 fn press(app: &mut App, at: Instant, point: (f64, f64)) {
     app.pan_input_at(at, |app| app.pointer_moved(point));
-    app.button_at_display_time(at, ElementState::Pressed, MouseButton::Left, 1.05);
+    app.button_at_display_time(at, ElementState::Pressed, MouseButton::Left, 1.05, None);
 }
 
 fn release(app: &mut App, at: Instant, point: (f64, f64)) {
@@ -129,5 +129,96 @@ fn a_press_cannot_restore_a_hidden_target_or_survive_cancellation() {
         } else {
             assert!(matches!(app.pending.as_slice(), [Command::Move { .. }]));
         }
+    }
+}
+
+fn delivered_press(
+    app: &mut App,
+    at: Instant,
+    point: (f64, f64),
+    event: Option<(f64, (f64, f64))>,
+) {
+    app.pan_input_at(at, |app| app.pointer_moved(point));
+    app.button_at_display_time(at, ElementState::Pressed, MouseButton::Left, 1.07, event);
+}
+
+#[test]
+fn queued_press_keeps_the_vehicle_and_ground_from_before_delivery() {
+    for point in [EDGE, LATEST] {
+        let (mut app, id, at, reports) = queued();
+        reports[1].presented(1.04);
+        if point == EDGE {
+            app.selected.clear();
+        }
+        let mut expected = Vec::new();
+        app.displayed_input(|app| {
+            let action = app.world_action(point).unwrap();
+            assert_eq!(action.select, (point == EDGE).then_some(id));
+            expected = action.commands;
+        });
+        if point == LATEST {
+            assert!(matches!(expected.as_slice(), [Command::Move { .. }]));
+        }
+        reports[2].presented(0.);
+        reports[3].presented(1.06);
+        app.displayed_input(|app| {
+            assert_eq!(
+                app.world_action(point).unwrap().select,
+                (point == LATEST).then_some(id)
+            );
+        });
+        delivered_press(&mut app, at, point, Some((1.05, point)));
+        assert!(app.pending.is_empty());
+        release(&mut app, at, point);
+        assert_eq!(app.pending, expected, "click at {point:?}");
+        if point == EDGE {
+            assert_eq!(app.selected, [id].into());
+        }
+    }
+}
+
+#[test]
+fn queued_press_survives_seven_newer_draws_before_dispatch() {
+    let (mut app, id, at, reports) = queued();
+    reports[1].presented(1.04);
+    let centre = (146., 283.);
+    app.selected.clear();
+    app.displayed_input(|app| assert_eq!(app.world_action(centre).unwrap().select, Some(id)));
+    reports[2].presented(1.06);
+    app.displayed_input(|app| assert_eq!(app.world_action(centre).unwrap().select, None));
+    reports[3].presented(1.062);
+    let axes = app.camera.projection(&app.view);
+    // Frame 886 was visible at the press in #1645. The app handled
+    // it after drawing 893, with 889 already on screen.
+    for i in 0..5 {
+        let hits = app.object_hits.get_mut();
+        hits.begin(SIZE, axes);
+        let next = hits.submission(app.session.as_ref().unwrap());
+        if i == 0 {
+            next.presented(1.065);
+        }
+    }
+    delivered_press(&mut app, at, centre, Some((1.05, centre)));
+    release(&mut app, at, centre);
+    assert_eq!(app.selected, [id].into());
+}
+
+#[test]
+fn unrelated_or_unusable_native_presses_keep_the_delivery_frame() {
+    for event in [
+        None,
+        Some((0., EDGE)),
+        Some((f64::NAN, EDGE)),
+        Some((1.08, EDGE)),
+        Some((1.01, SHOWN)),
+        Some((0.5, EDGE)),
+    ] {
+        let (mut app, id, at, reports) = queued();
+        reports[1].presented(1.04);
+        app.selected.clear();
+        delivered_press(&mut app, at, EDGE, event);
+        reports[3].presented(1.08);
+        release(&mut app, at, EDGE);
+        assert_eq!(app.selected, [id].into(), "{event:?}");
     }
 }

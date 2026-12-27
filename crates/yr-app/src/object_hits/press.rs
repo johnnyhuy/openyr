@@ -5,6 +5,7 @@ use crate::selection_box::SLOP;
 
 pub(super) struct Press {
     at: f64,
+    delivered: f64,
     candidates: Vec<Frame>,
 }
 
@@ -36,7 +37,7 @@ impl Frame {
 }
 
 impl ObjectHits {
-    pub(crate) fn remember_press(&mut self, (x, y): (f64, f64), at: f64) {
+    pub(crate) fn remember_press(&mut self, (x, y): (f64, f64), at: f64, delivered: f64) {
         self.press = None;
         if at <= 0. || self.current.report.is_none() {
             return;
@@ -49,22 +50,27 @@ impl ObjectHits {
             .filter(|f| point.0 < f.size.0 && point.1 < f.size.1)
             .map(|f| f.around(point))
             .collect();
-        self.press = Some(Press { at, candidates });
+        self.press = Some(Press {
+            at,
+            delivered,
+            candidates,
+        });
     }
 
     pub(crate) fn resolve_press(&mut self) {
-        let Some(press) = self.press.take() else {
+        let Some(mut press) = self.press.take() else {
             return;
         };
-        // A later frame may already be visible at release. Ignore it,
-        // skipped draws and any report still missing at release.
-        if let Some(frame) = press
-            .candidates
-            .into_iter()
-            .rev()
-            .find(|f| f.presented_at().is_some_and(|t| t <= press.at))
-        {
-            self.input = Some(Input::Click(frame));
+        // If the native press predates our retained maps, fall back to
+        // the frame at delivery. A later redraw can already be visible.
+        let visible = |at| {
+            press
+                .candidates
+                .iter()
+                .rposition(|f| f.presented_at().is_some_and(|t| t <= at))
+        };
+        if let Some(i) = visible(press.at).or_else(|| visible(press.delivered)) {
+            self.input = Some(Input::Click(press.candidates.swap_remove(i)));
         }
     }
 

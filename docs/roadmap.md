@@ -1885,6 +1885,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Resolve a moving edge using the display time at button down when
       Metal reports it before release. Check vacated ground and camera
       reversals (#1641, `docs/camera-input.md`).
+- [x] Keep the vehicle or ground visible at button down when AppKit
+      queues a click during a draw (#1645, `docs/camera-input.md`).
 - [ ] Check clicks released before the display report arrives (#1641).
 - [x] Trace a 140 ms live display gap and replay the 13-step recovery.
       Check the held pan limit separately from vehicle motion and picking

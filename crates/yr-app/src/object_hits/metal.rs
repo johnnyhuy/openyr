@@ -3,7 +3,7 @@
 use super::Submission;
 use block2::RcBlock;
 use objc2::{define_class, msg_send, rc::Retained, runtime::ProtocolObject, ClassType};
-use objc2_app_kit::NSView;
+use objc2_app_kit::{NSEventType, NSView};
 use objc2_metal::MTLDrawable;
 use objc2_quartz_core::{kCAGravityTopLeft, CAMetalDrawable, CAMetalLayer};
 use std::{cell::Cell, ptr::NonNull};
@@ -51,19 +51,37 @@ fn observe(drawable: &ProtocolObject<dyn CAMetalDrawable>) {
     }
 }
 
+fn appkit_view(window: &Window) -> Option<Retained<NSView>> {
+    let handle = window.window_handle().ok()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return None;
+    };
+    // SAFETY: Both callers run on the main thread. The borrowed AppKit
+    // handle keeps the window's NSView alive while we retain it.
+    unsafe { Retained::retain(handle.ns_view.cast::<NSView>().as_ptr()) }
+}
+
+pub(crate) fn current_press(window: &Window) -> Option<(f64, (f64, f64))> {
+    let view = appkit_view(window)?;
+    let native = view.window()?;
+    let event = native.currentEvent()?;
+    if event.r#type() != NSEventType::LeftMouseDown || event.windowNumber() != native.windowNumber()
+    {
+        return None;
+    }
+    // Match winit's CursorMoved conversion for this same mouse event.
+    let point = view.convertPoint_fromView(event.locationInWindow(), None);
+    let scale = window.scale_factor();
+    Some((event.timestamp(), (point.x * scale, point.y * scale)))
+}
+
 pub(crate) fn install(window: &Window) {
     if !objc2::available!(macos = 10.15.4) {
         return;
     }
-    let Ok(handle) = window.window_handle() else {
+    let Some(view) = appkit_view(window) else {
         return;
     };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
-    };
-    // SAFETY: Called in resumed on the main thread. The borrowed handle
-    // keeps the window's NSView alive through layer installation.
-    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
     // SAFETY: The subclass inherits CAMetalLayer's new initializer.
     let layer: Retained<DisplayLayer> = unsafe { msg_send![DisplayLayer::class(), new] };
     layer.setFrame(view.bounds());

@@ -16,9 +16,8 @@ use yr_app::{
 pub(super) mod metal;
 mod press;
 
-// Allow for three drawables, callbacks in flight and a frame being drawn.
-// Cap storage even if an occluded window stops reporting presentations.
-const HISTORY: usize = 5;
+// A press in #1645 waited seven draws, including three display changes.
+const HISTORY: usize = 7;
 
 #[derive(Default)]
 struct Frame {
@@ -81,10 +80,9 @@ impl ObjectHits {
 
     pub(super) fn begin(&mut self, size: (u32, u32), camera: (Axis, Axis)) -> &mut [u32] {
         if self.current.report.is_some() {
-            let shown = self.displayed();
-            let spare = if shown.is_some_and(|i| i > 0) || self.previous.len() == HISTORY {
+            let spare = if self.previous.len() == HISTORY {
                 // Keep the visible map when pending frames are dropped.
-                let index = usize::from(shown == Some(0));
+                let index = usize::from(self.displayed() == Some(0));
                 self.previous.remove(index).unwrap()
             } else {
                 Frame::default()

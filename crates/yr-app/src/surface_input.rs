@@ -16,7 +16,11 @@ impl App {
         if !self.surface_ready {
             return;
         }
-        let mapped = if !(physical.0 as f32).is_finite() || !(physical.1 as f32).is_finite() {
+        self.pointer_frame_moved(self.pointer_pixel(physical));
+    }
+
+    fn pointer_pixel(&self, physical: (f64, f64)) -> Option<(f64, f64)> {
+        if !(physical.0 as f32).is_finite() || !(physical.1 as f32).is_finite() {
             None
         } else {
             self.pixels.as_ref().map_or(Some(physical), |pixels| {
@@ -25,8 +29,7 @@ impl App {
                     .ok()
                     .map(|(x, y)| (x as f64, y as f64))
             })
-        };
-        self.pointer_frame_moved(mapped);
+        }
     }
 
     fn pointer_frame_moved(&mut self, mapped: Option<(f64, f64)>) {
@@ -104,10 +107,19 @@ impl App {
         button: MouseButton,
     ) {
         #[cfg(target_os = "macos")]
-        let time = objc2_quartz_core::CACurrentMediaTime();
+        let (delivered, native) = if button == MouseButton::Left && state == ElementState::Pressed {
+            (
+                objc2_quartz_core::CACurrentMediaTime(),
+                self.window
+                    .as_deref()
+                    .and_then(object_hits::metal::current_press),
+            )
+        } else {
+            (0., None)
+        };
         #[cfg(not(target_os = "macos"))]
-        let time = 0.;
-        self.button_at_display_time(now, state, button, time);
+        let (delivered, native) = (0., None);
+        self.button_at_display_time(now, state, button, delivered, native);
     }
 
     pub(super) fn button_at_display_time(
@@ -115,7 +127,8 @@ impl App {
         now: Instant,
         state: ElementState,
         button: MouseButton,
-        time: f64,
+        delivered: f64,
+        native: Option<(f64, (f64, f64))>,
     ) {
         self.displayed_input(|app| {
             if app.surface_ready
@@ -128,7 +141,16 @@ impl App {
             app.pan_input_at(now, |app| app.pointer_button(state, button));
             if button == MouseButton::Left && state == ElementState::Pressed {
                 if let Some(point) = app.left_down {
-                    app.object_hits.get_mut().remember_press(point, time);
+                    // AppKit can dispatch the press after another frame was
+                    // shown. Only backdate the pick, never the order clock.
+                    let at = native
+                        .filter(|&(t, pos)| {
+                            t > 0. && t <= delivered && app.pointer_pixel(pos) == Some(point)
+                        })
+                        .map_or(delivered, |(t, _)| t);
+                    app.object_hits
+                        .get_mut()
+                        .remember_press(point, at, delivered);
                 }
             }
         });
