@@ -1087,12 +1087,12 @@ target = "yr-app --bin openyr"
 test = "queued_press_keeps_the_vehicle_and_ground_from_before_delivery"
 
 [[scenario]]
-scope = "The press map survives seven further draws before the input handler runs"
+scope = "A queued press uses its map after eight newer draws and falls back after nine"
 state = "implemented"
 issue = 1645
 groups = ["movement", "rendering"]
 target = "yr-app --bin openyr"
-test = "queued_press_survives_seven_newer_draws_before_dispatch"
+test = "queued_press_survives_eight_newer_draws_before_dispatch"
 
 [[scenario]]
 scope = "An unusable native event falls back to the frame at delivery even after a redraw"

@@ -1889,6 +1889,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       reversals (#1641, `docs/camera-input.md`).
 - [x] Keep the vehicle or ground visible at button down when AppKit
       queues a click during a draw (#1645, `docs/camera-input.md`).
+- [x] Keep the press frame through eight newer draws. Check the
+      delivery-time fallback after nine in the authored test (#1645).
 - [ ] Check clicks released before the display report arrives (#1641).
 - [x] Trace a 140 ms live display gap and replay the 13-step recovery.
       Check the held pan limit separately from vehicle motion and picking
