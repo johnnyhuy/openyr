@@ -551,6 +551,22 @@ target = "yr-app --bin openyr"
 test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
 
 [[scenario]]
+scope = "Command handing a held arrow to the opposite edge matches an arrow release for camera travel, pixels and pick IDs"
+state = "implemented"
+issue = 1610
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "late_modifier_reversal_matches_releasing_the_arrow"
+
+[[scenario]]
+scope = "Desktop modifiers preserve same-direction camera travel and avoid backdating a reversal at five refresh rates"
+state = "implemented"
+issue = 1610
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "late_modifiers_keep_continuous_pan_time_across_display_rates"
+
+[[scenario]]
 scope = "A fresh key or edge pan after a missed redraw matches the vehicle, camera and picks of a steady run"
 state = "implemented"
 issue = 1604

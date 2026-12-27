@@ -151,3 +151,123 @@ fn overdue_pan_keeps_held_time_but_starts_a_reversal_on_its_own_step() {
         }
     }
 }
+
+fn held_right(hz: u32) -> (App, u32, Instant) {
+    let (mut app, id) = route(hz);
+    // Keep the vehicle on screen even if the right edge continues the pan.
+    app.view.cam_x -= 90. / app.view.zoom;
+    let t = app.last_tick;
+    let period = app.display_period;
+    for step in 0..=16 {
+        let at = t + period * step;
+        if step == 14 {
+            start(&mut app, at, false);
+        }
+        present(&mut app, at);
+    }
+    (app, id, t)
+}
+
+fn move_to_edge(app: &mut App, at: Instant, left: bool) {
+    let x = if left {
+        1.
+    } else {
+        f64::from(SIZE.0 - SIDEBAR_W - 1)
+    };
+    app.pan_input_at(at, |app| app.pointer_moved((x, 300.)));
+    assert_eq!(app.keyboard_pan(), (1., 0.));
+    assert!(app.edge_scroll(SIZE).is_none());
+}
+
+#[test]
+fn late_modifier_reversal_matches_releasing_the_arrow() {
+    use winit::keyboard::ModifiersState;
+
+    let (mut actual, id, a) = held_right(100);
+    let (mut control, _, b) = held_right(100);
+    let origin = actual.camera.origin(&actual.view).0;
+    let input = Duration::from_micros(243_790);
+    capture_at(&actual, "modifier-held-16", actual.last_tick);
+    move_to_edge(&mut actual, a + input, true);
+    move_to_edge(&mut control, b + input, true);
+    control.pan_input_at(b + input, |app| {
+        key(app, KeyCode::ArrowRight, ElementState::Released)
+    });
+    actual.modifiers_changed_at(a + input, ModifiersState::SUPER);
+    assert!(actual.suppressed_keys.contains(&KeyCode::ArrowRight));
+
+    let mut drawn = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut expected = drawn.clone();
+    for (step, elapsed, distance) in [(24, input, -6.), (25, Duration::from_micros(254_854), -12.)]
+    {
+        present(&mut actual, a + elapsed);
+        present(&mut control, b + elapsed);
+        actual.compose_at(&mut drawn, SIZE.0, SIZE.1, a + elapsed);
+        control.compose_at(&mut expected, SIZE.0, SIZE.1, b + elapsed);
+        let inspect = |app: &App, name: &str| {
+            capture_at(app, &format!("modifier-{name}-{step}"), app.last_tick);
+            let sim = &app.session.as_ref().unwrap().sim;
+            let dx = (app.camera.origin(&app.view).0 - origin) * f64::from(app.view.zoom);
+            let hits = app.object_hits.borrow();
+            let left = hits
+                .ids()
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &hit)| (hit == id).then_some(i % SIZE.0 as usize))
+                .min()
+                .unwrap();
+            println!(
+                "step {step} {name} tick {} pan {dx:.3} hit {left} hash {:016x}",
+                sim.tick(),
+                sim.state_hash()
+            );
+            (dx, left, sim.state_hash())
+        };
+        let release = inspect(&control, "release");
+        let observed = inspect(&actual, "command");
+        assert!((release.0 - distance).abs() < 0.001);
+        assert_eq!(observed, release);
+        assert!(drawn == expected);
+        assert!(actual.object_hits.borrow().ids() == control.object_hits.borrow().ids());
+        assert_eq!(actual.pending, control.pending);
+        assert_eq!(actual.accum, control.accum);
+    }
+}
+
+#[test]
+fn late_modifiers_keep_continuous_pan_time_across_display_rates() {
+    use winit::keyboard::ModifiersState;
+
+    for hz in [60, 100, 120, 144, 240] {
+        for modifier in [
+            ModifiersState::SUPER,
+            ModifiersState::ALT,
+            ModifiersState::CONTROL,
+            ModifiersState::SHIFT,
+        ] {
+            for left in [true, false] {
+                let (mut app, _, t) = held_right(hz);
+                let period = app.display_period;
+                let at = t + period * 21 + period / 2;
+                let origin = app.camera.origin(&app.view).0;
+                move_to_edge(&mut app, at, left);
+                let deadline = app.next_frame;
+                let tick = app.session.as_ref().unwrap().sim.tick();
+                app.modifiers_changed_at(at, modifier);
+                assert_eq!(app.next_frame, deadline);
+                assert_eq!(app.session.as_ref().unwrap().sim.tick(), tick);
+                let desktop = modifier.super_key() || modifier.alt_key();
+                assert_eq!(app.edge_scroll(SIZE).is_some(), desktop);
+                assert_eq!(app.suppressed_keys.contains(&KeyCode::ArrowRight), desktop);
+                present(&mut app, at);
+                let dx = (app.camera.origin(&app.view).0 - origin) * f64::from(app.view.zoom);
+                let steps = if left && desktop { -1. } else { 5. };
+                let expected = 600. * steps * period.as_secs_f64();
+                assert!(
+                    (dx - expected).abs() < 0.001,
+                    "{hz} Hz {modifier:?} left={left} expected {expected} got {dx}"
+                );
+            }
+        }
+    }
+}

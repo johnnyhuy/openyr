@@ -3134,6 +3134,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       after modifier release, and require key-up or fresh input. Ordinary
       Control/Shift panning, menu editing and complete saved match bytes stay
       intact (`docs/window-input.md`, `docs/camera-input.md`).
+- [x] Start a reversal on the current display step when Command or Option
+      hands a keyboard pan to edge scrolling. Keep same-direction travel
+      and compare the first two frames and pick IDs with an arrow release
+      (#1610, `docs/camera-input.md`).
 
 - [x] Animate accepted menu clicks and route their supplied sound event (#344,
       #96): bounded SDBTNANM press/persistent-control phases and MenuClick audio
