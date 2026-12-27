@@ -1,4 +1,5 @@
 use super::*;
+use crate::object_hits::pending_drawables::test_drawable;
 
 const EDGE: (f64, f64) = (158., 286.);
 const VACATED: (f64, f64) = (114., 290.);
@@ -38,6 +39,40 @@ fn late_presentation_selects_the_edge_visible_at_press() {
         app.pending
     );
     assert_eq!(app.selected, [id].into());
+}
+
+#[test]
+fn release_reads_the_drawable_before_its_callback() {
+    for point in [EDGE, VACATED] {
+        let (mut app, id, at, reports) = queued();
+        let displayed = test_drawable(1, reports[1].clone());
+        let _dropped = test_drawable(2, reports[2].clone());
+        displayed.set(Some(1.04));
+        app.displayed_input(|app| {
+            assert_eq!(
+                app.order_point(point).unwrap().unit,
+                (point == VACATED).then_some(id)
+            );
+        });
+        press(&mut app, at, point);
+        reports[3].presented(1.08);
+        assert!(app.pending.is_empty());
+
+        // Step 64 appeared before the press. Its callback is still pending.
+        release(&mut app, at, point);
+        if point == EDGE {
+            assert!(
+                app.pending.is_empty(),
+                "step 64 leading edge queued {:?}",
+                app.pending
+            );
+            assert_eq!(app.selected, [id].into());
+        } else {
+            assert!(
+                matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id)
+            );
+        }
+    }
 }
 
 // At step 64 the trailing edge has left this point. Panning back to

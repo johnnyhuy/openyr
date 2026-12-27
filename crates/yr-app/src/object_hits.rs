@@ -14,6 +14,8 @@ use yr_app::{
 
 #[cfg(target_os = "macos")]
 pub(super) mod metal;
+#[cfg(any(test, target_os = "macos"))]
+pub(super) mod pending_drawables;
 mod press;
 
 // The longest queued presses measured in #1645 waited eight draws.

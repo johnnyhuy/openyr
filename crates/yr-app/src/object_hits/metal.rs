@@ -1,11 +1,16 @@
 //! Associate a pick map with the drawable acquired by Pixels::render.
 //! The window owns this layer. Other Metal layers keep their normal behaviour.
-use super::Submission;
+use super::{pending_drawables, Submission};
 use block2::RcBlock;
-use objc2::{define_class, msg_send, rc::Retained, runtime::ProtocolObject, ClassType};
+use objc2::{
+    define_class, msg_send,
+    rc::{Retained, Weak},
+    runtime::ProtocolObject,
+    ClassType,
+};
 use objc2_app_kit::{NSEventType, NSView};
 use objc2_metal::MTLDrawable;
-use objc2_quartz_core::{kCAGravityTopLeft, CAMetalDrawable, CAMetalLayer};
+use objc2_quartz_core::{kCAGravityTopLeft, CACurrentMediaTime, CAMetalDrawable, CAMetalLayer};
 use std::{cell::Cell, ptr::NonNull};
 use winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
@@ -39,7 +44,17 @@ define_class!(
 );
 
 fn observe(drawable: &ProtocolObject<dyn CAMetalDrawable>) {
+    let identity = std::ptr::from_ref(drawable).addr();
     if let Some(submission) = NEXT.take() {
+        // A weak reference leaves the drawable pool available to Metal.
+        pending_drawables::acquire(
+            identity,
+            Some((
+                submission.clone(),
+                pending_drawables::Drawable::Metal(Weak::new(drawable)),
+                CACurrentMediaTime(),
+            )),
+        );
         let callback = RcBlock::new(move |ptr: NonNull<ProtocolObject<dyn MTLDrawable>>| {
             // SAFETY: Metal supplies a live drawable for the duration of this call.
             let time = unsafe { ptr.as_ref() }.presentedTime();
@@ -48,6 +63,8 @@ fn observe(drawable: &ProtocolObject<dyn CAMetalDrawable>) {
         // SAFETY: Metal copies this block before returning. The callback
         // owns only an atomic timestamp and never touches the app or view.
         unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&callback)) };
+    } else {
+        pending_drawables::acquire(identity, None);
     }
 }
 

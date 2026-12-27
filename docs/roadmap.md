@@ -1897,7 +1897,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       delivery-time fallback after nine in the authored test (#1645).
 - [ ] Repeat the live timestamp and click comparison with the upgraded
       Metal renderer in a native retail match (#1645).
-- [ ] Check clicks released before the display report arrives (#1641).
+- [x] Read a recent drawable's display time on release before its callback.
+      Check the leading edge and vacated ground with controlled timestamps
+      (#1641, `docs/camera-input.md`).
+- [ ] Measure the remaining callback interval, input latency and frame
+      pacing on Mac hardware (#1641).
 - [x] Trace a 140 ms live display gap and replay the 13-step recovery.
       Check the held pan limit separately from vehicle motion and picking
       (#1342, `docs/animation-performance.md`).

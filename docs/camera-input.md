@@ -140,13 +140,25 @@ Each candidate keeps the camera, unit positions and a square of at most
 the existing click tolerance. The release pixel decides the hit within
 that square. A wider drag uses the release frame for box selection.
 
-On release the app takes the latest reported frame that appeared at or
+On release the app takes the latest confirmed frame that appeared at or
 before the press. A repeat presentation of the same map retains its
 first display time. A dropped frame has no display time. The app checks
 current sight, ownership and survival before accepting the target.
 
-If the button comes up before Metal reports the frame, the previous
-frame can still supply the hit. The app never waits for a callback.
+If the callback is still pending, release reads Metal's
+[`presentedTime`](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime)
+from up to nine recent drawables (#1641). Weak references leave the
+drawables available for recycling. The app drops a reference when the
+same drawable is acquired again and ignores timestamps earlier than its
+current acquisition. A drawable that has disappeared or has no valid
+display time leaves the last confirmed frame available for the click.
+
+In the authored case step 64 appears at 1.04 s, the button goes down
+at 1.05 s, and the callback is still pending at release. The leading
+edge selects the van and the pixel it just left still orders a move.
+This checks the release path with controlled timestamps. The remaining
+interval, input latency and frame pacing still need measurement on Mac
+hardware.
 
 The test van is at (127, 291) on step 62 and (186, 267) on step 68.
 At tick 42 a click at the first point must select the van until the

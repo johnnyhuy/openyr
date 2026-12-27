@@ -1103,7 +1103,15 @@ target = "yr-app --bin openyr"
 test = "unrelated_or_unusable_native_presses_keep_the_delivery_frame"
 
 [[scenario]]
-scope = "A click released before Metal reports the frame can still use the previous edge"
+scope = "A released click can use the drawable time before its callback for both the body and vacated ground"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "release_reads_the_drawable_before_its_callback"
+
+[[scenario]]
+scope = "Measure clicks released before the callback and the remaining input delay on Mac hardware"
 state = "missing"
 issue = 1641
 
