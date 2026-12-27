@@ -69,6 +69,7 @@ impl Axis {
 #[derive(Default)]
 pub(super) struct Input {
     frame_at: Option<Instant>,
+    panned_before_zoom: Duration,
     // Keep fractions smaller than the spacing between distant f32 map coordinates.
     pan_position: (Axis, Axis),
     pub(super) edge_armed: bool,
@@ -76,10 +77,18 @@ pub(super) struct Input {
 }
 
 impl Input {
-    fn elapsed(&mut self, now: Instant) -> Duration {
-        self.frame_at.replace(now).map_or(Duration::ZERO, |last| {
-            now.saturating_duration_since(last).min(MAX_FRAME)
+    fn remaining(&self, now: Instant) -> Duration {
+        let budget = MAX_FRAME.saturating_sub(self.panned_before_zoom);
+        self.frame_at.map_or(Duration::ZERO, |last| {
+            now.saturating_duration_since(last).min(budget)
         })
+    }
+
+    fn elapsed(&mut self, now: Instant) -> Duration {
+        let elapsed = self.remaining(now);
+        self.frame_at = Some(now);
+        self.panned_before_zoom = Duration::ZERO;
+        elapsed
     }
 
     pub(super) fn projection(&self, view: &View) -> (Axis, Axis) {
@@ -246,9 +255,56 @@ impl App {
         }
     }
 
+    fn can_pan(&self) -> bool {
+        !self.menu.visible()
+            && self.pointer.focused
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.outcome == Outcome::Ongoing)
+    }
+
+    fn scroll_rate(&self) -> f32 {
+        (f32::from(self.menu.settings.scroll) + 1.0) / 4.0
+    }
+
+    // A held arrow crosses the zoom change. Apply earlier steps at the
+    // old scale and bounds, leaving the current step for the redraw.
+    fn pan_before_zoom(&mut self, now: Instant) {
+        let direction = self.keyboard_pan();
+        if direction == (0., 0.) || !self.can_pan() {
+            return;
+        }
+        let Some((sample, period)) = self
+            .due_frame(now)
+            .filter(|(sample, _)| *sample > self.next_frame)
+        else {
+            return;
+        };
+        let missed = self.camera.remaining(sample).saturating_sub(period);
+        if missed.is_zero() {
+            return;
+        }
+        let size = self.camera_size();
+        let elapsed = missed.mul_f32(self.scroll_rate());
+        self.bound_camera(size);
+        self.camera.pan(&mut self.view, direction, elapsed);
+        self.bound_camera(size);
+        self.camera.frame_at = Some(sample - period);
+        self.camera.panned_before_zoom += missed;
+    }
+
     pub(super) fn zoom_camera(&mut self, zoom: f32) {
+        self.zoom_camera_at(Instant::now(), zoom);
+    }
+
+    pub(super) fn zoom_camera_at(&mut self, now: Instant, zoom: f32) {
+        let zoom = zoom.clamp(0.25, 4.0);
+        if zoom != self.view.zoom {
+            self.pan_before_zoom(now);
+        }
         self.cancel_pointer_action();
-        self.view.zoom = zoom.clamp(0.25, 4.0);
+        self.view.zoom = zoom;
         self.bound_camera(self.camera_size());
         self.view.dirty = true;
     }
@@ -332,17 +388,11 @@ impl App {
     pub(super) fn update_camera(&mut self, now: Instant, size: (u32, u32)) {
         let mut elapsed = self.camera.elapsed(now);
         self.bound_camera(size);
-        if self.menu.visible()
-            || !self.pointer.focused
-            || !self
-                .session
-                .as_ref()
-                .is_some_and(|s| s.outcome == Outcome::Ongoing)
-        {
+        if !self.can_pan() {
             self.camera.follow = None;
             return;
         }
-        let speed = (f32::from(self.menu.settings.scroll) + 1.0) / 4.0;
+        let speed = self.scroll_rate();
         let keyboard = self.keyboard_pan();
         let direction = if keyboard != (0.0, 0.0) {
             self.cancel_world_pointer_action();

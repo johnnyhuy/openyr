@@ -836,6 +836,10 @@ impl App {
     }
 
     fn match_wheel(&mut self, delta: MouseScrollDelta, size: (u32, u32)) {
+        self.match_wheel_at(Instant::now(), delta, size);
+    }
+
+    fn match_wheel_at(&mut self, now: Instant, delta: MouseScrollDelta, size: (u32, u32)) {
         if !self.pointer.focused
             || self.sidebar_view.pointer_pressed()
             || !self.pointer.inside
@@ -860,7 +864,7 @@ impl App {
             }
         } else {
             let factor = 1.1_f64.powf(rows);
-            self.zoom_camera((f64::from(self.view.zoom) * factor) as f32);
+            self.zoom_camera_at(now, (f64::from(self.view.zoom) * factor) as f32);
         }
         self.view.dirty = true;
     }

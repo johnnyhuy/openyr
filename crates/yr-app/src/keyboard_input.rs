@@ -124,12 +124,32 @@ impl App {
             }
         }
         self.pan_input_at(now, |app| {
-            app.keyboard_input(physical_key, state, text, repeat, is_synthetic);
+            app.keyboard_input_at(now, physical_key, state, text, repeat, is_synthetic);
         });
     }
 
+    #[cfg(test)]
     pub(super) fn keyboard_input(
         &mut self,
+        physical_key: PhysicalKey,
+        state: ElementState,
+        text: Option<&str>,
+        repeat: bool,
+        is_synthetic: bool,
+    ) {
+        self.keyboard_input_at(
+            Instant::now(),
+            physical_key,
+            state,
+            text,
+            repeat,
+            is_synthetic,
+        );
+    }
+
+    fn keyboard_input_at(
+        &mut self,
+        received: Instant,
         physical_key: PhysicalKey,
         state: ElementState,
         text: Option<&str>,
@@ -237,8 +257,8 @@ impl App {
             KeyCode::Escape if !repeat => {
                 self.escape_command_or_pause();
             }
-            KeyCode::Equal => self.zoom_camera((self.view.zoom * 1.2).min(4.0)),
-            KeyCode::Minus => self.zoom_camera((self.view.zoom / 1.2).max(0.25)),
+            KeyCode::Equal => self.zoom_camera_at(received, self.view.zoom * 1.2),
+            KeyCode::Minus => self.zoom_camera_at(received, self.view.zoom / 1.2),
             key if !repeat
                 && yr_app::menu::options::AttackKey::from_code(key)
                     == Some(self.menu.settings.attack_key) =>

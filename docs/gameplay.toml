@@ -807,6 +807,22 @@ target = "yr-app --bin openyr"
 test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
 
 [[scenario]]
+scope = "Zoom during an arrow pan preserves earlier travel, vehicle pixels and click targets across missed redraws"
+state = "implemented"
+issue = 1636
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "zoom_during_a_held_pan_uses_the_previous_scale_for_missed_steps"
+
+[[scenario]]
+scope = "A held pan reaches the old map boundary before zoom and shares one time limit across several zoom events"
+state = "implemented"
+issue = 1636
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "zoom_respects_the_old_map_edge_and_the_shared_pan_limit"
+
+[[scenario]]
 scope = "Command handing a held arrow to the opposite edge matches an arrow release for camera travel, pixels and pick IDs"
 state = "implemented"
 issue = 1610

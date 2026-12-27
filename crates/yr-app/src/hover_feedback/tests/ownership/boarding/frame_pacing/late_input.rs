@@ -1,6 +1,7 @@
 use super::*;
 
 mod corners;
+mod zoom;
 
 fn route(hz: u32) -> (App, u32) {
     let (mut app, id) = timed_route(hz);
