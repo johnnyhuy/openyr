@@ -2967,6 +2967,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep the Battle scrollbar drag through held navigation (#1277, #96, #97).
       Grabbing the thumb preserves the selected preview while an arrow key
       is held. A fresh arrow press resumes navigation (`docs/formats/front-menu.md`).
+- [x] Keep the Battle scrollbar drag through standalone modifiers (#1655, #96,
+      #97). Authored input at three sizes keeps scrolling and preserves the
+      selected map and ready preview (`docs/formats/front-menu.md`).
 - [x] Keep Battle scrollbar clicks through held navigation (#1285, #96, #97).
       Track and arrow clicks preserve the scrolled list and the ready preview
       through repeats (`docs/formats/front-menu.md`).

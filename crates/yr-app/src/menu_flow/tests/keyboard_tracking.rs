@@ -269,6 +269,74 @@ fn menu_keyboard_tracking_interrupt_stops_slider_and_map_thumb_drags() {
 }
 
 #[test]
+fn battle_scrollbar_drag_survives_standalone_modifiers() {
+    use winit::keyboard::ModifiersState;
+    use yr_app::menu::maps::MapChoice;
+
+    let mut failures = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for (code, modifiers) in [
+            (KeyCode::ShiftLeft, ModifiersState::SHIFT),
+            (KeyCode::ControlRight, ModifiersState::CONTROL),
+            (KeyCode::AltRight, ModifiersState::ALT),
+            (KeyCode::SuperLeft, ModifiersState::SUPER),
+        ] {
+            let mut app = new_app(String::new(), String::new(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.menu.set(Page::ChooseMap);
+            app.menu.maps.entries = (0..60)
+                .map(|i| MapChoice {
+                    asset: format!("MAP{i}.MAP"),
+                    title: format!("Map {i}"),
+                })
+                .collect();
+            app.menu.maps.selected = 10;
+            app.menu.maps.ready = Some(10);
+            app.menu.maps.top = 10;
+            let y = app.menu.maps.thumb().0 + 10;
+            app.pointer_moved(local(&app, 525, y));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            let grab = app.menu.maps.drag;
+            assert!(grab.is_some());
+            let capture = size == (800, 600) && code == KeyCode::ShiftLeft;
+            if capture {
+                capture_recovery(&app, "battle-scrollbar-before-modifier");
+            }
+
+            let modifier = PhysicalKey::Code(code);
+            app.keyboard_input(modifier, ElementState::Pressed, None, false, false);
+            app.modifiers_changed(modifiers);
+            let retained = app.menu.maps.drag == grab;
+            app.pointer_moved(local(&app, 525, y + 90));
+            let top = app.menu.maps.top;
+            if capture {
+                capture_recovery(&app, "battle-scrollbar-after-modifier-motion");
+                println!("Shift held. Grab retained: {retained}. First visible row: 10 -> {top}.");
+            }
+            if !retained || top != 24 {
+                failures.push((size, code, retained, top));
+            }
+
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            app.pointer_moved(local(&app, 525, y + 130));
+            app.modifiers_changed(ModifiersState::empty());
+            app.keyboard_input(modifier, ElementState::Released, None, false, false);
+            assert_eq!(app.menu.maps.top, top);
+            assert!(app.menu.maps.drag.is_none());
+            assert_eq!(app.menu.maps.selected, 10);
+            assert_eq!(app.menu.maps.ready, Some(10));
+            assert_eq!(app.menu.page, Page::ChooseMap);
+            assert!(app.pending.is_empty());
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "modifier interrupted thumb drag {failures:?}"
+    );
+}
+
+#[test]
 fn menu_keyboard_tracking_preserves_popup_navigation_and_synthetic_key_guards() {
     use yr_app::menu::setup::Field;
     let mut app = new_app(String::new(), String::new(), 1);
