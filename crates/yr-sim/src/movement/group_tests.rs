@@ -418,11 +418,13 @@ fn a_blocked_preview_cannot_hide_an_approach_to_enclosed_ground() {
     assert!(routes.can_move_to(2, x, y));
 }
 
-fn convoy() -> (Sim, Vec<Command>) {
+fn convoy(cliff: bool) -> (Sim, Vec<Command>) {
     use crate::terrain::Ground;
     let mut grid = TerrainGrid::new(0, 0, 128, 128);
-    for y in 0..127 {
-        grid.cell_mut(64, y).unwrap().ground = Ground::Cliff;
+    if cliff {
+        for y in 0..127 {
+            grid.cell_mut(64, y).unwrap().ground = Ground::Cliff;
+        }
     }
     let goal = (68, 64);
     let mut sim = Sim::new(42);
@@ -461,7 +463,7 @@ fn convoy() -> (Sim, Vec<Command>) {
 fn a_long_group_detour_keeps_each_vehicles_route_on_the_order_tick() {
     use crate::path::{find_path, INITIALISED_CELLS};
 
-    let (mut sim, orders) = convoy();
+    let (mut sim, orders) = convoy(true);
     let expected: Vec<_> = sim
         .units
         .iter()

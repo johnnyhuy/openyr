@@ -88,14 +88,14 @@ fn stops(grid: path::Grid<'_>, start: Cell, loco: Loco) -> Vec<Cell> {
     let Some(start) = super::move_goal(grid, loco, start) else {
         return Vec::new();
     };
-    reachable_stops(grid, start, loco, |_| true)
+    reachable_stops(grid, start, loco, |_, _| true)
 }
 
 fn reachable_stops(
     grid: path::Grid<'_>,
     start: Cell,
     loco: Loco,
-    free: impl Fn(Cell) -> bool,
+    allow: impl Fn(Cell, Cell) -> bool,
 ) -> Vec<Cell> {
     let mut seen = BTreeSet::from([start]);
     let mut queue = VecDeque::from([start]);
@@ -112,7 +112,7 @@ fn reachable_stops(
             let next = (x, y);
             if x.abs_diff(start.0).max(y.abs_diff(start.1)) <= GOAL_SEARCH_CELLS as u16
                 && !seen.contains(&next)
-                && free(next)
+                && allow(p, next)
                 && path::legal_step(grid, loco, p, next)
             {
                 seen.insert(next);
@@ -200,20 +200,18 @@ impl Sim {
             .collect();
         // Require the centre and all eight neighbours. A narrow passage
         // can also block a detour, but its queue still needs to advance.
-        // Follow the parked group out to this vehicle, even if the old
-        // route winds around the other side.
-        if parked.iter().filter(|&&p| distance(p) <= 1).count() != 1 + path::DIRS.len()
-            || !reachable_stops(grid.into(), goal, u.loco, |p| {
-                p == start || parked.contains(&p)
-            })
-            .contains(&start)
-        {
+        if parked.iter().filter(|&&p| distance(p) <= 1).count() != 1 + path::DIRS.len() {
             return;
         }
-        if distance(start) == 2 {
-            crate::garrison::stop_entry(&mut self.units[i]);
-            return;
-        }
+
+        // Expand through parked vehicles only. The first free cell on
+        // each side is a possible stop. Two vehicles waiting on each
+        // other may both need to leave their old route to reach one.
+        let perimeter: BTreeSet<_> =
+            reachable_stops(grid.into(), goal, u.loco, |from, _| parked.contains(&from))
+                .into_iter()
+                .filter(|p| !parked.contains(p))
+                .collect();
         let reserved: BTreeSet<_> = self
             .units
             .iter()
@@ -222,14 +220,17 @@ impl Sim {
         // Choose the closest free ring. The breadth-first order breaks
         // ties by steps from this vehicle, then by direction.
         let taken: BTreeSet<_> = occupied.iter().copied().collect();
-        let best = reachable_stops(grid.into(), start, u.loco, |p| !taken.contains(&p))
+        let best = reachable_stops(grid.into(), start, u.loco, |_, p| !taken.contains(&p))
             .into_iter()
-            .filter(|p| !reserved.contains(p))
+            .filter(|p| perimeter.contains(p) && (*p == start || !reserved.contains(p)))
             .min_by_key(|&p| distance(p));
-        let Some(stop) = best.filter(|&p| distance(p) < distance(start)) else {
-            crate::garrison::stop_entry(&mut self.units[i]);
+        let Some(stop) = best else {
             return;
         };
+        if stop == start {
+            crate::garrison::stop_entry(&mut self.units[i]);
+            return;
+        }
         // Keep the click as the final waypoint. Another arrival can seal
         // off the approach before we reach it, or the crowd can leave.
         let Some(mut approach) = path::find_path_avoiding(grid, u.loco, start, stop, occupied)

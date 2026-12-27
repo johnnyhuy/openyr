@@ -18,7 +18,7 @@ fn check_parked(s: &Sim, goal: Tile) {
 
 #[test]
 fn a_convoy_clears_the_passage_and_parks_around_a_full_destination() {
-    let (mut s, orders) = convoy();
+    let (mut s, orders) = convoy(true);
     s.step(&orders);
     while s.tick() < 1600 {
         s.step(&[]);
@@ -124,4 +124,15 @@ fn a_parked_group_does_not_cancel_an_attack_move_or_a_new_order() {
     assert_eq!(cell(&s.units[9]), (9, 12));
     assert!(s.units[9].guard.is_none());
     check_parked(&s, (12, 12));
+}
+
+#[test]
+fn two_vehicles_facing_each_other_can_rejoin_the_parked_group() {
+    let (mut s, orders) = convoy(false);
+    s.step(&orders);
+    while s.tick() < 1000 {
+        s.step(&[]);
+        assert_eq!(s.units.iter().map(cell).collect::<BTreeSet<_>>().len(), 32);
+    }
+    check_parked(&s, (68, 64));
 }
