@@ -47,8 +47,8 @@ Johnny on 2026-10-31.
 - [x] Restore the required check on stable Clippy 1.101 (#1498). Keep the
       Bink revision range and saved-slot display fallback under the existing
       warning policy.
-- [x] Upgrade Pixels to 0.17 and wgpu to 29 to remove `block 0.1.6` from
-      the macOS renderer dependency tree (#1509).
+- [x] Upgrade the macOS renderer to Pixels 0.17 and wgpu 29 to remove
+      `block 0.1.6` from its dependency tree (#1509).
 - [ ] Verify the upgraded Metal surface and drawable reports in a live
       macOS match (#1509).
 

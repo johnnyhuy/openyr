@@ -37,6 +37,8 @@ Check the locked Apple Silicon or Intel dependency tree with
 `cargo tree --locked --target x86_64-apple-darwin -p pixels`. The app
 installs its drawable-reporting `CAMetalLayer` before creating the Pixels
 surface. The backend takes that existing layer from the AppKit view.
+Other platforms use Pixels 0.15. In a Linux Xorg test with software
+OpenGL, Pixels 0.17 could not find an adapter for the window.
 
 The first planned download is a single-architecture ZIP for Apple Silicon.
 The packager also names native Intel builds `macos-x86_64`. Advertise Intel
