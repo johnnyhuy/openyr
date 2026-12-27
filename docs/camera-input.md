@@ -41,6 +41,18 @@ Both cases compare the camera, vehicle pose, frame and pick IDs with
 steady redraws on steps 24 and 25. The input is synthetic. The trace
 supplies the timing of the delay only.
 
+When an arrow stays down through a zoom change, missed steps use the
+previous scale and map bounds (#1636). The current step uses the new
+scale. All zoom events before a redraw share the 100 ms limit. Changing
+the zoom leaves the simulation clock and next redraw deadline alone.
+
+The same 100 Hz test holds Right from step 14 and zooms in on step 24.
+At the new scale, the seven missed steps account for 7 x 6 x 1.2 = 50.4
+pixels of travel. The current step adds 6 pixels. Applying the new zoom
+to every step gave 48 pixels instead of 56.4 and left the first clickable
+pixel of the test van at x = 93 instead of x = 84. The test also compares
+wheel zoom with regular redraws at its own scale factor of 1.1.
+
 A held corner pan can reach a map boundary during a gap (#1612).
 The camera checks the available axes after each missed display step.
 Once the bottom edge blocks southward travel, for example, a south-east
