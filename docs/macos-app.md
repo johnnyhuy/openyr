@@ -33,8 +33,8 @@ Intel macOS.
 
 Pixels 0.17 uses wgpu 29's Metal backend via `objc2-metal` (#1509).
 Check the locked Apple Silicon or Intel dependency tree with
-`cargo tree --locked --target aarch64-apple-darwin -p pixels` or
-`cargo tree --locked --target x86_64-apple-darwin -p pixels`. The app
+`cargo tree --locked --target aarch64-apple-darwin -p yr-app` or
+`cargo tree --locked --target x86_64-apple-darwin -p yr-app`. The app
 installs its drawable-reporting `CAMetalLayer` before creating the Pixels
 surface. The backend takes that existing layer from the AppKit view.
 Other platforms use Pixels 0.15. In a Linux Xorg test with software
