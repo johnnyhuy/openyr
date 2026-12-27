@@ -330,3 +330,49 @@ at tick 13 without changing the simulation hash. Restoring the scheduled
 step matched all six samples for camera position, vehicle pose, pixels,
 pick IDs and simulation hash. This checks recovery after a missed redraw.
 It cannot restore a frame the display missed.
+
+### A 140 ms pause at 100 Hz
+
+In a [live trace](https://github.com/johnnyhuy/openyr/issues/1342#issuecomment-8115291207)
+frame 300 appeared 139.949 ms after frame 299. Its GPU work, including
+the Present command, had finished 15.974 ms before frame 299 appeared.
+The app's main thread spent 124.730 ms of the gap blocked and 0.054 ms
+preempted. On submission 303 alone, acquiring a drawable took 120.598 ms.
+All 21,067 thread CPU readings matched the trace in order. This locates
+the wait in the app. Why the display held frame 300 remains open.
+
+The jump came four frames later. Frames 303 and 304 appeared 9.996 ms
+apart, but the scheduled sample advanced 13 steps. The centre of the
+vehicle's clickable bounds moved 70 px. Three runs without tracing
+showed the same steps separately, with 3.91 to 6.40 px per step. The
+probe moved the camera directly by five pixels per step, so this
+distance includes camera motion and does not measure vehicle speed.
+
+The test `a_long_drawable_wait_caps_the_pan_but_keeps_all_vehicle_ticks`
+uses the normal held arrow handler on an authored route. Moving the
+wakes back 315 display steps preserves the phase of the 60 Hz simulation.
+The control takes every step and releases the arrow for steps 19 to 21
+to match the camera's 100 ms limit. Both runs must advance eight ticks
+across the gap and agree on pose, simulation hash, pixels and pick IDs.
+
+| Trace step | Wake delay (us) | Test step | Pan since step 16 (px) |
+| ---: | ---: | ---: | ---: |
+| 333 | 6617 | 18 | 12 |
+| 346 | 5020 | 31 | 72 |
+| 347 | 7407 | 32 | 78 |
+
+In six further runs I tried deferring a sample until a presentation
+report arrived or the next deadline passed. The drawable count stayed
+at three throughout. Each run lasted 24 seconds. The order was default,
+three outstanding reports, two, two, three, default.
+
+| Wait threshold | Median sample to display per run (ms) | Intervals over 15 ms | Multi-step wakes |
+| --- | --- | ---: | ---: |
+| Default | 42.001 / 42.584 | 33 of 4,649 | 33 |
+| Three | 29.535 / 29.508 | 65 of 4,627 | 70 |
+| Two | 19.593 / 19.598 | 327 of 4,348 | 344 |
+
+Intervals count distinct positive presentation times after the first
+half second. Two frames shared a timestamp in one run. Earlier waits
+reduced frame age but increased missed refreshes in both orders.
+The app keeps its current schedule.

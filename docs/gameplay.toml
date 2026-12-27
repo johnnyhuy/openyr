@@ -823,6 +823,14 @@ target = "yr-app --bin openyr"
 test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
 
 [[scenario]]
+scope = "A 13-step redraw gap at 100 Hz limits a held pan to 100 ms while the vehicle advances eight ticks"
+state = "implemented"
+issue = 1342
+groups = ["movement", "animation", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_long_drawable_wait_caps_the_pan_but_keeps_all_vehicle_ticks"
+
+[[scenario]]
 scope = "Zoom during an arrow pan preserves earlier travel, vehicle pixels and click targets across missed redraws"
 state = "implemented"
 issue = 1636
@@ -1076,7 +1084,7 @@ state = "missing"
 issue = 1641
 
 [[scenario]]
-scope = "Scheduler attribution for a live pan stall comparable to the earlier 131 and 159 ms outliers"
+scope = "Cause of the display delay when a Metal frame is already complete during a camera pan"
 state = "missing"
 issue = 1342
 
