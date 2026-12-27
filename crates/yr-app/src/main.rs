@@ -167,6 +167,8 @@ struct App {
     object_hits: std::cell::RefCell<object_hits::ObjectHits>,
     // Elapsed duration scaled by the selected rate. Each whole second is one tick.
     accum: Duration,
+    // Time already simulated before an order arrived between redraws.
+    order_elapsed: Duration,
     last_title: Option<frame_clock::MatchTitle>,
     /// The match result has been printed once.
     announced: bool,
@@ -2347,7 +2349,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers_changed(m.state()),
             WindowEvent::MouseInput { state, button, .. } => {
-                self.pan_input_at(Instant::now(), |app| app.pointer_button(state, button))
+                self.window_button_at(Instant::now(), state, button)
             }
             WindowEvent::CursorMoved { position, .. } => self.pan_input_at(Instant::now(), |app| {
                 app.pointer_moved((position.x, position.y))
@@ -2357,15 +2359,14 @@ impl ApplicationHandler for App {
                 event,
                 is_synthetic,
                 ..
-            } => self.pan_input_at(Instant::now(), |app| {
-                app.keyboard_input(
-                    event.physical_key,
-                    event.state,
-                    event.text.as_deref(),
-                    event.repeat,
-                    is_synthetic,
-                )
-            }),
+            } => self.window_key_at(
+                Instant::now(),
+                event.physical_key,
+                event.state,
+                event.text.as_deref(),
+                event.repeat,
+                is_synthetic,
+            ),
             WindowEvent::RedrawRequested => {
                 if self.view.dirty {
                     self.blit();
@@ -2464,6 +2465,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         terrain_frame: Default::default(),
         object_hits: Default::default(),
         accum: Duration::ZERO,
+        order_elapsed: Duration::ZERO,
         last_title: None,
         announced: false,
         placing: None,

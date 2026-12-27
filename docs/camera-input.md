@@ -17,7 +17,7 @@ After a missed redraw, a new arrow or edge pan starts on the scheduled
 step when the window receives the input (#1604). Earlier missed steps
 do not move the camera in the new direction. Key repeats, movement
 along the same edge and a switch to an arrow in the same direction
-preserve the elapsed time of a held pan. Input delivery leaves the
+preserve the elapsed time of a held pan. Pan input leaves the
 simulation clock and next redraw unchanged.
 
 The authored check replays the 100 Hz wake interval
@@ -32,6 +32,28 @@ pressing the right arrow on step 24 keeps all eleven steps of travel
 Both cases compare the camera, vehicle pose, frame and pick IDs with
 steady redraws on steps 24 and 25. The input is synthetic. The trace
 supplies the timing of the delay only.
+
+A mouse button or unit order key can arrive before the first redraw
+after a gap (#1607). OpenYR processes the earlier missed ticks with the
+orders already in the queue. It reserves the current display step for
+the redraw. A new order waits for the first tick on that step or later.
+The last painted pixels still supply the click target. The live session
+checks ownership and sight. Camera movement stays on the redraw clock.
+
+All events before one redraw share the 250 ms limit. For example, at 100 Hz
+a one-second stall leaves at most 240 ms for the missed steps and 10 ms
+for the redraw. Pausing or replacing a match clears the elapsed time.
+If an earlier tick ends the match, the result screen does not receive
+the triggering event.
+
+In the same 100 Hz test, a click at 243.790 ms reached the simulation on
+tick 12 instead of 16. The first displayed heading was 178 instead of
+162. Shifting the gap by 700 ms placed a stop during the drive. The
+vehicle stopped at (16.0625, 17.9375) instead of (16.375, 17.625).
+Both inputs now match regular redraws on the first two frames for pose,
+simulation hash, pixels and pick IDs. The inputs are synthetic and the
+timing rule is an OpenYR consistency check. Original input timing
+remains unmeasured.
 
 Long pans retain fractional map coordinates between redraws (#1390). Terrain
 and sprite anchors use the same position. At 120 Hz and 1.5x zoom, the camera

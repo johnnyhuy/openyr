@@ -575,6 +575,54 @@ target = "yr-app --bin openyr"
 test = "overdue_pan_keeps_held_time_but_starts_a_reversal_on_its_own_step"
 
 [[scenario]]
+scope = "A ground click after missed redraws keeps the first turn, state and pick pixels in step"
+state = "implemented"
+issue = 1607
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "missed_redraws_do_not_backdate_a_mouse_move"
+
+[[scenario]]
+scope = "A stop during a drive after a redraw gap preserves the final position, frame and pick IDs"
+state = "implemented"
+issue = 1607
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "missed_redraws_do_not_backdate_a_keyboard_stop"
+
+[[scenario]]
+scope = "A move already waiting takes the missed tick before a stop on a display step without a tick"
+state = "implemented"
+issue = 1607
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "pending_move_precedes_stop_when_the_recovery_frame_has_no_tick"
+
+[[scenario]]
+scope = "Press, release and redraw share one 250 ms limit after a long stall"
+state = "implemented"
+issue = 1607
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "input_and_redraw_share_the_catch_up_limit"
+
+[[scenario]]
+scope = "Paused matches ignore late orders and a result during catch-up consumes the triggering event"
+state = "implemented"
+issue = 1607
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "late_input_respects_pause_and_result_screens"
+
+[[scenario]]
+scope = "A move delivered between redraws keeps the same tick across four game speeds and five refresh rates"
+state = "implemented"
+issue = 1607
+groups = ["movement", "determinism"]
+target = "yr-app --bin openyr"
+test = "delivered_orders_keep_their_tick_across_speeds_and_display_rates"
+
+[[scenario]]
 scope = "Scheduler attribution for a live pan stall comparable to the earlier 131 and 159 ms outliers"
 state = "missing"
 issue = 1342
