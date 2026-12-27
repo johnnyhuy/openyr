@@ -1079,6 +1079,30 @@ target = "yr-app --bin openyr"
 test = "a_press_cannot_restore_a_hidden_target_or_survive_cancellation"
 
 [[scenario]]
+scope = "A queued press selects the vehicle or orders a move using the frame at button down"
+state = "implemented"
+issue = 1645
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "queued_press_keeps_the_vehicle_and_ground_from_before_delivery"
+
+[[scenario]]
+scope = "The press map survives seven further draws before the input handler runs"
+state = "implemented"
+issue = 1645
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "queued_press_survives_seven_newer_draws_before_dispatch"
+
+[[scenario]]
+scope = "An unusable native event falls back to the frame at delivery even after a redraw"
+state = "implemented"
+issue = 1645
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "unrelated_or_unusable_native_presses_keep_the_delivery_frame"
+
+[[scenario]]
 scope = "A click released before Metal reports the frame can still use the previous edge"
 state = "missing"
 issue = 1641

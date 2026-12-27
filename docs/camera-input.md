@@ -111,7 +111,7 @@ event starts with the last confirmed frame. Hover feedback for a new
 draw uses that draw's own positions. A dropped frame or an
 older callback cannot advance the display to the wrong image.
 
-The app keeps at most five earlier maps and the current draw. A new
+The app keeps at most seven earlier maps and the current draw. A new
 surface size, a menu transition or a replacement match clears the history.
 Without a matching presentation report, input uses the current draw.
 
@@ -119,10 +119,21 @@ The callback can arrive after the display changes (#1641). At 100 Hz
 the screen showed vehicle 104 at (544, 362) on tick 57. The last report
 still described tick 56, when that pixel was clear ground.
 
-A world click uses the frame visible when the app received the press.
-The app still issues the order on release. On macOS the app records the
-press on the Metal clock. Each candidate keeps the camera, unit positions
-and a square of at most 13 by 13 IDs. The six pixels either side cover
+A world click uses the frame visible at button down. The app still
+issues the order on release. On macOS a left press can wait in AppKit
+while the screen changes (#1645). At tick 58 the vehicle at (517, 381)
+moved off the pixel before the handler ran 10.309 ms later. In another
+sample the app drew frame 893 before handling a press on frame 886.
+The display had advanced to frame 889 in 27.791 ms.
+
+The app compares the native event time with Metal display times only
+when the window, button and mapped pixel agree. If the event is missing,
+its time is invalid or the press predates the retained maps, the app
+uses delivery time. Eight 1280 by 800 body maps use 31.25 MiB, excluding
+the unit positions. This caps memory even when the window is hidden.
+
+Each candidate keeps the camera, unit positions and a square of at most
+13 by 13 IDs. The six pixels either side cover
 the existing click tolerance. The release pixel decides the hit within
 that square. A wider drag uses the release frame for box selection.
 
@@ -133,8 +144,6 @@ current sight, ownership and survival before accepting the target.
 
 If the button comes up before Metal reports the frame, the previous
 frame can still supply the hit. The app never waits for a callback.
-This rule uses the time of input handling. It does not account for time
-the OS held the input before delivery.
 
 The test van is at (127, 291) on step 62 and (186, 267) on step 68.
 At tick 42 a click at the first point must select the van until the
