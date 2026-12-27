@@ -1830,6 +1830,12 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Keep held movement through a missed redraw and compare the first
       two frames and their pick IDs. Preserve travel when an arrow takes
       over from the same edge (#1604, #1606, `docs/camera-input.md`).
+- [x] Keep new orders out of missed simulation ticks. Compare a click to
+      move and a keyboard stop after a redraw gap, including the vehicle's
+      pose, pick pixels and pending commands (#1607, `docs/camera-input.md`).
+- [x] Keep the displayed unit positions for clicks and box selection
+      while earlier ticks run before a redraw. Recheck sight and ownership
+      against the live match (#1609, `docs/camera-input.md`).
 - [ ] Trace a comparable long stall during live presentation. The earlier
       159 ms and 131 ms samples lack scheduler data (#1342).
 - [x] Clip sidebar fills and images once per draw. Check the visible rows

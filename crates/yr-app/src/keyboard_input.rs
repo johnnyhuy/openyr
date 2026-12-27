@@ -94,6 +94,31 @@ impl App {
         }
     }
 
+    pub(super) fn window_key_at(
+        &mut self,
+        now: Instant,
+        physical_key: PhysicalKey,
+        state: ElementState,
+        text: Option<&str>,
+        repeat: bool,
+        is_synthetic: bool,
+    ) {
+        if let PhysicalKey::Code(code) = physical_key {
+            if state == ElementState::Pressed
+                && !repeat
+                && !is_synthetic
+                && self.pointer.focused
+                && self.is_unit_order_key(code)
+                && !self.catch_up_before_order(now)
+            {
+                return;
+            }
+        }
+        self.pan_input_at(now, |app| {
+            app.keyboard_input(physical_key, state, text, repeat, is_synthetic);
+        });
+    }
+
     pub(super) fn keyboard_input(
         &mut self,
         physical_key: PhysicalKey,

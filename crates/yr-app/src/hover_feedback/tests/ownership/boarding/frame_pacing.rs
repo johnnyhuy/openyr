@@ -3,6 +3,7 @@ use std::hash::{DefaultHasher, Hasher};
 use yr_app::match_config::GameSpeed;
 
 mod late_input;
+mod late_orders;
 
 #[derive(Clone, Copy)]
 struct FrameTimestamp {

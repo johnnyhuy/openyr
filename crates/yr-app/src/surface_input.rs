@@ -96,6 +96,22 @@ impl App {
         }
     }
 
+    pub(super) fn window_button_at(
+        &mut self,
+        now: Instant,
+        state: ElementState,
+        button: MouseButton,
+    ) {
+        if self.surface_ready
+            && self.pointer.active(self.camera_size(), self.cursor)
+            && matches!(button, MouseButton::Left | MouseButton::Right)
+            && !self.catch_up_before_order(now)
+        {
+            return;
+        }
+        self.pan_input_at(now, |app| app.pointer_button(state, button));
+    }
+
     pub(super) fn pointer_button(&mut self, state: ElementState, button: MouseButton) {
         if !self.surface_ready {
             return;

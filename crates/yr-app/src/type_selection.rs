@@ -89,7 +89,7 @@ impl App {
                     &session.sim,
                     &self.view,
                     &self.camera,
-                    &session.animations,
+                    self.object_hits.borrow().positions(self, session),
                 )
                 .collect();
             session

@@ -373,6 +373,17 @@ impl App {
         }
     }
 
+    pub(super) fn is_unit_order_key(&self, code: KeyCode) -> bool {
+        !self.super_key
+            && !self.alt_key
+            && match code {
+                KeyCode::KeyS => true,
+                KeyCode::KeyH => self.control && !self.shift,
+                KeyCode::KeyD => !self.control && !self.shift,
+                _ => false,
+            }
+    }
+
     /// Shared with the live keyboard handler. Repeats and inactive matches do nothing.
     pub(super) fn unit_order_key(
         &mut self,
@@ -389,10 +400,7 @@ impl App {
             return true;
         }
         // Bare H belongs to base navigation; Ctrl+H retains the native order.
-        if code == KeyCode::KeyH && (!self.control || self.shift || self.super_key) {
-            return true;
-        }
-        if code == KeyCode::KeyD && (self.control || self.shift) {
+        if !self.is_unit_order_key(code) {
             return true;
         }
         let Some(session) = &self.session else {

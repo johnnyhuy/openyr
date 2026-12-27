@@ -78,6 +78,7 @@ impl App {
             session.animations.restart_interval();
         }
         self.accum = Duration::ZERO;
+        self.order_elapsed = Duration::ZERO;
         self.last_tick = Instant::now();
         self.view.dirty = true;
     }
@@ -138,19 +139,45 @@ impl App {
         Ok(())
     }
 
+    fn redraw_elapsed(&self, sample: Instant) -> Duration {
+        sample
+            .saturating_duration_since(self.last_tick)
+            .min(Duration::from_millis(250))
+    }
+
+    /// Finish the missed steps before routing an order. Reserve the current
+    /// display period for the redraw, including when the gap was capped.
+    pub(super) fn catch_up_before_order(&mut self, now: Instant) -> bool {
+        if self.menu.visible() || self.session.is_none() {
+            return true;
+        }
+        let Some((sample, period)) = self.due_frame(now) else {
+            return true;
+        };
+        let elapsed = self.redraw_elapsed(sample).saturating_sub(period);
+        if sample > self.next_frame && elapsed > self.order_elapsed {
+            let delta = elapsed - self.order_elapsed;
+            self.order_elapsed = elapsed;
+            self.advance_match_time(delta);
+        }
+        // A result screen opened during catch-up must not receive the event.
+        !self.menu.visible()
+    }
+
     pub(super) fn advance_clock(&mut self, now: Instant) -> bool {
-        const MAX_REDRAW_GAP: Duration = Duration::from_millis(250);
+        let elapsed = self.redraw_elapsed(now).saturating_sub(self.order_elapsed);
+        self.order_elapsed = Duration::ZERO;
+        self.last_tick = now;
+        self.advance_match_time(elapsed)
+    }
+
+    fn advance_match_time(&mut self, elapsed: Duration) -> bool {
         const ONE_TICK: Duration = Duration::from_secs(1);
         let Some(session) = self.session.as_ref().filter(|_| !self.menu.visible()) else {
-            self.last_tick = now;
             self.accum = Duration::ZERO;
             return false;
         };
-        let elapsed = now
-            .saturating_duration_since(self.last_tick)
-            .min(MAX_REDRAW_GAP);
         self.accum += elapsed * session.match_config.speed.ticks_per_second();
-        self.last_tick = now;
         let mut stepped = false;
         while let Some(session) = &self.session {
             if session.outcome != Outcome::Ongoing {
@@ -159,6 +186,9 @@ impl App {
             }
             if self.accum < ONE_TICK {
                 break;
+            }
+            if !stepped && !self.order_elapsed.is_zero() {
+                self.object_hits.get_mut().remember_anchors(session);
             }
             self.accum -= ONE_TICK;
             self.tick_session();
@@ -882,7 +912,6 @@ impl App {
                 self.menu.setup.config = session.match_config.clone();
                 self.sidebar_view = Default::default();
                 self.terrain_frame = Default::default();
-                self.object_hits = Default::default();
                 self.map = Some(map);
                 self.boundary_masks = boundary_masks;
                 self.menu.map_name = map_name.clone();
