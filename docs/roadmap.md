@@ -1830,6 +1830,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Keep held movement through a missed redraw and compare the first
       two frames and their pick IDs. Preserve travel when an arrow takes
       over from the same edge (#1604, #1606, `docs/camera-input.md`).
+- [x] Let a diagonal edge pan continue at full speed along the free axis
+      when the other axis reaches a map boundary during missed redraws.
+      Check all four corners, reversal and clickable pixels (#1612).
 - [x] Keep new orders out of missed simulation ticks. Compare a click to
       move and a keyboard stop after a redraw gap, including the vehicle's
       pose, pick pixels and pending commands (#1607, `docs/camera-input.md`).

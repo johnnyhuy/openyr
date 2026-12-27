@@ -1,5 +1,7 @@
 use super::*;
 
+mod corners;
+
 fn route(hz: u32) -> (App, u32) {
     let (mut app, id) = timed_route(hz);
     app.menu.settings.scroll = 3;

@@ -591,6 +591,30 @@ target = "yr-app --bin openyr"
 test = "overdue_pan_keeps_held_time_but_starts_a_reversal_on_its_own_step"
 
 [[scenario]]
+scope = "A delayed corner pan matches the steady camera, vehicle pixels and hit IDs after reaching a map boundary"
+state = "implemented"
+issue = 1612
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "delayed_corner_scroll_keeps_the_displayed_vehicle_and_clickable_body_together"
+
+[[scenario]]
+scope = "A held pointer follows the free axis at all four corners and reverses at five display rates"
+state = "implemented"
+issue = 1612
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "missed_corner_steps_follow_each_free_axis_until_reversal"
+
+[[scenario]]
+scope = "Corner panning preserves the 100 ms catch-up limit and held arrow direction"
+state = "implemented"
+issue = 1612
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "corner_catch_up_keeps_the_time_limit_and_keyboard_direction"
+
+[[scenario]]
 scope = "A ground click after missed redraws keeps the first turn, state and pick pixels in step"
 state = "implemented"
 issue = 1607
