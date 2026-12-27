@@ -49,4 +49,6 @@ description: Investigate OpenYR movement, combat, rendering, audio and replay di
    test and target for missing coverage. Reserve verified for measured inputs
    with independent evidence in a non-empty file under `docs/formats/`.
    Check the observation itself. Two matching runs establish repeatability.
-   Share only publishable evidence as described in `AGENTS.md`.
+   Publish the authored comparison and measurements in the commit-linked
+   `verification-report` artifact. Follow `docs/runtime-proof.md` for CLI
+   commands, read-back checks and privacy rules.
