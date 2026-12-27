@@ -206,6 +206,30 @@ target = "yr-sim --lib"
 test = "a_nearby_stop_can_be_reachable_across_a_wall_from_the_reference"
 
 [[scenario]]
+scope = "Vehicles detouring across fast roads keep each waypoint after reload and reversed orders with default and configured costs"
+state = "implemented"
+issue = 1627
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "road_detours_share_work_without_changing_vehicle_routes"
+
+[[scenario]]
+scope = "Walkers without a road speed bonus keep the same detour limit despite diagonal rounding"
+state = "implemented"
+issue = 1627
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "diagonal_rounding_alone_does_not_widen_a_detour"
+
+[[scenario]]
+scope = "An isolated retry on a road preserves shared costs for the next start. Repeated retries revert to independent searches"
+state = "implemented"
+issue = 1627
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "one_unsafe_road_route_does_not_disable_the_next_detour"
+
+[[scenario]]
 scope = "A walker surrounded by parked teammates takes a free place on the approach after reload. The choice of place needs measurement"
 state = "approximate"
 issue = 1631

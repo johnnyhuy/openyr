@@ -10,6 +10,7 @@ type Cell = (u16, u16);
 struct Detour {
     candidate: Option<(Loco, Cell)>,
     costs: Option<Costs>,
+    retried_anchor: bool,
 }
 
 pub(crate) struct MoveRoutes<'a> {
@@ -67,15 +68,20 @@ impl<'a> MoveRoutes<'a> {
                 .costs
                 .get_or_insert_with(|| Costs::new(grid, reference));
             if let Some(guide) = costs.guide(grid, loco, start, goal) {
+                let widened = guide.limit > guide.base;
                 if let Some(route) = search(grid.into(), loco, from, to, &[], Target::Guided(guide))
                 {
+                    detour.retried_anchor = false;
                     return Some(route.path);
                 }
-                // A different stop may need more room than we allowed.
-                // A retry at the reference itself means the heap order
-                // is unsafe even on the cheapest paths.
+                // A fast road can upset the queue order for just one start.
+                // Give the next start a chance after a widened search, but
+                // stop paying for retries if two in a row fail at the anchor.
                 if anchor == to {
-                    detour.candidate = None;
+                    if !widened || detour.retried_anchor {
+                        detour.candidate = None;
+                    }
+                    detour.retried_anchor = true;
                 }
             } else if anchor == to {
                 // Failure to reach the reference says nothing about a
@@ -101,6 +107,9 @@ impl<'a> MoveRoutes<'a> {
 }
 
 struct Costs {
+    goal: usize,
+    overestimate: i64,
+    fast_surface: bool,
     distance: Vec<i64>,
     open: BinaryHeap<Reverse<(i64, usize)>>,
 }
@@ -110,6 +119,9 @@ impl Costs {
         let mut distance = vec![i64::MAX; grid.width() * grid.height()];
         distance[goal] = 0;
         Self {
+            goal,
+            overestimate: 0,
+            fast_surface: false,
             distance,
             open: BinaryHeap::from([Reverse((0, goal))]),
         }
@@ -136,6 +148,15 @@ impl Costs {
             let (x, y) = (cur % w, cur / w);
             let to = grid.cell_at_local(x, y);
             let speed = grid.speed_factor(loco, to.0, to.1)?;
+            // A route crossing a fast road can start on ordinary ground.
+            // Wait for a speed bonus before measuring settled cells so
+            // diagonal rounding alone never widens a search.
+            self.fast_surface |= speed > crate::Fix::ONE;
+            if self.fast_surface {
+                self.overestimate = self
+                    .overestimate
+                    .max(super::estimate(cur, self.goal, w) - cost);
+            }
             let straight = cost + enter_cost(speed, false);
             let diagonal = cost + enter_cost(speed, true);
             for (dx, dy) in DIRS {
@@ -166,14 +187,16 @@ impl Costs {
         if base == i64::MAX || offset > base {
             return None;
         }
+        // Leave room for alternatives on a detour, capped by its extra
+        // cost over a direct route. This is a search budget only. The
+        // queue order check still decides whether the route is usable.
+        let detour = (base - super::estimate(start, self.goal, w)).max(0);
         Some(Guide {
             distance: &self.distance,
             base,
-            // At the reference, retain every cheapest route. For another
-            // stop, allow a round trip between it and the reference.
-            // Directional costs can make this estimate too small. An
-            // exhausted or unsafe search retries without the limit.
-            limit: base + 2 * offset,
+            // Allow a round trip to a nearby stop. An exhausted or
+            // unsafe search retries without the limit.
+            limit: base + 2 * offset + self.overestimate.min(detour),
             skipped: i64::MAX,
             peak: 0,
         })
@@ -315,6 +338,51 @@ mod tests {
         assert!(!routes.disconnected(Loco::Track, (4, 6), goal));
         assert!(routes.route(Loco::Track, (4, 6), goal).is_none());
         assert!(routes.route(Loco::Track, (10, 6), goal).is_some());
+    }
+
+    #[test]
+    fn diagonal_rounding_alone_does_not_widen_a_detour() {
+        let mut grid = TerrainGrid::new(0, 0, 16, 16);
+        for y in 0..15 {
+            grid.cell_mut(8, y).unwrap().ground = Ground::Cliff;
+            grid.cell_mut(9, y).unwrap().ground = Ground::Road;
+        }
+        let goal = grid.local_index(10, 8).unwrap();
+        let start = grid.local_index(6, 8).unwrap();
+        let mut costs = Costs::new(&grid, goal);
+        let guide = costs.guide(&grid, Loco::Foot, start, goal).unwrap();
+        assert_eq!(guide.limit, guide.base);
+    }
+
+    #[test]
+    fn one_unsafe_road_route_does_not_disable_the_next_detour() {
+        let mut grid = TerrainGrid::new(0, 0, 64, 64);
+        for y in 0..64 {
+            for x in 0..64 {
+                if (x + 3 * y) % 9 == 0 {
+                    grid.cell_mut(x, y).unwrap().ground = Ground::Road;
+                }
+            }
+            if y != 63 {
+                grid.cell_mut(32, y).unwrap().ground = Ground::Cliff;
+            }
+        }
+        let goal = (36, 32);
+        let mut routes = MoveRoutes::new(&grid);
+        for (x, searches, enabled) in [
+            (22, 1, true),
+            (23, 2, true),
+            (24, 1, true),
+            (23, 2, true),
+            (23, 2, false),
+        ] {
+            let start = (x, 30);
+            let expected = find_path(&grid, Loco::Track, start, goal).unwrap();
+            let before = SEARCHES.get();
+            assert_eq!(routes.route(Loco::Track, start, goal), Some(expected));
+            assert_eq!(SEARCHES.get() - before, searches, "start {start:?}");
+            assert_eq!(routes.others.candidate.is_some(), enabled);
+        }
     }
 
     #[test]
