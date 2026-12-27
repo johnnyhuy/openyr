@@ -86,6 +86,30 @@ target = "yr-sim --lib"
 test = "a_nearby_goal_can_require_a_detour_to_the_far_edge"
 
 [[scenario]]
+scope = "A shared preview rejects other starts in the same unreachable area before and after reload"
+state = "implemented"
+issue = 1617
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_blocked_group_shares_one_search_before_and_after_reload"
+
+[[scenario]]
+scope = "A failed preview that respects buildings cannot suppress a direct approach through a different view"
+state = "implemented"
+issue = 1617
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_blocked_preview_cannot_hide_an_approach_to_enclosed_ground"
+
+[[scenario]]
+scope = "Field and radar orders select the same reachable members on either side of a cliff after reload"
+state = "implemented"
+issue = 1617
+groups = ["movement", "save-load"]
+target = "yr-app --bin openyr"
+test = "field_and_radar_only_order_the_group_on_the_reachable_bank"
+
+[[scenario]]
 scope = "A new foundation forces a detour or a stop outside a sealed wall through reload"
 state = "implemented"
 issue = 1590

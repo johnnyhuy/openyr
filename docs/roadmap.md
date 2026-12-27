@@ -1036,6 +1036,10 @@ Johnny on 2026-10-31.
 - [x] Allocate A* search records in 16 x 16 blocks as each preview or
       order needs them. Keep the same route through partial blocks and
       allow a short move to detour to the far edge of the map (#1616).
+- [x] Reuse the first exhausted search within a group move preview (#1617).
+      Check the starting cell, destination, movement type and building rules
+      before rejecting another unit. Field and radar orders still include
+      units that can reach the other side of a cliff.
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement

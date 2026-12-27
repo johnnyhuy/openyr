@@ -7,6 +7,8 @@ pub struct Routes<'a> {
     pub(crate) sim: &'a Sim,
     sight: Option<PlayerSight>,
     hidden: OnceCell<Vec<bool>>,
+    // Keep only the first exhausted search for this selection preview.
+    failed_move: OnceCell<path::FailedMove>,
 }
 
 impl Sim {
@@ -15,6 +17,7 @@ impl Sim {
             sim: self,
             sight: Some(sight),
             hidden: OnceCell::new(),
+            failed_move: OnceCell::new(),
         }
     }
 
@@ -23,6 +26,7 @@ impl Sim {
             sim: self,
             sight: None,
             hidden: OnceCell::new(),
+            failed_move: OnceCell::new(),
         }
     }
 }
@@ -135,7 +139,6 @@ impl Routes<'_> {
             } else {
                 view
             };
-        start == goal
-            || path::find_path_until(view, unit.loco, start, goal, &[], |p| p == goal).is_some()
+        start == goal || path::can_reach(view, unit.loco, start, goal, &self.failed_move)
     }
 }

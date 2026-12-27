@@ -328,3 +328,61 @@ fn only_an_incoming_friendly_foot_position_can_share_a_stop() {
         }
     }
 }
+
+#[test]
+fn a_blocked_group_shares_one_search_before_and_after_reload() {
+    let mut sim = party(&[((4, 7), 3), ((8, 14), 3), ((20, 10), 1)]);
+    let flyer = unit(&mut sim, Loco::Fly, centre((6, 10)));
+    for y in 0..26 {
+        sim.terrain
+            .as_mut()
+            .unwrap()
+            .cell_mut(12, y)
+            .unwrap()
+            .ground = crate::terrain::Ground::Cliff;
+    }
+    let (x, y) = centre((18, 10));
+    let saved = sim.save_bytes().unwrap();
+    for state in [&sim, &Sim::from_save_bytes(&saved).unwrap()] {
+        let routes = state.player_routes(PlayerSight::Current);
+        let before = crate::path::SEARCHES.get();
+        for id in 1..=6 {
+            assert!(!routes.can_move_to(id, x, y));
+        }
+        assert_eq!(
+            crate::path::SEARCHES.get() - before,
+            1,
+            "blocked searches at tick {}",
+            state.tick()
+        );
+        assert!(routes.can_move_to(7, x, y));
+        assert!(routes.can_move_to(flyer, x, y));
+        let (near_x, near_y) = centre((9, 10));
+        assert!(routes.can_move_to(1, near_x, near_y));
+        assert_eq!(state.save_bytes().unwrap(), saved);
+    }
+    sim.terrain
+        .as_mut()
+        .unwrap()
+        .cell_mut(12, 10)
+        .unwrap()
+        .ground = crate::terrain::Ground::Clear;
+    assert!(sim.player_routes(PlayerSight::Current).can_move_to(1, x, y));
+}
+
+#[test]
+fn a_blocked_preview_cannot_hide_an_approach_to_enclosed_ground() {
+    let mut sim = party(&[((4, 7), 1), ((5, 7), 1)]);
+    sim.step(&[Command::AssignOwner {
+        id: 1,
+        owner: crate::OWNER_ENEMY,
+    }]);
+    sim.terrain
+        .as_mut()
+        .unwrap()
+        .set_building(12, 0, 1, 26, true);
+    let (x, y) = centre((18, 10));
+    let routes = sim.player_routes(PlayerSight::Current);
+    assert!(!routes.can_move_to(1, x, y));
+    assert!(routes.can_move_to(2, x, y));
+}

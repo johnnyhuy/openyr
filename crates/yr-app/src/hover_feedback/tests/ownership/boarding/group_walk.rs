@@ -180,3 +180,48 @@ fn a_second_group_click_keeps_the_vans_stop_clear() {
         .all(|(a, b)| (a.to_int_floor(), b.to_int_floor()) != (18, 16)));
     assert_eq!(app.selected, people.into_iter().collect());
 }
+
+#[test]
+fn field_and_radar_only_order_the_group_on_the_reachable_bank() {
+    let (mut app, _, _) = scene(SIZE);
+    prepare_scene(&mut app);
+    let mut s = walkers();
+    let left = add_walkers(&mut s, &[(13, &INFANTRY_OFFSETS), (14, &INFANTRY_OFFSETS)]);
+    let right = add_walkers(&mut s, &[(18, &INFANTRY_OFFSETS)]);
+    let mut grid = s.sim.terrain().unwrap().clone();
+    for y in 0..32 {
+        grid.cell_mut(16, y).unwrap().ground = yr_sim::terrain::Ground::Cliff;
+    }
+    s.sim.set_terrain(grid);
+    let saved = snapshot::encode(&s).unwrap();
+    let mut restored = walkers();
+    snapshot::restore(&mut restored, &saved).unwrap();
+    let goal = (20.5, 14.5);
+    let (x, y) = App::cell_leptons(goal);
+    for session in [s, restored] {
+        app.session = Some(session);
+        for mixed in [false, true] {
+            app.selected = left.iter().copied().collect();
+            if mixed {
+                app.selected.extend(right.iter().copied());
+            }
+            let expected: Vec<_> = app
+                .selected
+                .iter()
+                .copied()
+                .filter(|&id| app.session.as_ref().unwrap().sim.can_move_to(id, x, y))
+                .map(|id| Command::Move { id, x, y })
+                .collect();
+            assert_eq!(expected.len(), if mixed { 3 } else { 0 });
+            point_cell(&mut app, goal, SIZE);
+            assert_eq!(
+                app.cursor_kind(SIZE),
+                if mixed { Kind::Move } else { Kind::Blocked }
+            );
+            click(&mut app);
+            assert_eq!(std::mem::take(&mut app.pending), expected);
+            app.radar_click(goal);
+            assert_eq!(std::mem::take(&mut app.pending), expected);
+        }
+    }
+}

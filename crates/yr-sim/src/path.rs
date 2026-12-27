@@ -6,6 +6,7 @@
 //! impassable orthogonal neighbours.
 
 use crate::terrain::{Loco, TerrainGrid};
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -201,15 +202,77 @@ impl SearchCells {
         }
     }
 
-    fn at(&mut self, x: usize, y: usize) -> &mut Visit {
+    fn indices(&self, x: usize, y: usize) -> (usize, usize) {
         let slot = (y / SIDE) * self.columns + x / SIDE;
+        (slot, (y % SIDE) * SIDE + x % SIDE)
+    }
+
+    fn visited(&self, x: usize, y: usize) -> bool {
+        let (slot, offset) = self.indices(x, y);
+        self.pages[slot]
+            .as_ref()
+            .is_some_and(|page| page[offset].closed)
+    }
+
+    fn at(&mut self, x: usize, y: usize) -> &mut Visit {
+        let (slot, offset) = self.indices(x, y);
         let page = self.pages[slot].get_or_insert_with(|| {
             #[cfg(test)]
             INITIALISED_CELLS.set(INITIALISED_CELLS.get() + SIDE * SIDE);
             Box::new([UNSEEN; SIDE * SIDE])
         });
-        &mut page[(y % SIDE) * SIDE + x % SIDE]
+        &mut page[offset]
     }
+}
+
+pub(crate) struct FailedMove {
+    goal: (u16, u16),
+    loco: Loco,
+    ignore_buildings: bool,
+    cells: SearchCells,
+}
+
+// One immutable route view has one sight policy. A direct move may also
+// ignore buildings, unlike a move that substitutes a nearby destination.
+pub(crate) fn can_reach(
+    view: Grid<'_>,
+    loco: Loco,
+    from: (u16, u16),
+    goal: (u16, u16),
+    failed: &OnceCell<FailedMove>,
+) -> bool {
+    let ignore_buildings = matches!(view.buildings, Buildings::Ignore);
+    // A path from any visited start would have let the first search
+    // reach this goal. A different island still needs its own search.
+    if failed.get().is_some_and(|first| {
+        let w = view.terrain.width();
+        first.goal == goal
+            && first.loco == loco
+            && first.ignore_buildings == ignore_buildings
+            && view
+                .terrain
+                .local_index(from.0, from.1)
+                .is_some_and(|i| first.cells.visited(i % w, i / w))
+    }) {
+        return false;
+    }
+    search(
+        view,
+        loco,
+        from,
+        goal,
+        &[],
+        |cell| cell == goal,
+        |cells| {
+            failed.get_or_init(|| FailedMove {
+                goal,
+                loco,
+                ignore_buildings,
+                cells,
+            });
+        },
+    )
+    .is_some()
 }
 
 /// Search towards a reference cell and stop at the first acceptable stand.
@@ -221,6 +284,18 @@ pub(crate) fn find_path_until(
     to: (u16, u16),
     avoid: &[(u16, u16)],
     arrived: impl Fn((u16, u16)) -> bool,
+) -> Option<Vec<(u16, u16)>> {
+    search(view, loco, from, to, avoid, arrived, |_| {})
+}
+
+fn search(
+    view: Grid<'_>,
+    loco: Loco,
+    from: (u16, u16),
+    to: (u16, u16),
+    avoid: &[(u16, u16)],
+    arrived: impl Fn((u16, u16)) -> bool,
+    exhausted: impl FnOnce(SearchCells),
 ) -> Option<Vec<(u16, u16)>> {
     #[cfg(test)]
     SEARCHES.set(SEARCHES.get() + 1);
@@ -298,6 +373,7 @@ pub(crate) fn find_path_until(
             }
         }
     }
+    exhausted(cells);
     None
 }
 
