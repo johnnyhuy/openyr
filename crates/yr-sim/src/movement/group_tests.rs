@@ -415,3 +415,103 @@ fn a_blocked_preview_cannot_hide_an_approach_to_enclosed_ground() {
     assert!(!routes.can_move_to(1, x, y));
     assert!(routes.can_move_to(2, x, y));
 }
+
+#[test]
+fn a_long_group_detour_keeps_each_vehicles_route_on_the_order_tick() {
+    use crate::path::{find_path, INITIALISED_CELLS};
+    use crate::terrain::Ground;
+    let mut grid = TerrainGrid::new(0, 0, 128, 128);
+    for y in 0..127 {
+        grid.cell_mut(64, y).unwrap().ground = Ground::Cliff;
+    }
+    let goal = (68, 64);
+    let mut sim = Sim::new(42);
+    sim.set_field_timing(vec![5]);
+    let mut spawn = Vec::new();
+    let mut orders = Vec::new();
+    let mut expected = Vec::new();
+    for i in 0..32u16 {
+        let id = u32::from(i) + 1;
+        let start = (54 + i % 8, 62 + i / 8);
+        let (x, y) = centre(start);
+        spawn.extend([
+            Command::Spawn {
+                kind: 0,
+                x,
+                y,
+                loco: Loco::Track,
+                speed: Fix::from_raw(179),
+                hp: 100,
+                armor: 0,
+                weapon: None,
+            },
+            Command::AssignOwner {
+                id,
+                owner: OWNER_PLAYER,
+            },
+            Command::SetMapUnitFacing { id, facing: 64 },
+        ]);
+        orders.push(order(id, goal));
+        let path = find_path(&grid, Loco::Track, start, goal).unwrap();
+        assert!(path.contains(&(64, 127)));
+        expected.push(path);
+    }
+    sim.set_terrain(grid);
+    sim.step(&spawn);
+    let mut loaded = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    for run in [&mut sim, &mut loaded] {
+        let before = INITIALISED_CELLS.get();
+        run.step(&orders);
+        let records = INITIALISED_CELLS.get() - before;
+        assert_eq!(run.tick(), 2);
+        for (unit, path) in run.units().iter().zip(&expected) {
+            assert_eq!(&unit.path, path, "vehicle {}", unit.id);
+        }
+        assert!(
+            records < 128 * 128 * 8,
+            "tick 2 initialised {records} route records"
+        );
+    }
+    assert_eq!(sim.save_bytes().unwrap(), loaded.save_bytes().unwrap());
+}
+
+#[test]
+fn failed_group_moves_only_reject_the_disconnected_bank_for_one_tick() {
+    use crate::path::SEARCHES;
+    let mut grid = TerrainGrid::new(0, 0, 32, 32);
+    for y in 0..32 {
+        grid.cell_mut(16, y).unwrap().ground = crate::terrain::Ground::Cliff;
+    }
+    let mut sim = Sim::new(42);
+    sim.set_terrain(grid);
+    sim.set_field_timing(vec![5]);
+    let goal = (21, 16);
+    let mut orders = Vec::new();
+    for x in [14, 13, 18, 12, 11, 10] {
+        let id = unit(&mut sim, Loco::Track, centre((x, 16)));
+        orders.push(order(id, goal));
+    }
+    let mut loaded = Sim::from_save_bytes(&sim.save_bytes().unwrap()).unwrap();
+    for run in [&mut sim, &mut loaded] {
+        let before = SEARCHES.get();
+        run.step(&orders);
+        let searches = SEARCHES.get() - before;
+        for u in run.units() {
+            if u.id == 3 {
+                assert_eq!(u.path.back(), Some(&goal));
+            } else {
+                assert!(u.path.is_empty() && u.target.is_none());
+            }
+        }
+        assert!(searches <= 5, "{searches} searches for six orders");
+        run.terrain
+            .as_mut()
+            .unwrap()
+            .cell_mut(16, 22)
+            .unwrap()
+            .ground = crate::terrain::Ground::Clear;
+        run.step(&orders);
+        assert!(run.units()[0].path.contains(&(16, 22)));
+    }
+    assert_eq!(sim.save_bytes().unwrap(), loaded.save_bytes().unwrap());
+}

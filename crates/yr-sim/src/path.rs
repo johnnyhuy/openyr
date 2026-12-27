@@ -5,9 +5,11 @@
 //! order. Diagonal steps cost 141% and may not cut corners past
 //! impassable orthogonal neighbours.
 
+mod detour;
 mod preview;
 
 use crate::terrain::{Loco, TerrainGrid};
+pub(crate) use detour::MoveRoutes;
 pub(crate) use preview::MovePreviews;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
@@ -76,9 +78,14 @@ fn step_speed(
     (nx, ny): (u16, u16),
 ) -> Option<crate::Fix> {
     let speed = grid.speed_factor(loco, nx, ny)?;
-    let clear = grid.terrain.height_allows_step(loco, x, y, nx, ny)
-        && (x == nx || y == ny || (grid.passable(loco, nx, y) && grid.passable(loco, x, ny)));
-    clear.then_some(speed)
+    clear_edge(grid, loco, (x, y), (nx, ny)).then_some(speed)
+}
+
+// The caller checks the destination surface. Several incoming steps
+// can share that check when working backwards from the destination.
+fn clear_edge(grid: Grid<'_>, loco: Loco, (x, y): (u16, u16), (nx, ny): (u16, u16)) -> bool {
+    grid.terrain.height_allows_step(loco, x, y, nx, ny)
+        && (x == nx || y == ny || (grid.passable(loco, nx, y) && grid.passable(loco, x, ny)))
 }
 
 pub(crate) fn legal_step(grid: Grid<'_>, loco: Loco, from: (u16, u16), to: (u16, u16)) -> bool {
@@ -160,13 +167,13 @@ pub fn find_path_avoiding(
     if !grid.passable(loco, to.0, to.1) {
         return None;
     }
-    search(grid.into(), loco, from, to, avoid, None)
+    search(grid.into(), loco, from, to, avoid, Target::Exact).map(|route| route.path)
 }
 
 #[cfg(test)]
 std::thread_local! {
     pub(crate) static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static INITIALISED_CELLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static INITIALISED_CELLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 // Allocate route records only in the parts of the map reached by the
@@ -273,7 +280,18 @@ pub(crate) fn find_path_until(
     avoid: &[(u16, u16)],
     arrived: impl Fn((u16, u16)) -> bool,
 ) -> Option<Vec<(u16, u16)>> {
-    search(view, loco, from, to, avoid, Some(&arrived))
+    search(view, loco, from, to, avoid, Target::Stand(&arrived)).map(|route| route.path)
+}
+
+struct Route {
+    path: Vec<(u16, u16)>,
+    expanded: usize,
+}
+
+enum Target<'a> {
+    Exact,
+    Stand(&'a dyn Fn((u16, u16)) -> bool),
+    Guided(detour::Guide<'a>),
 }
 
 fn search(
@@ -282,8 +300,8 @@ fn search(
     from: (u16, u16),
     to: (u16, u16),
     avoid: &[(u16, u16)],
-    stand: Option<&dyn Fn((u16, u16)) -> bool>,
-) -> Option<Vec<(u16, u16)>> {
+    mut target: Target<'_>,
+) -> Option<Route> {
     #[cfg(test)]
     SEARCHES.set(SEARCHES.get() + 1);
     let grid = view.terrain;
@@ -310,7 +328,7 @@ fn search(
     open.push(Reverse((h0, h0, start)));
     let mut expanded = 0usize;
     let mut pending = VecDeque::new();
-    while let Some(Reverse((_, _, cur))) = open.pop() {
+    while let Some(Reverse((priority, _, cur))) = open.pop() {
         let current = cells.at(cur % w, cur / w);
         if current.closed {
             continue;
@@ -318,7 +336,16 @@ fn search(
         current.closed = true;
         let cost_so_far = current.cost;
         let from_cell = grid.cell_at_local(cur % w, cur / w);
-        if stand.map_or(cur == goal, |arrived| arrived(from_cell)) {
+        if let Target::Guided(guide) = &mut target {
+            if !guide.order_is_safe(priority) {
+                return None;
+            }
+        }
+        let arrived = match &target {
+            Target::Stand(stand) => stand(from_cell),
+            _ => cur == goal,
+        };
+        if arrived {
             let mut path = Vec::new();
             let mut at = cur;
             while at != start {
@@ -326,13 +353,13 @@ fn search(
                 at = cells.at(at % w, at / w).parent;
             }
             path.reverse();
-            return Some(path);
+            return Some(Route { path, expanded });
         }
         // Leave short routes alone. A stand may be outside an enclosure
         // even if its reference cell is inaccessible. For longer exact
         // routes, check one cell from the goal for every eight from here.
         expanded += 1;
-        if expanded == 64 && stand.is_none() {
+        if expanded == 64 && matches!(target, Target::Exact) {
             cells.at(goal % w, goal / w).reaches_goal = true;
             pending.push_back(goal);
         }
@@ -349,15 +376,21 @@ fn search(
             let Some(speed) = step_speed(view, loco, from_cell, to_cell) else {
                 continue;
             };
+            let ni = ny as usize * w + nx as usize;
+            let step = enter_cost(speed, dx != 0 && dy != 0);
+            if let Target::Guided(guide) = &mut target {
+                if !guide.allows(cur, ni, step) {
+                    continue;
+                }
+            }
             let next = cells.at(nx as usize, ny as usize);
             if next.blocked {
                 continue;
             }
-            let ng = cost_so_far + enter_cost(speed, dx != 0 && dy != 0);
+            let ng = cost_so_far + step;
             if ng < next.cost {
                 next.cost = ng;
                 next.parent = cur;
-                let ni = ny as usize * w + nx as usize;
                 let hh = heuristic(ni);
                 open.push(Reverse((ng + hh, hh, ni)));
             }
