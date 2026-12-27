@@ -230,6 +230,22 @@ target = "yr-sim --lib"
 test = "one_unsafe_road_route_does_not_disable_the_next_detour"
 
 [[scenario]]
+scope = "A road or paved strip ending at a cliff keeps shared detours and every vehicle route through reload and reversed commands"
+state = "implemented"
+issue = 1638
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_fast_approach_ending_at_the_cliff_keeps_sharing_the_detour"
+
+[[scenario]]
+scope = "A discarded step can affect later queue order from the first tie at its priority"
+state = "implemented"
+issue = 1638
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_skipped_step_can_compete_from_its_first_priority_tie"
+
+[[scenario]]
 scope = "A walker surrounded by parked teammates takes a free place on the approach after reload. The choice of place needs measurement"
 state = "approximate"
 issue = 1631

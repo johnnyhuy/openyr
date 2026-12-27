@@ -1065,6 +1065,9 @@ Johnny on 2026-10-31.
 - [x] Share detours across fast roads without changing the route chosen
       by each vehicle. Retry with the full search when skipping a step
       could change the queue order (#1627).
+- [x] Keep sharing a detour when a fast road ends at a cliff. Check
+      whether the first skipped step could have reached the front of
+      the queue before retrying the search. Count ties (#1638).
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement
