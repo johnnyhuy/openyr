@@ -6,6 +6,7 @@ use crate::{
 use std::collections::BTreeSet;
 
 mod arrival;
+mod detours;
 
 type Tile = (u16, u16);
 
@@ -426,6 +427,10 @@ fn convoy(cliff: bool) -> (Sim, Vec<Command>) {
             grid.cell_mut(64, y).unwrap().ground = Ground::Cliff;
         }
     }
+    ground_order(grid, |_| Loco::Track)
+}
+
+fn ground_order(grid: TerrainGrid, movement: impl Fn(u16) -> Loco) -> (Sim, Vec<Command>) {
     let goal = (68, 64);
     let mut sim = Sim::new(42);
     sim.set_field_timing(vec![5]);
@@ -440,7 +445,7 @@ fn convoy(cliff: bool) -> (Sim, Vec<Command>) {
                 kind: 0,
                 x,
                 y,
-                loco: Loco::Track,
+                loco: movement(i),
                 speed: Fix::from_raw(179),
                 hp: 100,
                 armor: 0,
