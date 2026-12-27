@@ -1202,7 +1202,10 @@ impl Sim {
         self.cash_phase();
         self.recovery_phase();
         self.slave_phase();
-        self.harvest_phase();
+        if let Some(mut grid) = self.terrain.take() {
+            self.harvest_phase(&mut grid);
+            self.terrain = Some(grid);
+        }
         // Idle armed units defend themselves: an idle combat unit (no
         // order of any kind) engages the nearest hostile in weapon range.
         // Pursuit then follows the normal attack rules below.
@@ -1298,16 +1301,30 @@ impl Sim {
                 self.units[i].target = Some((ex, ey));
             }
         }
-        // Movement phase (id order). With terrain, units follow A*
-        // waypoints at terrain-adjusted speed; without, direct steps.
-        let terrain = self.terrain.clone();
+        // Lend the grid to movement and restore it before passenger placement.
+        let terrain = self.terrain.take();
+        self.movement_phase(terrain.as_ref(), first_new_id, legacy);
+        self.terrain = terrain;
+        self.release_passengers();
+        self.admit_infantry();
+        self.admit_passengers();
+        self.resolve_engineers(sight);
+        self.fire_phase();
+        self.projectile_phase();
+        self.evacuate_damaged_garrisons();
+        self.refresh_exploration();
+        self.tick += 1;
+    }
+
+    /// Move in ID order, following A* waypoints when terrain is available.
+    fn movement_phase(&mut self, terrain: Option<&TerrainGrid>, first_new_id: u32, legacy: bool) {
         for i in 0..self.units.len() {
             let leg = self.units[i].drive_leg.take();
             if let Some(landing) = self.units[i].landing {
                 // Units keep their reserved landing until their first
                 // outdoor step is complete, even when Stop clears the route.
                 if self.units[i].id < first_new_id {
-                    self.walk_out(i, landing);
+                    self.walk_out(i, landing, terrain);
                 }
                 continue;
             }
@@ -1330,7 +1347,7 @@ impl Sim {
             let Some((tx, ty)) = self.units[i].target else {
                 continue;
             };
-            match &terrain {
+            match terrain {
                 Some(grid) => self.move_on_grid(i, grid, tx, ty, drive),
                 None => {
                     let (rate, speed) = self.drive_step(i);
@@ -1355,15 +1372,6 @@ impl Sim {
                 }
             }
         }
-        self.release_passengers();
-        self.admit_infantry();
-        self.admit_passengers();
-        self.resolve_engineers(sight);
-        self.fire_phase();
-        self.projectile_phase();
-        self.evacuate_damaged_garrisons();
-        self.refresh_exploration();
-        self.tick += 1;
     }
 
     /// Nearest hostile (other non-neutral owner) unit or building within
@@ -1409,11 +1417,7 @@ impl Sim {
 
     /// Harvester state machine (runs before movement): pick ore, drive,
     /// load bails, return to the first refinery, unload into credits.
-    fn harvest_phase(&mut self) {
-        let Some(mut grid) = self.terrain.clone() else {
-            return;
-        };
-        let mut grid_dirty = false;
+    fn harvest_phase(&mut self, grid: &mut TerrainGrid) {
         for i in 0..self.units.len() {
             if self.units[i].hp <= 0
                 || self.units[i].role != Role::Harvester
@@ -1472,7 +1476,6 @@ impl Sim {
                         left -= 1;
                         self.units[i].harvest = Harvest::Loading(left);
                     } else if let Some(kind) = grid.take_bail(cell.0, cell.1) {
-                        grid_dirty = true;
                         self.units[i].bails += 1;
                         self.units[i].cargo += match kind {
                             terrain::Overlay::Gem => BAIL_GEM,
@@ -1506,7 +1509,7 @@ impl Sim {
                         self.units[i].target = None;
                         self.units[i].path.clear();
                     } else if self.vehicle_turn_rates.is_some() {
-                        self.route_to_dock(i, &grid, cell, rcell);
+                        self.route_to_dock(i, grid, cell, rcell);
                     } else {
                         self.units[i].target = Some((
                             Fix::from_int(i32::from(rcell.0)) + Fix::from_raw(128),
@@ -1543,9 +1546,6 @@ impl Sim {
                     }
                 }
             }
-        }
-        if grid_dirty {
-            self.terrain = Some(grid);
         }
     }
 

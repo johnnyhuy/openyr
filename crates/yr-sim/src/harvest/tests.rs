@@ -104,6 +104,39 @@ fn reload(sim: &Sim) -> Sim {
 }
 
 #[test]
+fn gathering_updates_the_same_grid_across_a_mid_route_reload() {
+    let mut sim = miner();
+    sim.step(&[AUTO]);
+    let mut resumed = reload(&sim);
+    let ore = |s: &Sim| std::ptr::from_ref(s.terrain().unwrap().cell(7, 5).unwrap());
+    let cells = [ore(&sim), ore(&resumed)];
+    let before = sim.terrain().unwrap().hash();
+    for _ in 0..100 {
+        sim.step(&[]);
+        resumed.step(&[]);
+        assert_eq!(
+            sim.state_hash(),
+            resumed.state_hash(),
+            "tick {}",
+            sim.tick()
+        );
+        assert!(
+            [ore(&sim), ore(&resumed)] == cells,
+            "terrain replaced on tick {}",
+            sim.tick()
+        );
+        if sim.units[0].bails != 0 {
+            break;
+        }
+    }
+    let grid = sim.terrain().unwrap();
+    assert_eq!(sim.units[0].cargo, BAIL_ORE);
+    assert_eq!(grid.cell(7, 5).unwrap().resource, 5);
+    assert_ne!(grid.hash(), before);
+    reload(&sim);
+}
+
+#[test]
 fn a_click_replaces_an_automatic_trip_and_repeated_clicks_keep_loading() {
     let mut sim = miner();
     add_gems(&mut sim);

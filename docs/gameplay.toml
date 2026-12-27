@@ -1025,6 +1025,14 @@ target = "yr-sim --lib"
 test = "stop_cancels_a_queued_patch_and_auto_delivers_a_full_load_before_mining"
 
 [[scenario]]
+scope = "Mining updates ore in place and preserves cargo and state across a mid-route reload"
+state = "implemented"
+issue = 1614
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "gathering_updates_the_same_grid_across_a_mid_route_reload"
+
+[[scenario]]
 scope = "Automatic gathering uses the same intermediate heading and position as Move after a reload"
 state = "implemented"
 issue = 1587
