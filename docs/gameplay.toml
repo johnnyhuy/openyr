@@ -1039,6 +1039,43 @@ target = "yr-app --bin openyr"
 test = "skipped_drawables_keep_the_visible_body_until_a_replacement_appears"
 
 [[scenario]]
+scope = "A late display report recovers the moving body at button down"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_presentation_selects_the_edge_visible_at_press"
+
+[[scenario]]
+scope = "The press camera keeps vacated ground clickable after a reversal"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_reversal_keeps_vacated_ground_and_the_press_projection"
+
+[[scenario]]
+scope = "A held click survives map reuse while a drag uses the release frame"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_click_survives_map_reuse_but_a_box_uses_the_release_frame"
+
+[[scenario]]
+scope = "Live sight and gesture cancellation override a stored press"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_press_cannot_restore_a_hidden_target_or_survive_cancellation"
+
+[[scenario]]
+scope = "A click released before Metal reports the frame can still use the previous edge"
+state = "missing"
+issue = 1641
+
+[[scenario]]
 scope = "Scheduler attribution for a live pan stall comparable to the earlier 131 and 159 ms outliers"
 state = "missing"
 issue = 1342

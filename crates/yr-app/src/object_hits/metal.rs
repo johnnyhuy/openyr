@@ -46,7 +46,7 @@ fn observe(drawable: &ProtocolObject<dyn CAMetalDrawable>) {
             submission.presented(time);
         });
         // SAFETY: Metal copies this block before returning. The callback
-        // owns only an atomic counter and never touches the app or view.
+        // owns only an atomic timestamp and never touches the app or view.
         unsafe { drawable.addPresentedHandler(RcBlock::as_ptr(&callback)) };
     }
 }

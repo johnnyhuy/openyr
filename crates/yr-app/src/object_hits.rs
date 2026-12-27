@@ -14,6 +14,7 @@ use yr_app::{
 
 #[cfg(target_os = "macos")]
 pub(super) mod metal;
+mod press;
 
 // Allow for three drawables, callbacks in flight and a frame being drawn.
 // Cap storage even if an occluded window stops reporting presentations.
@@ -21,9 +22,11 @@ const HISTORY: usize = 5;
 
 #[derive(Default)]
 struct Frame {
-    number: u64,
+    report: Option<Submission>,
     size: (u32, u32),
     camera: (Axis, Axis),
+    origin: (u32, u32),
+    stride: usize,
     ids: Vec<u32>,
     anchors: Vec<(u32, (f32, f32))>,
     captured: bool,
@@ -33,26 +36,40 @@ struct Frame {
 pub(super) struct ObjectHits {
     current: Frame,
     previous: VecDeque<Frame>,
-    displayed: Arc<AtomicU64>,
-    input: Option<usize>,
-    #[cfg(any(test, target_os = "macos"))]
-    submitted: u64,
+    input: Option<Input>,
+    press: Option<press::Press>,
 }
 
-#[cfg(any(test, target_os = "macos"))]
-pub(super) struct Submission {
-    number: u64,
-    displayed: Arc<AtomicU64>,
+enum Input {
+    Draw(usize),
+    Click(Frame),
 }
 
-#[cfg(any(test, target_os = "macos"))]
+// Keep a report with its own drawable. A newer callback can arrive first.
+#[derive(Clone)]
+pub(super) struct Submission(Arc<AtomicU64>);
+
+impl Default for Submission {
+    fn default() -> Self {
+        Self(Arc::new(AtomicU64::new(f64::INFINITY.to_bits())))
+    }
+}
+
 impl Submission {
+    #[cfg(any(test, target_os = "macos"))]
     pub(super) fn presented(&self, time: f64) {
-        // Metal reports zero for dropped drawables. Callbacks may arrive
-        // out of order, but the FIFO swapchain displays frames in order.
-        if time > 0. {
-            self.displayed.fetch_max(self.number, Ordering::Relaxed);
+        if time.is_finite() && time > 0. {
+            // A redraw can present the same map again. Positive finite
+            // times sort in the same order as their unsigned bits.
+            self.0.fetch_min(time.to_bits(), Ordering::Relaxed);
         }
+    }
+}
+
+impl Frame {
+    fn presented_at(&self) -> Option<f64> {
+        let time = f64::from_bits(self.report.as_ref()?.0.load(Ordering::Relaxed));
+        time.is_finite().then_some(time)
     }
 }
 
@@ -63,13 +80,11 @@ impl ObjectHits {
     }
 
     pub(super) fn begin(&mut self, size: (u32, u32), camera: (Axis, Axis)) -> &mut [u32] {
-        if self.current.number != 0 {
-            let shown = self.displayed.load(Ordering::Relaxed);
-            let spare = if self.previous.front().is_some_and(|f| f.number < shown)
-                || self.previous.len() == HISTORY
-            {
+        if self.current.report.is_some() {
+            let shown = self.displayed();
+            let spare = if shown.is_some_and(|i| i > 0) || self.previous.len() == HISTORY {
                 // Keep the visible map when pending frames are dropped.
-                let index = usize::from(self.previous[0].number == shown);
+                let index = usize::from(shown == Some(0));
                 self.previous.remove(index).unwrap()
             } else {
                 Frame::default()
@@ -78,7 +93,8 @@ impl ObjectHits {
                 .push_back(std::mem::replace(&mut self.current, spare));
         }
         let frame = &mut self.current;
-        frame.number = 0;
+        frame.report = None;
+        frame.stride = size.0 as usize;
         frame.size = size;
         frame.camera = camera;
         frame.captured = false;
@@ -107,22 +123,16 @@ impl ObjectHits {
 
     #[cfg(any(test, target_os = "macos"))]
     pub(super) fn submission(&mut self, session: &Session) -> Submission {
-        if self.current.number == 0 {
-            self.remember_anchors(session);
-            self.submitted += 1;
-            self.current.number = self.submitted;
-        }
-        Submission {
-            number: self.current.number,
-            displayed: self.displayed.clone(),
-        }
+        self.remember_anchors(session);
+        self.current.report.get_or_insert_default().clone()
     }
 
     pub(super) fn render(&mut self, pixels: &pixels::Pixels<'_>, session: Option<&Session>) {
         #[cfg(target_os = "macos")]
         if let Some(session) = session {
             if !metal::render(pixels, self.submission(session)) {
-                self.current.number = 0;
+                self.current.report = None;
+                self.press = None;
                 self.previous.clear();
             }
             return;
@@ -132,21 +142,23 @@ impl ObjectHits {
         let _ = pixels.render();
     }
 
-    // Pin one frame for the whole input event. A presentation during
-    // order resolution must not mix a different camera into the same hit.
-    fn begin_input(&mut self) {
-        let shown = self.displayed.load(Ordering::Relaxed);
-        self.input = self
-            .previous
-            .iter()
-            .chain([&self.current])
-            .position(|frame| shown != 0 && frame.number == shown);
+    // FIFO presentation order is independent of callback arrival order.
+    fn displayed(&self) -> Option<usize> {
+        if self.current.presented_at().is_some() {
+            Some(self.previous.len())
+        } else {
+            self.previous
+                .iter()
+                .rposition(|f| f.presented_at().is_some())
+        }
     }
 
     fn frame(&self) -> &Frame {
-        self.input
-            .and_then(|i| self.previous.get(i))
-            .unwrap_or(&self.current)
+        match &self.input {
+            Some(Input::Click(pick)) => pick,
+            Some(Input::Draw(i)) => self.previous.get(*i).unwrap_or(&self.current),
+            None => &self.current,
+        }
     }
 
     fn matches_view(&self, app: &App) -> bool {
@@ -172,14 +184,21 @@ impl ObjectHits {
         {
             return None;
         }
-        let id = frame.ids[y as usize * frame.size.0 as usize + x as usize];
+        let x = (x as u32).checked_sub(frame.origin.0)? as usize;
+        let y = (y as u32).checked_sub(frame.origin.1)? as usize;
+        if x >= frame.stride {
+            return None;
+        }
+        let id = *frame.ids.get(y * frame.stride + x)?;
         (id != 0).then_some(id)
     }
 }
 
 impl App {
     pub(super) fn displayed_input(&mut self, event: impl FnOnce(&mut Self)) {
-        self.object_hits.get_mut().begin_input();
+        // Use one camera throughout an event, even during catch-up.
+        let hits = self.object_hits.get_mut();
+        hits.input = hits.displayed().map(Input::Draw);
         event(self);
         self.object_hits.get_mut().input = None;
     }

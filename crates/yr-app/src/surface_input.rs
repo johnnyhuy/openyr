@@ -89,6 +89,7 @@ impl App {
             }
             if self.right_panning {
                 self.left_down = None;
+                self.object_hits.get_mut().cancel_press();
                 self.left_dragged = false;
                 self.camera.drag(&mut self.view, dx, dy);
                 self.bound_camera(self.camera_size());
@@ -102,6 +103,20 @@ impl App {
         state: ElementState,
         button: MouseButton,
     ) {
+        #[cfg(target_os = "macos")]
+        let time = objc2_quartz_core::CACurrentMediaTime();
+        #[cfg(not(target_os = "macos"))]
+        let time = 0.;
+        self.button_at_display_time(now, state, button, time);
+    }
+
+    pub(super) fn button_at_display_time(
+        &mut self,
+        now: Instant,
+        state: ElementState,
+        button: MouseButton,
+        time: f64,
+    ) {
         self.displayed_input(|app| {
             if app.surface_ready
                 && app.pointer.active(app.camera_size(), app.cursor)
@@ -111,6 +126,11 @@ impl App {
                 return;
             }
             app.pan_input_at(now, |app| app.pointer_button(state, button));
+            if button == MouseButton::Left && state == ElementState::Pressed {
+                if let Some(point) = app.left_down {
+                    app.object_hits.get_mut().remember_press(point, time);
+                }
+            }
         });
     }
 

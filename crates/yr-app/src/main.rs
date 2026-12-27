@@ -379,9 +379,11 @@ impl App {
             if selection_box::exceeds_threshold(a, self.cursor) {
                 self.select_box(a, self.cursor, self.shift);
             } else if !dragged && !self.in_sidebar(self.cursor) {
+                self.object_hits.get_mut().resolve_press();
                 self.left_click(self.cursor);
             }
         }
+        self.object_hits.get_mut().cancel_press();
     }
 
     fn right_release(&mut self) {
@@ -410,6 +412,7 @@ impl App {
         self.camera.follow = None;
         self.camera.edge_armed = false;
         self.left_down = None;
+        self.object_hits.get_mut().cancel_press();
         self.left_dragged = false;
         self.right_down = None;
         self.right_panning = false;
