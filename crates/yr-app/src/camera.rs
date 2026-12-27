@@ -330,7 +330,7 @@ impl App {
 
     /// Shared redraw handler. A delayed frame never catches up with a large pan.
     pub(super) fn update_camera(&mut self, now: Instant, size: (u32, u32)) {
-        let elapsed = self.camera.elapsed(now);
+        let mut elapsed = self.camera.elapsed(now);
         self.bound_camera(size);
         if self.menu.visible()
             || !self.pointer.focused
@@ -342,21 +342,33 @@ impl App {
             self.camera.follow = None;
             return;
         }
+        let speed = (f32::from(self.menu.settings.scroll) + 1.0) / 4.0;
         let keyboard = self.keyboard_pan();
         let direction = if keyboard != (0.0, 0.0) {
             self.cancel_world_pointer_action();
             keyboard
-        } else if let Some(direction) = self.edge_pan(size) {
+        } else if let Some(mut direction) = self.edge_pan(size) {
             self.camera.follow = None;
+            // A corner can become a straight edge between redraws. Resolve
+            // each missed step against the new bounds, up to MAX_FRAME.
+            if direction.0 != 0. && direction.1 != 0. {
+                while elapsed > self.display_period {
+                    self.camera.pan(
+                        &mut self.view,
+                        direction,
+                        self.display_period.mul_f32(speed),
+                    );
+                    self.bound_camera(size);
+                    elapsed -= self.display_period;
+                    direction = self.edge_pan(size).unwrap_or_default();
+                }
+            }
             direction
         } else {
             (0.0, 0.0)
         };
-        self.camera.pan(
-            &mut self.view,
-            direction,
-            elapsed.mul_f32((f32::from(self.menu.settings.scroll) + 1.0) / 4.0),
-        );
+        self.camera
+            .pan(&mut self.view, direction, elapsed.mul_f32(speed));
         self.bound_camera(size);
         self.follow_camera(size);
     }

@@ -33,6 +33,19 @@ Both cases compare the camera, vehicle pose, frame and pick IDs with
 steady redraws on steps 24 and 25. The input is synthetic. The trace
 supplies the timing of the delay only.
 
+A held corner pan can reach a map boundary during a gap (#1612).
+The camera checks the available axes after each missed display step.
+Once the bottom edge blocks southward travel, for example, a south-east
+pan continues east at full speed from the next step. Holding two arrow
+keys keeps the original diagonal input. Both paths retain the 100 ms cap.
+
+On the same 100 Hz schedule, the test starts four screen pixels above
+the south limit. Step 17 moves right by 6 / sqrt(2) pixels and reaches
+the boundary. The next seven steps add 42 pixels. On step 24 the camera
+has moved 46.243 pixels right and the first clickable vehicle pixel is
+at x = 153. A single diagonal move over the whole gap used to leave it
+at x = 165.
+
 A mouse button or unit order key can arrive before the first redraw
 after a gap (#1607). OpenYR processes the earlier missed ticks with the
 orders already in the queue. It reserves the current display step for
