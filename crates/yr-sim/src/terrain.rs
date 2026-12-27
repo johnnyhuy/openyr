@@ -264,11 +264,13 @@ impl TerrainGrid {
     /// Take one bail from a resource cell; clears the overlay at zero.
     /// Returns the overlay kind taken, if any remained.
     pub fn take_bail(&mut self, x: u16, y: u16) -> Option<Overlay> {
-        let c = self.cell_mut(x, y)?;
+        // An empty patch must not invalidate the cached terrain hash.
+        let c = self.cell(x, y)?;
         if c.resource == 0 || !matches!(c.overlay, Overlay::Ore | Overlay::Gem) {
             return None;
         }
         let kind = c.overlay;
+        let c = self.cell_mut(x, y)?;
         c.resource -= 1;
         if c.resource == 0 {
             c.overlay = Overlay::None;
@@ -527,6 +529,21 @@ mod tests {
             tiles.push((2, y, 3, 15, 0));
         }
         TerrainGrid::from_tiles(0, 0, 3, 3, tiles.into_iter())
+    }
+
+    #[test]
+    fn only_a_successful_load_invalidates_the_terrain_hash() {
+        let mut g = TerrainGrid::new(0, 0, 2, 1);
+        g.set_resource(0, 0, Overlay::Gem, 1);
+        let full = g.hash();
+        assert_eq!(g.take_bail(1, 0), None);
+        assert_eq!(g.fingerprint.get(), Some(full));
+        assert_eq!(g.take_bail(0, 0), Some(Overlay::Gem));
+        assert_eq!(g.fingerprint.get(), None);
+        let empty = g.hash();
+        assert_ne!(full, empty);
+        assert_eq!(g.take_bail(0, 0), None);
+        assert_eq!(g.fingerprint.get(), Some(empty));
     }
 
     #[test]

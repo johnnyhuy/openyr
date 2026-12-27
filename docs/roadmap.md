@@ -1103,6 +1103,9 @@ Johnny on 2026-10-31.
       including AI build profiles and FreeUnit weapons. Version-1 match saves
       remain loadable; version 2 retains full new shot provenance.
 - [x] `sim-bench` headless benchmark; state hashing
+- [x] Reuse the terrain grid for harvesting and movement (#1614). Mining
+      updates the deposit in place and factory exits use the landing cell's
+      speed. The cause of the long display stalls remains open in #1342.
 
 ## M5: Playable sandbox (the playable baseline)
 

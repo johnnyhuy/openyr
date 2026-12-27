@@ -441,11 +441,14 @@ impl Sim {
         (turn, Fix::from_raw(distance as i32))
     }
 
-    pub(super) fn walk_out(&mut self, i: usize, landing: (u16, u16)) {
+    pub(super) fn walk_out(
+        &mut self,
+        i: usize,
+        landing: (u16, u16),
+        terrain: Option<&TerrainGrid>,
+    ) {
         // Use the open cell's rate for both vehicle exits and barracks doors.
-        let factor = self
-            .terrain
-            .as_ref()
+        let factor = terrain
             .and_then(|grid| grid.speed_factor(self.units[i].loco, landing.0, landing.1))
             .unwrap_or(Fix::ONE);
         let (rate, speed) = self.drive_step(i);
