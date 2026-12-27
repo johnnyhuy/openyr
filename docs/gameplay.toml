@@ -142,6 +142,46 @@ target = "yr-sim --lib"
 test = "a_stranded_start_cannot_connect_two_passable_banks"
 
 [[scenario]]
+scope = "A group detouring to the map edge keeps the individual weighted routes on the order tick and after reload"
+state = "implemented"
+issue = 1623
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_long_group_detour_keeps_each_vehicles_route_on_the_order_tick"
+
+[[scenario]]
+scope = "Routes from different starts choose either opening using the movement cost of each destination cell"
+state = "implemented"
+issue = 1623
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "detours_use_the_cost_of_entering_each_cell_and_keep_both_openings"
+
+[[scenario]]
+scope = "A fast parallel road keeps the original queue order if a skipped step could arrive first"
+state = "implemented"
+issue = 1623
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_faster_parallel_road_can_require_the_original_queue_order"
+
+[[scenario]]
+scope = "A group facing a continuous cliff can still move on the far bank and through a new gap after reload"
+state = "implemented"
+issue = 1625
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "failed_group_moves_only_reject_the_disconnected_bank_for_one_tick"
+
+[[scenario]]
+scope = "An unsuccessful search through buildings still permits an approach on connected ground"
+state = "implemented"
+issue = 1625
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_failed_detour_does_not_hide_an_approach_across_open_ground"
+
+[[scenario]]
 scope = "A move to an enclosed courtyard stops searching locally when the gate is sealed or occupied"
 state = "implemented"
 issue = 1622

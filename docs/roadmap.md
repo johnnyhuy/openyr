@@ -1048,8 +1048,14 @@ Johnny on 2026-10-31.
       approach to an exact destination has been ruled out (#1622). Keep
       the weighted route through any open gate and allow a unit to stop
       beside a building even when its centre is inaccessible.
-- [ ] Reduce the cost of issuing group orders through a distant opening
-      in a cliff without changing the chosen routes (#1623).
+- [x] Share costs for long group detours to the same destination in one
+      movement phase. Keep each weighted route and tie break (#1623).
+- [x] Reuse failures on disconnected ground during that phase. Keep the
+      approach when only buildings block the destination (#1625).
+- [ ] Share the detour work across distinct infantry formation stops
+      without changing their assigned places (#1626).
+- [ ] Reduce planning time on fast roads when the original search order
+      can favour a different route from the cheapest one (#1627).
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement

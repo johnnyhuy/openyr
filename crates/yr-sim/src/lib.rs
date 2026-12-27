@@ -1318,6 +1318,7 @@ impl Sim {
 
     /// Move in ID order, following A* waypoints when terrain is available.
     fn movement_phase(&mut self, terrain: Option<&TerrainGrid>, first_new_id: u32, legacy: bool) {
+        let mut routes = terrain.map(path::MoveRoutes::new);
         for i in 0..self.units.len() {
             let leg = self.units[i].drive_leg.take();
             if let Some(landing) = self.units[i].landing {
@@ -1347,8 +1348,8 @@ impl Sim {
             let Some((tx, ty)) = self.units[i].target else {
                 continue;
             };
-            match terrain {
-                Some(grid) => self.move_on_grid(i, grid, tx, ty, drive),
+            match &mut routes {
+                Some(routes) => self.move_on_grid(i, routes, tx, ty, drive),
                 None => {
                     let (rate, speed) = self.drive_step(i);
                     if !legacy && !self.align_for_drive(i, (tx, ty), rate, drive) {
@@ -2712,11 +2713,12 @@ impl Sim {
     fn move_on_grid(
         &mut self,
         i: usize,
-        grid: &TerrainGrid,
+        routes: &mut path::MoveRoutes<'_>,
         tx: Fix,
         ty: Fix,
         drive: movement::Drive,
     ) {
+        let grid = routes.terrain();
         let (ux, uy, loco) = {
             let u = &self.units[i];
             (u.x.to_int_floor(), u.y.to_int_floor(), u.loco)
@@ -2735,7 +2737,11 @@ impl Sim {
             u.blocked = 0;
         }
         if u.path.is_empty() && start != goal {
-            if let Some(route) = path::find_path(grid, loco, start, goal) {
+            if routes.disconnected(loco, start, goal) {
+                u.target = None;
+                return;
+            }
+            if let Some(route) = routes.route(loco, start, goal) {
                 u.path = route.into();
             } else if !self.rng.is_legacy() && requested == goal {
                 let Some(stop) = u.approach_obstruction(grid, start, goal) else {
