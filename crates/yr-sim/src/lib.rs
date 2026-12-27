@@ -2907,11 +2907,12 @@ impl Sim {
                 if u.blocked >= BLOCKED_REPLAN_TICKS {
                     u.blocked = 0;
                     let avoid = self.occupied_cells_except(i);
-                    // No detour: keep the old path and wait for the cell.
                     if let Some(p) = path::find_path_avoiding(grid, loco, start, goal, &avoid) {
                         if !p.is_empty() {
                             self.units[i].path = p.into();
                         }
+                    } else {
+                        self.park_near_group(i, grid, start, goal, &avoid);
                     }
                 }
                 return true;
