@@ -371,6 +371,35 @@ fn a_blocked_group_shares_one_search_before_and_after_reload() {
 }
 
 #[test]
+fn a_group_can_share_the_long_detour_through_one_opening() {
+    let mut sim = party(&[((4, 7), 3), ((5, 8), 3)]);
+    for y in 0..25 {
+        sim.terrain
+            .as_mut()
+            .unwrap()
+            .cell_mut(12, y)
+            .unwrap()
+            .ground = crate::terrain::Ground::Cliff;
+    }
+    let (x, y) = centre((18, 10));
+    let saved = sim.save_bytes().unwrap();
+    for state in [&sim, &Sim::from_save_bytes(&saved).unwrap()] {
+        let routes = state.player_routes(PlayerSight::Current);
+        let before = crate::path::SEARCHES.get();
+        for id in 1..=6 {
+            assert!(routes.can_move_to(id, x, y));
+        }
+        assert_eq!(
+            crate::path::SEARCHES.get() - before,
+            1,
+            "detour searches at tick {}",
+            state.tick()
+        );
+        assert_eq!(state.save_bytes().unwrap(), saved);
+    }
+}
+
+#[test]
 fn a_blocked_preview_cannot_hide_an_approach_to_enclosed_ground() {
     let mut sim = party(&[((4, 7), 1), ((5, 7), 1)]);
     sim.step(&[Command::AssignOwner {

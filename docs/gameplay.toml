@@ -102,12 +102,44 @@ target = "yr-sim --lib"
 test = "a_blocked_preview_cannot_hide_an_approach_to_enclosed_ground"
 
 [[scenario]]
-scope = "Field and radar orders select the same reachable members on either side of a cliff after reload"
+scope = "Field and radar agree on each reachable unit before and after reload with a sealed cliff or one distant opening"
 state = "implemented"
 issue = 1617
 groups = ["movement", "save-load"]
 target = "yr-app --bin openyr"
 test = "field_and_radar_only_order_the_group_on_the_reachable_bank"
+
+[[scenario]]
+scope = "Movement previews check a distant gap and a sealed wall without allocating weighted route records"
+state = "implemented"
+issue = 1619
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "move_previews_need_no_weighted_route_records_even_for_a_far_detour"
+
+[[scenario]]
+scope = "Preview decisions match weighted routes across missing cells, water, a wall and a ramp"
+state = "implemented"
+issue = 1619
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "movement_previews_match_routes_on_both_sides_of_a_ramp"
+
+[[scenario]]
+scope = "Six walkers share a reachable detour before and after reload without changing the save"
+state = "implemented"
+issue = 1620
+groups = ["movement", "save-load"]
+target = "yr-sim --lib"
+test = "a_group_can_share_the_long_detour_through_one_opening"
+
+[[scenario]]
+scope = "Leaving a blocked start cannot grant another unit passage through the obstacle"
+state = "implemented"
+issue = 1620
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_stranded_start_cannot_connect_two_passable_banks"
 
 [[scenario]]
 scope = "A new foundation forces a detour or a stop outside a sealed wall through reload"
