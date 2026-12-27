@@ -49,8 +49,8 @@ Johnny on 2026-10-31.
       warning policy.
 - [x] Upgrade the macOS renderer to Pixels 0.17 and wgpu 29 to remove
       `block 0.1.6` from its dependency tree (#1509).
-- [ ] Verify the upgraded Metal surface and drawable reports in a live
-      macOS match (#1509).
+- [x] Launch the upgraded renderer in a Metal window on hosted Intel
+      macOS with an authored startup fixture (#1509).
 
 - [x] Guard runtime proof against shared-target executable reuse (#238).
   Reject non-executable build artifacts and proof copies on POSIX (#1476).
@@ -1895,6 +1895,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       queues a click during a draw (#1645, `docs/camera-input.md`).
 - [x] Keep the press frame through eight newer draws. Check the
       delivery-time fallback after nine in the authored test (#1645).
+- [ ] Repeat the live timestamp and click comparison with the upgraded
+      Metal renderer in a native retail match (#1645).
 - [ ] Check clicks released before the display report arrives (#1641).
 - [x] Trace a 140 ms live display gap and replay the 13-step recovery.
       Check the held pan limit separately from vehicle motion and picking

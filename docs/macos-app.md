@@ -38,7 +38,9 @@ Check the locked Apple Silicon or Intel dependency tree with
 installs its drawable-reporting `CAMetalLayer` before creating the Pixels
 surface. The backend takes that existing layer from the AppKit view.
 Other platforms use Pixels 0.15. In a Linux Xorg test with software
-OpenGL, Pixels 0.17 could not find an adapter for the window.
+OpenGL, Pixels 0.17 could not find an adapter for the window (#1651).
+Hosted Intel macOS presented the authored startup dialog through Metal.
+Live retail match timing remains open in #1645.
 
 The first planned download is a single-architecture ZIP for Apple Silicon.
 The packager also names native Intel builds `macos-x86_64`. Advertise Intel
