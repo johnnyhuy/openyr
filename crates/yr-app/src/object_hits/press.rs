@@ -61,6 +61,8 @@ impl ObjectHits {
         let Some(mut press) = self.press.take() else {
             return;
         };
+        #[cfg(any(test, target_os = "macos"))]
+        super::pending_drawables::read_presented_times();
         // If the native press predates our retained maps, fall back to
         // the frame at delivery. A later redraw can already be visible.
         let visible = |at| {
