@@ -183,13 +183,19 @@ fn a_second_group_click_keeps_the_vans_stop_clear() {
 
 #[test]
 fn field_and_radar_only_order_the_group_on_the_reachable_bank() {
+    check_bank_orders(false);
+    check_bank_orders(true);
+}
+
+fn check_bank_orders(gap: bool) {
     let (mut app, _, _) = scene(SIZE);
     prepare_scene(&mut app);
     let mut s = walkers();
     let left = add_walkers(&mut s, &[(13, &INFANTRY_OFFSETS), (14, &INFANTRY_OFFSETS)]);
     let right = add_walkers(&mut s, &[(18, &INFANTRY_OFFSETS)]);
     let mut grid = s.sim.terrain().unwrap().clone();
-    for y in 0..32 {
+    let wall_height = if gap { 31 } else { 32 };
+    for y in 0..wall_height {
         grid.cell_mut(16, y).unwrap().ground = yr_sim::terrain::Ground::Cliff;
     }
     s.sim.set_terrain(grid);
@@ -209,14 +215,23 @@ fn field_and_radar_only_order_the_group_on_the_reachable_bank() {
                 .selected
                 .iter()
                 .copied()
-                .filter(|&id| app.session.as_ref().unwrap().sim.can_move_to(id, x, y))
+                .filter(|id| gap || right.contains(id))
                 .map(|id| Command::Move { id, x, y })
                 .collect();
-            assert_eq!(expected.len(), if mixed { 3 } else { 0 });
+            for &id in &app.selected {
+                assert_eq!(
+                    app.session.as_ref().unwrap().sim.can_move_to(id, x, y),
+                    gap || right.contains(&id)
+                );
+            }
             point_cell(&mut app, goal, SIZE);
             assert_eq!(
                 app.cursor_kind(SIZE),
-                if mixed { Kind::Move } else { Kind::Blocked }
+                if expected.is_empty() {
+                    Kind::Blocked
+                } else {
+                    Kind::Move
+                }
             );
             click(&mut app);
             assert_eq!(std::mem::take(&mut app.pending), expected);

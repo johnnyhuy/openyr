@@ -1040,6 +1040,10 @@ Johnny on 2026-10-31.
       Check the starting cell, destination, movement type and building rules
       before rejecting another unit. Field and radar orders still include
       units that can reach the other side of a cliff.
+- [x] Check whether a move is possible without calculating the cheapest
+      route for the cursor (#1619). Keep weighted routes for issued orders.
+- [x] Share a successful detour with other selected units on visited cells
+      when they can retrace the steps to a passable start (#1620).
 - [x] Turn moving vehicles using each type's configured rate (#885).
 - [x] Keep equal displacements on both axes when a straight diagonal
       crosses a cell centre with one lepton left (#1573). Compare movement
