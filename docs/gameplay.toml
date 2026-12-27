@@ -182,6 +182,30 @@ target = "yr-sim --lib"
 test = "a_failed_detour_does_not_hide_an_approach_across_open_ground"
 
 [[scenario]]
+scope = "Walkers and mixed groups share long detours while keeping each stop and route across a reload and reversed orders"
+state = "implemented"
+issue = 1626
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "a_formation_keeps_the_individual_routes_to_all_its_stops"
+
+[[scenario]]
+scope = "A formation can split between two openings when different stops favour opposite sides"
+state = "implemented"
+issue = 1626
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "nearby_formation_stops_can_choose_opposite_ends_of_a_cliff"
+
+[[scenario]]
+scope = "An unreachable reference cell does not block a nearby destination on the other side of a wall"
+state = "implemented"
+issue = 1626
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_nearby_stop_can_be_reachable_across_a_wall_from_the_reference"
+
+[[scenario]]
 scope = "A convoy crosses one opening and finishes beside a parked group after reload. The stopping distance is an engine choice"
 state = "approximate"
 issue = 1628
