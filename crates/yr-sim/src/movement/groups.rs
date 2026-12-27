@@ -152,7 +152,32 @@ impl Routes<'_> {
 }
 
 impl Sim {
-    // Only a plain vehicle move can finish beside a parked group. Keep
+    fn parked_companion(&self, mover: &Unit, other: &Unit) -> bool {
+        if !other.path.is_empty()
+            || other.attack.is_some()
+            || other.guard.is_some()
+            || other.steering()
+            || other.deploying()
+        {
+            return false;
+        }
+        match other.loco {
+            Loco::Track => {
+                other.owner == mover.owner
+                    && other.role == Role::Combat
+                    && other.target.is_none()
+                    && !other.walking_out()
+                    && !self.transports.unloading.contains(&other.id)
+                    && !self.transports.exit_turns.contains(&other.id)
+            }
+            Loco::Foot if mover.loco == Loco::Foot => other
+                .infantry_place(mover.owner, &infantry_positions(cell(other)))
+                .is_some(),
+            _ => false,
+        }
+    }
+
+    // Only a plain ground move can finish beside a parked group. Keep
     // waiting on a blocked way through to a boarding or combat target.
     pub(crate) fn park_near_group(
         &mut self,
@@ -166,81 +191,87 @@ impl Sim {
         let distance = |(x, y): Cell| x.abs_diff(goal.0).max(y.abs_diff(goal.1));
         if !self.uses_field_timing()
             || u.owner != OWNER_PLAYER
-            || u.loco != Loco::Track
             || u.role != Role::Combat
             || u.attack.is_some()
             || u.guard.is_some()
-            || u.target != Some(centre(goal))
             || self.transports.orders.contains_key(&u.id)
             || self.garrisons.orders.contains_key(&u.id)
             || distance(start) > GOAL_SEARCH_CELLS as u16
-            || !occupied.contains(&goal)
         {
             return;
         }
+        let walker = match u.loco {
+            Loco::Foot if u.heading_for_place(goal) && u.master().is_none() => true,
+            Loco::Track if u.target == Some(centre(goal)) && occupied.contains(&goal) => false,
+            _ => return,
+        };
         let parked: BTreeSet<_> = self
             .units
             .iter()
-            .filter(|other| {
-                other.owner == u.owner
-                    && other.loco == Loco::Track
-                    && other.role == Role::Combat
-                    && other.target.is_none()
-                    && other.path.is_empty()
-                    && other.attack.is_none()
-                    && other.guard.is_none()
-                    && !other.steering()
-                    && !other.walking_out()
-                    && !other.deploying()
-                    && !self.transports.unloading.contains(&other.id)
-                    && !self.transports.exit_turns.contains(&other.id)
-            })
+            .filter(|other| distance(cell(other)) <= GOAL_SEARCH_CELLS as u16)
+            .filter(|other| self.parked_companion(u, other))
             .map(cell)
-            .filter(|&p| distance(p) <= GOAL_SEARCH_CELLS as u16)
             .collect();
-        // Require the centre and all eight neighbours. A narrow passage
-        // can also block a detour, but its queue still needs to advance.
-        if parked.iter().filter(|&&p| distance(p) <= 1).count() != 1 + path::DIRS.len() {
+        // A single settled walker stops others crossing a tile, even
+        // when there is room to stand beside them. The assigned place
+        // can be empty. Moving units never close the last approach.
+        if (!walker && !parked.contains(&goal))
+            || parked.iter().filter(|&&p| distance(p) == 1).count() != path::DIRS.len()
+        {
             return;
         }
 
-        // Expand through parked vehicles only. The first free cell on
-        // each side is a possible stop. Two vehicles waiting on each
-        // other may both need to leave their old route to reach one.
-        let perimeter: BTreeSet<_> =
-            reachable_stops(grid.into(), goal, u.loco, |from, _| parked.contains(&from))
-                .into_iter()
-                .filter(|p| !parked.contains(p))
-                .collect();
-        let reserved: BTreeSet<_> = self
-            .units
-            .iter()
-            .filter_map(|other| other.planned_stop(u.owner).map(|(p, _)| p))
-            .collect();
-        // Choose the closest free ring. The breadth-first order breaks
-        // ties by steps from this vehicle, then by direction.
+        // Expand from the goal through parked units to the first free
+        // cell on each side. A walker may also share a parked cell.
+        let group: BTreeSet<_> = reachable_stops(grid.into(), goal, u.loco, |from, _| {
+            from == goal || parked.contains(&from)
+        })
+        .into_iter()
+        .collect();
+        let used = self
+            .routes()
+            .occupied_places(u.owner, &BTreeSet::from([u.id]));
         let taken: BTreeSet<_> = occupied.iter().copied().collect();
-        let best = reachable_stops(grid.into(), start, u.loco, |_, p| !taken.contains(&p))
-            .into_iter()
-            .filter(|p| perimeter.contains(p) && (*p == start || !reserved.contains(p)))
-            .min_by_key(|&p| distance(p));
-        let Some(stop) = best else {
+        // A shared cell can only be the last step. Choose the closest
+        // ring, breaking ties by steps from here and then by direction.
+        let best = reachable_stops(grid.into(), start, u.loco, |from, _| {
+            from == start || !taken.contains(&from)
+        })
+        .into_iter()
+        .filter(|p| *p != goal && group.contains(p))
+        .filter_map(|p| {
+            let places = used.get(&p).copied().unwrap_or_default();
+            if walker {
+                let free = places.iter().position(|&busy| !busy)?;
+                Some((p, infantry_positions(p)[free]))
+            } else if !places.contains(&true) || (p == start && !parked.contains(&p)) {
+                Some((p, centre(p)))
+            } else {
+                None
+            }
+        })
+        .min_by_key(|&(p, _)| distance(p));
+        let Some((stop, target)) = best else {
             return;
         };
-        if stop == start {
+        if !walker && stop == start {
             crate::garrison::stop_entry(&mut self.units[i]);
             return;
         }
-        // Keep the click as the final waypoint. Another arrival can seal
-        // off the approach before we reach it, or the crowd can leave.
         let Some(mut approach) = path::find_path_avoiding(grid, u.loco, start, stop, occupied)
         else {
             return;
         };
-        if let Some(rest) = path::find_path(grid, u.loco, stop, goal) {
+        // Reserve a walker's precise place. Vehicles keep the click in
+        // case the approach closes before arrival or the crowd leaves.
+        if walker {
+            self.units[i].target = Some(target);
+        } else if let Some(rest) = path::find_path(grid, u.loco, stop, goal) {
             approach.extend(rest);
-            self.units[i].path = approach.into();
+        } else {
+            return;
         }
+        self.units[i].path = approach.into();
     }
 
     /// The office filled before these walkers arrived. Take the last

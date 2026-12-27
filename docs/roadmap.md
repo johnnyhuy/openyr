@@ -1055,6 +1055,10 @@ Johnny on 2026-10-31.
 - [x] Finish ordinary vehicle moves around a parked three by three group
       without stopping a queue that can still advance (#1628). The choice
       of nearby stops still needs independent measurement.
+- [x] Let a walker finish near a surrounded formation stop without
+      displacing another walker or taking a reserved place (#1631).
+      Keep waiting for a moving queue. The choice of nearby place
+      still needs independent measurement.
 - [x] Share terrain costs across nearby formation stops without changing
       the assigned places or the routes. Mixed groups keep separate costs
       for walkers and vehicles (#1626).
