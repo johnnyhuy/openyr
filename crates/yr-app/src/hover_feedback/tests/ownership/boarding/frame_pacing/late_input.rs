@@ -171,6 +171,64 @@ fn held_right(hz: u32) -> (App, u32, Instant) {
     (app, id, t)
 }
 
+#[test]
+fn a_long_drawable_wait_caps_the_pan_but_keeps_all_vehicle_ticks() {
+    // At 100 Hz the wakes in #1342 were on steps 333, 346 and 347.
+    // Subtract 315 steps to keep the 60 Hz tick phase on the short route.
+    let (mut steady, id, a) = held_right(100);
+    let (mut late, _, b) = held_right(100);
+    let period = late.display_period;
+    let mut expected = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    let mut actual = expected.clone();
+    let origin = late.camera.origin(&late.view).0;
+    let pose = |app: &App| {
+        let s = app.session.as_ref().unwrap();
+        let u = s.sim.units().iter().find(|u| u.id == id).unwrap();
+        (s.sim.tick(), s.sim.state_hash(), s.animations.pose(u))
+    };
+    let tick_at_16 = pose(&late).0;
+    present(&mut steady, a + period * 17);
+    present(&mut late, b + period * 17);
+    for (step, phase, advanced, pixels) in
+        [(18, 6617, 1, 12.), (31, 5020, 9, 72.), (32, 7407, 10, 78.)]
+    {
+        if step == 31 {
+            // The camera is limited to 100 ms. The control skips three
+            // arrow steps but still runs the simulation on every redraw.
+            key(&mut steady, KeyCode::ArrowRight, ElementState::Released);
+            for i in 19..31 {
+                if i == 22 {
+                    start(&mut steady, a + period * i, false);
+                }
+                present(&mut steady, a + period * i);
+            }
+        }
+        let wake = period * step + Duration::from_micros(phase);
+        present(&mut steady, a + wake);
+        present(&mut late, b + wake);
+        let dx = (late.camera.origin(&late.view).0 - origin) * f64::from(late.view.zoom);
+        assert!((dx - pixels).abs() < 0.001, "step {step} pan {dx} px");
+        let observed = pose(&late);
+        assert_eq!(observed.0 - tick_at_16, advanced, "step {step}");
+        assert_eq!(observed, pose(&steady), "step {step}");
+        assert_eq!(late.accum, steady.accum);
+        steady.compose_at(&mut expected, SIZE.0, SIZE.1, a + wake);
+        late.compose_at(&mut actual, SIZE.0, SIZE.1, b + wake);
+        assert!(actual == expected, "step {step} RGBA");
+        {
+            let hits = late.object_hits.borrow();
+            assert!(hits.ids().contains(&id));
+            assert!(
+                hits.ids() == steady.object_hits.borrow().ids(),
+                "step {step} picks"
+            );
+        }
+        capture_at(&steady, &format!("steady-{step}"), a + wake);
+        capture_at(&late, &format!("late-{step}"), b + wake);
+        println!("step {step} tick {} pan {dx:.3} px", observed.0);
+    }
+}
+
 fn move_to_edge(app: &mut App, at: Instant, left: bool) {
     let x = if left {
         1.

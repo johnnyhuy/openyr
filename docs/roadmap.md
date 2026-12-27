@@ -1886,8 +1886,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Metal reports it before release. Check vacated ground and camera
       reversals (#1641, `docs/camera-input.md`).
 - [ ] Check clicks released before the display report arrives (#1641).
-- [ ] Trace a comparable long stall during live presentation. The earlier
-      159 ms and 131 ms samples lack scheduler data (#1342).
+- [x] Trace a 140 ms live display gap and replay the 13-step recovery.
+      Check the held pan limit separately from vehicle motion and picking
+      (#1342, `docs/animation-performance.md`).
+- [ ] Explain why Metal held a completed frame during the pan. The earlier
+      159 ms and 131 ms CPU samples still lack scheduler data (#1342).
 - [x] Clip sidebar fills and images once per draw. Check the visible rows
       and compare pixels, picks and poses during camera pans (#1553).
 - [x] Apply the slope of the ground to moving units, camera tracking and
