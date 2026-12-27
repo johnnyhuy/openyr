@@ -1052,6 +1052,9 @@ Johnny on 2026-10-31.
       movement phase. Keep each weighted route and tie break (#1623).
 - [x] Reuse failures on disconnected ground during that phase. Keep the
       approach when only buildings block the destination (#1625).
+- [x] Finish ordinary vehicle moves around a parked three by three group
+      without stopping a queue that can still advance (#1628). The choice
+      of nearby stops still needs independent measurement.
 - [ ] Share the detour work across distinct infantry formation stops
       without changing their assigned places (#1626).
 - [ ] Reduce planning time on fast roads when the original search order
