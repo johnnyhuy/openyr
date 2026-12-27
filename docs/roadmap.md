@@ -3058,6 +3058,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Back in recovery messages and No in saved-match confirmations remain
       pressed through stale repeats in both skins at three layouts
       (`docs/formats/menus.md`).
+- [x] Keep held menu buttons through standalone modifier presses
+      (#1653, #96, #97). Back and No complete their clicks in the front
+      and pause skins and preserve the saved match bytes
+      (`docs/formats/menus.md`).
 - [x] Add visible-unit type expansion on T (#316, #97): use the shared drawn
       ground bounds to add living owned matching kinds while retaining owned
       seeds, excluding sidebar-hidden candidates and pruning invalid IDs.

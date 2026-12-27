@@ -290,6 +290,9 @@ range in recovery messages and confirmations (#535).
 An enabled button press in either dialog stops held-key repeats (#1376).
 Back and No clicks finish normally even when a scroll or focus key was held
 before mouse-down. A fresh navigation key can still interrupt the click.
+Standalone Shift, Control, Alt and Super events also keep a held menu
+button active (#1653). The front and pause regressions release Back and
+No with the modifier still down and preserve the saved file bytes.
 Back/Escape keep the existing recovery destination and menus keep the match
 paused. Named-save targets, simulation snapshots and save formats are unchanged.
 `OPENYR_RECOVERY_PROOF=<directory>` exports first/last pages at three sizes from
