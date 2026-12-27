@@ -70,7 +70,7 @@ A mouse button or unit order key can arrive before the first redraw
 after a gap (#1607). OpenYR processes the earlier missed ticks with the
 orders already in the queue. It reserves the current display step for
 the redraw. A new order waits for the first tick on that step or later.
-The last painted pixels still supply the click target. The live session
+The displayed frame supplies the click target. The live session
 checks ownership and sight. Camera movement stays on the redraw clock.
 
 All events before one redraw share the 250 ms limit. For example, at 100 Hz
@@ -93,12 +93,34 @@ screen (#1609). The displayed vehicle has not reached the clicked cell.
 At tick 43 the simulation has moved it into that cell. Picking the later
 position changed Move to Select on 13 of 28 redirects in the test route.
 
-Before the first missed tick runs for an input, OpenYR keeps the visible
-unit positions with the painted hit IDs. A painted body takes priority.
-On bare ground the cursor and selection box use the displayed positions.
-The live match still determines which units are alive, visible and under
-player control. A different view cannot use those positions. Drawing the
-next frame or replacing the match discards them.
+A painted body takes priority. Bare ground and box selection use the
+ground positions from the same frame. The live match still checks
+ownership, sight and survival. When drawing and presentation coincide,
+OpenYR keeps the positions before processing the first missed tick and
+replaces them on the next draw.
+
+On macOS, drawing can finish several frames before the image appears.
+In [the 100 Hz run](https://github.com/johnnyhuy/openyr/issues/1640)
+the display showed frame 448 while the app had submitted frame 451.
+A click at (398, 377) selected the visible vehicle on the first frame
+and ordered a move on the second.
+
+Each Metal drawable reports when it appears. OpenYR keeps the body IDs,
+camera projection and visible unit positions together. A button or key
+event uses the last confirmed frame throughout the event. Hover feedback
+for a new draw uses that draw's own positions. A dropped frame or an
+older callback cannot advance the display to the wrong image.
+
+The app keeps at most five earlier maps and the current draw. A new
+surface size, a menu transition or a replacement match clears the history.
+Without a matching presentation report, input uses the current draw.
+The callback can arrive after the display changes. An event in that
+interval can still use the previous frame.
+
+The test van is at (127, 291) on step 62 and (186, 267) on step 68.
+At tick 42 a click at the first point must select the van until the
+new frame appears. After presentation that point must issue a move.
+The delay follows the observed spacing. The van and clicks are synthetic.
 
 Long pans retain fractional map coordinates between redraws (#1390). Terrain
 and sprite anchors use the same position. At 120 Hz and 1.5x zoom, the camera

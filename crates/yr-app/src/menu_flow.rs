@@ -95,6 +95,7 @@ impl App {
         self.service_mode = ServiceMode::None;
     }
     pub(super) fn open_menu(&mut self, page: Page) {
+        self.object_hits = Default::default();
         self.clear_menu_input();
         if page != Page::Loading {
             if let Some(job) = &mut self.load_job {

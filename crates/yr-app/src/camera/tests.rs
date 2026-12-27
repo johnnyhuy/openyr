@@ -131,7 +131,7 @@ fn selection_box_uses_the_fractional_pan_origin() {
         );
         assert_eq!(bounds.contains(anchor), expected.is_some());
         let pick = bounds
-            .ids(&map, &sim, &view, &camera, &Default::default())
+            .ids(&map, &sim, camera.projection(&view), &Default::default())
             .next();
         println!(
             "tick {} at {step}: camera x={cam_x:.9}, anchor x={:.9}, expected {expected:?}, picked {pick:?}",

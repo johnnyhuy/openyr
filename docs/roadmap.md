@@ -1880,6 +1880,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep the displayed unit positions for clicks and box selection
       while earlier ticks run before a redraw. Recheck sight and ownership
       against the live match (#1609, `docs/camera-input.md`).
+- [x] Use the frame confirmed by Metal for clicks and selection while
+      newer frames wait for display (#1640, `docs/camera-input.md`).
 - [ ] Trace a comparable long stall during live presentation. The earlier
       159 ms and 131 ms samples lack scheduler data (#1342).
 - [x] Clip sidebar fills and images once per draw. Check the visible rows

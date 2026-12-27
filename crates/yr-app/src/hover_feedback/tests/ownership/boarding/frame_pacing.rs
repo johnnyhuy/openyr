@@ -4,6 +4,7 @@ use yr_app::match_config::GameSpeed;
 
 mod late_input;
 mod late_orders;
+mod presentation;
 
 #[derive(Clone, Copy)]
 struct FrameTimestamp {
@@ -942,8 +943,7 @@ fn right_drag_keeps_the_ground_and_clickable_body_under_the_pointer() {
                 .ids(
                     app.map.as_ref().unwrap(),
                     &s.sim,
-                    &app.view,
-                    &app.camera,
+                    app.camera.projection(&app.view),
                     &s.animations
                 )
                 .next(),

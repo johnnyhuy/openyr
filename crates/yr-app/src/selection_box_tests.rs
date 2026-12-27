@@ -108,8 +108,7 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
                 .ids(
                     &map,
                     &sim,
-                    &view,
-                    &camera::Input::default(),
+                    camera::Input::default().projection(&view),
                     &Default::default(),
                 )
                 .collect();
@@ -126,8 +125,7 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
                     .ids(
                         &map,
                         &sim,
-                        &view,
-                        &camera::Input::default(),
+                        camera::Input::default().projection(&view),
                         &Default::default()
                     )
                     .collect::<Vec<_>>(),
@@ -144,8 +142,7 @@ fn selection_box_picker_excludes_hidden_and_enemy_anchors_without_changing_sim()
                     .ids(
                         &map,
                         &sim,
-                        &view,
-                        &camera::Input::default(),
+                        camera::Input::default().projection(&view),
                         &Default::default()
                     )
                     .collect::<Vec<_>>(),
@@ -265,8 +262,7 @@ fn box_selection_follows_the_drawn_subcell_unit_anchor() {
                             .ids(
                                 &map,
                                 &sim,
-                                &view,
-                                &camera::Input::default(),
+                                camera::Input::default().projection(&view),
                                 &Default::default(),
                             )
                             .collect::<Vec<_>>();
@@ -289,8 +285,7 @@ fn box_selection_follows_the_drawn_subcell_unit_anchor() {
                                     .ids(
                                         &map,
                                         &sim,
-                                        &view,
-                                        &camera::Input::default(),
+                                        camera::Input::default().projection(&view),
                                         &Default::default()
                                     )
                                     .next()
@@ -358,8 +353,7 @@ fn box_selection_tracks_actual_sim_movement_without_mutating_it() {
                 .ids(
                     &map,
                     &sim,
-                    &view,
-                    &camera::Input::default(),
+                    camera::Input::default().projection(&view),
                     &Default::default()
                 )
                 .collect::<Vec<_>>(),
