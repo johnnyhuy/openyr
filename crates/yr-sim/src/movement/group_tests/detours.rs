@@ -2,7 +2,7 @@ use super::*;
 use crate::path::{find_path, INITIALISED_CELLS};
 use crate::terrain::Ground;
 
-fn formation(mixed: bool) -> (Sim, Vec<Command>) {
+pub(super) fn formation(mixed: bool) -> (Sim, Vec<Command>) {
     let mut grid = TerrainGrid::new(0, 0, 128, 128);
     for y in 0..128 {
         for x in 0..128 {

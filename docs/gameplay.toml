@@ -206,6 +206,46 @@ target = "yr-sim --lib"
 test = "a_nearby_stop_can_be_reachable_across_a_wall_from_the_reference"
 
 [[scenario]]
+scope = "A walker surrounded by parked teammates takes a free place on the approach after reload. The choice of place needs measurement"
+state = "approximate"
+issue = 1631
+groups = ["movement", "save-load", "determinism"]
+target = "yr-sim --lib"
+test = "the_last_walker_finishes_a_detour_beside_a_surrounded_place"
+
+[[scenario]]
+scope = "Choosing a nearby stop respects occupied and reserved places in either command order"
+state = "implemented"
+issue = 1631
+groups = ["movement", "determinism"]
+target = "yr-sim --lib"
+test = "a_walker_leaves_the_incoming_walkers_place_free"
+
+[[scenario]]
+scope = "A walker waits for a slow departure to clear the last approach to its assigned place"
+state = "implemented"
+issue = 1631
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "an_infantry_queue_can_wait_for_the_last_approach_to_clear"
+
+[[scenario]]
+scope = "Only ordinary moves to infantry places can finish beside a group of parked friendly units"
+state = "implemented"
+issue = 1631
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "only_friendly_formation_stops_can_redirect_an_ordinary_walk"
+
+[[scenario]]
+scope = "A walker can join another walker beside a parked vehicle without sharing the vehicle tile"
+state = "approximate"
+issue = 1631
+groups = ["movement"]
+target = "yr-sim --lib"
+test = "a_walker_can_finish_beside_a_parked_vehicle_without_sharing_its_cell"
+
+[[scenario]]
 scope = "A convoy crosses one opening and finishes beside a parked group after reload. The stopping distance is an engine choice"
 state = "approximate"
 issue = 1628
