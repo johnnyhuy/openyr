@@ -52,6 +52,20 @@ fn road_detours_share_work_without_changing_vehicle_routes() {
     }
 }
 
+#[test]
+fn a_fast_approach_ending_at_the_cliff_keeps_sharing_the_detour() {
+    for surface in [Ground::Road, Ground::Paved] {
+        let mut grid = detour_grid(Ground::Clear);
+        for y in 62..=66 {
+            for x in 0..64 {
+                grid.cell_mut(x, y).unwrap().ground = surface;
+            }
+        }
+        let (s, orders) = ground_order(grid, |_| Loco::Track);
+        check_routes(s, orders, |_| centre((68, 64)));
+    }
+}
+
 fn check_routes(mut s: Sim, mut orders: Vec<Command>, stop: impl Fn(u32) -> (Fix, Fix)) {
     let before = INITIALISED_CELLS.get();
     let expected: Vec<_> = s

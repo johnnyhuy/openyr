@@ -380,7 +380,7 @@ fn search(
             let ni = ny as usize * w + nx as usize;
             let ng = cost_so_far + enter_cost(speed, dx != 0 && dy != 0);
             if let Target::Guided(guide) = &mut target {
-                if !guide.allows(ni, ng) {
+                if !guide.allows(ni, ng, ng + heuristic(ni)) {
                     continue;
                 }
             }

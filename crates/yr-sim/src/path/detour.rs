@@ -197,7 +197,8 @@ impl Costs {
             // Allow a round trip to a nearby stop. An exhausted or
             // unsafe search retries without the limit.
             limit: base + 2 * offset + self.overestimate.min(detour),
-            skipped: i64::MAX,
+            min_skipped_bound: i64::MAX,
+            min_skipped_priority: i64::MAX,
             peak: 0,
         })
     }
@@ -211,7 +212,8 @@ pub(super) struct Guide<'a> {
     distance: &'a [i64],
     base: i64,
     limit: i64,
-    skipped: i64,
+    min_skipped_bound: i64,
+    min_skipped_priority: i64,
     peak: i64,
 }
 
@@ -220,21 +222,27 @@ impl Guide<'_> {
         cost + self.distance[cell].min(self.base)
     }
 
-    pub(super) fn allows(&mut self, next: usize, cost: i64) -> bool {
+    pub(super) fn allows(&mut self, next: usize, cost: i64, priority: i64) -> bool {
         let bound = self.bound(next, cost);
         if bound <= self.limit {
             return true;
         }
-        self.skipped = self.skipped.min(bound);
+        self.min_skipped_bound = self.min_skipped_bound.min(bound);
+        self.min_skipped_priority = self.min_skipped_priority.min(priority);
         false
     }
 
     pub(super) fn order_is_safe(&mut self, cur: usize, cost: i64, priority: i64) -> bool {
-        // A discarded path reaching this cell would pay at least the
-        // difference in bounds. Its heuristic here would be identical.
-        // Retry if its priority could have beaten or tied an earlier pop.
-        self.peak = self.peak.max(priority);
-        self.peak - priority < self.skipped - self.bound(cur, cost)
+        // No discarded branch can run before its first skipped step
+        // reaches the front of the queue. Count ties because the other
+        // queue keys could put the skipped step first.
+        if priority >= self.min_skipped_priority {
+            self.peak = self.peak.max(priority);
+        }
+        // A discarded path arriving here has the same heuristic and
+        // pays at least the difference in bounds. Retry if it could
+        // have beaten or tied a pop since that branch became possible.
+        self.peak - priority < self.min_skipped_bound - self.bound(cur, cost)
     }
 }
 
@@ -355,6 +363,27 @@ mod tests {
     }
 
     #[test]
+    fn a_skipped_step_can_compete_from_its_first_priority_tie() {
+        // The retained route costs 100. The skipped branch costs at
+        // least 105 and its first step has queue priority 105.
+        let mut guide = Guide {
+            distance: &[100, 80, 60, 40, 0],
+            base: 100,
+            limit: 100,
+            min_skipped_bound: i64::MAX,
+            min_skipped_priority: i64::MAX,
+            peak: 0,
+        };
+        assert!(guide.order_is_safe(0, 0, 110));
+        assert!(!guide.allows(1, 25, 105));
+        // The start has already left the queue. A priority of 104
+        // still goes first, but the next pop can tie the skipped step.
+        assert!(guide.order_is_safe(2, 40, 104));
+        assert!(guide.order_is_safe(3, 60, 105));
+        assert!(!guide.order_is_safe(4, 100, 100));
+    }
+
+    #[test]
     fn one_unsafe_road_route_does_not_disable_the_next_detour() {
         let mut grid = TerrainGrid::new(0, 0, 64, 64);
         for y in 0..64 {
@@ -371,10 +400,12 @@ mod tests {
         let mut routes = MoveRoutes::new(&grid);
         for (x, searches, enabled) in [
             (22, 1, true),
-            (23, 2, true),
+            // The initial priority at x = 23 predates any skipped step.
+            (23, 1, true),
+            (21, 2, true),
             (24, 1, true),
-            (23, 2, true),
-            (23, 2, false),
+            (21, 2, true),
+            (21, 2, false),
         ] {
             let start = (x, 30);
             let expected = find_path(&grid, Loco::Track, start, goal).unwrap();
