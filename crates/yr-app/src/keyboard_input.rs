@@ -200,6 +200,7 @@ impl App {
             let guarded_modifier_press = (self.menu.pressed.is_some()
                 || self.menu.slider_drag.is_some()
                 || self.menu.setup.drag.is_some()
+                || self.menu.maps.drag.is_some()
                 || hotkey_capture)
                 && matches!(
                     code,
