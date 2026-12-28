@@ -51,6 +51,10 @@ Johnny on 2026-10-31.
       `block 0.1.6` from its dependency tree (#1509).
 - [x] Launch the upgraded renderer in a Metal window on hosted Intel
       macOS with an authored startup fixture (#1509).
+- [x] Provide a repeatable Linux software OpenGL startup and resize check
+      with authored data (#1651). See [the check](window-input.md#linux-software-opengl).
+- [ ] Resolve the adapter failure before moving Linux to Pixels 0.17 (#1651).
+      Run the software check and verify the candidate on a Linux desktop.
 
 - [x] Guard runtime proof against shared-target executable reuse (#238).
   Reject non-executable build artifacts and proof copies on POSIX (#1476).

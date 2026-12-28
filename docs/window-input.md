@@ -60,6 +60,29 @@ This verifies Linux resized-window routing and rendering. Shared invalidation-ha
 or pointer confinement. Those checks and original cursor cadence/hotspots remain
 open under #97/#98. The historical margin check above covers #223.
 
+## Linux software OpenGL
+
+Use a Linux X11 display with room for a 1280 x 800 client and the
+`xdotool` and ImageMagick commands. The check creates and resizes its own
+window, then moves the pointer to click Single Player. In the Cloud worker,
+start Xorg, the check and capture in the same task session.
+
+```sh
+python3 scripts/proof_build.py build --output .tmp/linux-gl-build
+python3 scripts/check_linux_gl.py --receipt .tmp/linux-gl-build/receipt.json --output .tmp/linux-gl-check
+```
+
+The check launches the verified engine with `WGPU_BACKEND=gl` and
+`LIBGL_ALWAYS_SOFTWARE=1`. It supplies two authored archives and a silent
+8 x 8 movie fixture. It captures the menu at 1280 x 800 and 960 x 640,
+compares all 480,000 pixels in the centered menu panel, then checks for a
+redraw on the resized Single Player screen. The output directory holds the
+three screenshots and engine log. To check another source revision, pass
+its clean checkout with `--repo` and supply that revision's receipt.
+
+The software check covers the adapter failure in #1651. A Linux GPU and
+retail assets require separate verification.
+
 ## Compact clients (#224)
 
 Resize and DPI events update both the physical surface and bounded logical
