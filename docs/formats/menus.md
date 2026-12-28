@@ -293,6 +293,9 @@ before mouse-down. A fresh navigation key can still interrupt the click.
 Standalone Shift, Control, Alt and Super events also keep a held menu
 button active (#1653). The front and pause regressions release Back and
 No with the modifier still down and preserve the saved file bytes.
+Keys with no dialog action, including Space and letters, leave a held
+Back or No click active (#1657). The front and pause checks also cover
+repeats. A fresh scroll shortcut can still interrupt the click.
 Back/Escape keep the existing recovery destination and menus keep the match
 paused. Named-save targets, simulation snapshots and save formats are unchanged.
 `OPENYR_RECOVERY_PROOF=<directory>` exports first/last pages at three sizes from
