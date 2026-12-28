@@ -91,6 +91,10 @@ results and progress cannot dismiss the error or restart Loading. Held keys,
 modifiers and pointer tracking are cleared before acknowledgement.
 From Single Player, Return restores Single Player and cancels the held click
 so a fresh Load or Skirmish action is required (#1672).
+From the Exit confirmation, Return restores the prompt (#1676). A release
+from the interrupted Confirm click and repeats of the acknowledgement key
+leave the prompt open. Escape declines it, and a fresh Confirm action exits.
+The shared handler test exercises 640x480, 800x600 and 1280x800.
 If Skirmish setup is already open, Return resumes that setup with its edited
 values and prepared preview (#1661).
 From the Battle chooser, Return restores the selected row, list position
