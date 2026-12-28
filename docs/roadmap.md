@@ -3003,6 +3003,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Ignore wheel input over the centered menu margins (#1546, #96, #97).
       Black margins inside the framebuffer leave scroll positions and
       partial rows intact (`docs/window-input.md`).
+- [x] Keep partial menu scroll through auxiliary mouse clicks (#1674, #96, #97).
+      Two half-row packets advance one row in Battle, Load and recovery
+      dialogs even when an auxiliary click arrives between them
+      (`docs/window-input.md`).
 - [x] Keep wheel scrolling through held list navigation (#1287, #96, #97).
       Battle, Load and Delete preserve the selected item and accepted wheel
       motion through repeats (`docs/window-input.md`).

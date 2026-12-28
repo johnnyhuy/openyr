@@ -180,6 +180,9 @@ over the black margin inside the framebuffer leaves the list position
 and any partial row unchanged. Returning to the menu lets the next
 in-canvas packet complete that row. The front map chooser, pause Load
 list and front recovery dialog are checked at 1280x800 and 700x480.
+Middle, Back, Forward and other auxiliary mouse presses leave a partial
+wheel row intact (#1674). The next wheel packet can complete the row in
+Battle, the saved-match list or a scrollable message.
 A held map chooser scrollbar thumb owns scrolling until release or
 cancellation (#498). Wheel packets during the drag cannot move the list or
 carry fractional motion past release. Fresh wheel input then scrolls normally.
@@ -191,7 +194,7 @@ menu margins inside the active framebuffer (#671). A fresh press still needs
 a control hit, and motion outside the framebuffer clears the drag.
 
 Page transitions, pointer/focus/surface invalidation, keyboard input and a new
-menu pointer press discard the partial gesture. Scrolling does not change a
+left or right menu pointer press discard the partial gesture. Scrolling does not change a
 selected save path, editor name, list selection or confirmation target. The
 fraction is transient UI state; simulation and save encoding are unchanged.
 

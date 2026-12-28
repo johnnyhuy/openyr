@@ -843,7 +843,11 @@ fn menu_wheel_discards_partial_gestures_on_input_and_page_changes() {
                 app.focus_changed(true);
             }
             3 => app.menu_key_code(KeyCode::Tab, None, false),
-            4 => app.menu_mouse(ElementState::Pressed, MouseButton::Middle),
+            4 => {
+                app.pointer_moved((800.0, 600.0));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+            }
             _ => app.cancel_pointer_action(),
         }
         assert_eq!(app.menu.page, Page::ChooseMap);
@@ -954,6 +958,79 @@ fn dialog_wheel_reverses_immediately_at_both_text_edges() {
             );
         }
     }
+}
+
+#[test]
+fn auxiliary_menu_clicks_preserve_fractional_wheel_input() {
+    let mut interrupted = 0;
+    for size in [(WIN_W, WIN_H), (700, 480)] {
+        for (front, page) in [
+            (true, Page::ChooseMap),
+            (false, Page::Load),
+            (
+                true,
+                Page::Message {
+                    text: "Diagnostic line\n".repeat(80),
+                    back: Box::new(Page::Main),
+                },
+            ),
+        ] {
+            for button in [
+                MouseButton::Middle,
+                MouseButton::Back,
+                MouseButton::Forward,
+                MouseButton::Other(8),
+            ] {
+                let mut app = chooser();
+                app.resize_window(size, 1.0).unwrap();
+                app.menu.front = front;
+                app.menu.set(page.clone());
+                app.menu.slots = (0..12)
+                    .map(|i| yr_app::menu::Slot {
+                        name: format!("Match {i}"),
+                        path: PathBuf::from(format!("Match {i}.oyrsave")),
+                    })
+                    .collect();
+                app.menu.select_slot(2);
+                app.menu.maps.selected = 5;
+                let scroll = |app: &App| match app.menu.page {
+                    Page::ChooseMap => app.menu.maps.top,
+                    Page::Load => app.menu.scroll,
+                    _ => app.menu.message_scroll,
+                };
+                let top = scroll(&app);
+                let half =
+                    MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, -25.0));
+                app.pointer_moved((f64::from(size.0) / 2.0, f64::from(size.1) / 2.0));
+                app.pointer_wheel(half);
+                assert_eq!((scroll(&app), app.menu.wheel_remainder), (top, 0.5));
+
+                let record = size == (WIN_W, WIN_H)
+                    && page == Page::ChooseMap
+                    && button == MouseButton::Middle;
+                if record {
+                    menu_wheel_proof(&app, "aux-wheel-first-half");
+                }
+                app.pointer_button(ElementState::Pressed, button);
+                app.pointer_button(ElementState::Released, button);
+                let after_click = (scroll(&app), app.menu.wheel_remainder);
+                app.pointer_wheel(half);
+                let after_wheel = (scroll(&app), app.menu.wheel_remainder);
+                if record {
+                    menu_wheel_proof(&app, "aux-wheel-second-half");
+                    println!("Battle top {top}; middle click {after_click:?}; second half {after_wheel:?}");
+                }
+                if after_click != (top, 0.5) || after_wheel != (top + 1, 0.0) {
+                    interrupted += 1;
+                }
+                assert_eq!(app.menu.page, page);
+                assert_eq!(app.menu.maps.selected, 5);
+                assert_eq!(app.menu.selected, Some(2));
+                assert!(app.menu.pressed.is_none() && app.session.is_none());
+            }
+        }
+    }
+    assert_eq!(interrupted, 0, "auxiliary button interrupted wheel input");
 }
 
 fn menu_wheel_proof(app: &App, name: &str) {
