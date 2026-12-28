@@ -401,6 +401,98 @@ fn late_movie_failure_returns_to_selected_battle_map() {
 }
 
 #[test]
+fn late_movie_failure_returns_to_selected_save_list() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let saves = (0..12)
+        .map(|index| {
+            let path = scratch.0.join(format!("Slot {index:02}.oyrsave"));
+            let bytes = format!("Authored slot {index:02}");
+            std::fs::write(&path, bytes.as_bytes()).unwrap();
+            (path, bytes)
+        })
+        .collect::<Vec<_>>();
+    let selected = &saves[11].0;
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    let mut failures = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for page in [Page::Load, Page::Delete] {
+            let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.save_path = scratch.0.join("quicksave.oyrsave");
+            app.open_menu(Page::Load);
+            if page == Page::Delete {
+                let effect = app.menu.activate(Button::Delete);
+                app.apply_menu_effect(effect);
+            }
+            assert_eq!(app.menu.page, page);
+            key(&mut app, KeyCode::End);
+            assert_eq!((app.menu.selected, app.menu.scroll), (Some(11), 2));
+            assert_eq!(&app.menu.slots[11].path, selected);
+            let record = size == (640, 480) && page == Page::Delete;
+            if record {
+                capture(
+                    &app,
+                    "save-list-before-decode-error",
+                    "56-byte authored BIKi",
+                );
+            }
+
+            poll_failure(&mut app);
+            let Page::Message { back, .. } = &app.menu.page else {
+                panic!("movie failure should show a diagnostic");
+            };
+            let destination = back.as_ref().clone();
+            if record {
+                capture(&app, "save-list-decode-error", "56-byte authored BIKi");
+            }
+            key(&mut app, KeyCode::Enter);
+            if record {
+                capture(&app, "save-list-after-return", "56-byte authored BIKi");
+                println!(
+                    "Movie error in {page:?}. Return reached {:?}.",
+                    app.menu.page
+                );
+            }
+            assert!(app.load_job.is_none() && app.session.is_none());
+
+            if destination == page && app.menu.page == page {
+                assert_eq!((app.menu.selected, app.menu.scroll), (Some(11), 2));
+                assert_eq!(&app.menu.slots[11].path, selected);
+                key(&mut app, KeyCode::Enter);
+                let intent = if page == Page::Load {
+                    Intent::Load(selected.clone())
+                } else {
+                    Intent::Delete(selected.clone())
+                };
+                assert_eq!(app.menu.page, Page::Confirm(intent));
+                key(&mut app, KeyCode::Escape);
+                assert_eq!(app.menu.page, page);
+                if page == Page::Delete {
+                    key(&mut app, KeyCode::Escape);
+                    assert_eq!(app.menu.page, Page::Load);
+                    assert_eq!((app.menu.selected, app.menu.scroll), (None, 0));
+                }
+            } else {
+                failures.push((size, page, destination, app.menu.page.clone()));
+            }
+            for (path, bytes) in &saves {
+                assert_eq!(std::fs::read(path).unwrap(), bytes.as_bytes());
+            }
+            assert!(app.load_job.is_none() && app.session.is_none());
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "saved-match recovery lost its route {failures:?}"
+    );
+}
+
+#[test]
 fn oversized_menu_movie_recovers_before_playback() {
     let install = crate::menu_flow::Scratch::new();
     let file = std::fs::File::create(install.0.join("RA2TS_L.BIK")).unwrap();
