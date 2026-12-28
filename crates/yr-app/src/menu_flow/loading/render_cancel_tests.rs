@@ -2067,6 +2067,87 @@ fn fresh_skirmish_start_reuses_the_accepted_preview() {
 }
 
 #[test]
+fn long_save_names_stay_distinct_in_the_committed_load_notice() {
+    let fixture = install();
+    let mut app = new_app(fixture.0.to_str().unwrap().into(), "FIXTURE.MAP".into(), 1);
+    let finish = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.load_job.is_some() {
+            app.poll_menu_load();
+            assert!(Instant::now() < deadline, "the authored match did not load");
+            std::thread::yield_now();
+        }
+        assert_eq!(app.menu.page, Page::Closed);
+    };
+    app.menu.front = true;
+    app.open_menu(Page::Skirmish);
+    app.start_menu_load(None);
+    finish(&mut app);
+    let saved = yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap();
+    let saves = ["07A", "07B"].map(|suffix| {
+        let path = fixture
+            .0
+            .join(format!("{}{suffix}.oyrsave", "checkpoint-".repeat(4)));
+        std::fs::write(&path, &saved).unwrap();
+        path
+    });
+    let proof = std::env::var_os("OPENYR_LOAD_NOTICE_PROOF").map(PathBuf::from);
+    if let Some(dir) = &proof {
+        std::fs::create_dir_all(dir).unwrap();
+        for entry in std::fs::read_dir(&fixture.0).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+    }
+
+    let mut changed = Vec::new();
+    for (width, height) in [(640, 480), (800, 600), (1280, 800)] {
+        app.resize_window((width, height), 1.0).unwrap();
+        let frames = [("07A", &saves[0]), ("07B", &saves[1])].map(|(suffix, path)| {
+            app.open_menu(Page::Pause);
+            app.start_menu_load(Some(path.clone()));
+            assert!(app.order_feedback.message(Instant::now()).is_none());
+            finish(&mut app);
+            assert_eq!(&app.save_path, path);
+            let label = app.order_feedback.message(app.last_tick).unwrap();
+            assert!(label.starts_with("Match loaded (tick 1): ") && label.ends_with(suffix));
+            assert_eq!(
+                yr_app::snapshot::encode(app.session.as_ref().unwrap()).unwrap(),
+                saved
+            );
+            let mut frame = vec![0; (width * height * 4) as usize];
+            app.compose_at(&mut frame, width, height, app.last_tick);
+            frame
+        });
+        if let Some(dir) = proof.as_ref().filter(|_| width == 640) {
+            for (frame, label) in frames.iter().zip(["07A", "07B"]) {
+                std::fs::write(
+                    dir.join(format!("notice-{label}.png")),
+                    yr_render::png::encode_rgba(width, height, frame),
+                )
+                .unwrap();
+            }
+        }
+        let pixels = frames[0]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(frames[1].as_chunks::<4>().0)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (i as u32 % width, i as u32 / width))
+            .collect::<Vec<_>>();
+        assert!(pixels.iter().all(|&(x, y)| x < width - SIDEBAR_W && y < 64));
+        changed.push(pixels.len());
+        println!(
+            "{width}x{height}: {} notice pixels distinguish 07A and 07B",
+            pixels.len()
+        );
+    }
+    assert!(changed.iter().all(|&count| count > 0), "{changed:?}");
+}
+
+#[test]
 fn skirmish_defaults_still_follow_the_map_after_start_and_restart() {
     use yr_app::{
         menu::{setup::Field, Button, Effect},

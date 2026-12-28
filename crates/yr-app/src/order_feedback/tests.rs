@@ -1,20 +1,17 @@
 use super::*;
 
 #[test]
-fn load_notice_bounds_names_omits_paths_and_uses_the_existing_expiry() {
+fn load_notice_has_no_marker_and_uses_the_existing_expiry() {
     let now = Instant::now();
     let mut feedback = Feedback::default();
-    let path = PathBuf::from("/private/saves").join(format!("{}\n.oyrsave", "界".repeat(1000)));
-    feedback.loaded(&path, u64::MAX, now);
+    feedback.loaded("Match loaded (tick 1): Checkpoint 07".into(), now);
     assert_eq!(
-        feedback.message(now).unwrap(),
-        format!("Match loaded (tick {}): {}", u64::MAX, "界".repeat(48))
+        feedback.message(now),
+        Some("Match loaded (tick 1): Checkpoint 07")
     );
     assert!(feedback.0.as_ref().unwrap().marker.is_none());
     assert!(feedback.message(now + LIFETIME).is_none());
     assert!(feedback.expire(now + LIFETIME));
-    feedback.loaded(std::path::Path::new(""), 1, now);
-    assert_eq!(feedback.message(now), Some("Match loaded (tick 1): match"));
 }
 
 #[test]

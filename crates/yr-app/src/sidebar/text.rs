@@ -38,7 +38,11 @@ impl<'a> Typeface<'a> {
 
     /// Fit a bounded label, keeping its last characters visible.
     pub fn fit_suffix(self, text: &str, width: i32) -> Option<String> {
-        if self.width(text) <= width {
+        self.fit_suffix_capped(text, width, MAX_CHARS)
+    }
+
+    pub fn fit_suffix_capped(self, text: &str, width: i32, max_chars: usize) -> Option<String> {
+        if text.chars().nth(max_chars).is_none() && self.width(text) <= width {
             return Some(text.to_owned());
         }
         let mut suffix = text.char_indices().rev().peekable();
@@ -47,7 +51,7 @@ impl<'a> Typeface<'a> {
             .map_or(0, |&(_, ch)| i32::from(self.glyph(ch).is_some()));
         let mut measured = 2 * self.advance('.') - trailing;
         let (start, _) = suffix
-            .take(MAX_CHARS - 2)
+            .take(max_chars.saturating_sub(2))
             .take_while(|&(start, ch)| {
                 measured += self.advance(ch);
                 start != 0 && measured <= width
@@ -115,6 +119,11 @@ mod tests {
         assert!(lines.iter().all(|line| face.width(line) <= MAX_WIDTH));
         assert!(lines.last().unwrap().ends_with(".."));
         assert_eq!(face.width(""), 0);
+        assert_eq!(
+            face.fit_suffix_capped("long-checkpoint-07A", 224, 5)
+                .as_deref(),
+            Some("..07A")
+        );
         assert_eq!(
             face.tooltip_lines("Right-click to cancel", 96),
             ["Right-click", "to cancel"]

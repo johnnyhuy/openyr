@@ -3220,6 +3220,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       focus/menu changes; verify resizing, Retina hit coordinates, tooltip
       clipping and visible save/load feedback. Sidebar queues and command-bar
       controls remain in #86; repair/sell remains in #94.
+- [x] Keep long save names distinguishable after loading (#1678, #97).
+      The feedback strip preserves the restored tick and the name's suffix.
+      Authored replays at three sizes compare the notice pixels and exact
+      restored match bytes (`docs/formats/menus.md`).
 - [x] Keep Command/Super+Enter outside menu confirmations (#403), alongside
       Alt/Option+Enter. Protected overwrite/delete/load targets, menu focus and
       repeat suppression survive desktop chords; plain Enter, Command+A name

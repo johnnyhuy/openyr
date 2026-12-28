@@ -15,8 +15,10 @@ acknowledgement.
 
 Successful menu loads of saved matches also use the feedback strip. They show
 the restored tick and bounded filename stem, with no tactical marker, only after
-the worker result commits. Failure, cancellation, restart and fresh setup do not
-report success. The notice shares the two-second expiry and lifecycle cleanup;
+the worker result commits. The strip keeps the end of a long stem so saves
+with the same prefix remain distinguishable (#1678). Failure, cancellation,
+restart and fresh setup do not report success. The notice shares the
+two-second expiry and lifecycle cleanup;
 it changes no commands, simulation or save data (`docs/formats/menus.md`).
 
 Move markers use the requested destination, including terrain height. The

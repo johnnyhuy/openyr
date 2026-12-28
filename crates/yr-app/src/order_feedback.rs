@@ -84,22 +84,9 @@ impl Feedback {
         });
     }
 
-    pub(super) fn loaded(&mut self, path: &std::path::Path, tick: u64, now: Instant) {
-        let name: String = path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .chars()
-            .filter(|ch| !ch.is_control())
-            .take(48)
-            .collect();
-        let name = if name.trim().is_empty() {
-            "match"
-        } else {
-            name.trim()
-        };
+    pub(super) fn loaded(&mut self, text: String, now: Instant) {
         self.0 = Some(Notice {
-            text: format!("Match loaded (tick {tick}): {name}"),
+            text,
             marker: None,
             at: now,
         });

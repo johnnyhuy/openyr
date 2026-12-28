@@ -959,11 +959,12 @@ impl App {
                 self.center_match_view();
                 self.menu.set(Page::Closed);
                 if restored {
-                    self.order_feedback.loaded(
+                    let text = yr_app::interaction::loaded_feedback_text(
+                        self.session.as_ref().unwrap(),
                         &self.save_path,
-                        self.session.as_ref().unwrap().sim.tick(),
-                        Instant::now(),
+                        self.camera_size().0,
                     );
+                    self.order_feedback.loaded(text, Instant::now());
                 }
             }
             Err(e)

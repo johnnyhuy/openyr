@@ -3,9 +3,48 @@
 use crate::{cursor::Kind, session::Session, sidebar::ServiceMode};
 use yr_sim::{Command, Fix, Role, OWNER_PLAYER};
 
+// A saved-match notice can contain a 20-digit tick and a 48-character name.
+const FEEDBACK_CHARS: usize = 96;
+
+fn feedback_text_width(width: u32) -> i32 {
+    width.saturating_sub(crate::sidebar::WIDTH + 24).min(512) as i32
+}
+
+/// Fit the save name around the restored tick in the world feedback strip.
+pub fn loaded_feedback_text(session: &Session, path: &std::path::Path, width: u32) -> String {
+    use crate::sidebar::text::Typeface;
+    const MAX_NAME_CHARS: usize = 48;
+
+    let stem: String = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect();
+    let name = stem.trim();
+    let name = if name.is_empty() { "match" } else { name };
+
+    let heading = format!("Match loaded (tick {})", session.sim.tick());
+    let face = Typeface(session.sidebar_art.font.as_ref());
+    let prefix_width: i32 = heading
+        .chars()
+        .chain(": ".chars())
+        .map(|ch| face.advance(ch))
+        .sum();
+    match face.fit_suffix_capped(
+        name,
+        feedback_text_width(width) - prefix_width,
+        MAX_NAME_CHARS,
+    ) {
+        Some(label) => format!("{heading}: {label}"),
+        None => heading,
+    }
+}
+
 /// Brief command feedback in framebuffer pixels, independent of world zoom.
 pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Session, text: &str) {
-    use crate::sidebar::{text::Typeface, Canvas, WIDTH};
+    use crate::sidebar::{text::Typeface, Canvas};
     if (width as usize)
         .checked_mul(height as usize)
         .and_then(|n| n.checked_mul(4))
@@ -13,7 +52,7 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
     {
         return;
     }
-    let available = width.saturating_sub(WIDTH + 24).min(512) as i32;
+    let available = feedback_text_width(width);
     if available <= 0 {
         return;
     }
@@ -24,7 +63,7 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
         face: Typeface(session.sidebar_art.font.as_ref()),
     };
     let mut fitted = String::new();
-    for ch in text.chars().take(80) {
+    for ch in text.chars().take(FEEDBACK_CHARS) {
         fitted.push(ch);
         if canvas.face.width(&fitted) > available {
             fitted.pop();
@@ -39,7 +78,7 @@ pub fn draw_feedback(frame: &mut [u8], width: u32, height: u32, session: &Sessio
         ),
         [0, 0, 0, 255],
     );
-    canvas.text((12, 12), &fitted, [255, 255, 0, 255], 80);
+    canvas.text((12, 12), &fitted, [255, 255, 0, 255], FEEDBACK_CHARS);
 }
 
 mod projection;
@@ -611,6 +650,30 @@ mod tests {
 
     use std::collections::BTreeSet;
     mod selection_only;
+
+    #[test]
+    fn loaded_feedback_fits_the_save_name_after_the_tick() {
+        use std::path::{Path, PathBuf};
+
+        let session = crate::session::save_tests::fresh("GI", 200, None);
+        let heading = format!("Match loaded (tick {})", session.sim.tick());
+        let long =
+            PathBuf::from("/private/saves").join(format!("{}\n07B .oyrsave", "W".repeat(120)));
+        let text = loaded_feedback_text(&session, &long, 640);
+        assert!(text.starts_with(&format!("{heading}: ..")));
+        assert!(text.ends_with("07B"));
+        assert!(!text.contains(['/', '\n']));
+        assert!(text.split_once(": ").unwrap().1.chars().count() <= 48);
+        assert_eq!(
+            loaded_feedback_text(&session, Path::new("  Checkpoint 07 .oyrsave"), 640),
+            format!("{heading}: Checkpoint 07")
+        );
+        assert_eq!(
+            loaded_feedback_text(&session, Path::new(""), 640),
+            format!("{heading}: match")
+        );
+        assert_eq!(loaded_feedback_text(&session, &long, 320), heading);
+    }
 
     fn scene() -> Sim {
         let mut sim = Sim::new(42);
