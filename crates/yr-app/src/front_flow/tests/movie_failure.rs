@@ -708,6 +708,77 @@ fn late_movie_failure_returns_to_interrupted_front_settings() {
 }
 
 #[test]
+fn late_movie_failure_returns_to_the_exit_confirmation() {
+    let mut destinations = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.open_menu(Page::Main);
+        let key = |app: &mut App, code, state, repeat| {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
+        };
+        let move_to_button = |app: &mut App, index| {
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let (button, enabled) = app.menu.buttons()[index];
+            assert!(enabled);
+            let (x, y, w, h) = layout.button(index, button);
+            app.pointer_moved((
+                layout.origin.0 + f64::from(x + w / 2) * layout.scale,
+                layout.origin.1 + f64::from(y + h / 2) * layout.scale,
+            ));
+        };
+        key(&mut app, KeyCode::Escape, ElementState::Pressed, false);
+        key(&mut app, KeyCode::Escape, ElementState::Released, false);
+        assert_eq!(app.menu.page, Page::Exit);
+        move_to_button(&mut app, 0);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        assert_eq!(app.menu.pressed, Some(Button::Accept));
+        if size == (640, 480) {
+            capture(&app, "exit-before-error", "56-byte authored BIKi");
+        }
+
+        poll_failure(&mut app);
+        move_to_button(&mut app, 0);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(matches!(app.menu.page, Page::Message { .. }));
+        assert!(!app.quit_requested && app.menu.pressed.is_none());
+        if size == (640, 480) {
+            capture(&app, "exit-decode-error", "56-byte authored BIKi");
+        }
+
+        key(&mut app, KeyCode::Enter, ElementState::Pressed, false);
+        key(&mut app, KeyCode::Enter, ElementState::Pressed, true);
+        assert!(!app.quit_requested);
+        key(&mut app, KeyCode::Enter, ElementState::Released, false);
+        println!("{}x{}: Return reached {:?}", size.0, size.1, app.menu.page);
+        if size == (640, 480) {
+            capture(&app, "exit-after-return", "56-byte authored BIKi");
+        }
+        destinations.push(app.menu.page.clone());
+        if app.menu.page != Page::Exit {
+            continue;
+        }
+        move_to_button(&mut app, 0);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(!app.quit_requested);
+
+        key(&mut app, KeyCode::Escape, ElementState::Pressed, false);
+        key(&mut app, KeyCode::Escape, ElementState::Released, false);
+        assert_eq!(app.menu.page, Page::Main);
+        assert!(!app.quit_requested);
+        key(&mut app, KeyCode::Escape, ElementState::Pressed, false);
+        key(&mut app, KeyCode::Escape, ElementState::Released, false);
+        move_to_button(&mut app, 0);
+        app.pointer_button(ElementState::Pressed, MouseButton::Left);
+        app.pointer_button(ElementState::Released, MouseButton::Left);
+        assert!(app.quit_requested);
+        assert!(app.session.is_none() && app.load_job.is_none());
+    }
+    assert_eq!(destinations, [Page::Exit, Page::Exit, Page::Exit]);
+}
+
+#[test]
 fn late_movie_failure_returns_to_single_player() {
     let scratch = crate::menu_flow::Scratch::new();
     let save = scratch.0.join("Authored match.oyrsave");
