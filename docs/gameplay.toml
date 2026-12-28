@@ -1524,3 +1524,11 @@ issue = 1587
 groups = ["movement", "animation", "rendering"]
 target = "yr-app --bin openyr"
 test = "automatic_gathering_matches_the_moving_hull_and_pick_map"
+
+[[scenario]]
+scope = "Names with a shared prefix remain distinct in the notice after loading the same match"
+state = "implemented"
+issue = 1678
+groups = ["rendering", "save-load"]
+target = "yr-app --bin openyr"
+test = "long_save_names_stay_distinct_in_the_committed_load_notice"

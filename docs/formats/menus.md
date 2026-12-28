@@ -207,9 +207,11 @@ physical Mac/Retina and original-game comparisons remain unverified.
 
 A committed saved-match load from the front or pause flow briefly shows
 `Match loaded (tick N): <save name>` in the existing world feedback strip (#97).
-Only the filename stem is shown: controls are removed, outer whitespace is
-trimmed and the name is capped at 48 characters. The restored tick precedes the
-name so compact layouts retain it when measured fitting clips a long label.
+The label uses the filename stem after removing control characters and
+trimming outer whitespace. It keeps up to 48 characters. When the name
+exceeds that cap or the measured space after the restored tick, two dots
+mark the omission and the suffix remains visible (#1678). If the strip can
+only fit the heading, it shows the load and restored tick.
 The notice begins after the prepared match and presentation are committed;
 loading progress, failures, cancelled workers, restart and fresh setup do not
 report a saved load. Explicit CLI startup still bypasses menu feedback.
