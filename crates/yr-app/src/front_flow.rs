@@ -22,9 +22,13 @@ impl App {
                 self.reset_menu_clock();
             } else {
                 let back = match &self.menu.page {
-                    page @ (Page::Skirmish | Page::ChooseMap | Page::Load | Page::Delete) => {
-                        page.clone()
-                    }
+                    page @ (Page::Skirmish
+                    | Page::ChooseMap
+                    | Page::Load
+                    | Page::Delete
+                    | Page::Options
+                    | Page::Keyboard
+                    | Page::Controls) => page.clone(),
                     Page::Confirm(Intent::Load(_)) => Page::Load,
                     Page::Confirm(Intent::Delete(_)) => Page::Delete,
                     _ => Page::Main,

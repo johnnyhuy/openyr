@@ -589,6 +589,125 @@ fn late_movie_failure_cancels_saved_match_confirmation() {
 }
 
 #[test]
+fn late_movie_failure_returns_to_interrupted_front_settings() {
+    use yr_app::menu::options::{AttackKey, Slider};
+
+    let scratch = crate::menu_flow::Scratch::new();
+    let prefs = scratch.0.join("interface.json");
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    let mut lost_routes = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for page in [Page::Options, Page::Keyboard, Page::Controls] {
+            let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.preferences_path = Some(prefs.clone());
+            app.menu.settings.attack_key = AttackKey::U;
+            app.menu.settings.volume = [9, 8, 7];
+            app.menu.edge_scroll = true;
+            app.open_menu(page.clone());
+            app.apply_menu_effect(Effect::SaveSettings);
+
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let position = |x, y| {
+                (
+                    layout.origin.0 + f64::from(x) * layout.scale,
+                    layout.origin.1 + f64::from(y) * layout.scale,
+                )
+            };
+            let record = size == (640, 480) && page == Page::Keyboard;
+            match page {
+                Page::Options => {
+                    app.pointer_moved(position(295, 480));
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                    assert_eq!(
+                        app.menu.slider_drag.map(|(slider, _)| slider),
+                        Some(Slider::Sound)
+                    );
+                    assert_ne!(app.menu.settings.volume[1], 8);
+                }
+                Page::Keyboard => {
+                    key(&mut app, KeyCode::Enter);
+                    assert!(app.menu.awaiting_key);
+                }
+                Page::Controls => {
+                    let (x, y, _, _) = layout.button(0, Button::Mute);
+                    app.pointer_moved(position(x + 12, y + 12));
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                    assert_eq!(app.menu.pressed, Some(Button::Mute));
+                }
+                _ => unreachable!(),
+            }
+            let settings = std::fs::read(&prefs).unwrap();
+            let volume = app.menu.settings.volume;
+            if record {
+                capture(
+                    &app,
+                    "settings-hotkey-before-error",
+                    "56-byte authored BIKi",
+                );
+            }
+
+            poll_failure(&mut app);
+            if page != Page::Keyboard {
+                app.pointer_moved(position(340, 480));
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+            }
+            assert!(matches!(app.menu.page, Page::Message { .. }));
+            assert!(app.menu.slider_drag.is_none() && app.menu.pressed.is_none());
+            assert!(!app.menu.awaiting_key && app.menu.proposed_key.is_none());
+            if record {
+                capture(&app, "settings-decode-error", "56-byte authored BIKi");
+            }
+            key(&mut app, KeyCode::Enter);
+            if record {
+                capture(&app, "settings-after-return", "56-byte authored BIKi");
+                println!(
+                    "Movie error interrupted Keyboard capture. Return reached {:?}.",
+                    app.menu.page
+                );
+            }
+            assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+            assert_eq!(app.menu.settings.volume, volume);
+            assert!(!app.menu.muted && app.menu.edge_scroll);
+            assert_eq!(std::fs::read(&prefs).unwrap(), settings);
+            assert!(app.session.is_none() && app.pending.is_empty());
+
+            if app.menu.page != page {
+                lost_routes.push((size, page, app.menu.page.clone()));
+                continue;
+            }
+            if page == Page::Keyboard {
+                key(&mut app, KeyCode::KeyG);
+                assert!(app.menu.proposed_key.is_none());
+                key(&mut app, KeyCode::Enter);
+                assert!(app.menu.awaiting_key);
+                key(&mut app, KeyCode::KeyG);
+                assert_eq!(app.menu.proposed_key, Some(AttackKey::G));
+                assert_eq!(app.menu.settings.attack_key, AttackKey::U);
+                assert_eq!(std::fs::read(&prefs).unwrap(), settings);
+            } else {
+                key(&mut app, KeyCode::Escape);
+                let parent = if page == Page::Options {
+                    Page::Main
+                } else {
+                    Page::Options
+                };
+                assert_eq!(app.menu.page, parent);
+            }
+        }
+    }
+    assert!(
+        lost_routes.is_empty(),
+        "settings recovery lost its route {lost_routes:?}"
+    );
+}
+
+#[test]
 fn oversized_menu_movie_recovers_before_playback() {
     let install = crate::menu_flow::Scratch::new();
     let file = std::fs::File::create(install.0.join("RA2TS_L.BIK")).unwrap();

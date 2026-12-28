@@ -96,6 +96,9 @@ and any ready preview (#1663). A fresh Use Map action commits the selection.
 From the front Load or Delete list, Return restores the selected save and
 scroll position (#1665). If the error interrupts confirmation, Return also
 restores that list and requires a fresh Load or Delete request (#1667).
+From front Options, Keyboard or Controls, Return resumes the same page with
+applied settings intact. An interrupted drag, click or key capture ends when
+the diagnostic opens (#1669).
 If a diagnostic is already visible, the decoder error appends to it and
 preserves its Return control and reading position (#1289).
 

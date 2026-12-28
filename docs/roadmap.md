@@ -2511,6 +2511,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#1667, #96). The selected file and scroll position persist, the held
       Confirm click is cancelled and a fresh request opens confirmation again
       (`docs/formats/menus.md`).
+- [x] Return to the front settings page after a menu movie decode error
+      (#1669, #96). Options, Keyboard and Controls keep applied settings while
+      cancelling an interrupted drag, click or key capture at three sizes
+      (`docs/formats/bink.md`).
 - [x] Check menu movie limits before allocation (#854, #96).
       Borrowed compressed input is capped before copying. The native
       frame budget applies before reserving the index. Authored checks
