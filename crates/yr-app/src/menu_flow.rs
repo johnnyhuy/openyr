@@ -255,6 +255,9 @@ impl App {
     }
 
     pub(super) fn menu_mouse(&mut self, state: ElementState, button: MouseButton) {
+        if !matches!(button, MouseButton::Left | MouseButton::Right) {
+            return;
+        }
         if state == ElementState::Pressed {
             self.menu.wheel_remainder = 0.0;
         }

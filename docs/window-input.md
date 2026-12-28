@@ -180,6 +180,10 @@ over the black margin inside the framebuffer leaves the list position
 and any partial row unchanged. Returning to the menu lets the next
 in-canvas packet complete that row. The front map chooser, pause Load
 list and front recovery dialog are checked at 1280x800 and 700x480.
+Middle, Back, Forward and other auxiliary mouse presses leave a partial
+wheel row intact (#1674). The next wheel packet can complete the row in
+Battle, the saved-match list or a scrollable message. Left and right presses
+still start their own gestures.
 A held map chooser scrollbar thumb owns scrolling until release or
 cancellation (#498). Wheel packets during the drag cannot move the list or
 carry fractional motion past release. Fresh wheel input then scrolls normally.
