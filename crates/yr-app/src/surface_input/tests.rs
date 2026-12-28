@@ -843,7 +843,11 @@ fn menu_wheel_discards_partial_gestures_on_input_and_page_changes() {
                 app.focus_changed(true);
             }
             3 => app.menu_key_code(KeyCode::Tab, None, false),
-            4 => app.menu_mouse(ElementState::Pressed, MouseButton::Middle),
+            4 => {
+                app.pointer_moved((800.0, 600.0));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+            }
             _ => app.cancel_pointer_action(),
         }
         assert_eq!(app.menu.page, Page::ChooseMap);
