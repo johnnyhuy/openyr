@@ -21,9 +21,10 @@ impl App {
                 text.push_str(&error);
                 self.reset_menu_clock();
             } else {
-                let back = match self.menu.page {
-                    Page::Skirmish => Page::Skirmish,
-                    Page::ChooseMap => Page::ChooseMap,
+                let back = match &self.menu.page {
+                    page @ (Page::Skirmish | Page::ChooseMap | Page::Load | Page::Delete) => {
+                        page.clone()
+                    }
                     _ => Page::Main,
                 };
                 self.open_menu(Page::Message {
