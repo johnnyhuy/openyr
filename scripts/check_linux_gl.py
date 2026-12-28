@@ -40,9 +40,12 @@ def window_for(pid):
     result = subprocess.run(
         ["xdotool", "search", "--onlyvisible", "--all", "--pid", str(pid), "--name", "^OpenYR$"],
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         check=False,
         timeout=8,
     )
+    if result.returncode and result.stderr:
+        raise RuntimeError(result.stderr.decode(errors="replace").strip())
     windows = result.stdout.split()
     if len(windows) == 1:
         return windows[0].decode("ascii")
@@ -98,8 +101,12 @@ def check_window(process, log_path, output):
     print(f"960 x 640 redraw preserved all 480,000 menu pixels. SHA256 {hashlib.sha256(before).hexdigest()}")
     # Click Single Player at its client-relative location on the resized menu.
     subprocess.run(
-        ["xdotool", "mousemove", "--window", window, "746", "234", "click", "1",
-         "mousemove", "--window", window, "120", "555"],
+        [
+            "xdotool", "windowfocus", "--sync", window,
+            "mousemove", "--window", window, "746", "234",
+            "sleep", "0.1", "mousedown", "1", "sleep", "0.08", "mouseup", "1",
+            "sleep", "0.1", "mousemove", "--window", window, "120", "555",
+        ],
         check=True,
         timeout=8,
     )
