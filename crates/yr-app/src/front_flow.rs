@@ -1,5 +1,5 @@
 use super::*;
-use yr_app::menu::Page;
+use yr_app::menu::{Intent, Page};
 pub(super) mod chooser;
 impl App {
     pub(super) fn poll_front_presentation(&mut self) {
@@ -25,6 +25,8 @@ impl App {
                     page @ (Page::Skirmish | Page::ChooseMap | Page::Load | Page::Delete) => {
                         page.clone()
                     }
+                    Page::Confirm(Intent::Load(_)) => Page::Load,
+                    Page::Confirm(Intent::Delete(_)) => Page::Delete,
                     _ => Page::Main,
                 };
                 self.open_menu(Page::Message {

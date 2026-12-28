@@ -493,6 +493,102 @@ fn late_movie_failure_returns_to_selected_save_list() {
 }
 
 #[test]
+fn late_movie_failure_cancels_saved_match_confirmation() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let saves = (0..12)
+        .map(|index| {
+            let path = scratch.0.join(format!("Slot {index:02}.oyrsave"));
+            std::fs::write(&path, [index]).unwrap();
+            (path, index)
+        })
+        .collect::<Vec<_>>();
+    let selected = &saves[11].0;
+    let key = |app: &mut App, code| {
+        for state in [ElementState::Pressed, ElementState::Released] {
+            app.keyboard_input(PhysicalKey::Code(code), state, None, false, false);
+        }
+    };
+    let mut lost_routes = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for (page, intent) in [
+            (Page::Load, Intent::Load(selected.clone())),
+            (Page::Delete, Intent::Delete(selected.clone())),
+        ] {
+            let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.save_path = scratch.0.join("quicksave.oyrsave");
+            app.open_menu(Page::Load);
+            if page == Page::Delete {
+                let effect = app.menu.activate(Button::Delete);
+                app.apply_menu_effect(effect);
+            }
+            key(&mut app, KeyCode::End);
+            key(&mut app, KeyCode::Enter);
+            let confirmation = Page::Confirm(intent);
+            assert_eq!(app.menu.page, confirmation);
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let (x, y, _, _) = layout.button(0, Button::Accept);
+            app.pointer_moved((
+                layout.origin.0 + f64::from(x + 12) * layout.scale,
+                layout.origin.1 + f64::from(y + 12) * layout.scale,
+            ));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.menu.pressed, Some(Button::Accept));
+
+            let record = size == (640, 480) && page == Page::Delete;
+            if record {
+                capture(&app, "save-confirmation-held", "56-byte authored BIKi");
+            }
+            poll_failure(&mut app);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert!(matches!(app.menu.page, Page::Message { .. }));
+            assert!(app.menu.pressed.is_none());
+            assert!(app.load_job.is_none() && app.session.is_none());
+            if record {
+                capture(
+                    &app,
+                    "save-confirmation-decode-error",
+                    "56-byte authored BIKi",
+                );
+            }
+
+            key(&mut app, KeyCode::Enter);
+            if record {
+                capture(
+                    &app,
+                    "save-confirmation-after-return",
+                    "56-byte authored BIKi",
+                );
+                println!(
+                    "Movie error interrupted {page:?} confirmation. Return reached {:?}.",
+                    app.menu.page
+                );
+            }
+            assert!(app.load_job.is_none() && app.session.is_none());
+            if app.menu.page == page {
+                assert_eq!((app.menu.selected, app.menu.scroll), (Some(11), 2));
+                assert_eq!(&app.menu.slots[11].path, selected);
+                key(&mut app, KeyCode::Enter);
+                assert_eq!(app.menu.page, confirmation);
+                key(&mut app, KeyCode::Escape);
+                assert_eq!(app.menu.page, page);
+            } else {
+                lost_routes.push((size, page, app.menu.page.clone()));
+            }
+            for (path, byte) in &saves {
+                assert_eq!(std::fs::read(path).unwrap(), [*byte]);
+            }
+            assert!(app.load_job.is_none() && app.session.is_none());
+        }
+    }
+    assert!(
+        lost_routes.is_empty(),
+        "interrupted confirmation lost its save list {lost_routes:?}"
+    );
+}
+
+#[test]
 fn oversized_menu_movie_recovers_before_playback() {
     let install = crate::menu_flow::Scratch::new();
     let file = std::fs::File::create(install.0.join("RA2TS_L.BIK")).unwrap();

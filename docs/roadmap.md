@@ -2507,6 +2507,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Return to the selected save list after a menu movie decode error
       (#1665, #96). Front Load and Delete retain the selected file and scroll
       position at three sizes (`docs/formats/menus.md`).
+- [x] Return to the saved-match list when a movie error interrupts confirmation
+      (#1667, #96). The selected file and scroll position persist, the held
+      Confirm click is cancelled and a fresh request opens confirmation again
+      (`docs/formats/menus.md`).
 - [x] Check menu movie limits before allocation (#854, #96).
       Borrowed compressed input is capped before copying. The native
       frame budget applies before reserving the index. Authored checks

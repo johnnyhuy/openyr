@@ -424,6 +424,9 @@ directory becomes readable again, opening the list retries the read. Declining
 a confirmation returns to its existing list with the selected file retained.
 If a late menu movie error interrupts the front Load or Delete list, Return
 restores the same list, selected save and scroll position (#1665).
+If the error arrives during confirmation, Return restores the selected list
+and a fresh request is required (#1667). Releasing an interrupted Confirm
+press leaves the diagnostic open.
 Main and Pause open even when that directory cannot be read (#578). The
 Save, Load and Delete controls still report catalog errors and allow a retry
 from the recovered menu.
