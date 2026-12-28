@@ -371,16 +371,37 @@ impl App {
         self.reset_menu_clock();
     }
     pub(super) fn menu_key_code(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+        use yr_app::menu::Button;
+
         let enter = matches!(code, KeyCode::Enter | KeyCode::NumpadEnter);
         if enter && repeat {
             return;
         }
-        // Keep the click while an unused loading key is pressed.
-        if self.menu.page == Page::Loading
-            && self.menu.pressed == Some(yr_app::menu::Button::Back)
+        let message = matches!(self.menu.page, Page::Message { .. });
+        let dialog_scroll = if message || matches!(self.menu.page, Page::Confirm(_)) {
+            match code {
+                KeyCode::ArrowDown if message => Some(1),
+                KeyCode::ArrowUp if message => Some(-1),
+                KeyCode::PageDown => Some(10),
+                KeyCode::PageUp => Some(-10),
+                KeyCode::Home => Some(i32::MIN),
+                KeyCode::End => Some(i32::MAX),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let held_dismissal = matches!(
+            (&self.menu.page, self.menu.pressed),
+            (Page::Loading | Page::Message { .. }, Some(Button::Back))
+                | (Page::Confirm(_), Some(Button::Decline))
+        );
+        // Unassigned keys leave a held dismissal active.
+        if held_dismissal
             && !enter
             && !matches!(code, KeyCode::Tab | KeyCode::ArrowUp | KeyCode::ArrowDown)
             && (code != KeyCode::Escape || repeat)
+            && dialog_scroll.is_none()
         {
             self.suppressed_keys.insert(code);
             return;
@@ -455,21 +476,9 @@ impl App {
             self.reset_menu_clock();
             return;
         }
-        let confirming = matches!(self.menu.page, Page::Confirm(_));
-        if confirming || matches!(self.menu.page, Page::Message { .. }) {
-            let delta = match code {
-                KeyCode::ArrowDown if !confirming => Some(1),
-                KeyCode::ArrowUp if !confirming => Some(-1),
-                KeyCode::PageDown => Some(10),
-                KeyCode::PageUp => Some(-10),
-                KeyCode::Home => Some(i32::MIN),
-                KeyCode::End => Some(i32::MAX),
-                _ => None,
-            };
-            if let Some(delta) = delta {
-                self.menu_scroll(delta);
-                return;
-            }
+        if let Some(delta) = dialog_scroll {
+            self.menu_scroll(delta);
+            return;
         }
         if self.menu.front && self.menu.page == Page::Skirmish {
             use yr_app::menu::setup::Field;

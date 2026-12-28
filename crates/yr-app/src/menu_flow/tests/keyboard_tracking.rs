@@ -203,6 +203,93 @@ fn held_dialog_clicks_survive_standalone_modifiers() {
     );
 }
 
+#[test]
+fn held_dismissal_ignores_unassigned_dialog_keys() {
+    let temp = Scratch::new();
+    let path = temp.0.join("keep.oyrsave");
+    let saved = b"protected fixture bytes";
+    std::fs::write(&path, saved).unwrap();
+    let mut failures = Vec::new();
+    for front in [false, true] {
+        for size in [(640, 480), (800, 600), (1280, 800)] {
+            for (button, dialog, destination) in [
+                (
+                    Button::Back,
+                    Page::Message {
+                        text: "The saved match is still available.".into(),
+                        back: Box::new(Page::Load),
+                    },
+                    Page::Load,
+                ),
+                (
+                    Button::Decline,
+                    Page::Confirm(Intent::Delete(path.clone())),
+                    Page::Delete,
+                ),
+            ] {
+                for (code, text) in [(KeyCode::Space, " "), (KeyCode::KeyM, "m")] {
+                    let mut app = new_app(String::new(), String::new(), 1);
+                    app.resize_window(size, 1.0).unwrap();
+                    app.menu.front = front;
+                    app.save_path = temp.0.join("active.oyrsave");
+                    app.open_menu(dialog.clone());
+                    let point = button_position(&app, button);
+                    app.pointer_moved(point);
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                    assert_eq!(app.menu.pressed, Some(button));
+
+                    let physical = PhysicalKey::Code(code);
+                    for repeat in [false, true] {
+                        app.keyboard_input(
+                            physical,
+                            ElementState::Pressed,
+                            Some(text),
+                            repeat,
+                            false,
+                        );
+                    }
+                    let retained = app.menu.pressed == Some(button);
+                    assert_eq!(app.menu.page, dialog);
+                    let capture = front && size == (800, 600) && code == KeyCode::Space;
+                    if capture {
+                        capture_recovery(&app, &format!("{button:?}-unassigned-space-held"));
+                    }
+                    app.pointer_button(ElementState::Released, MouseButton::Left);
+                    app.keyboard_input(physical, ElementState::Released, None, false, false);
+                    let returned = app.menu.page == destination;
+                    if capture {
+                        println!(
+                            "{button:?} after Space. Press retained: {retained}. Reached {destination:?}: {returned}."
+                        );
+                    }
+                    if !retained || !returned {
+                        failures.push((front, size, button, code));
+                    }
+                    assert_eq!(std::fs::read(&path).unwrap(), saved);
+                    assert!(app.pending.is_empty() && app.menu.pressed.is_none());
+
+                    app.open_menu(dialog.clone());
+                    app.pointer_moved(point);
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                    assert_eq!(app.menu.pressed, Some(button));
+                    key(&mut app, KeyCode::End);
+                    assert!(
+                        app.menu.pressed.is_none(),
+                        "a scroll shortcut ends the click"
+                    );
+                    app.pointer_button(ElementState::Released, MouseButton::Left);
+                    assert_eq!(app.menu.page, dialog);
+                    assert_eq!(std::fs::read(&path).unwrap(), saved);
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "unassigned key interrupted dismissal {failures:?}"
+    );
+}
+
 fn local(app: &App, x: i32, y: i32) -> (f64, f64) {
     let l = Layout::for_state(&app.menu, app.frame_size.0, app.frame_size.1);
     (
