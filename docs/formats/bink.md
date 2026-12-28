@@ -89,6 +89,8 @@ modal transition (#288, #96). An error during Loading returns to Main,
 cancels active load work and drops its queued replacement. Late preview/load
 results and progress cannot dismiss the error or restart Loading. Held keys,
 modifiers and pointer tracking are cleared before acknowledgement.
+From Single Player, Return restores Single Player and cancels the held click
+so a fresh Load or Skirmish action is required (#1672).
 If Skirmish setup is already open, Return resumes that setup with its edited
 values and prepared preview (#1661).
 From the Battle chooser, Return restores the selected row, list position

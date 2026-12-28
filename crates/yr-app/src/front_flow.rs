@@ -22,7 +22,8 @@ impl App {
                 self.reset_menu_clock();
             } else {
                 let back = match &self.menu.page {
-                    page @ (Page::Skirmish
+                    page @ (Page::SinglePlayer
+                    | Page::Skirmish
                     | Page::ChooseMap
                     | Page::Load
                     | Page::Delete

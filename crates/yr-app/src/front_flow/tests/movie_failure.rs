@@ -708,6 +708,95 @@ fn late_movie_failure_returns_to_interrupted_front_settings() {
 }
 
 #[test]
+fn late_movie_failure_returns_to_single_player() {
+    let scratch = crate::menu_flow::Scratch::new();
+    let save = scratch.0.join("Authored match.oyrsave");
+    std::fs::write(&save, b"unused save").unwrap();
+    let mut lost_routes = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        let point = |app: &App, button| {
+            let index = app
+                .menu
+                .buttons()
+                .iter()
+                .position(|&(item, enabled)| item == button && enabled)
+                .unwrap();
+            let layout = Layout::for_state(&app.menu, size.0, size.1);
+            let (x, y, _, _) = layout.button(index, button);
+            (
+                layout.origin.0 + f64::from(x + 12) * layout.scale,
+                layout.origin.1 + f64::from(y + 12) * layout.scale,
+            )
+        };
+        let click = |app: &mut App, button| {
+            app.pointer_moved(point(app, button));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+        };
+        for keyboard_return in [true, false] {
+            let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.save_path = scratch.0.join("quicksave.oyrsave");
+            app.open_menu(Page::Main);
+            click(&mut app, Button::SinglePlayer);
+            assert_eq!(app.menu.page, Page::SinglePlayer);
+            app.pointer_moved(point(&app, Button::Skirmish));
+            app.pointer_button(ElementState::Pressed, MouseButton::Left);
+            assert_eq!(app.menu.pressed, Some(Button::Skirmish));
+
+            let record = size == (640, 480) && keyboard_return;
+            if record {
+                capture(&app, "solo-before-movie-error", "56-byte authored BIKi");
+            }
+            poll_failure(&mut app);
+            app.pointer_moved(point(&app, Button::Back));
+            app.pointer_button(ElementState::Released, MouseButton::Left);
+            assert!(matches!(app.menu.page, Page::Message { .. }));
+            assert!(app.menu.pressed.is_none() && app.load_job.is_none());
+            if record {
+                capture(&app, "solo-movie-error", "56-byte authored BIKi");
+            }
+            if keyboard_return {
+                for state in [ElementState::Pressed, ElementState::Released] {
+                    app.keyboard_input(
+                        PhysicalKey::Code(KeyCode::Enter),
+                        state,
+                        None,
+                        false,
+                        false,
+                    );
+                }
+            } else {
+                click(&mut app, Button::Back);
+            }
+            if record {
+                capture(&app, "solo-after-return", "56-byte authored BIKi");
+                println!(
+                    "Movie error interrupted Single Player. Return reached {:?}.",
+                    app.menu.page
+                );
+            }
+            assert!(app.load_job.is_none() && app.session.is_none());
+            if app.menu.page != Page::SinglePlayer {
+                lost_routes.push((size, keyboard_return, app.menu.page.clone()));
+                continue;
+            }
+            click(&mut app, Button::Load);
+            assert_eq!(app.menu.page, Page::Load);
+            assert_eq!(app.menu.slots.len(), 1);
+            assert_eq!(app.menu.slots[0].path, save);
+            assert_eq!(std::fs::read(&save).unwrap(), b"unused save");
+            assert!(app.load_job.is_none() && app.session.is_none());
+        }
+    }
+    assert!(
+        lost_routes.is_empty(),
+        "Single Player lost its return route {lost_routes:?}"
+    );
+}
+
+#[test]
 fn oversized_menu_movie_recovers_before_playback() {
     let install = crate::menu_flow::Scratch::new();
     let file = std::fs::File::create(install.0.join("RA2TS_L.BIK")).unwrap();

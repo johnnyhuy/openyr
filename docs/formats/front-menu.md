@@ -415,8 +415,10 @@ map, and verifies that the restored map's preview can be accepted.
 A movie failure can be dismissed while the other controls remain usable.
 Front startup keeps the preferences and presentation diagnostics together (#1197).
 A later movie decode error also appears in the existing Main Menu recovery
-dialog. If the player is already in Skirmish setup, dismissing the diagnostic
-returns there with the edited settings and prepared preview (#1661).
+dialog. If it interrupts Single Player, Return resumes that page and the
+player makes a fresh Load or Skirmish selection (#1672).
+If the player is already in Skirmish setup, dismissing the diagnostic returns
+there with the edited settings and prepared preview (#1661).
 If the player was choosing a Battle map, Return keeps the selected row,
 scroll position and ready preview (#1663). Use Map still requires a fresh action.
 A late movie failure preserves the saved-match diagnostic and return route (#1199).
