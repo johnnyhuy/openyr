@@ -91,6 +91,8 @@ results and progress cannot dismiss the error or restart Loading. Held keys,
 modifiers and pointer tracking are cleared before acknowledgement.
 If Skirmish setup is already open, Return resumes that setup with its edited
 values and prepared preview (#1661).
+From the Battle chooser, Return restores the selected row, list position
+and any ready preview (#1663). A fresh Use Map action commits the selection.
 If a diagnostic is already visible, the decoder error appends to it and
 preserves its Return control and reading position (#1289).
 
