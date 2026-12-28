@@ -85,10 +85,12 @@ recording. Keep every derived image/video outside git.
 ## Asynchronous movie-error recovery
 
 A front-menu decoder error that opens a new dialog uses the normal app
-modal transition (#288, #96). This retains the existing return-to-Main route,
+modal transition (#288, #96). An error during Loading returns to Main,
 cancels active load work and drops its queued replacement. Late preview/load
 results and progress cannot dismiss the error or restart Loading. Held keys,
 modifiers and pointer tracking are cleared before acknowledgement.
+If Skirmish setup is already open, Return resumes that setup with its edited
+values and prepared preview (#1661).
 If a diagnostic is already visible, the decoder error appends to it and
 preserves its Return control and reading position (#1289).
 

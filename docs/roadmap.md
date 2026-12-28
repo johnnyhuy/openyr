@@ -2498,6 +2498,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       late success/error/progress cannot replace recovery. Actual synthetic
       decoder failures, load channels and fallback frames verify three sizes
       (`docs/formats/bink.md`); retail/physical Mac checks remain open.
+- [x] Return to prepared Skirmish setup after a menu movie decode error
+      (#1661, #96). Enter and pointer Return preserve the edited settings and
+      preview at three sizes (`docs/formats/bink.md`).
 - [x] Check menu movie limits before allocation (#854, #96).
       Borrowed compressed input is capped before copying. The native
       frame budget applies before reserving the index. Authored checks

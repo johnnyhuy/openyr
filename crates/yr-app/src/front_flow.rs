@@ -21,9 +21,14 @@ impl App {
                 text.push_str(&error);
                 self.reset_menu_clock();
             } else {
+                let back = if self.menu.page == Page::Skirmish {
+                    Page::Skirmish
+                } else {
+                    Page::Main
+                };
                 self.open_menu(Page::Message {
                     text: error,
-                    back: Box::new(Page::Main),
+                    back: Box::new(back),
                 });
             }
         }
