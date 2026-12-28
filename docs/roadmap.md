@@ -1990,6 +1990,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Reserved colors and unavailable starts retain the highlight and setup.
       Authored input checks cover available choices and dismissal over Start
       at three sizes (`docs/formats/front-menu.md`).
+- [x] Keep Skirmish dropdowns open through auxiliary mouse clicks (#1659,
+      #96, #97). Middle and side buttons preserve the highlight. Left-click
+      selection and right-click dismissal still work (`docs/formats/front-menu.md`).
 - [x] Continue Options Tab navigation from the clicked slider (#1155, #96).
       Native handlers cover both directions at three framebuffer sizes, and
       the shared compositor shows the focus cue (`docs/formats/front-menu.md`).

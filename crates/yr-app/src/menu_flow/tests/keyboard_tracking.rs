@@ -462,6 +462,82 @@ fn menu_keyboard_tracking_preserves_popup_navigation_and_synthetic_key_guards() 
 }
 
 #[test]
+fn skirmish_dropdown_ignores_auxiliary_mouse_buttons() {
+    use yr_app::menu::setup::Field;
+
+    let mut failures = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for button in [
+            MouseButton::Middle,
+            MouseButton::Back,
+            MouseButton::Forward,
+            MouseButton::Other(9),
+        ] {
+            for over_popup in [false, true] {
+                let mut app = new_app(String::new(), String::new(), 1);
+                app.resize_window(size, 1.0).unwrap();
+                app.menu.front = true;
+                app.open_menu(Page::Skirmish);
+                let field = Field::Country(0);
+                let (x, y, _, _) = field.rect();
+                let selector = local(&app, x + 4, y + 8);
+                app.pointer_moved(selector);
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+                key(&mut app, KeyCode::ArrowDown);
+                let popup = app.menu.setup.popup.unwrap();
+                let value = app.menu.setup.value(field);
+                assert_ne!(popup.selected as i64, value);
+                let (x, y, _, height) = app.menu.setup.popup_rect().unwrap();
+                let row_height = height / app.menu.setup.choices(field).len() as i32;
+                let row = local(&app, x + 4, y + popup.selected as i32 * row_height + 8);
+                let start = button_position(&app, Button::Start);
+                app.pointer_moved(if over_popup { row } else { start });
+                app.pointer_button(ElementState::Pressed, button);
+                app.pointer_button(ElementState::Released, button);
+                let retained = app
+                    .menu
+                    .setup
+                    .popup
+                    .is_some_and(|open| open.field == field && open.selected == popup.selected);
+                if size == (800, 600) && button == MouseButton::Middle && over_popup {
+                    capture_recovery(&app, "country-after-middle-click");
+                    println!("Middle click over a country choice. Popup and highlight retained: {retained}.");
+                }
+                if !retained {
+                    failures.push((size, button, over_popup));
+                }
+                assert_eq!(app.menu.setup.value(field), value);
+                assert_eq!(app.menu.page, Page::Skirmish);
+                assert!(app.pending.is_empty());
+
+                if retained {
+                    app.pointer_button(ElementState::Pressed, MouseButton::Right);
+                    app.pointer_button(ElementState::Released, MouseButton::Right);
+                    assert!(app.menu.setup.popup.is_none());
+                    assert_eq!(app.menu.setup.value(field), value);
+                    assert_eq!(app.menu.page, Page::Skirmish);
+
+                    app.pointer_moved(selector);
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                    app.pointer_button(ElementState::Released, MouseButton::Left);
+                    app.pointer_moved(row);
+                    app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                    app.pointer_button(ElementState::Released, MouseButton::Left);
+                    assert!(app.menu.setup.popup.is_none());
+                    assert_eq!(app.menu.setup.value(field), popup.selected as i64);
+                    assert_eq!(app.menu.page, Page::Skirmish);
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "auxiliary click dismissed the popup {failures:?}"
+    );
+}
+
+#[test]
 fn skirmish_popup_repeats_stop_when_pointer_tracking_is_invalidated() {
     use yr_app::menu::setup::Field;
 

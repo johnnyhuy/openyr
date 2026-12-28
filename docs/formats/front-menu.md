@@ -281,7 +281,9 @@ In an open dropdown, Home and End move the highlight to the
 first or last available item (#614). Enter accepts the highlighted value and
 Escape dismisses it. Arrow keys keep their existing wrapping in the popup.
 Clicking a disabled row keeps the popup open at its current highlight (#1177).
-Clicking outside dismisses the popup and consumes the click, including over Start.
+A left click outside dismisses the popup and consumes the click, including
+over Start. Right-click also dismisses it. Middle and side mouse buttons
+leave the popup and its highlight in place (#1659).
 Name editing supports selection replacement, Ctrl+A and Unicode backspace;
 Enter moves focus without starting a match. Invalid names disable Start.
 Enter and keypad Enter stay on a focused Credits or Unit Count slider

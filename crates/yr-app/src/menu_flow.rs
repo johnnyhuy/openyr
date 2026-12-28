@@ -261,15 +261,15 @@ impl App {
         let size = self.camera_size();
         let layout = Layout::for_state(&self.menu, size.0, size.1);
         if self.menu.front && self.menu.page == Page::Skirmish && self.menu.setup.popup.is_some() {
-            if state == ElementState::Pressed {
-                if button == MouseButton::Left {
+            match (state, button) {
+                (ElementState::Pressed, MouseButton::Left) => {
                     self.menu.setup.popup_hit(layout.local(self.cursor));
-                } else {
-                    self.menu.setup.popup = None;
                 }
-                self.menu.pressed = None;
-                self.reset_menu_clock();
+                (ElementState::Pressed, MouseButton::Right) => self.menu.setup.popup = None,
+                _ => return,
             }
+            self.menu.pressed = None;
+            self.reset_menu_clock();
             return;
         }
         if button == MouseButton::Left {
