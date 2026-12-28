@@ -240,6 +240,87 @@ fn preview() -> yr_app::frontend::Preview {
 }
 
 #[test]
+fn late_movie_failure_returns_to_prepared_skirmish() {
+    use yr_app::menu::setup::Field;
+
+    let mut failures = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        for keyboard in [false, true] {
+            let mut app = new_app(String::new(), "TEST.MAP".into(), 1);
+            app.resize_window(size, 1.0).unwrap();
+            app.menu.front = true;
+            app.front_preview = Some(preview());
+            app.start_front_preview();
+            assert_eq!(app.menu.page, Page::Skirmish);
+            let credits = app.menu.setup.value(Field::Credits);
+            let country = app.menu.setup.value(Field::Country(0));
+            app.menu.setup.adjust(Field::Credits, -1);
+            app.menu.setup.adjust(Field::Country(0), 1);
+            assert_ne!(app.menu.setup.value(Field::Credits), credits);
+            assert_ne!(app.menu.setup.value(Field::Country(0)), country);
+            let options = app.menu.setup.options;
+            let config = app.menu.setup.config.clone();
+            let pixels = app.front_preview.as_ref().unwrap().rgba.clone();
+            let record = size == (640, 480) && keyboard;
+            if record {
+                capture(
+                    &app,
+                    "skirmish-before-decode-error",
+                    "56-byte authored BIKi",
+                );
+            }
+
+            poll_failure(&mut app);
+            let Page::Message { text, back } = &app.menu.page else {
+                panic!("movie failure should show a diagnostic");
+            };
+            assert!(!text.is_empty());
+            let destination = back.as_ref().clone();
+            if record {
+                capture(&app, "skirmish-decode-error", "56-byte authored BIKi");
+            }
+            if keyboard {
+                app.keyboard_input(
+                    PhysicalKey::Code(KeyCode::Enter),
+                    ElementState::Pressed,
+                    None,
+                    false,
+                    false,
+                );
+            } else {
+                let layout = Layout::for_state(&app.menu, size.0, size.1);
+                let (x, y, _, _) = layout.button(0, Button::Back);
+                app.pointer_moved((
+                    layout.origin.0 + f64::from(x + 12) * layout.scale,
+                    layout.origin.1 + f64::from(y + 12) * layout.scale,
+                ));
+                app.pointer_button(ElementState::Pressed, MouseButton::Left);
+                assert_eq!(app.menu.pressed, Some(Button::Back));
+                app.pointer_button(ElementState::Released, MouseButton::Left);
+            }
+            if record {
+                capture(&app, "skirmish-after-return", "56-byte authored BIKi");
+                println!(
+                    "Movie recovery destination: {destination:?}. Return reached {:?}.",
+                    app.menu.page
+                );
+            }
+            if destination != Page::Skirmish || app.menu.page != Page::Skirmish {
+                failures.push((size, keyboard, destination, app.menu.page.clone()));
+            }
+            assert_eq!(app.menu.setup.options, options);
+            assert_eq!(app.menu.setup.config, config);
+            assert_eq!(app.front_preview.as_ref().unwrap().rgba, pixels);
+            assert!(app.load_job.is_none() && app.session.is_none());
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Skirmish recovery lost its route {failures:?}"
+    );
+}
+
+#[test]
 fn oversized_menu_movie_recovers_before_playback() {
     let install = crate::menu_flow::Scratch::new();
     let file = std::fs::File::create(install.0.join("RA2TS_L.BIK")).unwrap();
