@@ -525,6 +525,9 @@ The capture stays active if the pointer leaves the framebuffer or a resize
 clears pointer tracking. Window focus loss and Escape cancel it (#1311).
 Right-click also dismisses the active prompt and keeps the Keyboard page and
 its focus. A later right-click returns to Options (#1518).
+If the front movie fails on Options, Keyboard or Controls, Return restores
+the page and preserves its applied settings (#1669). A fresh New Hotkey
+action is needed to restart an interrupted capture.
 Clicking the new-hotkey field gives it keyboard activation. After dismissal,
 Enter reopens capture there and preserves the saved binding (#1520).
 The new-hotkey prompt starts at y=400 and reserves the compact focus
