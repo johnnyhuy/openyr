@@ -2501,6 +2501,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Return to prepared Skirmish setup after a menu movie decode error
       (#1661, #96). Enter and pointer Return preserve the edited settings and
       preview at three sizes (`docs/formats/bink.md`).
+- [x] Return to the selected Battle map after a menu movie decode error
+      (#1663, #96). Recovery keeps the row, scroll and preview at three
+      sizes. A fresh Use Map action changes the active map (`docs/formats/bink.md`).
 - [x] Check menu movie limits before allocation (#854, #96).
       Borrowed compressed input is capped before copying. The native
       frame budget applies before reserving the index. Authored checks

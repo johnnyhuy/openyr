@@ -321,6 +321,86 @@ fn late_movie_failure_returns_to_prepared_skirmish() {
 }
 
 #[test]
+fn late_movie_failure_returns_to_selected_battle_map() {
+    use yr_app::menu::maps::MapChoice;
+
+    let install = crate::menu_flow::Scratch::new();
+    std::fs::write(install.0.join("MAP20.MAP"), BATTLE_PREVIEW_MAP).unwrap();
+    let mut failed = Vec::new();
+    for size in [(640, 480), (800, 600), (1280, 800)] {
+        let mut app = new_app(install.0.to_str().unwrap().into(), "CURRENT.MAP".into(), 1);
+        app.resize_window(size, 1.0).unwrap();
+        app.menu.front = true;
+        app.front_preview = Some(preview());
+        app.menu.maps.entries = (0..24)
+            .map(|index| MapChoice {
+                asset: format!("MAP{index:02}.MAP"),
+                title: format!("Authored map {index:02}"),
+            })
+            .collect();
+        app.prepare_map_chooser();
+        app.open_menu(Page::ChooseMap);
+        assert!(app.menu.maps.select(20));
+        app.poll_map_chooser();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.chooser_job.is_some() {
+            app.poll_map_chooser();
+            assert!(Instant::now() < deadline, "chooser preview did not finish");
+            std::thread::yield_now();
+        }
+        assert_eq!(app.menu.maps.ready, Some(20));
+        assert_eq!(app.menu.maps.top, 3);
+        let pixels = app.chooser_preview.as_ref().unwrap().rgba.clone();
+        let record = size == (640, 480);
+        if record {
+            capture(&app, "battle-before-decode-error", "56-byte authored BIKi");
+        }
+
+        poll_failure(&mut app);
+        let Page::Message { back, .. } = &app.menu.page else {
+            panic!("movie failure should show a diagnostic");
+        };
+        let destination = back.as_ref().clone();
+        if record {
+            capture(&app, "battle-decode-error", "56-byte authored BIKi");
+        }
+        let enter = PhysicalKey::Code(KeyCode::Enter);
+        app.keyboard_input(enter, ElementState::Pressed, None, false, false);
+        if record {
+            capture(&app, "battle-after-return", "56-byte authored BIKi");
+            println!(
+                "Movie recovery destination: {destination:?}. Return reached {:?}.",
+                app.menu.page
+            );
+        }
+        assert_eq!(app.menu.maps.selected, 20);
+        assert_eq!(app.menu.maps.top, 3);
+        assert_eq!(app.menu.maps.ready, Some(20));
+        assert_eq!(app.chooser_preview.as_ref().unwrap().rgba, pixels);
+        assert_eq!(app.map_name, "CURRENT.MAP");
+        assert!(app.load_job.is_none() && app.session.is_none());
+        if destination != Page::ChooseMap || app.menu.page != Page::ChooseMap {
+            failed.push((size, destination, app.menu.page.clone()));
+            continue;
+        }
+
+        app.keyboard_input(enter, ElementState::Pressed, None, true, false);
+        assert_eq!(app.menu.page, Page::ChooseMap);
+        assert_eq!(app.map_name, "CURRENT.MAP");
+        app.keyboard_input(enter, ElementState::Released, None, false, false);
+        app.keyboard_input(enter, ElementState::Pressed, None, false, false);
+        assert_eq!(app.menu.page, Page::Skirmish);
+        assert_eq!(app.map_name, "MAP20.MAP");
+        assert_eq!(app.front_preview.as_ref().unwrap().rgba, pixels);
+        assert!(app.load_job.is_none() && app.session.is_none());
+    }
+    assert!(
+        failed.is_empty(),
+        "Battle recovery lost its route {failed:?}"
+    );
+}
+
+#[test]
 fn oversized_menu_movie_recovers_before_playback() {
     let install = crate::menu_flow::Scratch::new();
     let file = std::fs::File::create(install.0.join("RA2TS_L.BIK")).unwrap();
