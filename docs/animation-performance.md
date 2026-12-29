@@ -214,6 +214,58 @@ The scheduler preempted the thread 27 times for 10.07 ms in that frame.
 The trace cannot explain the untraced 82 ms frame or the earlier 159 ms
 stall (#1342). These timings do not establish a display frame rate.
 
+## Scouting across a shroud boundary (#1692)
+
+On 12f678da, the first change of sight at frame 39 of the scouting
+route discarded all 1,024,000 samples in the viewport. A tile's shade
+or its neighbour's boundary can change without the rest of the map
+changing. Track the extent of each ground and scenery slot as the map
+is drawn, including pixels above raised tiles and overhanging trees.
+On each affected row, refresh the interval between the first and last
+changed sample together with columns exposed by the pan. Clear old
+shroud and partial edge colours there before sampling again.
+
+Set `OPENYR_GAMEDIR` and run the scouting test on both builds. For
+12f678da use the same `frame_pacing.rs` and the test-only
+`TerrainFrame::resampled` counter. Reset it on entry to `draw` and
+add the length of each row's redraw list.
+
+```sh
+export CARGO_PROFILE_RELEASE_LTO=off OPENYR_DRAW_STAGE_TIMING=1
+cargo test --locked --release -p yr-app --bin openyr -- scouting_frame_pacing --ignored --nocapture
+```
+
+Both 360-frame runs use XMP29U2 at 1280 x 800 with one tick per draw.
+The vehicle heads 14 cells along each axis and gets a return order at
+frame 180. The first camera stays still. The second pans 3.5 screen
+pixels on each axis at 110% zoom and reverses every 40 frames.
+
+Five paired runs on arm64 macOS alternated which build ran first.
+The comparison uses the same 14 frames per camera where the old build
+sampled the whole viewport after frame zero.
+Across these 140 pairs, median terrain samples fell from 1,024,000 to
+8,176. The maximum after the change was 27,851.
+
+| Elapsed time for simulation and drawing | 12f678da | With reuse |
+| --- | ---: | ---: |
+| Median, fixed camera | 9.12 ms | 3.26 ms |
+| Median, panning | 10.14 ms | 4.08 ms |
+| 95th percentile, both cameras | 13.29 ms | 7.24 ms |
+| Frames over 8.33 ms | 140 | 0 |
+
+The renderer checks translated edge colours for stale pixels only
+when sight changes. Across the 3,450 other frames after warm-up,
+median simulation and draw time rose from 3.06 to 3.28 ms. Median CPU
+time in the object stage rose by 0.16 ms (#1693). Across all 3,600
+frames, including initial views, the count above 8.33 ms fell from
+150 to 11.
+
+Frame and hit ID hashes, vehicle position and facing matched across
+all 3,600 pairs and the 1,920 pairs from both camera schedules above.
+The authored test also compares every colour, shroud level and hit ID
+to a fresh draw. These measurements exclude display presentation.
+The separate long stalls in #1342 remain unexplained.
+
 ## A long pan under System Trace (#1342)
 
 On 865f6403 the zoomed-out benchmark above recorded a 168.536 ms frame

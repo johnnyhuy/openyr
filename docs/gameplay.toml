@@ -1150,6 +1150,14 @@ target = "yr-app --bin openyr"
 test = "zoomed_out_pan_skips_short_copies_and_preserves_shroud_gaps"
 
 [[scenario]]
+scope = "Scouting preserves cached terrain outside changed shroud rows and matches a fresh draw across pan and zoom changes"
+state = "implemented"
+issue = 1692
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "changing_sight_reuses_unaffected_rows_during_a_pan"
+
+[[scenario]]
 scope = "Cached scrolling matches a fresh draw for terrain, shroud and hit IDs across reversals"
 state = "implemented"
 issue = 1548
