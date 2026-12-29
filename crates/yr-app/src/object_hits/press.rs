@@ -1,6 +1,6 @@
 //! Metal can report a display change after the button goes down. Resolve
-//! the click on release, with one last check for an unreported moving edge.
-use super::{Frame, Input, ObjectHits};
+//! the click on release or before the next input or simulation tick.
+use super::{ClickCheck, Frame, Input, ObjectHits};
 use crate::selection_box::SLOP;
 
 pub(super) struct Press {
@@ -95,14 +95,14 @@ impl ObjectHits {
         self.press.as_ref()?.released
     }
 
-    /// Return false only when the next event needs to check this click once more.
-    pub(crate) fn resolve_press(&mut self, point: (f64, f64)) -> bool {
+    /// Return false while a drawable can still change this click.
+    pub(crate) fn resolve_press(&mut self, point: (f64, f64), check: ClickCheck) -> bool {
         let Some(mut press) = self.press.take() else {
             return true;
         };
         #[cfg(any(test, target_os = "macos"))]
         super::pending_drawables::read_presented_times();
-        if press.released.is_none() && press.pending_edge(point) {
+        if matches!(check, ClickCheck::IfReady) && press.pending_edge(point) {
             press.released = Some(point);
             self.press = Some(press);
             return false;

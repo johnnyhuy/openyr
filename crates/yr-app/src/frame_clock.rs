@@ -39,10 +39,11 @@ impl App {
     }
 
     pub(super) fn present_match_frame(&mut self, sample: Instant) {
-        self.flush_released_click();
         // A load or resume during this wake may have reset the clock.
         let sample = sample.max(self.last_tick);
-        self.advance_clock(sample);
+        if !self.advance_clock(sample) {
+            self.check_released_click(ClickCheck::IfReady);
+        }
         if let Some(session) = self.session.as_mut().filter(|_| !self.menu.visible()) {
             self.view.dirty |= session.present_motion(self.accum.as_secs_f32());
         }

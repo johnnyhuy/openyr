@@ -53,6 +53,7 @@ mod unit_model_retention_tests;
 mod unit_status;
 mod window_size;
 
+use object_hits::ClickCheck;
 use pixels::{Pixels, SurfaceTexture};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -379,24 +380,30 @@ impl App {
             if selection_box::exceeds_threshold(a, self.cursor) {
                 self.select_box(a, self.cursor, self.shift);
             } else if !dragged && !self.in_sidebar(self.cursor) {
-                self.finish_click(self.cursor);
+                self.finish_click(self.cursor, ClickCheck::IfReady);
                 return;
             }
         }
         self.object_hits.get_mut().cancel_press();
     }
 
-    fn finish_click(&mut self, point: (f64, f64)) {
-        if self.object_hits.get_mut().resolve_press(point) {
+    fn finish_click(&mut self, point: (f64, f64), check: ClickCheck) {
+        if self.object_hits.get_mut().resolve_press(point, check) {
             self.left_click(point);
         }
     }
 
-    // Never wait on Metal. Resolve before the next event can change the
-    // selection or the next simulation tick can consume an order.
-    fn flush_released_click(&mut self) {
+    fn check_released_click(&mut self, check: ClickCheck) {
         if let Some(point) = self.object_hits.get_mut().released_point() {
-            self.displayed_input(|app| app.finish_click(point));
+            self.displayed_input(|app| app.finish_click(point, check));
+        }
+    }
+
+    fn check_click_before_event(&mut self, event: &WindowEvent) {
+        // A redraw can finish without consuming an order. Let the display
+        // report arrive during the draw, before any later input takes effect.
+        if !matches!(event, WindowEvent::RedrawRequested) {
+            self.check_released_click(ClickCheck::BeforeInputOrTick);
         }
     }
 
@@ -889,6 +896,7 @@ impl App {
         if self.menu.visible() {
             return;
         }
+        self.check_released_click(ClickCheck::BeforeInputOrTick);
         let field_width = self.camera_size().0.saturating_sub(SIDEBAR_W);
         let Some(session) = &mut self.session else {
             return;
@@ -2329,7 +2337,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        self.flush_released_click();
+        self.check_click_before_event(&event);
         if matches!(
             event,
             WindowEvent::Moved(_)
@@ -2403,11 +2411,15 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => {
                 if self.view.dirty {
                     self.blit();
+                    // Read a newly reported time before the renderer can
+                    // acquire the same drawable for a different frame.
+                    self.check_released_click(ClickCheck::IfReady);
                 }
                 if let Some(p) = &self.pixels {
                     let session = self.session.as_ref().filter(|_| !self.menu.visible());
                     self.object_hits.get_mut().render(p, session);
                 }
+                self.check_released_click(ClickCheck::IfReady);
                 // Keep native title work out of the path to frame submission.
                 if let Some(title) = self.next_match_title(Instant::now()) {
                     if let Some(window) = &self.window {

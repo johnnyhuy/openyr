@@ -1918,8 +1918,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       an uncertain edge once before the next window event or simulation
       advance. Check the first affected tick against an immediate report
       (#1641, `docs/camera-input.md`).
-- [ ] Resolve edge clicks when Metal still has no display time at that
-      boundary without blocking input or changing the order tick (#1641).
+- [x] Keep disputed clicks across redraws that run no ticks. Check the
+      vehicle, vacated ground and first order in a catch-up (#1641).
+- [ ] Repeat the redraw comparison on a live Mac and measure input delay.
+      Resolve the remaining cases where the report arrives during or after
+      the first tick without blocking input or retiming orders (#1641).
 - [x] Trace a 140 ms live display gap and replay the 13-step recovery.
       Check the held pan limit separately from vehicle motion and picking
       (#1342, `docs/animation-performance.md`).
