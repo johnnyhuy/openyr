@@ -1358,6 +1358,14 @@ target = "yr-app --lib"
 test = "front_shell_button_captions_clear_the_focus_underline"
 
 [[scenario]]
+scope = "Wide front-menu fonts keep both complete Exit captions and preserve fitting bitmaps"
+state = "implemented"
+issue = 1684
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_shell_keeps_full_captions_when_a_wide_font_would_clip_them"
+
+[[scenario]]
 scope = "Options Scroll Rate leaves room for the speed value and slider at nominal and compact sizes"
 state = "implemented"
 issue = 1534

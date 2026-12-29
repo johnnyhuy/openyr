@@ -462,6 +462,89 @@ fn front_shell_button_captions_clear_the_focus_underline() {
 }
 
 #[test]
+fn front_shell_keeps_full_captions_when_a_wide_font_would_clip_them() {
+    use crate::sidebar::text::Typeface;
+
+    let assets = authored_font_assets_with_width(8, 32);
+    let wide = Art::load(&assets);
+    let fallback = Art::default();
+    let face = Typeface(wide.font.as_ref());
+    assert!(face.width("Confirm") > 144);
+    assert!(face.width("Keep current") > 144);
+    assert!(face.width("Exit") <= 144);
+
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = State {
+            front: true,
+            page: Page::Main,
+            keyboard_focus: true,
+            focus: 5,
+            ..Default::default()
+        };
+        let render = |art: &Art, state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let changed = |a: &[u8], b: &[u8], state: &State, index, button| {
+            let layout = Layout::for_state(state, width, height);
+            let (x, y, w, h) = layout.button(index, button);
+            let edge = |at| (f64::from(at) * layout.scale).ceil() as usize;
+            (edge(y)..edge(y + h))
+                .flat_map(|row| {
+                    let start = row * width as usize;
+                    start + edge(x)..start + edge(x + w)
+                })
+                .filter(|&i| a[i * 4..i * 4 + 4] != b[i * 4..i * 4 + 4])
+                .count()
+        };
+        assert!(
+            changed(
+                &render(&wide, &state),
+                &render(&fallback, &state),
+                &state,
+                5,
+                Button::Quit,
+            ) > 0,
+            "a fitting Exit caption should use the supplied bitmap"
+        );
+
+        state.set(Page::Exit);
+        state.keyboard_focus = true;
+        let visible = render(&wide, &state);
+        let expected = render(&fallback, &state);
+        let confirm = changed(&visible, &expected, &state, 0, Button::Accept);
+        let keep = changed(&visible, &expected, &state, 1, Button::Decline);
+        println!("{width}x{height}, Exit phase 0: {confirm} Confirm and {keep} Keep current pixels differ from the full captions");
+        differences.push((confirm, keep));
+
+        if let Some(out) = std::env::var_os("OPENYR_WIDE_SHELL_PROOF").filter(|_| width == 640) {
+            let out = std::path::PathBuf::from(out);
+            std::fs::write(out.join("GAME.FNT"), assets.read("GAME.FNT").unwrap()).unwrap();
+            std::fs::write(
+                out.join("exit.png"),
+                yr_render::png::encode_rgba(width, height, &visible),
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(differences, [(0, 0); 2], "Exit captions were clipped");
+}
+
+#[test]
 fn battle_chooser_highlights_the_resulting_skirmish_mode() {
     use crate::menu::{maps::MapChoice, setup::Field};
 
@@ -1118,10 +1201,22 @@ fn front_footer_fits_status_and_version_to_their_own_rows() {
 }
 
 fn authored_font_assets(rows: u32) -> yr_assets::AssetFs {
+    authored_font_assets_with_width(rows, 8)
+}
+
+fn authored_font_assets_with_width(rows: u32, width: u8) -> yr_assets::AssetFs {
     use font8x8::{UnicodeFonts, BASIC_FONTS};
 
+    let stride = u32::from(width).div_ceil(8);
     let mut data = b"fonT".to_vec();
-    for field in [8, 1, rows, rows + 1, 95, rows + 1] {
+    for field in [
+        u32::from(width),
+        stride,
+        rows,
+        rows + 1,
+        95,
+        rows * stride + 1,
+    ] {
         data.extend(field.to_le_bytes());
     }
     data.resize(28 + 2 * 65536, 0);
@@ -1129,8 +1224,17 @@ fn authored_font_assets(rows: u32) -> yr_assets::AssetFs {
         let at = 28 + usize::from(byte) * 2;
         data[at..at + 2].copy_from_slice(&(index as u16 + 1).to_le_bytes());
         let bitmap = BASIC_FONTS.get(char::from(byte)).unwrap();
-        data.push(8);
-        data.extend((0..rows as usize).map(|row| bitmap[row * 8 / rows as usize].reverse_bits()));
+        data.push(width);
+        for row in 0..rows as usize {
+            let bits = bitmap[row * 8 / rows as usize];
+            let mut scaled = 0u64;
+            for x in 0..width {
+                if bits & (1 << (u32::from(x) * 8 / u32::from(width))) != 0 {
+                    scaled |= 1 << (63 - x);
+                }
+            }
+            data.extend_from_slice(&scaled.to_be_bytes()[..stride as usize]);
+        }
     }
     yr_assets::AssetFs::from_files(vec![("GAME.FNT".into(), data)])
 }

@@ -303,9 +303,12 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         let body_face = c.face;
         // Compact layouts move the top of the underline one row up.
         let caption_end = y + h - FOCUS_BOTTOM_INSET - 1;
-        c.face.0 = body_face
-            .0
-            .filter(|font| text_y(body_face) + font.lines as i32 <= caption_end);
+        let caption_width = w - 12;
+        c.face.0 = body_face.0.filter(|font| {
+            let height_fits = text_y(body_face) + font.lines as i32 <= caption_end;
+            let fallback_fits = Typeface(None).width(label) <= caption_width && label.is_ascii();
+            height_fits && (body_face.width(label) <= caption_width || !fallback_fits)
+        });
         let caption_y = text_y(c.face);
         centered(
             &mut c,

@@ -101,6 +101,13 @@ apply to a fitting bitmap. A bitmap that reaches the underline uses the
 fallback face whether or not the button has focus. The authored Main Menu
 test exercises 29- and 32-row faces at 800x600 and 640x480.
 
+A standard shell button also uses the fallback face when a wide bitmap
+would cut off an ASCII caption that fits in full with the fallback (#1684).
+The authored 32-column face clips Confirm and Keep current with the old
+layout. Both captions now match the full fallback rendering at 800x600
+and 640x480. The shorter Exit caption still uses the supplied bitmap.
+The same underline and hit rectangles apply to both faces.
+
 The heading correction in #142/#143 matches Main Menu, Single Player and
 Skirmish Game, including the observed final glyph color. The native regression
 adds three complete heading regions to the thirteen static rectangles above.
