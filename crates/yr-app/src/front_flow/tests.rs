@@ -2585,7 +2585,10 @@ fn retail_front_menu_preview_start_save_return_load_cancel_options_and_exit() {
     click(&mut app, Button::ZoomIn);
     assert!(app.menu.muted && app.menu.zoom == 125);
     proof(&app, "09-front-options");
-    assert!(app.menu.buttons().contains(&(Button::Folder, true)));
+    assert!(app
+        .menu
+        .buttons()
+        .contains(&(Button::Folder, cfg!(target_os = "macos"))));
     click(&mut app, Button::Back);
     click(&mut app, Button::Back);
     click(&mut app, Button::SinglePlayer);

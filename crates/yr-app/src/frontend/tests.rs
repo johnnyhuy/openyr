@@ -3,6 +3,107 @@ use crate::menu::{Button, Effect, Layout, Page, State};
 use crate::retail_directory;
 
 #[test]
+fn front_controls_advertise_the_available_game_data_route() {
+    use crate::sidebar::{text::Typeface, Canvas};
+
+    let mac = cfg!(target_os = "macos");
+    let mut state = State {
+        front: true,
+        page: Page::Controls,
+        ..Default::default()
+    };
+    let buttons = state.buttons();
+    let index = buttons
+        .iter()
+        .position(|&(button, _)| button == Button::Folder)
+        .unwrap();
+    let enabled = buttons[index].1;
+    let mut reference = vec![0; 800 * 600 * 4];
+    Canvas {
+        frame: &mut reference,
+        width: 800,
+        height: 600,
+        face: Typeface(None),
+    }
+    .text(
+        (32, 160),
+        if mac {
+            "Choose the game data folder through macOS."
+        } else {
+            "Set OPENYR_GAMEDIR before launch to use another folder."
+        },
+        [216, 232, 240, 255],
+        64,
+    );
+
+    let mut mismatches = Vec::new();
+    for (width, height) in [(640, 480), (800, 600), (1280, 800)] {
+        let layout = Layout::for_state(&state, width, height);
+        let (x, y, w, h) = layout.button(index, Button::Folder);
+        let point = (
+            layout.origin.0 + f64::from(x + w / 2) * layout.scale,
+            layout.origin.1 + f64::from(y + h / 2) * layout.scale,
+        );
+        let cursor = (-1.0, -1.0);
+        let mut frame = vec![0; (width * height * 4) as usize];
+        draw(
+            &mut frame,
+            width,
+            height,
+            &Art::default(),
+            Scene {
+                state: &state,
+                movie: None,
+                preview: None,
+                phase: 0,
+                cursor,
+            },
+        );
+        let different = frame
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|&(i, pixel)| {
+                let pos = ((i as u32 % width) as f64, (i as u32 / width) as f64);
+                layout.local(pos).is_some_and(|(x, y)| {
+                    (32..600).contains(&x)
+                        && (160..172).contains(&y)
+                        && ((pixel == &[216, 232, 240, 255])
+                            != (reference[((y * 800 + x) * 4) as usize] != 0))
+                })
+            })
+            .count();
+        let hit = layout.hit(&state, point);
+        println!("{width}x{height}: folder enabled={enabled}, hit={hit:?}, mismatched hint pixels={different}");
+        if enabled != mac || hit != mac.then_some(Button::Folder) || different != 0 {
+            mismatches.push((width, height, enabled, hit, different));
+        }
+        if width == 640 {
+            if let Some(out) = std::env::var_os("OPENYR_FOLDER_ROUTE_PROOF") {
+                let out = std::path::PathBuf::from(out);
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(
+                    out.join("front-controls.png"),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert!(mismatches.is_empty(), "{mismatches:?}");
+    state.focus = index - 1;
+    state.navigate(1);
+    assert_eq!(
+        state.buttons()[state.focus].0,
+        if mac { Button::Folder } else { Button::Back }
+    );
+    let effect = state.activate(Button::Folder);
+    assert_eq!(matches!(effect, Effect::ChooseFolder), mac);
+    assert_eq!(state.page, Page::Controls);
+}
+
+#[test]
 fn battle_preview_errors_use_a_face_that_fits_both_reasons() {
     let mut state = State {
         front: true,

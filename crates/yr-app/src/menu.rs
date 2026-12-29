@@ -15,6 +15,8 @@ pub use draw::{draw, draw_for_session};
 pub use message::{dialog_scroll_bounds, scroll_message};
 use std::{borrow::Cow, ffi::OsStr, path::PathBuf};
 
+pub(crate) const FRONT_FOLDER_PICKER_AVAILABLE: bool = cfg!(target_os = "macos");
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
     Closed,
@@ -441,7 +443,7 @@ impl State {
                     (EdgeScroll, true),
                 ];
                 if self.front {
-                    controls.push((Folder, true));
+                    controls.push((Folder, FRONT_FOLDER_PICKER_AVAILABLE));
                 } else if self.music_track.is_some() {
                     controls.push((NextTrack, true));
                 }
