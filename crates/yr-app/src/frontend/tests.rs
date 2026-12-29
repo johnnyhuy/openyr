@@ -545,6 +545,122 @@ fn front_shell_keeps_full_captions_when_a_wide_font_would_clip_them() {
 }
 
 #[test]
+fn wide_bitmap_fonts_keep_map_titles_visible_in_chooser_and_setup() {
+    use crate::menu::maps::{MapChoice, ROW_HEIGHT};
+
+    let names = [
+        ("NORTH.MAP", "Border Crossing Allied Training Annex North"),
+        ("SOUTH.MAP", "Border Crossing Allied Training Annex South"),
+        ("HQ.MAP", "HQ"),
+    ];
+    let assets = authored_font_assets_with_width(8, 64);
+    let wide = Art::load(&assets);
+    let fallback = Art::default();
+    let mut state = State {
+        front: true,
+        page: Page::ChooseMap,
+        ..Default::default()
+    };
+    state.maps.entries = names
+        .iter()
+        .map(|&(asset, title)| MapChoice {
+            asset: asset.into(),
+            title: title.into(),
+        })
+        .collect();
+    state.maps.ready = Some(0);
+    let mut mismatches = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = state.clone();
+        let layout = Layout::for_state(&state, width, height);
+        let edge = |at| (f64::from(at) * layout.scale).ceil() as usize;
+        let render = |art: &Art, state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let label_pixels = |frame: &[u8], (x, y, w, h)| {
+            (edge(y)..edge(y + h))
+                .flat_map(|row| {
+                    let start = row * width as usize;
+                    start + edge(x)..start + edge(x + w)
+                })
+                .map(|i| frame[i * 4..i * 4 + 4] == [248, 252, 0, 255])
+                .collect::<Vec<_>>()
+        };
+        let changed = |visible: &[bool], expected: &[bool]| {
+            assert!(expected.iter().any(|&ink| ink), "reference title is blank");
+            visible.iter().zip(expected).filter(|(a, b)| a != b).count()
+        };
+        let chooser = render(&wide, &state);
+        let reference = render(&fallback, &state);
+        let proof = std::env::var_os("OPENYR_WIDE_MAP_TITLES_PROOF")
+            .filter(|_| width == 640)
+            .map(std::path::PathBuf::from);
+        for (row, (asset, _)) in names.into_iter().enumerate() {
+            let rect = (341, 128 + row as i32 * ROW_HEIGHT, 171, ROW_HEIGHT);
+            let actual = label_pixels(&chooser, rect);
+            let expected = label_pixels(&reference, rect);
+            let diff = changed(&actual, &expected);
+            println!(
+                "{width}x{height} chooser {asset}: {diff} caption pixels differ from fallback"
+            );
+            if row == 2 {
+                assert!(
+                    diff > 0 && actual.iter().any(|&ink| ink),
+                    "HQ should keep its bitmap"
+                );
+            } else {
+                mismatches.push(diff);
+            }
+        }
+
+        state.set(Page::Skirmish);
+        let mut expected_labels = Vec::new();
+        for (asset, _) in names.into_iter().take(2) {
+            state.map_name = asset.into();
+            let visible = render(&wide, &state);
+            let rect = (650, 189, 136, 22);
+            let expected = label_pixels(&render(&fallback, &state), rect);
+            let diff = changed(&label_pixels(&visible, rect), &expected);
+            println!("{width}x{height} setup {asset}: {diff} caption pixels differ from fallback");
+            mismatches.push(diff);
+            expected_labels.push(expected);
+            if let Some(out) = proof.as_ref().filter(|_| asset == "SOUTH.MAP") {
+                std::fs::write(
+                    out.join("setup.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+        assert_ne!(expected_labels[0], expected_labels[1]);
+
+        if let Some(out) = proof {
+            std::fs::write(out.join("GAME.FNT"), assets.read("GAME.FNT").unwrap()).unwrap();
+            std::fs::write(
+                out.join("chooser.png"),
+                yr_render::png::encode_rgba(width, height, &chooser),
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(mismatches, [0; 8], "wide bitmap left map captions blank");
+}
+
+#[test]
 fn battle_chooser_highlights_the_resulting_skirmish_mode() {
     use crate::menu::{maps::MapChoice, setup::Field};
 

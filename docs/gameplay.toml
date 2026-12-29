@@ -1366,6 +1366,14 @@ target = "yr-app --lib"
 test = "front_shell_keeps_full_captions_when_a_wide_font_would_clip_them"
 
 [[scenario]]
+scope = "Wide bitmap fonts keep distinguishing map titles in the Battle chooser and Skirmish setup"
+state = "implemented"
+issue = 1686
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "wide_bitmap_fonts_keep_map_titles_visible_in_chooser_and_setup"
+
+[[scenario]]
 scope = "Options Scroll Rate leaves room for the speed value and slider at nominal and compact sizes"
 state = "implemented"
 issue = 1534

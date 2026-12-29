@@ -2434,6 +2434,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Confirm and Keep current use the built-in face when it fits their full
       captions. Fitting bitmap captions retain their glyphs
       (`docs/formats/front-menu.md`).
+- [x] Keep map titles visible with wide bitmap fonts (#1686, #96).
+      The Battle list and Skirmish setup use the built-in face when the
+      supplied bitmap leaves no room for the omission marker and suffix
+      (`docs/formats/front-menu.md`).
 - [x] Keep both front startup diagnostics (#1197, #96, #97).
       Missing and malformed movies keep an existing preference warning visible.
       The authored startup returns to Main Menu and preserves preference bytes
