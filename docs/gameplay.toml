@@ -1382,6 +1382,14 @@ target = "yr-app --lib"
 test = "wide_front_fonts_keep_preview_loading_messages_readable"
 
 [[scenario]]
+scope = "The front preview uses the chooser's Cancel label and names Escape and Enter in its hint"
+state = "implemented"
+issue = 1690
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_preview_labels_cancellation_for_mouse_and_keyboard"
+
+[[scenario]]
 scope = "Options Scroll Rate leaves room for the speed value and slider at nominal and compact sizes"
 state = "implemented"
 issue = 1534

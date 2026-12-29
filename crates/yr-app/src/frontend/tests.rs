@@ -759,6 +759,123 @@ fn wide_front_fonts_keep_preview_loading_messages_readable() {
 }
 
 #[test]
+fn front_preview_labels_cancellation_for_mouse_and_keyboard() {
+    use crate::menu::LoadStage;
+    use crate::sidebar::{text::Typeface, Canvas};
+    use yr_formats::{CsfEntry, CsfFile};
+
+    let face = Typeface(None);
+    let hint = "Escape or Enter cancels loading.";
+    let mut expected_hint = vec![0; 800 * 600 * 4];
+    Canvas {
+        frame: &mut expected_hint,
+        width: 800,
+        height: 600,
+        face,
+    }
+    .text(
+        (316 - face.width(hint) / 2, 248),
+        hint,
+        [216, 232, 240, 255],
+        64,
+    );
+    let authored = Art {
+        strings: Some(CsfFile {
+            version: 3,
+            entries: [("GUI:Back", "Go back"), ("GUI:Cancel", "Stop preview")]
+                .into_iter()
+                .map(|(key, value)| CsfEntry {
+                    label: key.into(),
+                    value: Some(value.into()),
+                    sound: None,
+                })
+                .collect(),
+        }),
+        ..Art::default()
+    };
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (localization, art) in [("fallback", &Art::default()), ("authored", &authored)] {
+            let render = |page| {
+                let mut state = State {
+                    front: true,
+                    page,
+                    ..Default::default()
+                };
+                state.loading.stage = LoadStage::Preview;
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                (frame, state)
+            };
+            let (visible, state) = render(Page::Loading);
+            let (chooser, _) = render(Page::ChooseMap);
+            let layout = Layout::for_state(&state, width, height);
+            let (bx, by, bw, bh) = layout.button(0, Button::Back);
+            let point = (
+                layout.origin.0 + f64::from(bx + bw / 2) * layout.scale,
+                layout.origin.1 + f64::from(by + bh / 2) * layout.scale,
+            );
+            assert_eq!(layout.hit(&state, point), Some(Button::Back));
+            assert_eq!(state.clone().activate(Button::Back), Effect::CancelLoad);
+            assert_eq!(state.clone().escape(), Effect::CancelLoad);
+            let mut button_differences = 0;
+            let mut hint_differences = 0;
+            for (i, (actual, reference)) in visible
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(chooser.as_chunks::<4>().0)
+                .enumerate()
+            {
+                let point = (f64::from(i as u32 % width), f64::from(i as u32 / width));
+                let Some((x, y)) = layout.local(point) else {
+                    continue;
+                };
+                if (bx..bx + bw).contains(&x) && (by..by + bh).contains(&y) {
+                    button_differences += usize::from(actual != reference);
+                }
+                if (0..632).contains(&x) && (248..268).contains(&y) {
+                    let at = ((y * 800 + x) * 4) as usize;
+                    let ink = expected_hint[at + 3] != 0;
+                    hint_differences += usize::from((actual == &[216, 232, 240, 255]) != ink);
+                }
+            }
+            println!("{width}x{height} {localization}: {button_differences} Cancel label and {hint_differences} keyboard hint pixels differ");
+            differences.push((button_differences, hint_differences));
+            if let Some(out) = std::env::var_os("OPENYR_PREVIEW_CANCEL_LABEL_PROOF")
+                .filter(|_| width == 640 && localization == "fallback")
+            {
+                let out = std::path::PathBuf::from(out);
+                std::fs::write(
+                    out.join("preview.png"),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+                let (single_player, _) = render(Page::SinglePlayer);
+                std::fs::write(
+                    out.join("single-player.png"),
+                    yr_render::png::encode_rgba(width, height, &single_player),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert_eq!(differences, [(0, 0); 4]);
+}
+
+#[test]
 fn battle_chooser_highlights_the_resulting_skirmish_mode() {
     use crate::menu::{maps::MapChoice, setup::Field};
 
