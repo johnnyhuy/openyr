@@ -304,9 +304,60 @@ five alternating pairs, all 3,600 scouting frames and 1,920 further
 camera frames matched for colour and hit ID hashes, position and
 facing. On 140 reveal frames the app probe's median simulation and
 draw time fell from 3.147 to 2.872 ms. One updated frame exceeded
-8.33 ms. The separate terrain CPU increase during ordinary fractional
-pans is tracked in #1695. These headless measurements exclude
+8.33 ms. The next section covers the extra terrain CPU time
+during ordinary fractional pans (#1695). These headless measurements exclude
 presentation and cannot explain the live stalls in #1342.
+
+## Sharing terrain and shroud lookups (#1695)
+
+On the scouting route above, the ThinLTO app probe spent a median
+1.332 ms of thread CPU on terrain at 12f678da and 1.548 ms at
+fbb20e5a between changes of sight. All 345 ordinary pan frames
+had a higher median across five runs. In both directions, the camera
+exposed three or four rows and columns per step. Sample counts
+were unchanged.
+
+The 110% pan uses a column index for each cached pixel. The old
+renderer read that index separately for colour and for the shroud.
+In the arm64 ThinLTO probes, the inlined loops also reloaded values
+from the stack on each iteration. Disabling stage timing still left
+those loads in the draw. The standalone builds with LTO off did
+not show the same instruction change.
+
+As a control, keeping the two copies separate but moving them out
+of the draw function reduced median terrain CPU from 1.666 to
+1.420 ms. With no stage timers, median CPU for the whole draw fell
+from 3.065 to 2.764 ms in that experiment. The renderer now uses a
+single lookup for both layers, including rows with uncached gaps.
+Long contiguous runs still use bulk copies. When sight changes,
+the renderer clears the old mask before shading new terrain.
+
+Run the same scouting test with the release settings above. For the
+app comparison, use the same route in a local release build with
+default ThinLTO. Time the production `draw_frame` call from outside,
+then repeat with the stage timers described in #1693. Alternate
+which binary runs first. Join by camera and frame index. Exclude
+frame zero and the 14 original full refreshes from each pan.
+
+| Median CPU across 1,725 ordinary pan frames | 09358fbc | Shared lookup |
+| --- | ---: | ---: |
+| Whole draw without stage timers, ThinLTO | 3.169 ms | 2.666 ms |
+| Terrain with stage timers, ThinLTO | 1.643 ms | 1.214 ms |
+| Terrain in the release test, LTO off | 1.466 ms | 1.227 ms |
+
+On 70 panning frames where sight changed, median terrain CPU in the
+app probe went from 1.7985 to 1.363 ms. The release tests matched
+on colour and hit ID hashes, position, facing and terrain sample
+counts across 3,600 scouting pairs and 1,920 more camera pairs.
+The authored fixture checks all colour bytes, shroud levels and hit
+IDs against uncached draws for 109 frames. Disabling stale fade
+removal in a scratch build produced a colour mismatch at frame 100.
+
+With stage timers off, median draw CPU for a stationary camera
+stayed at 1.609 ms. During ordinary pans, the 95th percentile of
+elapsed simulation and draw time rose from 6.823 to 7.162 ms.
+Both builds exceeded 8.33 ms on 57 of those frames. These timings
+exclude display presentation. The stalls in #1342 remain open.
 
 ## A long pan under System Trace (#1342)
 

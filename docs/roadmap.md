@@ -1875,8 +1875,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Sample each clipped sprite column once per pass. Check colours,
       shadows and click targets at cropped edges and measure object
       drawing on the scouting route (#1693, `docs/animation-performance.md`).
-- [ ] Check the terrain CPU increase on fractional pans between sight
-      changes in the ThinLTO app probe (#1695).
+- [x] Share terrain and shroud lookups during fractional pans. Compare
+      CPU time with and without stage timers, including camera reversals
+      and sight changes (#1695, `docs/animation-performance.md`).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the
