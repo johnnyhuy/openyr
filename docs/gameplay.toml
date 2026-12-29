@@ -1129,6 +1129,22 @@ target = "yr-app --bin openyr"
 test = "turning_vehicle_crop_preserves_body_shadow_and_pick_pixels"
 
 [[scenario]]
+scope = "A fractional sprite draw computes each clipped column once across all visible rows"
+state = "implemented"
+issue = 1693
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "fractional_sprite_draw_samples_each_visible_column_once"
+
+[[scenario]]
+scope = "Clipped object colour and hit IDs agree at transparent, shadow and translucent pixels"
+state = "implemented"
+issue = 1693
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "clipped_object_pixels_and_pick_ids_use_the_same_row_stride"
+
+[[scenario]]
 scope = "Native vehicle landmark movement across three independently observed slow turns"
 state = "missing"
 issue = 983

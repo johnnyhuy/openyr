@@ -2049,57 +2049,66 @@ fn blit_samples(
     frame: &mut [u8],
     fw: u32,
     s: &yr_render::sprites::Sprite,
-    xs: impl Iterator<Item = (u32, u32)> + Clone,
+    xs: impl Iterator<Item = (u32, u32)>,
     ys: impl Iterator<Item = (u32, u32)>,
     mut pass: SpritePass<'_>,
 ) {
-    if xs.clone().next().is_none() {
+    let mut rows = ys.peekable();
+    if rows.peek().is_none() {
         return;
     }
-    for (py, sy) in ys {
-        for (px, sx) in xs.clone() {
-            let src = ((sy * s.w + sx) * 4) as usize;
-            let dst = ((py * fw + px) * 4) as usize;
-            let alpha = s.rgba[src + 3];
+    // Scaling and clipping produce the same source columns on every row.
+    let mut columns = Vec::with_capacity(xs.size_hint().1.unwrap_or(0).min(fw as usize));
+    columns.extend(xs);
+    if columns.is_empty() {
+        return;
+    }
+    let source = s.rgba.as_chunks::<4>().0;
+    let pixels = frame.as_chunks_mut::<4>().0;
+    for (py, sy) in rows {
+        for &(px, sx) in &columns {
+            let src = source[(sy * s.w + sx) as usize];
+            let dst = (py * fw + px) as usize;
+            let alpha = src[3];
             if let SpritePass::Object(ids, id) = &mut pass {
                 if alpha != 0 && alpha != yr_render::sprites::SHADOW_ALPHA {
-                    ids[dst / 4] = *id;
+                    ids[dst] = *id;
                 }
             }
             match (alpha, &mut pass) {
                 (yr_render::sprites::SHADOW_ALPHA, SpritePass::Shadow(mask)) => {
-                    if !mask[dst / 4] {
-                        for c in &mut frame[dst..dst + 3] {
+                    if !mask[dst] {
+                        for c in &mut pixels[dst][..3] {
                             *c /= 2;
                         }
-                        mask[dst / 4] = true;
+                        mask[dst] = true;
                     }
                 }
                 (255, SpritePass::Body | SpritePass::Object(..)) => {
-                    frame[dst..dst + 4].copy_from_slice(&s.rgba[src..src + 4]);
+                    pixels[dst] = src;
                 }
                 (alpha, SpritePass::Body | SpritePass::Object(..))
                     if alpha > 0 && alpha != yr_render::sprites::SHADOW_ALPHA =>
                 {
                     let alpha = u32::from(alpha);
-                    let da = u32::from(frame[dst + 3]);
+                    let da = u32::from(pixels[dst][3]);
                     let weight = alpha * 255 + da * (255 - alpha);
                     for c in 0..3 {
-                        frame[dst + c] = ((u32::from(s.rgba[src + c]) * alpha * 255
-                            + u32::from(frame[dst + c]) * da * (255 - alpha)
+                        pixels[dst][c] = ((u32::from(src[c]) * alpha * 255
+                            + u32::from(pixels[dst][c]) * da * (255 - alpha)
                             + weight / 2)
                             / weight) as u8;
                     }
-                    frame[dst + 3] = ((weight + 127) / 255) as u8;
+                    pixels[dst][3] = ((weight + 127) / 255) as u8;
                 }
                 (alpha, SpritePass::Effect(light)) if alpha > 0 => {
-                    let mut color = [s.rgba[src], s.rgba[src + 1], s.rgba[src + 2], alpha];
+                    let mut color = src;
                     if let Some(light) = light {
                         light.apply(&mut color);
                     }
                     for c in 0..3 {
-                        frame[dst + c] = ((u32::from(color[c]) * u32::from(alpha)
-                            + u32::from(frame[dst + c]) * u32::from(255 - alpha))
+                        pixels[dst][c] = ((u32::from(color[c]) * u32::from(alpha)
+                            + u32::from(pixels[dst][c]) * u32::from(255 - alpha))
                             / 255) as u8;
                     }
                 }
