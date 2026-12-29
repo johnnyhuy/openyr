@@ -2424,6 +2424,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       confirmation before discarding a match. Pausing stops sim ticks without
       catch-up on resume; modal input never reaches map commands. Preserve
       explicit CLI/headless launches and prove each menu state on its PR.
+- [x] Keep tall fonts inside in-match menu fields (#1680, #96).
+      Button captions clear the focus line, and the footer, Save editor and
+      Controls summary fit their rows (`docs/formats/menus.md`).
 - [x] Keep both front startup diagnostics (#1197, #96, #97).
       Missing and malformed movies keep an existing preference warning visible.
       The authored startup returns to Main Menu and preserves preference bytes

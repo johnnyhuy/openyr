@@ -1532,3 +1532,11 @@ issue = 1678
 groups = ["rendering", "save-load"]
 target = "yr-app --bin openyr"
 test = "long_save_names_stay_distinct_in_the_committed_load_notice"
+
+[[scenario]]
+scope = "Tall fonts fit the fixed in-match button, footer, Save and Controls fields"
+state = "implemented"
+issue = 1680
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "in_match_fixed_text_fields_fit_tall_bitmaps"

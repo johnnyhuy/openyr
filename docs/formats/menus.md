@@ -146,6 +146,13 @@ when a bitmap glyph canvas exceeds the 22 pixels available inside the row
 (#1366). A fitting bitmap font still draws the labels. The same row geometry
 determines which file a pointer selects when the list is scrolled.
 
+In-match controls reserve 19 bitmap rows above the keyboard underline,
+and the footer and Save editor each reserve 24 rows for text (#1680).
+The Controls summary and current track share a 28-row limit when both
+are visible. Oversized glyphs use the fallback face in those fields.
+The authored 32-row fixture matches fallback text at 640x480, 800x600
+and 1280x800. The installed face still draws when it fits.
+
 Save and Skirmish player-name fields support Ctrl+A and Command+A to select the
 whole name (#248). Unmodified typing replaces that selection; Backspace clears
 it. Releasing Ctrl or Command before A keeps the name selected in either
