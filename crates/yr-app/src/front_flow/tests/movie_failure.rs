@@ -718,7 +718,7 @@ fn late_movie_failure_returns_to_the_exit_confirmation() {
         let key = |app: &mut App, code, state, repeat| {
             app.keyboard_input(PhysicalKey::Code(code), state, None, repeat, false);
         };
-        let move_to_button = |app: &mut App, index| {
+        let move_to_button = |app: &mut App, index: usize| {
             let layout = Layout::for_state(&app.menu, size.0, size.1);
             let (button, enabled) = app.menu.buttons()[index];
             assert!(enabled);

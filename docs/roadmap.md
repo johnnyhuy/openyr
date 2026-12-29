@@ -47,6 +47,9 @@ Johnny on 2026-10-31.
 - [x] Restore the required check on stable Clippy 1.101 (#1498). Keep the
       Bink revision range and saved-slot display fallback under the existing
       warning policy.
+- [x] Compile the Exit recovery regression test on Rust 1.100.1 and 1.101.0
+      (#1705). Give the test's button index its array index type so both
+      compilers can run the existing three-size check (`docs/formats/bink.md`).
 - [x] Upgrade the macOS renderer to Pixels 0.17 and wgpu 29 to remove
       `block 0.1.6` from its dependency tree (#1509).
 - [x] Launch the upgraded renderer in a Metal window on hosted Intel

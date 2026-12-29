@@ -95,6 +95,8 @@ From the Exit confirmation, Return restores the prompt (#1676). A release
 from the interrupted Confirm click and repeats of the acknowledgement key
 leave the prompt open. Escape declines it, and a fresh Confirm action exits.
 The shared handler test exercises 640x480, 800x600 and 1280x800.
+The test uses a `usize` button index, so its pointer path compiles on both
+Rust 1.100.1 and 1.101.0 (#1705).
 If Skirmish setup is already open, Return resumes that setup with its edited
 values and prepared preview (#1661).
 From the Battle chooser, Return restores the selected row, list position
