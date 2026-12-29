@@ -404,14 +404,6 @@ impl App {
         }
     }
 
-    fn check_click_before_event(&mut self, event: &WindowEvent) {
-        // A redraw can finish without consuming an order. Let the display
-        // report arrive during the draw, before any later input takes effect.
-        if !matches!(event, WindowEvent::RedrawRequested) {
-            self.check_released_click(ClickCheck::BeforeInputOrTick);
-        }
-    }
-
     fn right_release(&mut self) {
         if self.right_down.take().is_some() && !self.right_panning {
             self.cancel_mode_or_selection();

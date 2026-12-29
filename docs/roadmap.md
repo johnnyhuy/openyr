@@ -1925,6 +1925,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Check the ground destination and nearest unit during a pan when
       neither pixel contains a body. Allow an earlier display report to
       arrive after a later one (#1704, #1641, `docs/camera-input.md`).
+- [x] Keep a released click through pointer motion while its display time
+      is pending. Check a right drag and leaving the framebuffer separately
+      (#1708, `docs/camera-input.md`).
 - [ ] Repeat the redraw comparison on a live Mac and measure input delay.
       Resolve the remaining cases where the report arrives during or after
       the first tick without blocking input or retiming orders (#1641).
