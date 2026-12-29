@@ -33,6 +33,21 @@ fn tile(foreground: bool) -> Vec<u8> {
     data
 }
 
+fn check_sample_bounds(map: &yr_render::RenderedMap) {
+    let coverage = map.terrain_coverage.as_ref().unwrap();
+    let width = map.width as usize;
+    assert_eq!(coverage.sample_bounds().len(), coverage.cells().len());
+    for slots in [coverage.owners(), coverage.scenery()] {
+        for (pixel, &slot) in slots.iter().enumerate() {
+            if slot != 0 {
+                let [x, y] = &coverage.sample_bounds()[slot as usize - 1];
+                assert!(x.contains(&((pixel % width) as i32)));
+                assert!(y.contains(&((pixel / width) as i32)));
+            }
+        }
+    }
+}
+
 #[test]
 fn battlefield_terrain_shroud_tracks_raised_tiles_explored_fog_and_save_restore() {
     let fixture = Scratch::new();
@@ -58,6 +73,7 @@ fn battlefield_terrain_shroud_tracks_raised_tiles_explored_fog_and_save_restore(
     for scale in [1, 2, 4] {
         let (mut app, own, enemy) = scene(size);
         let map = yr_render::render_map_background(dir, "TERRAIN.MAP", scale).unwrap();
+        check_sample_bounds(&map);
         let static_map = yr_render::render_map(dir, "TERRAIN.MAP", scale).unwrap();
         assert!(static_map.terrain_coverage.is_none());
         assert_eq!(map.rgba, static_map.rgba);
@@ -682,6 +698,7 @@ fn boundary_masks_follow_orientation_height_zoom_save_and_overhang() {
     let dir = fixture.0.to_str().unwrap();
     let size = (640u32, 480u32);
     let rendered_tree = yr_render::render_map_background(dir, "OVERHANG.MAP", 1).unwrap();
+    check_sample_bounds(&rendered_tree);
     let (overhang, tree_color) =
         find_overhang(&rendered_tree).expect("tree overhang on raised tile");
     let mut rendered_tree = Some(rendered_tree);
@@ -1013,6 +1030,7 @@ fn resource_overlay_depletion_keeps_ground_and_drill_across_reload() {
         )
         .unwrap();
         let size = (map.width, map.height);
+        check_sample_bounds(&map);
         let (cx, cy) = map.cell_to_px(8.5, 4.5);
         let center = (cy as usize * map.width as usize + cx as usize) * 4;
         let highlight = center - 12 * map.width as usize * 4;
@@ -1468,6 +1486,25 @@ fn flat_shroud_keeps_the_sprite_mask_when_ground_across_the_edge_is_clear_or_hid
     );
 }
 
+fn terrain_and_hits(
+    app: &App,
+    map: &yr_render::RenderedMap,
+    size: (u32, u32),
+    terrain: &mut crate::terrain_frame::TerrainFrame,
+) -> (Vec<u8>, Vec<u8>, Vec<u32>) {
+    let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
+    let mask = terrain.draw(app, map, &mut rgba, size).unwrap().to_vec();
+    let mut ids = vec![0; mask.len()];
+    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if i % 3 == 0 {
+            ids[i] = 12;
+            *pixel = [15, 63, 70, 200];
+        }
+    }
+    terrain.apply_shroud(&mut rgba, &mut ids);
+    (rgba, mask, ids)
+}
+
 #[test]
 fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
     let fixture = flat_shroud_fixture();
@@ -1478,19 +1515,6 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
         mask_sheet(10, &[(2, 28, 1, 68), (8, 28, 1, 68)]),
         mask_sheet(10, &[]),
     ));
-    let draw = |app: &App, terrain: &mut crate::terrain_frame::TerrainFrame| {
-        let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
-        let mask = terrain.draw(app, &map, &mut rgba, size).unwrap().to_vec();
-        let mut ids = vec![0; mask.len()];
-        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            if i % 3 == 0 {
-                ids[i] = 12;
-                *pixel = [15, 63, 70, 200];
-            }
-        }
-        terrain.apply_shroud(&mut rgba, &mut ids);
-        (rgba, mask, ids)
-    };
     let mut cache = crate::terrain_frame::TerrainFrame::default();
     let zoomed_out = 1. / 1.2 / 1.2;
     let step = 2.34375 / zoomed_out;
@@ -1527,14 +1551,56 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
             app.view.cam_x = (90 - map.origin_x) as f32 + x;
             app.view.cam_y = (210 - map.origin_y) as f32 + y;
             app.view.zoom = zoom;
-            let current = draw(&app, &mut cache);
+            let current = terrain_and_hits(&app, &map, size, &mut cache);
             if x == 0. && y == 0. && zoom == 1. {
                 assert_eq!(current.1[28], 68);
             }
             assert!(
-                current == draw(&app, &mut Default::default()),
+                current == terrain_and_hits(&app, &map, size, &mut Default::default()),
                 "cell {cell:?} offset {x},{y} zoom {zoom}"
             );
+        }
+    }
+}
+
+#[test]
+fn changing_sight_reuses_unaffected_rows_during_a_pan() {
+    let fixture = flat_shroud_fixture();
+    let map = yr_render::render_map_background(fixture.0.to_str().unwrap(), "FLAT.MAP", 1).unwrap();
+    let size = (180, 180);
+    let (mut app, _, _) = scene(size);
+    app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+        mask_sheet(10, &[(2, 28, 1, 68), (8, 28, 1, 68)]),
+        mask_sheet(10, &[]),
+    ));
+    let mut cache = Default::default();
+    for (step, (x, y, zoom)) in [
+        (0., 0., 1.),
+        (0., 0., 1.),
+        (3.5, 3.5, 1.1),
+        (0., 0., 1.1),
+        (-3.5, -3.5, 0.8),
+        (0., 0., 0.8),
+        (180., 0., 1.),
+        (180., 0., 1.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        flat_scout(&mut app, if step % 2 == 0 { (8, 5) } else { (10, 5) });
+        app.view.cam_x = (30 - map.origin_x) as f32 + x;
+        app.view.cam_y = (90 - map.origin_y) as f32 + y;
+        app.view.zoom = zoom;
+        let current = terrain_and_hits(&app, &map, size, &mut cache);
+        let reference = terrain_and_hits(&app, &map, size, &mut Default::default());
+        assert!(current == reference, "step {step} zoom {zoom}");
+        println!("step {step} zoom {zoom} refreshed {}", cache.resampled);
+        if step == 1 {
+            // Four diamonds span at most 120 columns by 60 rows.
+            assert!(cache.resampled > 0 && cache.resampled <= 120 * 60);
+        } else if step == 7 {
+            // The same change now lies entirely to the left of the viewport.
+            assert_eq!(cache.resampled, 0);
         }
     }
 }

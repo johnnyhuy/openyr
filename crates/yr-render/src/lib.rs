@@ -69,6 +69,8 @@ pub struct RenderedMap {
 pub struct TerrainCoverage {
     owners: Vec<u32>,
     cells: Vec<(u16, u16)>,
+    // Include projecting tile pixels and scenery, even if overpainted later.
+    bounds: Vec<[std::ops::Range<i32>; 2]>,
     /// Baked overlay or terrain-object cell at each sampled pixel. Zero means
     /// the sample is still the ground tile, or a later non-scenery bake.
     scenery: Vec<u32>,
@@ -88,6 +90,33 @@ pub struct TerrainCoverage {
 }
 
 impl TerrainCoverage {
+    fn add_cell(&mut self, cell: (u16, u16)) -> u32 {
+        self.cells.push(cell);
+        self.bounds.push([0..0, 0..0]);
+        self.cells.len() as u32
+    }
+
+    fn include_sample(&mut self, slot: u32, x: usize, y: usize) {
+        let Some(index) = slot.checked_sub(1) else {
+            return;
+        };
+        // The raster allocation limit keeps both coordinates below i32::MAX.
+        for (extent, pos) in self.bounds[index as usize]
+            .iter_mut()
+            .zip([x as i32, y as i32])
+        {
+            if extent.end == 0 || pos < extent.start {
+                extent.start = pos;
+            }
+            extent.end = extent.end.max(pos + 1);
+        }
+    }
+
+    /// Conservative column and row ranges in the same order as `cells()`.
+    pub fn sample_bounds(&self) -> &[[std::ops::Range<i32>; 2]] {
+        &self.bounds
+    }
+
     pub fn owners(&self) -> &[u32] {
         &self.owners
     }
@@ -426,6 +455,7 @@ pub fn render_parsed_map_with_cancel(
             upper_slots: Vec::with_capacity(map.tiles.len()),
             owners,
             cells: Vec::with_capacity(map.tiles.len()),
+            bounds: Vec::with_capacity(map.tiles.len()),
             scenery,
             ground,
             levels: Vec::with_capacity(map.tiles.len()),
@@ -471,9 +501,8 @@ pub fn render_parsed_map_with_cancel(
             });
             coverage.upper_slots.push(upper);
             coverage.tile_lights.push(tile_light);
-            coverage.cells.push((t.x, t.y));
+            let slot = coverage.add_cell((t.x, t.y));
             coverage.levels.push(t.level);
-            let slot = coverage.cells.len() as u32;
             cell_slots.insert((t.x, t.y), slot);
             slot
         });
@@ -490,6 +519,7 @@ pub fn render_parsed_map_with_cancel(
             {
                 let pixel = y / stride * ow + x / stride;
                 coverage.owners[pixel] = slot;
+                coverage.include_sample(slot, x / stride, y / stride);
                 coverage.ground_indices[pixel] = if diamond { index } else { 0 };
             }
         };
@@ -877,15 +907,13 @@ pub fn render_parsed_map_with_cancel(
             (&job.overlay, terrain_coverage.as_mut())
         {
             // Sharing the ground slot would black out the entire tile on depletion.
-            coverage.cells.push(job.cell);
-            let slot = coverage.cells.len() as u32;
+            let slot = coverage.add_cell(job.cell);
             coverage.deposits.push((slot, *kind));
             slot
         } else if let Some(&slot) = cell_slots.get(&job.cell) {
             slot
         } else if let Some(coverage) = terrain_coverage.as_mut() {
-            coverage.cells.push(job.cell);
-            let slot = coverage.cells.len() as u32;
+            let slot = coverage.add_cell(job.cell);
             cell_slots.insert(job.cell, slot);
             slot
         } else {
@@ -903,6 +931,7 @@ pub fn render_parsed_map_with_cancel(
                 return;
             }
             coverage.scenery[y / stride * ow + x / stride] = scene_slot;
+            coverage.include_sample(scene_slot, x / stride, y / stride);
         };
         if let Some(color) = job.marker {
             // Filled 60x30 diamond centred on the cell.

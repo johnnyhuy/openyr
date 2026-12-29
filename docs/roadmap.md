@@ -1869,6 +1869,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       poses with fresh draws and the previous renderer (#1445).
 - [x] Reuse matching columns across gaps when scrolling below 100% zoom.
       Check shroud levels and hit IDs on reversal (#1548).
+- [x] Reuse unaffected terrain when a scout reveals ground. Check colour,
+      shroud and hit IDs against fresh draws through pan reversals and
+      zoom changes (#1692, `docs/animation-performance.md`).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the

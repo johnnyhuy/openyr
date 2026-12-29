@@ -142,7 +142,19 @@ fn zoomed_out_pan_frame_pacing() {
     ]);
 }
 
+#[test]
+#[ignore = "manual CPU frame sampling with local game data"]
+fn scouting_frame_pacing() {
+    // A longer drive takes the scout beyond the starting group's sight.
+    measure_drive(&[("scout", 1., 0., 0.)], 180, 14);
+    measure_drive(&[("scout-pan", 1.1, 3.5, 3.5)], 180, 14);
+}
+
 fn measure_pan_stages(schedule: &[(&str, f32, f32, f32)]) {
+    measure_drive(schedule, 60, 5);
+}
+
+fn measure_drive(schedule: &[(&str, f32, f32, f32)], leg: i32, distance: i32) {
     let dir = retail_directory().expect("set OPENYR_GAMEDIR");
     let root = dir.to_str().unwrap();
     let map = "XMP29U2.MAP";
@@ -181,9 +193,13 @@ fn measure_pan_stages(schedule: &[(&str, f32, f32, f32)]) {
         app.view.cam_x = initial.0 + 20. * dx / zoom;
         app.view.cam_y = initial.1 + 20. * dy / zoom;
         let mut positions = std::collections::BTreeSet::new();
-        for i in 0i32..120 {
-            if i % 60 == 0 {
-                let delta = if i == 0 { Fix::from_int(5) } else { Fix::ZERO };
+        for i in 0i32..leg * 2 {
+            if i % leg == 0 {
+                let delta = if i == 0 {
+                    Fix::from_int(distance)
+                } else {
+                    Fix::ZERO
+                };
                 app.pending.push(Command::Move {
                     id,
                     x: x - delta,
@@ -212,6 +228,9 @@ fn measure_pan_stages(schedule: &[(&str, f32, f32, f32)]) {
             let mut picks = DefaultHasher::new();
             std::hash::Hash::hash(app.object_hits.borrow().ids(), &mut picks);
             println!("PICK {stage} {i} {}", picks.finish());
+            if stages.is_some() {
+                println!("RESAMPLED {stage} {i} {}", terrain.resampled);
+            }
             report_frame_timing(stage, i, &simulation, &draw);
             if let Some(timings) = &stages {
                 report_draw_stages(stage, i, timings);
