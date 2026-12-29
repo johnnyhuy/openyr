@@ -1799,3 +1799,50 @@ fn hidden_ground_skips_sampling_but_keeps_the_map_border_and_remembered_tiles() 
     assert_eq!(counts[4], 0);
     assert_eq!(counts[7], 0);
 }
+
+#[test]
+fn follow_pan_copies_only_known_ground_through_turns_and_sight_changes() {
+    use crate::terrain_frame::TerrainFrame;
+    let fixture = flat_shroud_fixture();
+    let map = yr_render::render_map_background(fixture.0.to_str().unwrap(), "FLAT.MAP", 1).unwrap();
+    let size = (192, 112);
+    let (mut app, _, _) = scene(size);
+    app.boundary_masks = None;
+    flat_scout(&mut app, (8, 5));
+    let mut cache = TerrainFrame::default();
+    for step in 0..48 {
+        match step {
+            12 => flat_scout(&mut app, (9, 4)),
+            32 => flat_scout(&mut app, (19, 19)),
+            36 => flat_scout(&mut app, (8, 5)),
+            _ => {}
+        }
+        let zoom = match step {
+            16..24 => 1.1,
+            24..32 => 1. / 1.2,
+            _ => 1.,
+        };
+        let offset = 12. - (step as f32 - 24.).abs();
+        app.view.zoom = zoom;
+        app.view.cam_x = (120 - map.origin_x) as f32 + (offset * 2.34375 - 96.) / zoom;
+        app.view.cam_y = (210 - map.origin_y) as f32 - 56. / zoom;
+        let mut fresh = TerrainFrame::default();
+        let actual = terrain_and_hits(&app, &map, size, &mut cache);
+        let expected = terrain_and_hits(&app, &map, size, &mut fresh);
+        assert!(actual == expected, "step {step} colour, shroud or hit IDs");
+        if (32..36).contains(&step) {
+            assert_eq!((cache.copied, cache.resampled), (0, 0));
+        } else if step != 12 && step != 36 {
+            assert_eq!(
+                cache.copied + cache.resampled,
+                fresh.resampled,
+                "step {step} at tick {}",
+                app.session.as_ref().unwrap().sim.tick()
+            );
+            if step == 1 {
+                assert!(cache.copied > 0);
+                assert_eq!(cache.resampled, 0);
+            }
+        }
+    }
+}

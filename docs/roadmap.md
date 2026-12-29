@@ -1887,8 +1887,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       intact during camera pans and reversals (#1718).
 - [x] Reuse known terrain bounds when the shade table stays the same (#1719).
       Authored normal-zoom pans and zoomed-out reversals retain terrain,
-      shroud and click targets. The retail follow-stage CPU comparison
-      remains open (`docs/animation-performance.md`).
+      shroud and click targets.
+- [x] Limit cached copies to known terrain when following a unit. Compare
+      normal-zoom, fixed and diagonal camera CPU times in the release app
+      and frame pacing probe (#1719, `docs/animation-performance.md`).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the

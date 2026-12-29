@@ -43,6 +43,8 @@ pub(super) struct TerrainFrame {
     pub(super) resampled: usize,
     #[cfg(test)]
     pub(super) bounds_scanned: usize,
+    #[cfg(test)]
+    pub(super) copied: usize,
     pixels: Vec<u8>,
     shroud: Option<Vec<u8>>,
     /// Shaded ground at partial sprite edges and shared ground rows.
@@ -196,7 +198,7 @@ fn cover_margins(
 }
 
 impl Overlap {
-    fn axis(before: Axis, after: Axis, size: u32) -> Option<Self> {
+    fn axis(before: Axis, after: Axis, size: u32, active: Range<usize>) -> Option<Self> {
         // Both sample sequences are ordered. Zoom can project a single
         // map pixel to a different number of screen pixels after a pan.
         let size = size as usize;
@@ -204,7 +206,7 @@ impl Overlap {
         let mut destination = vec![0..0; size];
         let mut missing = Vec::new();
         let mut old = 0;
-        for new in 0..size {
+        for new in active {
             let map = sample(after, new);
             while old < size && sample(before, old) < map {
                 old += 1;
@@ -241,10 +243,14 @@ impl Overlap {
         })
     }
 
+    fn cached_len(&self) -> usize {
+        self.spans.iter().map(|span| span.new.len()).sum()
+    }
+
     fn row_copy(&self) -> RowCopy<'_> {
         // Long runs benefit from bulk copies. For short runs, plan the
         // column lookups once and reuse them for every row of both layers.
-        let cached = self.destination.len() - self.missing.len();
+        let cached = self.cached_len();
         if self.spans.len() <= cached / 16 {
             return RowCopy::Spans(&self.spans);
         }
@@ -286,14 +292,17 @@ impl Viewport {
         coverage: Option<&yr_render::TerrainCoverage>,
         columns: &[i32],
         shades_unchanged: bool,
+        known_x: Range<usize>,
     ) -> Option<Reuse> {
         if self.size != previous.size {
             return None;
         }
         let (x, y) = self.camera;
         let (px, py) = previous.camera;
-        let xs = Overlap::axis(px, x, self.size.0)?;
-        let ys = Overlap::axis(py, y, self.size.1)?;
+        // The margin fill owns the other columns. Keep those pixels
+        // out of both the cached copy and the list of missing samples.
+        let xs = Overlap::axis(px, x, self.size.0, known_x)?;
+        let ys = Overlap::axis(py, y, self.size.1, 0..self.size.1 as usize)?;
         let changed = if shades_unchanged && self.edges == previous.edges {
             Vec::new()
         } else {
@@ -352,6 +361,7 @@ impl TerrainFrame {
         {
             self.resampled = 0;
             self.bounds_scanned = 0;
+            self.copied = 0;
         }
         let fw = size.0;
         let (mw, mh) = (map.width as i32, map.height as i32);
@@ -446,6 +456,7 @@ impl TerrainFrame {
                 map.terrain_coverage.as_ref(),
                 &columns,
                 shades_unchanged,
+                known_x.clone(),
             )
         });
         if let Some(Reuse { xs, ys, changed }) = &overlap {
@@ -472,10 +483,12 @@ impl TerrainFrame {
         let mut shroud = terrain_shading
             .as_ref()
             .map(|_| vec![127u8; frame.len() / 4]);
-        let all: Vec<_> = (0..width).collect();
+        let all: Vec<_> = known_x.clone().collect();
         let previous = self.pixels.as_chunks::<4>().0;
         let colours = map.rgba.as_chunks::<4>().0;
         let reuse = overlap.as_ref().map(|plan| (plan.xs.row_copy(), plan));
+        #[cfg(test)]
+        let copied_columns = overlap.as_ref().map_or(0, |plan| plan.xs.cached_len());
         let mut refresh = Vec::new();
         for (sy, row) in frame
             .as_chunks_mut::<4>()
@@ -504,6 +517,10 @@ impl TerrainFrame {
                     plan.ys.source(sy).map(|old_y| (copy, old_y * width, plan))
                 });
             let redraw = if let Some((copy, old, plan)) = cached {
+                #[cfg(test)]
+                {
+                    self.copied += copied_columns;
+                }
                 let source = &previous[old..old + width];
                 if let (Some(mask), Some(saved)) = (&mut shroud, &self.shroud) {
                     let saved = &saved[old..old + width];
@@ -523,7 +540,7 @@ impl TerrainFrame {
                     refresh.extend_from_slice(
                         &missing[..missing.partition_point(|&x| x < span.start)],
                     );
-                    refresh.extend(span.clone());
+                    refresh.extend(span.start.max(active.start)..span.end.min(active.end));
                     refresh
                         .extend_from_slice(&missing[missing.partition_point(|&x| x < span.end)..]);
                     &refresh
@@ -533,7 +550,6 @@ impl TerrainFrame {
             } else {
                 &all
             };
-            let mut redraw = redraw.as_slice();
             if let Some(mask) = shroud.as_mut().filter(|_| active.len() < width) {
                 cover_margins(
                     row,
@@ -544,8 +560,6 @@ impl TerrainFrame {
                 if active.is_empty() {
                     continue;
                 }
-                redraw = &redraw[redraw.partition_point(|&x| x < active.start)
-                    ..redraw.partition_point(|&x| x < active.end)];
             }
             #[cfg(test)]
             {
@@ -767,9 +781,13 @@ mod tests {
                         (0..size)
                             .any(|old| sample(before, old, old_zoom) == sample(after, new, zoom))
                     };
-                    let Some(Reuse { xs: axis, .. }) =
-                        view(after, zoom).overlap(&view(before, old_zoom), None, &[], true)
-                    else {
+                    let Some(Reuse { xs: axis, .. }) = view(after, zoom).overlap(
+                        &view(before, old_zoom),
+                        None,
+                        &[],
+                        true,
+                        0..size,
+                    ) else {
                         // When zoomed out the new samples can fall entirely
                         // between the old ones even after a short pan.
                         assert!((0..size).all(|new| !available(new)));
@@ -799,7 +817,7 @@ mod tests {
         }
         assert!(repeated && holes);
         assert!(view(0., 1.)
-            .overlap(&view(100., 1.), None, &[], true)
+            .overlap(&view(100., 1.), None, &[], true, 0..size)
             .is_none());
     }
 
@@ -815,8 +833,13 @@ mod tests {
             (10., 13.21, 1. / 1.2, false),
             (10., 13.375, 1. / 1.2 / 1.2, false),
         ] {
-            let axis =
-                Overlap::axis(Axis::new(before, zoom), Axis::new(after, zoom), size).unwrap();
+            let axis = Overlap::axis(
+                Axis::new(before, zoom),
+                Axis::new(after, zoom),
+                size,
+                0..size as usize,
+            )
+            .unwrap();
             let copy = axis.row_copy();
             assert_eq!(
                 matches!(copy, RowCopy::Indexed { .. }),
@@ -844,8 +867,13 @@ mod tests {
         let size = 1280;
         let mask: Vec<_> = (0..size).map(|i| (i % 127) as u8).collect();
         for (before, after) in [(10., 10. + step), (10. + step, 10.)] {
-            let axis =
-                Overlap::axis(Axis::new(before, zoom), Axis::new(after, zoom), size).unwrap();
+            let axis = Overlap::axis(
+                Axis::new(before, zoom),
+                Axis::new(after, zoom),
+                size,
+                0..size as usize,
+            )
+            .unwrap();
             let copy = axis.row_copy();
             assert!(
                 !matches!(copy, RowCopy::Spans(_)),

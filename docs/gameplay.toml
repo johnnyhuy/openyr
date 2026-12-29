@@ -1297,6 +1297,14 @@ target = "yr-app --bin openyr"
 test = "hidden_ground_skips_sampling_but_keeps_the_map_border_and_remembered_tiles"
 
 [[scenario]]
+scope = "Following a unit copies only known terrain columns through reversals, zoom and sight changes"
+state = "implemented"
+issue = 1719
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "follow_pan_copies_only_known_ground_through_turns_and_sight_changes"
+
+[[scenario]]
 scope = "Native vehicle landmark movement across three independently observed slow turns"
 state = "missing"
 issue = 983
@@ -1788,8 +1796,3 @@ issue = 1710
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_saved_version_keeps_the_full_number_with_wide_glyphs"
-
-[[scenario]]
-scope = "Normal-zoom retail follow terrain CPU in the release app and the frame pacing probe"
-state = "missing"
-issue = 1719
