@@ -1885,6 +1885,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Fill solid shroud outside known terrain without looking up each
       ground pixel. Keep map borders, explored fog and click targets
       intact during camera pans and reversals (#1718).
+- [x] Reuse known terrain bounds when the shade table stays the same (#1719).
+      Authored normal-zoom pans and zoomed-out reversals retain terrain,
+      shroud and click targets. The retail follow-stage CPU comparison
+      remains open (`docs/animation-performance.md`).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the

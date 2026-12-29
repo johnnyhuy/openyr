@@ -1788,3 +1788,8 @@ issue = 1710
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_saved_version_keeps_the_full_number_with_wide_glyphs"
+
+[[scenario]]
+scope = "Normal-zoom retail follow terrain CPU in the release app and the frame pacing probe"
+state = "missing"
+issue = 1719

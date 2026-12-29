@@ -521,3 +521,25 @@ Intervals count distinct positive presentation times after the first
 half second. Two frames shared a timestamp in one run. Earlier waits
 reduced frame age but increased missed refreshes in both orders.
 The app keeps its current schedule.
+
+## Reusing known terrain bounds during pans (#1719)
+
+The hidden-ground shortcut scans tile bounds to enclose all known terrain.
+The rectangle is in map coordinates, so camera movement and zoom leave
+it valid when the shade table stays the same. Reproject the cached
+rectangle for each new view. A changed shade table recomputes the
+rectangle before copying terrain and shroud rows.
+
+The authored scrolling check covers 58 frames, including 2.34375-pixel
+steps at 1x, reversals, diagonal and zoomed-out controls, and a change of
+sight. All terrain, shroud and hit pixels match fresh draws. The previous
+renderer scanned 232 tile bounds across the 58 frames. The new renderer
+scans eight bounds across the two frames that establish a shade table.
+The existing solid-shroud check still samples no ground on entirely
+hidden views.
+
+The controlled retail follow-stage CPU comparison remains open. Run the
+`battlefield_frame_pacing` probe on both release builds at 1x with and
+without `OPENYR_DRAW_STAGE_TIMING=1`. Compare the fixed and diagonal
+controls, and repeat with the release app. The authored work counts
+measure bounds iteration and do not establish a retail timing result.
