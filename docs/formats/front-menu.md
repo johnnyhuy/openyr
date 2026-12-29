@@ -384,7 +384,12 @@ shows the selected map and current stage. Long preview titles keep their
 identifying suffix inside the 568-pixel caption (#1378). The shell shares the
 bounded name fitting used by the battle loader. Two authored catalog titles
 with the same prefix stay distinct at 800x600 and 640x480 and still resolve
-through their original map references. Match loading uses the retail
+through their original map references. The stage, cancel hint and footer
+use the built-in face when a wide bitmap cannot show the complete message
+(#1688). The Battle chooser uses the same width check for the pending
+preview caption below its list. Authored 64-column and 8-column fonts
+verify the fallback and the fitting bitmap at both shell sizes.
+Match loading uses the retail
 selected country screen, the selected map thumbnail and preparation bars;
 see [loading-screen.md](loading-screen.md) for asset evidence and calibration
 limits. The bars represent completed stages, not elapsed time or network peers.
