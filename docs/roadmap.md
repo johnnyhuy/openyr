@@ -1882,6 +1882,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Share terrain and shroud lookups during fractional pans. Compare
       CPU time with and without stage timers, including camera reversals
       and sight changes (#1695, `docs/animation-performance.md`).
+- [x] Fill solid shroud outside known terrain without looking up each
+      ground pixel. Keep map borders, explored fog and click targets
+      intact during camera pans and reversals (#1718).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the
