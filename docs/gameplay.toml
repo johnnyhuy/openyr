@@ -1374,6 +1374,14 @@ target = "yr-app --lib"
 test = "wide_bitmap_fonts_keep_map_titles_visible_in_chooser_and_setup"
 
 [[scenario]]
+scope = "Wide bitmap fonts keep the preview stage, cancel instructions and Battle chooser progress readable"
+state = "implemented"
+issue = 1688
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "wide_front_fonts_keep_preview_loading_messages_readable"
+
+[[scenario]]
 scope = "Options Scroll Rate leaves room for the speed value and slider at nominal and compact sizes"
 state = "implemented"
 issue = 1534

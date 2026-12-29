@@ -1,6 +1,6 @@
 use super::{message, Art};
 use crate::{
-    menu::{Button, Layout, Page, State, FRONT_FOLDER_PICKER_AVAILABLE},
+    menu::{Button, Layout, LoadStage, Page, State, FRONT_FOLDER_PICKER_AVAILABLE},
     movie::Frame,
     sidebar::{art::Image, text::Typeface, Canvas},
 };
@@ -169,19 +169,18 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                     usize::MAX,
                 );
             }
-            centered(&mut c, 0, 168, 632, s.loading.stage.label(), YELLOW);
+            let body_face = c.face;
+            let stage = s.loading.stage.label();
+            c.face = preview_message_face(body_face, stage, 620);
+            centered(&mut c, 0, 168, 632, stage, YELLOW);
             // Indeterminate activity, not a fabricated percentage of work.
             let x = 64 + (scene.phase % 46) as i32 * 10;
             c.rect((32, 212), (568, 4), [40, 40, 48, 255]);
             c.rect((x, 212), (72, 4), YELLOW);
-            centered(
-                &mut c,
-                0,
-                248,
-                632,
-                "Escape or Back cancels loading.",
-                WHITE,
-            );
+            let hint = "Escape or Back cancels loading.";
+            c.face = preview_message_face(body_face, hint, 620);
+            centered(&mut c, 0, 248, 632, hint, WHITE);
+            c.face = body_face;
         }
         Page::Message { text, .. } => {
             let (first, rows, _) = message::viewport(c.face, text, s.message_scroll);
@@ -424,6 +423,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         _ => "Escape returns. Tab selects controls.",
     };
     c.face.0 = c.face.0.filter(|font| font.lines <= c.height - STATUS_Y);
+    if s.page == Page::Loading {
+        c.face = preview_message_face(c.face, status, 610);
+    }
     c.text((8, STATUS_Y as i32), &fit(c.face, status, 610), YELLOW, 100);
     for y in 0..height {
         for x in 0..width {
@@ -597,15 +599,15 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&super:
         c.rect((516, y), (18, height), edge);
         c.rect((517, y + 1), (16, height - 2), shadow);
     }
+    const PREVIEW_INFO_TOP: i32 = 492;
+    const PREVIEW_INFO_WIDTH: i32 = 419;
     if let Some(error) = &state.maps.error {
-        const TOP: i32 = 492;
         const BOTTOM: i32 = 568;
-        const WIDTH: i32 = 419;
         let body_face = c.face;
         let fallback = Typeface(None);
-        let rows = |face| ((BOTTOM - TOP) / message::line_step(face)) as usize;
+        let rows = |face| ((BOTTOM - PREVIEW_INFO_TOP) / message::line_step(face)) as usize;
         let fits = |face| {
-            crate::menu::message::lines(face, error, WIDTH)
+            crate::menu::message::lines(face, error, PREVIEW_INFO_WIDTH)
                 .nth(rows(face))
                 .is_none()
         };
@@ -613,15 +615,32 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&super:
             c.face = fallback;
         }
         let step = message::line_step(c.face);
-        for (row, line) in crate::menu::message::lines(c.face, error, WIDTH)
+        for (row, line) in crate::menu::message::lines(c.face, error, PREVIEW_INFO_WIDTH)
             .take(rows(c.face))
             .enumerate()
         {
-            c.text((116, TOP + row as i32 * step), line, YELLOW, usize::MAX);
+            c.text(
+                (116, PREVIEW_INFO_TOP + row as i32 * step),
+                line,
+                YELLOW,
+                usize::MAX,
+            );
         }
         c.face = body_face;
     } else if state.maps.ready != Some(state.maps.selected) {
-        c.text((116, 492), "Loading map preview...", YELLOW, 80);
+        let label = LoadStage::Preview.label();
+        let body_face = c.face;
+        c.face = preview_message_face(body_face, label, PREVIEW_INFO_WIDTH);
+        c.text((116, PREVIEW_INFO_TOP), label, YELLOW, 80);
+        c.face = body_face;
+    }
+}
+
+fn preview_message_face<'a>(face: Typeface<'a>, text: &str, width: i32) -> Typeface<'a> {
+    if face.width(text) <= width {
+        face
+    } else {
+        Typeface(None)
     }
 }
 

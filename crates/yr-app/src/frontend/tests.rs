@@ -661,6 +661,104 @@ fn wide_bitmap_fonts_keep_map_titles_visible_in_chooser_and_setup() {
 }
 
 #[test]
+fn wide_front_fonts_keep_preview_loading_messages_readable() {
+    use crate::menu::{maps::MapChoice, LoadStage};
+
+    let assets = authored_font_assets_with_width(8, 64);
+    let wide = Art::load(&assets);
+    let narrow = authored_menu_font(8);
+    let fallback = Art::default();
+    let mut state = State {
+        front: true,
+        page: Page::Loading,
+        ..Default::default()
+    };
+    state.loading.name = "HQ".into();
+    state.loading.stage = LoadStage::Preview;
+    state.maps.entries.push(MapChoice {
+        asset: "HQ.MAP".into(),
+        title: "HQ".into(),
+    });
+
+    let mut differences = Vec::new();
+    for (width, height) in [(800, 600), (640, 480)] {
+        for (page, regions, filename) in [
+            (
+                Page::Loading,
+                &[
+                    ("stage", (0, 168, 632, 32)),
+                    ("cancellation hint", (0, 248, 632, 32)),
+                    ("footer", (0, 578, 620, 22)),
+                ][..],
+                "loading.png",
+            ),
+            (
+                Page::ChooseMap,
+                &[("chooser progress", (0, 492, 800, 32))][..],
+                "chooser.png",
+            ),
+        ] {
+            state.set(page);
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |at| (f64::from(at) * layout.scale).ceil() as usize;
+            let render = |art: &Art| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                draw(
+                    &mut frame,
+                    width,
+                    height,
+                    art,
+                    Scene {
+                        state: &state,
+                        movie: None,
+                        preview: None,
+                        phase: 0,
+                        cursor: (-1.0, -1.0),
+                    },
+                );
+                frame
+            };
+            let visible = render(&wide);
+            let expected = render(&fallback);
+            let fitting = render(&narrow);
+            let changed = |a: &[u8], b: &[u8], (x, y, w, h)| {
+                (edge(y)..edge(y + h))
+                    .flat_map(|row| {
+                        let start = row * width as usize;
+                        start + edge(x)..start + edge(x + w)
+                    })
+                    .filter(|&i| a[i * 4..i * 4 + 4] != b[i * 4..i * 4 + 4])
+                    .count()
+            };
+            for &(label, rect) in regions {
+                assert!(
+                    changed(&fitting, &expected, rect) > 0,
+                    "{label} lost its fitting bitmap"
+                );
+                let pixels = changed(&visible, &expected, rect);
+                println!("{width}x{height} {label} at phase 0: {pixels} pixels differ from the complete message");
+                differences.push(pixels);
+            }
+            if let Some(out) =
+                std::env::var_os("OPENYR_WIDE_PREVIEW_MESSAGES_PROOF").filter(|_| width == 640)
+            {
+                let out = std::path::PathBuf::from(out);
+                std::fs::write(out.join("GAME.FNT"), assets.read("GAME.FNT").unwrap()).unwrap();
+                std::fs::write(
+                    out.join(filename),
+                    yr_render::png::encode_rgba(width, height, &visible),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert_eq!(
+        differences, [0; 8],
+        "preview messages were clipped or overflowed"
+    );
+}
+
+#[test]
 fn battle_chooser_highlights_the_resulting_skirmish_mode() {
     use crate::menu::{maps::MapChoice, setup::Field};
 
