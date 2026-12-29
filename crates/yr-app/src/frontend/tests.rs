@@ -2012,6 +2012,106 @@ fn saved_list_fonts_stay_inside_their_clickable_rows() {
 }
 
 #[test]
+fn empty_saved_lists_keep_the_full_notice_inside_the_panel() {
+    let wide = authored_font_assets_with_width(8, 64);
+    let fitting = authored_font_assets(8);
+    let front_art = [Art::default(), Art::load(&wide), Art::load(&fitting)];
+    let pause_art = [
+        crate::menu::Art::default(),
+        crate::menu::Art::load(&wide),
+        crate::menu::Art::load(&fitting),
+    ];
+    assert_eq!(
+        crate::sidebar::text::Typeface(front_art[1].font.as_ref()).width("No saved matches"),
+        1039
+    );
+    let proof = std::env::var_os("OPENYR_EMPTY_SAVED_LIST_PROOF").map(std::path::PathBuf::from);
+    if let Some(out) = &proof {
+        std::fs::create_dir_all(out).unwrap();
+        std::fs::write(out.join("GAME.FNT"), wide.read("GAME.FNT").unwrap()).unwrap();
+    }
+
+    let mut overflowing = Vec::new();
+    for (front, page) in [
+        (true, Page::Load),
+        (true, Page::Delete),
+        (false, Page::Load),
+        (false, Page::Delete),
+        (false, Page::Save),
+    ] {
+        let state = State {
+            front,
+            page,
+            ..State::default()
+        };
+        for (width, height) in [(640, 480), (800, 600)] {
+            let render = |font: usize| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                let cursor = (-1.0, -1.0);
+                if front {
+                    draw(
+                        &mut frame,
+                        width,
+                        height,
+                        &front_art[font],
+                        Scene {
+                            state: &state,
+                            movie: None,
+                            preview: None,
+                            phase: 0,
+                            cursor,
+                        },
+                    );
+                } else {
+                    crate::menu::draw(&mut frame, width, height, &pause_art[font], &state, cursor);
+                }
+                frame
+            };
+            let layout = Layout::for_state(&state, width, height);
+            let edge = |y: f64| (layout.origin.1 + y * layout.scale).ceil() as usize;
+            let row_bytes = width as usize * 4;
+            let strip = edge(154.0) * row_bytes..edge(162.0) * row_bytes;
+            let fallback = render(0);
+            let oversized = render(1);
+            let fitted = render(2);
+            let different_pixels = oversized[strip.clone()]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(fallback[strip.clone()].as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            let skin = if front { "front" } else { "pause" };
+            println!(
+                "{skin} {:?} {width}x{height}: {different_pixels} notice-band pixels differ from fallback",
+                state.page
+            );
+            if different_pixels != 0 {
+                overflowing.push((skin, state.page.clone(), width, height));
+            }
+            assert_ne!(fitted[strip.clone()], fallback[strip]);
+
+            if let Some(out) = proof.as_ref().filter(|_| front && width == 640) {
+                let name = if state.page == Page::Load {
+                    "load"
+                } else {
+                    "delete"
+                };
+                std::fs::write(
+                    out.join(format!("{name}.png")),
+                    yr_render::png::encode_rgba(width, height, &oversized),
+                )
+                .unwrap();
+            }
+        }
+    }
+    assert!(
+        overflowing.is_empty(),
+        "oversized notices in {overflowing:?}"
+    );
+}
+
+#[test]
 fn skirmish_credit_well_shows_all_digits_of_the_largest_allowed_value() {
     use crate::menu::setup::{Field, Profile};
     use font8x8::{UnicodeFonts, BASIC_FONTS};

@@ -146,6 +146,11 @@ when a bitmap glyph canvas exceeds the 22 pixels available inside the row
 (#1366). A fitting bitmap font still draws the labels. The same row geometry
 determines which file a pointer selects when the list is scrolled.
 
+The empty list uses the same label width for "No saved matches" (#1698).
+When the complete notice exceeds that width, the built-in face fits the
+message inside the list. Authored 64-pixel glyphs exercise front Load and
+Delete and in-match Save, Load and Delete at 640x480 and 800x600.
+
 In-match controls reserve 19 bitmap rows above the keyboard underline,
 and the footer and Save editor each reserve 24 rows for text (#1680).
 The Controls summary and current track share a 28-row limit when both

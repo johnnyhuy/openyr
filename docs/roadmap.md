@@ -2864,6 +2864,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Both skins use a fitting face within the shared click geometry.
       Authored font and scrolled-list checks cover Save, Load and Delete at
       640x480 and 800x600 (`docs/formats/menus.md`).
+- [x] Keep the empty saved-match notice inside both list skins (#1698, #96).
+      The built-in face shows the full message when an installed bitmap font
+      is too wide. Authored compositor checks cover 640x480 and 800x600
+      (`docs/formats/menus.md`).
 - [x] Identify target files in Save/Load/Delete confirmations (#253, #96, #97).
       Quoted basenames retain long suffixes, escaped controls and spaces within
       measured, scrollable text regions in both skins. Button defaults and

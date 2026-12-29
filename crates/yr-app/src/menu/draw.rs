@@ -401,7 +401,11 @@ pub(crate) fn draw_saved_list(
         );
     }
     if state.slots.is_empty() {
-        canvas.text((48, 154), "No saved matches", WHITE, 40);
+        let notice = "No saved matches";
+        if canvas.face.width(notice) > label_width {
+            canvas.face = Typeface(None);
+        }
+        canvas.text((48, 154), notice, WHITE, 40);
     }
     canvas.face = original_face;
 }

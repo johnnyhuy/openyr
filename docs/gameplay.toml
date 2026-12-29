@@ -1620,3 +1620,11 @@ issue = 1682
 groups = ["rendering"]
 target = "yr-app --lib"
 test = "front_controls_advertise_the_available_game_data_route"
+
+[[scenario]]
+scope = "An empty saved-match list keeps the whole notice inside the panel in both skins"
+state = "implemented"
+issue = 1698
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "empty_saved_lists_keep_the_full_notice_inside_the_panel"
