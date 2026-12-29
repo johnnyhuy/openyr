@@ -1523,10 +1523,17 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
     let mut cache = crate::terrain_frame::TerrainFrame::default();
     let zoomed_out = 1. / 1.2 / 1.2;
     let step = 2.34375 / zoomed_out;
+    let tile_bounds = map.terrain_coverage.as_ref().unwrap().sample_bounds().len();
+    let proof = std::env::var_os("OPENYR_TERRAIN_BOUNDS_PROOF").map(std::path::PathBuf::from);
+    let mut scans = Vec::new();
+    let mut expected_scans = Vec::new();
     for cell in [(8, 5), (10, 5)] {
         flat_scout(&mut app, cell);
-        for (x, y, zoom) in [
+        for (index, (x, y, zoom)) in [
             (0., 0., 1.),
+            (2.34375, 0., 1.),
+            (0., 0., 1.),
+            (-2.34375, 0., 1.),
             (5., 0., 1.),
             (-3., -4., 1.),
             (0., 2., 1.),
@@ -1552,11 +1559,16 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
             (0., 0., 0.25),
             (0.5, -0.5, 1.5),
             (0., 0., 1.),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             app.view.cam_x = (90 - map.origin_x) as f32 + x;
             app.view.cam_y = (210 - map.origin_y) as f32 + y;
             app.view.zoom = zoom;
             let current = terrain_and_hits(&app, &map, size, &mut cache);
+            scans.push(cache.bounds_scanned);
+            expected_scans.push(if index == 0 { tile_bounds } else { 0 });
             if x == 0. && y == 0. && zoom == 1. {
                 assert_eq!(current.1[28], 68);
             }
@@ -1564,8 +1576,26 @@ fn scrolling_matches_fresh_terrain_shroud_and_hits_through_partial_edges() {
                 current == terrain_and_hits(&app, &map, size, &mut Default::default()),
                 "cell {cell:?} offset {x},{y} zoom {zoom}"
             );
+            if let Some(dir) = proof.as_ref().filter(|_| cell == (8, 5) && index == 1) {
+                std::fs::create_dir_all(dir).unwrap();
+                std::fs::write(
+                    dir.join("follow.png"),
+                    yr_render::png::encode_rgba(size.0, size.1, &current.0),
+                )
+                .unwrap();
+            }
         }
     }
+    println!(
+        "{} frames match fresh draws in terrain, shroud and hits. Terrain bounds scanned on {} frames, {} slots in total.",
+        scans.len(),
+        scans.iter().filter(|&&slots| slots != 0).count(),
+        scans.iter().sum::<usize>()
+    );
+    assert_eq!(
+        scans, expected_scans,
+        "bounds should be scanned only when the shade table changes"
+    );
 }
 
 #[test]

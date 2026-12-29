@@ -37,8 +37,12 @@ pub(super) fn exposed_canvas(
 #[derive(Default)]
 pub(super) struct TerrainFrame {
     key: Option<Viewport>,
+    /// Map-space bounds for the shade table in the cached viewport.
+    known_ground: Option<[Range<i32>; 2]>,
     #[cfg(test)]
     pub(super) resampled: usize,
+    #[cfg(test)]
+    pub(super) bounds_scanned: usize,
     pixels: Vec<u8>,
     shroud: Option<Vec<u8>>,
     /// Shaded ground at partial sprite edges and shared ground rows.
@@ -281,6 +285,7 @@ impl Viewport {
         previous: &Self,
         coverage: Option<&yr_render::TerrainCoverage>,
         columns: &[i32],
+        shades_unchanged: bool,
     ) -> Option<Reuse> {
         if self.size != previous.size {
             return None;
@@ -289,7 +294,7 @@ impl Viewport {
         let (px, py) = previous.camera;
         let xs = Overlap::axis(px, x, self.size.0)?;
         let ys = Overlap::axis(py, y, self.size.1)?;
-        let changed = if self.shades == previous.shades && self.edges == previous.edges {
+        let changed = if shades_unchanged && self.edges == previous.edges {
             Vec::new()
         } else {
             self.changed_spans(previous, coverage?, columns)?
@@ -346,6 +351,7 @@ impl TerrainFrame {
         #[cfg(test)]
         {
             self.resampled = 0;
+            self.bounds_scanned = 0;
         }
         let fw = size.0;
         let (mw, mh) = (map.width as i32, map.height as i32);
@@ -410,16 +416,38 @@ impl TerrainFrame {
         let width = fw as usize;
         let columns: Vec<_> = (0..width).map(|x| sample(cam_x, x)).collect();
         let on_map = screen_span(&columns, &(0..mw));
-        let (known_x, known_y) = map
-            .terrain_coverage
-            .as_ref()
-            .zip(key.shades.as_deref())
-            .and_then(|(coverage, shades)| known_ground(coverage, shades))
-            .map_or((0..width, 0..mh), |[x, y]| (screen_span(&columns, &x), y));
-        let overlap = self
+        let shades_unchanged = self
             .key
             .as_ref()
-            .and_then(|previous| key.overlap(previous, map.terrain_coverage.as_ref(), &columns));
+            .is_some_and(|previous| previous.shades == key.shades);
+        if !shades_unchanged {
+            self.known_ground = map
+                .terrain_coverage
+                .as_ref()
+                .zip(key.shades.as_deref())
+                .and_then(|(coverage, shades)| {
+                    let bounds = known_ground(coverage, shades);
+                    #[cfg(test)]
+                    if bounds.is_some() {
+                        self.bounds_scanned = coverage.sample_bounds().len();
+                    }
+                    bounds
+                });
+        }
+        let (known_x, known_y) = self
+            .known_ground
+            .as_ref()
+            .map_or((0..width, 0..mh), |[x, y]| {
+                (screen_span(&columns, x), y.clone())
+            });
+        let overlap = self.key.as_ref().and_then(|previous| {
+            key.overlap(
+                previous,
+                map.terrain_coverage.as_ref(),
+                &columns,
+                shades_unchanged,
+            )
+        });
         if let Some(Reuse { xs, ys, changed }) = &overlap {
             let previous = std::mem::take(&mut self.faded);
             self.faded.reserve(previous.len());
@@ -740,7 +768,7 @@ mod tests {
                             .any(|old| sample(before, old, old_zoom) == sample(after, new, zoom))
                     };
                     let Some(Reuse { xs: axis, .. }) =
-                        view(after, zoom).overlap(&view(before, old_zoom), None, &[])
+                        view(after, zoom).overlap(&view(before, old_zoom), None, &[], true)
                     else {
                         // When zoomed out the new samples can fall entirely
                         // between the old ones even after a short pan.
@@ -770,7 +798,9 @@ mod tests {
             }
         }
         assert!(repeated && holes);
-        assert!(view(0., 1.).overlap(&view(100., 1.), None, &[]).is_none());
+        assert!(view(0., 1.)
+            .overlap(&view(100., 1.), None, &[], true)
+            .is_none());
     }
 
     #[test]
