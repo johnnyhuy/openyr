@@ -1,6 +1,6 @@
 //! Metal can report a display change after the button goes down. Resolve
 //! the click on release or before the next input or simulation tick.
-use super::{ClickCheck, Frame, Input, ObjectHits};
+use super::{App, ClickCheck, Frame, Input, ObjectHits};
 use crate::selection_box::SLOP;
 
 pub(super) struct Press {
@@ -11,38 +11,78 @@ pub(super) struct Press {
 }
 
 impl Press {
-    #[cfg(any(test, target_os = "macos"))]
-    fn pending_edge(&self, point: (f64, f64)) -> bool {
-        let Some((index, time)) = self
-            .candidates
+    fn visible(&self, at: f64) -> Option<usize> {
+        self.candidates
             .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, f)| f.presented_at().map(|t| (i, t)))
-        else {
+            .rposition(|f| f.presented_at().is_some_and(|t| t <= at))
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    fn pending_target(&self, app: &App, point: (f64, f64)) -> bool {
+        let Some(index) = self.visible(self.at) else {
             return false;
         };
-        // A later presentation already brackets the press. A drawable
-        // acquired after button down cannot have been visible either.
-        if time > self.at {
-            return false;
-        }
-        let body = self.candidates[index].body_at(point);
-        self.candidates[index + 1..].iter().any(|f| {
-            f.body_at(point) != body
-                && f.report
+        // Callbacks can arrive out of order. Only the frames between
+        // the last report before the press and the first one after it
+        // can still change the pick.
+        let shown = &self.candidates[index];
+        let body = shown.body_at(point);
+        let mut ground = None;
+        self.candidates[index + 1..]
+            .iter()
+            .take_while(|f| f.presented_at().is_none())
+            .filter(|f| {
+                f.report
                     .as_ref()
                     .is_some_and(|report| super::pending_drawables::pending_at(report, self.at))
-        })
+            })
+            .any(|f| {
+                if f.body_at(point) != body {
+                    return true;
+                }
+                // A pan can change the ground cell. A moving unit can
+                // also enter or leave it without covering this pixel.
+                if body.is_some() && !app.attack_move_requested() {
+                    return false;
+                }
+                let before = ground.get_or_insert_with(|| shown.ground_target(app, point));
+                *before != f.ground_target(app, point)
+            })
     }
 
     #[cfg(not(any(test, target_os = "macos")))]
-    fn pending_edge(&self, _point: (f64, f64)) -> bool {
+    fn pending_target(&self, _app: &App, _point: (f64, f64)) -> bool {
         false
     }
 }
 
+#[cfg(any(test, target_os = "macos"))]
+#[derive(PartialEq)]
+enum GroundTarget {
+    Friendly(u32),
+    Cell {
+        cell: (i32, i32),
+        enemy: Option<u32>,
+    },
+}
+
 impl Frame {
+    #[cfg(any(test, target_os = "macos"))]
+    fn ground_target(&self, app: &App, point: (f64, f64)) -> Option<GroundTarget> {
+        let ground = app.map_to_cell(App::map_point(self.camera, point))?;
+        let sight = app.session.as_ref()?.sight();
+        let positions = super::UnitPositions::Drawn(&self.anchors);
+        if !app.attack_move_requested() {
+            if let Some(id) = positions.nearest_in_cell(sight, ground, true) {
+                return Some(GroundTarget::Friendly(id));
+            }
+        }
+        Some(GroundTarget::Cell {
+            cell: (ground.0.floor() as i32, ground.1.floor() as i32),
+            enemy: positions.nearest_in_cell(sight, ground, false),
+        })
+    }
+
     // A click can drift by a few pixels. A larger motion becomes a drag.
     // Save just this square so a long press never pins a full-size ID map.
     fn around(&self, (x, y): (u32, u32)) -> Self {
@@ -95,33 +135,32 @@ impl ObjectHits {
         self.press.as_ref()?.released
     }
 
+    pub(crate) fn cancel_press(&mut self) {
+        self.press = None;
+    }
+}
+
+impl App {
     /// Return false while a drawable can still change this click.
     pub(crate) fn resolve_press(&mut self, point: (f64, f64), check: ClickCheck) -> bool {
-        let Some(mut press) = self.press.take() else {
+        let Some(mut press) = self.object_hits.get_mut().press.take() else {
             return true;
         };
         #[cfg(any(test, target_os = "macos"))]
         super::pending_drawables::read_presented_times();
-        if matches!(check, ClickCheck::IfReady) && press.pending_edge(point) {
+        if matches!(check, ClickCheck::IfReady) && press.pending_target(self, point) {
             press.released = Some(point);
-            self.press = Some(press);
+            self.object_hits.get_mut().press = Some(press);
             return false;
         }
         // If the native press predates our retained maps, fall back to
         // the frame at delivery. A later redraw can already be visible.
-        let visible = |at| {
-            press
-                .candidates
-                .iter()
-                .rposition(|f| f.presented_at().is_some_and(|t| t <= at))
-        };
-        if let Some(i) = visible(press.at).or_else(|| visible(press.delivered)) {
-            self.input = Some(Input::Click(press.candidates.swap_remove(i)));
+        if let Some(i) = press
+            .visible(press.at)
+            .or_else(|| press.visible(press.delivered))
+        {
+            self.object_hits.get_mut().input = Some(Input::Click(press.candidates.swap_remove(i)));
         }
         true
-    }
-
-    pub(crate) fn cancel_press(&mut self) {
-        self.press = None;
     }
 }

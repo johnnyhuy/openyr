@@ -152,10 +152,17 @@ drawables available for recycling. The app drops a reference when the
 same drawable is acquired again and ignores timestamps earlier than its
 current acquisition.
 
-Metal can still report zero at release. If a drawable acquired by button
-down could change the body ID at the release pixel, the app keeps the
-click. A later confirmed presentation already bounds the press, so that
-case needs no extra check.
+Metal can still report zero at release. The app considers drawables
+acquired by button down between the last confirmed frame at or before
+the press and the first confirmed frame after it. Callbacks can arrive
+out of order. A report after the press rules out newer submissions but
+leaves any gaps before that report open.
+
+The app keeps the click if a pending frame can change the painted ID.
+On bare ground it also checks the projected cell and nearest unit using
+each frame's camera and anchors. Two different cells can still select
+the same friendly unit immediately. The comparison uses the same distance
+and visibility rules as the order handler and skips route finding.
 
 A redraw can interpolate motion without advancing the simulation. In
 that case the app checks for a display report before interpolation, after
@@ -248,6 +255,26 @@ percentile rose from 5.862 to 9.686 ms. These are estimates from the
 recorded schedule. The replay cannot measure new frame pacing, later
 drawable reads, extra candidate maps or physical input latency. A fresh
 live comparison remains open in #1641.
+
+### Ground clicks during a pan
+
+The authored van crosses a cell boundary between steps 62 and 64
+(#1704). Both frames have an empty body pixel at each point below.
+Step 64 appears at 1.04 s. The press is at 1.05 s and the drawable
+reports its time after release, before tick 43.
+
+| Pixel | Step 62 | Step 64 |
+| --- | --- | --- |
+| (134, 302) | Move to (15, 19) | Select the van in (15, 19) |
+| (92, 278) | Select the van in (14, 19) | Move to (14, 19) |
+| (124, 248) | Move to (13, 17) | Move to (13, 18) |
+| (128, 302) | Select the van in (14, 19) | Select the van in (15, 19) |
+
+The first three clicks now match the commands and tick 43 state of a
+timely report. The last selects immediately. A separate test delivers
+the report for step 67 before step 64. The leading edge and vacated
+ground still use step 64. These are controlled schedules. The earlier
+Mac replay only sampled points where the two painted IDs differed.
 
 The test van is at (127, 291) on step 62 and (186, 267) on step 68.
 At tick 42 a click at the first point must select the van until the

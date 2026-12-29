@@ -47,6 +47,8 @@ Johnny on 2026-10-31.
 - [x] Restore the required check on stable Clippy 1.101 (#1498). Keep the
       Bink revision range and saved-slot display fallback under the existing
       warning policy.
+- [x] Compile the exit confirmation recovery test with Rust 1.100.1 and
+      1.101.0 by typing its button index explicitly (#1705).
 - [x] Upgrade the macOS renderer to Pixels 0.17 and wgpu 29 to remove
       `block 0.1.6` from its dependency tree (#1509).
 - [x] Launch the upgraded renderer in a Metal window on hosted Intel
@@ -1920,6 +1922,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       (#1641, `docs/camera-input.md`).
 - [x] Keep disputed clicks across redraws that run no ticks. Check the
       vehicle, vacated ground and first order in a catch-up (#1641).
+- [x] Check the ground destination and nearest unit during a pan when
+      neither pixel contains a body. Allow an earlier display report to
+      arrive after a later one (#1704, #1641, `docs/camera-input.md`).
 - [ ] Repeat the redraw comparison on a live Mac and measure input delay.
       Resolve the remaining cases where the report arrives during or after
       the first tick without blocking input or retiming orders (#1641).

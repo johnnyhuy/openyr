@@ -421,3 +421,94 @@ fn unrelated_or_unusable_native_presses_keep_the_delivery_frame() {
         assert_eq!(app.selected, [id].into(), "{event:?}");
     }
 }
+
+#[test]
+fn late_ground_click_uses_the_displayed_cell_and_its_nearest_unit() {
+    // Neither frame paints the van at these points. It enters (15, 19)
+    // and leaves (14, 19) while the camera moves under the last click.
+    for (point, destination) in [
+        ((134., 302.), None),
+        ((92., 278.), Some((14, 19))),
+        ((124., 248.), Some((13, 18))),
+    ] {
+        let run = |late: bool| {
+            let (mut app, id, at, reports) = queued();
+            let drawable = test_drawable(1, reports[1].clone());
+            app.displayed_input(|app| assert_eq!(app.order_point(point).unwrap().unit, None));
+            if !late {
+                reports[1].presented(1.04);
+                app.displayed_input(|app| assert_eq!(app.order_point(point).unwrap().unit, None));
+            }
+            press(&mut app, at, point);
+            app.window_button_at(at, ElementState::Released, MouseButton::Left);
+            if late {
+                drawable.set(Some(1.04));
+            }
+            app.check_released_click(ClickCheck::IfReady);
+            assert_eq!(app.object_hits.borrow().released_point(), None);
+            let expected: Vec<_> = destination
+                .into_iter()
+                .map(|(x, y)| Command::Move {
+                    id,
+                    x: Fix::from_int(x) + Fix::from_raw(128),
+                    y: Fix::from_int(y) + Fix::from_raw(128),
+                })
+                .collect();
+            assert_eq!(
+                app.pending, expected,
+                "before tick 43 at {point:?}, late={late}"
+            );
+            assert_eq!(app.selected, [id].into());
+            let step = app.frame_sample(app.next_frame).unwrap();
+            app.present_match_frame(step);
+            let sim = &app.session.as_ref().unwrap().sim;
+            assert_eq!(sim.tick(), 43);
+            assert!(app.pending.is_empty());
+            sim.state_hash()
+        };
+        let on_time = run(false);
+        assert_eq!(run(true), on_time, "tick 43 at {point:?}");
+    }
+}
+
+#[test]
+fn a_later_display_report_cannot_hide_a_pending_frame_before_the_press() {
+    for point in [EDGE, VACATED] {
+        let (mut app, id, at, reports) = queued();
+        let _drawable = test_drawable(1, reports[1].clone());
+        // Step 67 appears after the press. Its report beats step 64.
+        press(&mut app, at, point);
+        reports[2].presented(1.06);
+        let _after = test_drawable(2, reports[3].clone());
+        app.window_button_at(at, ElementState::Released, MouseButton::Left);
+        assert_eq!(app.object_hits.borrow().released_point(), Some(point));
+        reports[1].presented(1.04);
+        app.check_released_click(ClickCheck::IfReady);
+        assert_eq!(app.object_hits.borrow().released_point(), None);
+        if point == EDGE {
+            assert!(app.pending.is_empty());
+            assert_eq!(app.selected, [id].into());
+        } else {
+            assert!(
+                matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id)
+            );
+        }
+    }
+}
+
+#[test]
+fn the_same_nearby_unit_in_two_different_cells_does_not_delay_selection() {
+    let (mut app, id, at, reports) = queued();
+    let _drawable = test_drawable(1, reports[1].clone());
+    let point = (128., 302.);
+    app.selected.clear();
+    press(&mut app, at, point);
+    app.window_button_at(at, ElementState::Released, MouseButton::Left);
+    assert_eq!(app.object_hits.borrow().released_point(), None);
+    assert_eq!(app.selected, [id].into());
+    reports[1].presented(1.04);
+    app.displayed_input(|app| {
+        assert_eq!(app.order_point(point).unwrap().unit, None);
+        assert_eq!(app.world_action(point).unwrap().select, Some(id));
+    });
+}

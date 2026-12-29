@@ -1151,6 +1151,30 @@ target = "yr-app --bin openyr"
 test = "an_unreported_edge_falls_back_before_the_first_tick_of_a_catch_up"
 
 [[scenario]]
+scope = "A late report picks the displayed ground destination and nearest unit even when neither pixel contains a body"
+state = "implemented"
+issue = 1704
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "late_ground_click_uses_the_displayed_cell_and_its_nearest_unit"
+
+[[scenario]]
+scope = "The same nearby unit remains immediately selectable when a pan changes the ground cell"
+state = "implemented"
+issue = 1704
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "the_same_nearby_unit_in_two_different_cells_does_not_delay_selection"
+
+[[scenario]]
+scope = "An out-of-order display report keeps an earlier pending vehicle or ground hit eligible"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_later_display_report_cannot_hide_a_pending_frame_before_the_press"
+
+[[scenario]]
 scope = "Moving edges whose display time is still unknown at the next input or first simulation tick"
 state = "missing"
 issue = 1641
