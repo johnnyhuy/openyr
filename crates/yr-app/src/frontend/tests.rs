@@ -1035,6 +1035,87 @@ fn authored_font_assets(rows: u32) -> yr_assets::AssetFs {
 }
 
 #[test]
+fn in_match_fixed_text_fields_fit_tall_bitmaps() {
+    let tall = authored_font_assets(32);
+    let fitting = authored_font_assets(19);
+    let fallback = crate::menu::Art::default();
+    let tall_art = crate::menu::Art::load(&tall);
+    let fitting_art = crate::menu::Art::load(&fitting);
+    let mut mismatches = Vec::new();
+    for (width, height) in [(640, 480), (800, 600), (1280, 800)] {
+        let layout = Layout::new(width, height);
+        let world = layout.width as i32 - 168;
+        let h = layout.height as i32;
+        let count = |a: &[u8], b: &[u8], (x, y, w, h): (i32, i32, i32, i32)| {
+            let x = x as usize + layout.origin.0 as usize;
+            let y = y as usize + layout.origin.1 as usize;
+            (y..y + h as usize)
+                .map(|row| {
+                    let left = (row * width as usize + x) * 4;
+                    let end = left + w as usize * 4;
+                    a[left..end]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(b[left..end].as_chunks::<4>().0)
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        for (page, region) in [
+            (Page::Pause, (world + 23, 228, 125, h - 228)),
+            (Page::Pause, (0, h - 24, world, 24)),
+            (Page::Save, (38, 414, world - 76, 40)),
+            (Page::Controls, (40, 72, world - 80, 64)),
+        ] {
+            let state = State {
+                page: page.clone(),
+                name: "Authored checkpoint".into(),
+                name_selected: true,
+                music_track: Some("Authored track".into()),
+                ..Default::default()
+            };
+            let render = |art: &crate::menu::Art| {
+                let mut frame = vec![0; (width * height * 4) as usize];
+                crate::menu::draw(&mut frame, width, height, art, &state, (-1.0, -1.0));
+                frame
+            };
+            let expected = render(&fallback);
+            let actual = render(&tall_art);
+            let pixels = count(&actual, &expected, region);
+            println!(
+                "{width}x{height} {page:?} at y={}: {pixels} pixels differ from fallback",
+                region.1
+            );
+            if pixels != 0 {
+                mismatches.push((width, height, page.clone(), region.1, pixels));
+            }
+            let fitted = render(&fitting_art);
+            assert!(count(&fitted, &expected, region) > 0);
+            if width == 640 && page == Page::Pause && region.1 == 228 {
+                if let Some(out) = std::env::var_os("OPENYR_PAUSE_FONT_PROOF") {
+                    let out = std::path::PathBuf::from(out);
+                    std::fs::create_dir_all(&out).unwrap();
+                    std::fs::write(
+                        out.join("pause.png"),
+                        yr_render::png::encode_rgba(width, height, &actual),
+                    )
+                    .unwrap();
+                    std::fs::write(
+                        out.join("pause-fitting.png"),
+                        yr_render::png::encode_rgba(width, height, &fitted),
+                    )
+                    .unwrap();
+                    std::fs::write(out.join("GAME.FNT"), tall.read("GAME.FNT").unwrap()).unwrap();
+                }
+            }
+        }
+    }
+    assert!(mismatches.is_empty(), "{mismatches:?}");
+}
+
+#[test]
 fn skirmish_popup_keeps_tall_glyphs_inside_their_rows() {
     use crate::menu::setup::Field;
 

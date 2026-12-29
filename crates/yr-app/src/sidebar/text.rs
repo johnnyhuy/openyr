@@ -11,6 +11,10 @@ const FALLBACK_GLYPH_SIZE: i32 = 8;
 pub(crate) struct Typeface<'a>(pub Option<&'a UnicodeFont>);
 
 impl<'a> Typeface<'a> {
+    pub fn with_max_bitmap_rows(self, rows: i32) -> Self {
+        Self(self.0.filter(|font| font.lines as i32 <= rows))
+    }
+
     pub fn glyph(self, ch: char) -> Option<FontGlyph<'a>> {
         let font = self.0?;
         font.glyph(ch).or_else(|| font.glyph('?'))
