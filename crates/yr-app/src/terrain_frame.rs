@@ -73,6 +73,40 @@ enum RowCopy<'a> {
 }
 
 impl RowCopy<'_> {
+    // Read each column index once for both layers. Inlining the old loops in
+    // draw made the arm64 release build reload row pointers per pixel.
+    #[inline(never)]
+    fn copy_with_shroud(
+        &self,
+        source: &[[u8; 4]],
+        row: &mut [[u8; 4]],
+        saved: &[u8],
+        mask: &mut [u8],
+    ) {
+        match self {
+            Self::Indexed { start, columns } => {
+                for ((pixel, level), &old) in row[*start..]
+                    .iter_mut()
+                    .zip(&mut mask[*start..])
+                    .zip(columns)
+                {
+                    *pixel = source[old];
+                    *level = saved[old];
+                }
+            }
+            Self::Gapped(pairs) => {
+                for &(new, old) in pairs {
+                    row[new] = source[old];
+                    mask[new] = saved[old];
+                }
+            }
+            Self::Spans(_) => {
+                self.copy(source, row);
+                self.copy(saved, mask);
+            }
+        }
+    }
+
     fn copy<T: Copy>(&self, source: &[T], row: &mut [T]) {
         match self {
             Self::Spans(spans) => {
@@ -379,12 +413,13 @@ impl TerrainFrame {
                 plan.ys.source(sy).map(|old_y| (copy, old_y * width, plan))
             });
             let redraw = if let Some((copy, old, plan)) = cached {
-                copy.copy(&previous[old..old + width], row);
+                let source = &previous[old..old + width];
                 if let (Some(mask), Some(saved)) = (&mut shroud, &self.shroud) {
-                    copy.copy(
-                        &saved[old..old + width],
-                        &mut mask[sy * width..(sy + 1) * width],
-                    );
+                    let saved = &saved[old..old + width];
+                    let mask = &mut mask[sy * width..(sy + 1) * width];
+                    copy.copy_with_shroud(source, row, saved, mask);
+                } else {
+                    copy.copy(source, row);
                 }
                 let missing = &plan.xs.missing;
                 if let Some(span) = plan.changed.get(sy).filter(|s| !s.is_empty()) {
@@ -664,12 +699,14 @@ mod tests {
     #[test]
     fn row_copy_keeps_repeated_samples_and_leaves_missing_columns_untouched() {
         let size = 1280;
-        let source: Vec<_> = (0..size).map(|i| i + 1).collect();
+        let source: Vec<_> = (1..=size).map(u32::to_le_bytes).collect();
+        let levels: Vec<_> = (0..size).map(|i| (i % 127) as u8).collect();
         for (before, after, zoom, indexed) in [
             (10., 15., 1., false),
             (10., 13.21, 1.1, true),
             (13.21, 10., 1.1, true),
             (10., 13.21, 1. / 1.2, false),
+            (10., 13.375, 1. / 1.2 / 1.2, false),
         ] {
             let axis =
                 Overlap::axis(Axis::new(before, zoom), Axis::new(after, zoom), size).unwrap();
@@ -679,10 +716,16 @@ mod tests {
                 indexed,
                 "{before} {after} {zoom}"
             );
-            let mut row = vec![0; size as usize];
+            let mut row = vec![[0; 4]; size as usize];
             copy.copy(&source, &mut row);
+            let mut shaded = vec![[0; 4]; row.len()];
+            let mut mask = vec![127; row.len()];
+            copy.copy_with_shroud(&source, &mut shaded, &levels, &mut mask);
+            assert_eq!(row, shaded);
             for (x, &value) in row.iter().enumerate() {
-                assert_eq!(value, axis.source(x).map_or(0, |old| source[old]));
+                let old = axis.source(x);
+                assert_eq!(value, old.map_or([0; 4], |i| source[i]));
+                assert_eq!(mask[x], old.map_or(127, |i| levels[i]));
             }
         }
     }
