@@ -1145,6 +1145,22 @@ target = "yr-app --bin openyr"
 test = "clipped_object_pixels_and_pick_ids_use_the_same_row_stride"
 
 [[scenario]]
+scope = "Colour and shroud share cached columns without overwriting gaps at fractional zoom"
+state = "implemented"
+issue = 1695
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "row_copy_keeps_repeated_samples_and_leaves_missing_columns_untouched"
+
+[[scenario]]
+scope = "Repeated diagonal pans at 110% zoom preserve colours, shroud and hit IDs through sight changes and camera holds"
+state = "implemented"
+issue = 1695
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "repeated_diagonal_pans_reuse_cached_terrain_and_clear_stale_fades"
+
+[[scenario]]
 scope = "Native vehicle landmark movement across three independently observed slow turns"
 state = "missing"
 issue = 983

@@ -1338,14 +1338,19 @@ fn flat_scout(app: &mut App, cell: (i32, i32)) {
     place_scouts(session, &[cell], None);
 }
 
-#[test]
-fn flat_shroud_uses_the_upper_tile_only_on_the_shared_ground_row() {
-    let fixture = flat_shroud_fixture();
+fn shared_row_samples() -> Vec<(usize, i32, i32, u8)> {
     let mut samples = Vec::new();
     for x in 0..30 {
         samples.push((8, x + 30, 29 - x / 2, 68));
         samples.push((1, x, 29 - (29 - x) / 2, 100));
     }
+    samples
+}
+
+#[test]
+fn flat_shroud_uses_the_upper_tile_only_on_the_shared_ground_row() {
+    let fixture = flat_shroud_fixture();
+    let samples = shared_row_samples();
     let size = (320, 240);
     let dir = fixture.0.to_str().unwrap();
     for scale in [1, 2, 4] {
@@ -1601,6 +1606,67 @@ fn changing_sight_reuses_unaffected_rows_during_a_pan() {
         } else if step == 7 {
             // The same change now lies entirely to the left of the viewport.
             assert_eq!(cache.resampled, 0);
+        }
+    }
+}
+
+#[test]
+fn repeated_diagonal_pans_reuse_cached_terrain_and_clear_stale_fades() {
+    let fixture = flat_shroud_fixture();
+    let map = yr_render::render_map_background(fixture.0.to_str().unwrap(), "FLAT.MAP", 1).unwrap();
+    let size = (180, 180);
+    let (mut app, _, _) = scene(size);
+    let mut samples = shared_row_samples();
+    samples.extend([(2, 28, 1, 68), (8, 28, 1, 68)]);
+    app.boundary_masks = Some(yr_render::BoundaryMasks::new(
+        mask_sheet(16, &samples),
+        mask_sheet(16, &[]),
+    ));
+
+    let zoom = 1.1;
+    let step = 3.5 / zoom;
+    let origin_x = (120 - map.origin_x) as f32 - size.0 as f32 / (2. * zoom);
+    let origin_y = (210 - map.origin_y) as f32 - size.1 as f32 / (2. * zoom);
+    app.view.zoom = zoom;
+    app.view.cam_x = origin_x + 20. * step;
+    app.view.cam_y = origin_y + 20. * step;
+    flat_scout(&mut app, (8, 5));
+
+    let mut cache = Default::default();
+    // Two reversals bring the middle of the shroud boundary back into view.
+    // Change sight once while moving and once between two held frames.
+    for frame in 0..109 {
+        match frame {
+            100 => flat_scout(&mut app, (9, 5)),
+            106 => flat_scout(&mut app, (10, 5)),
+            _ => {}
+        }
+        let direction = match frame {
+            0..=39 | 80..=100 => -1.,
+            105..=107 => 0.,
+            _ => 1.,
+        };
+        app.view.cam_x += direction * step;
+        app.view.cam_y += direction * step;
+        let mut fresh = Default::default();
+        let (rgba, mask, ids) = terrain_and_hits(&app, &map, size, &mut cache);
+        let reference = terrain_and_hits(&app, &map, size, &mut fresh);
+        assert!(rgba == reference.0, "frame {frame} colour");
+        assert!(mask == reference.1, "frame {frame} shroud");
+        assert!(ids == reference.2, "frame {frame} hit IDs");
+        let sampled = cache.resampled;
+        match frame {
+            0 => assert_eq!(sampled, fresh.resampled),
+            105 | 107 => assert_eq!(sampled, 0, "frame {frame} held camera"),
+            _ => assert!(
+                sampled > 0 && sampled < fresh.resampled,
+                "frame {frame} sampled {sampled} of {}",
+                fresh.resampled
+            ),
+        }
+        if frame == 99 || frame == 106 {
+            assert!(mask.iter().any(|&level| (1..127).contains(&level)));
+            assert!(ids.contains(&12));
         }
     }
 }
