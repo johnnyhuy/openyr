@@ -2112,6 +2112,148 @@ fn empty_saved_lists_keep_the_full_notice_inside_the_panel() {
 }
 
 #[test]
+fn front_saved_headings_keep_the_full_title_and_refresh_colour() {
+    for (page, title) in [
+        (Page::Load, "Saved matches"),
+        (Page::Delete, "Delete saved match"),
+    ] {
+        for refreshed in [false, true] {
+            check_saved_label(page.clone(), SavedLabel::Heading(title, refreshed));
+        }
+    }
+}
+
+#[test]
+fn front_saved_shortcuts_keep_the_full_keyboard_hint() {
+    for page in [Page::Load, Page::Delete] {
+        check_saved_label(page, SavedLabel::Shortcuts);
+    }
+}
+
+#[test]
+fn front_saved_version_keeps_the_full_number_with_wide_glyphs() {
+    for page in [Page::Load, Page::Delete] {
+        check_saved_label(page, SavedLabel::Version);
+    }
+}
+
+#[test]
+fn front_saved_localised_titles_need_a_complete_fallback() {
+    use crate::sidebar::text::Typeface;
+
+    let art = Art::load(&authored_font_assets_with_width(8, 64));
+    let face = Typeface(art.font.as_ref());
+    assert!(face.for_label("Parties sauvegardées", 151).0.is_some());
+    assert!(face.for_label("保存したゲーム", 151).0.is_some());
+    assert!(face.for_label("Parties sauvées", 151).0.is_none());
+}
+
+enum SavedLabel {
+    Heading(&'static str, bool),
+    Shortcuts,
+    Version,
+}
+
+fn check_saved_label(page: Page, field: SavedLabel) {
+    use crate::sidebar::{text::Typeface, Canvas};
+
+    let (label, top, region, available) = match field {
+        SavedLabel::Heading(title, _) => (title, 9, 632..800, 151),
+        SavedLabel::Version => ("OpenYR 0.1", 581, 632..800, 144),
+        SavedLabel::Shortcuts => (
+            "PgUp/PgDn page; Home/End jump; Esc returns.",
+            578,
+            0..632,
+            610,
+        ),
+    };
+    let state = State {
+        front: true,
+        page,
+        heading_refreshed: matches!(field, SavedLabel::Heading(_, true)),
+        ..State::default()
+    };
+    let initial = matches!(field, SavedLabel::Heading(_, false));
+    let proof = std::env::var_os("OPENYR_SAVED_LABEL_PROOF")
+        .filter(|_| initial)
+        .map(std::path::PathBuf::from);
+    if let Some(dir) = &proof {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    // At eight columns only the longer Delete heading needs a different face.
+    for columns in [7, 8, 64] {
+        let art = Art::load(&authored_font_assets_with_width(8, columns));
+        let font = art.font.as_ref().unwrap();
+        let measured = (i32::from(columns) + 1) * label.chars().count() as i32 - 1;
+        let face = Typeface((measured <= available).then_some(font));
+
+        // Paint the complete label without the front shell's fitting or clipping.
+        let mut reference = vec![0; 800 * 600 * 4];
+        let mut canvas = Canvas {
+            frame: &mut reference,
+            width: 800,
+            height: 600,
+            face,
+        };
+        canvas.rect((0, top), (800, 8), [8, 12, 16, 255]);
+        let x = match field {
+            SavedLabel::Heading(..) => 635 + (163 - face.width(label)) / 2,
+            SavedLabel::Shortcuts => 8,
+            SavedLabel::Version => 716 - face.width(label) / 2,
+        };
+        canvas.text((x, top), label, [248, 252, 0, 255], usize::MAX);
+        if initial {
+            let last = &label[label.char_indices().next_back().unwrap().0..];
+            let right = x + face.width(label);
+            canvas.text(
+                (right - face.width(last), top),
+                last,
+                [248, 252, 24, 255],
+                1,
+            );
+        }
+
+        for (width, height) in [(640, 480), (800, 600)] {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                &art,
+                Scene {
+                    state: &state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            let layout = Layout::for_state(&state, width, height);
+            let mut different = 0;
+            for (i, pixel) in frame.as_chunks::<4>().0.iter().enumerate() {
+                let pos = (f64::from(i as u32 % width), f64::from(i as u32 / width));
+                let (x, y) = layout.local(pos).unwrap();
+                if (top..top + 8).contains(&y) && region.contains(&x) {
+                    let offset = ((y * 800 + x) * 4) as usize;
+                    different += usize::from(pixel != &reference[offset..offset + 4]);
+                }
+            }
+            if let Some(dir) = &proof {
+                std::fs::write(
+                    dir.join(format!("{:?}-{width}-{columns}.png", state.page)),
+                    yr_render::png::encode_rgba(width, height, &frame),
+                )
+                .unwrap();
+            }
+            assert_eq!(
+                different, 0,
+                "{label}, {columns} columns at {width}x{height}, initial={initial}"
+            );
+        }
+    }
+}
+
+#[test]
 fn skirmish_credit_well_shows_all_digits_of_the_largest_allowed_value() {
     use crate::menu::setup::{Field, Profile};
     use font8x8::{UnicodeFonts, BASIC_FONTS};

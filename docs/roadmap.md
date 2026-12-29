@@ -2115,6 +2115,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep tall Skirmish preview captions apart (#1505, #96).
       The mode and map title fit separate rows at nominal and compact sizes,
       with title suffixes preserved (`docs/formats/front-menu.md`).
+- [x] Show the full front version label with wide fonts (#1710, #96).
+      The version keeps its centre and baseline at both menu sizes
+      (`docs/formats/front-menu.md`).
 - [x] Keep tall status and version text inside the front footer (#1506, #96).
       The shared compositor checks each label's height limit at nominal and
       compact sizes (`docs/formats/front-menu.md`).
@@ -2884,6 +2887,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       The built-in face shows the full message when an installed bitmap font
       is too wide. Authored compositor checks cover 640x480 and 800x600
       (`docs/formats/menus.md`).
+- [x] Keep front Load and Delete headings and keyboard hints readable with
+      wide fonts (#1700, #1701, #96). Each label keeps its installed face
+      when it fits (`docs/formats/menus.md`).
 - [x] Identify target files in Save/Load/Delete confirmations (#253, #96, #97).
       Quoted basenames retain long suffixes, escaped controls and spaces within
       measured, scrollable text regions in both skins. Button defaults and

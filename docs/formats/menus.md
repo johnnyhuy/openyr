@@ -151,6 +151,15 @@ When the complete notice exceeds that width, the built-in face fits the
 message inside the list. Authored 64-pixel glyphs exercise front Load and
 Delete and in-match Save, Load and Delete at 640x480 and 800x600.
 
+Front Load and Delete measure the heading and shortcut hint separately
+(#1700, #1701). The heading has 151 pixels inside its padding and the hint
+has 610 pixels. Each keeps the installed face if it fits. A wider label
+uses the built-in face only if it can show every character within the field.
+Otherwise the installed face keeps the existing prefix. Authored 7, 8 and
+64-column fonts exercise both fields at 640x480 and 800x600, including the
+heading's last glyph before and after refresh. These checks cover OpenYR's
+layout. Original dialog measurements remain open.
+
 In-match controls reserve 19 bitmap rows above the keyboard underline,
 and the footer and Save editor each reserve 24 rows for text (#1680).
 The Controls summary and current track share a 28-row limit when both

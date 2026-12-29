@@ -35,6 +35,21 @@ impl<'a> Typeface<'a> {
         width - trailing
     }
 
+    /// Prefer the installed face. Only switch if the whole label can be drawn
+    /// in the built-in face without replacing localised glyphs with '?'.
+    pub fn for_label(self, text: &str, width: i32) -> Self {
+        let fallback = Self(None);
+        if self.width(text) > width
+            && fallback.width(text) <= width
+            && text.chars().nth(MAX_CHARS).is_none()
+            && text.chars().all(|ch| super::fallback_glyph(ch).is_some())
+        {
+            fallback
+        } else {
+            self
+        }
+    }
+
     pub fn line_height(self) -> i32 {
         self.0
             .map_or(12, |f| (f.line_height as i32).max(FALLBACK_GLYPH_SIZE))
