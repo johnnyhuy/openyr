@@ -1708,3 +1708,27 @@ issue = 1698
 groups = ["rendering", "save-load"]
 target = "yr-app --lib"
 test = "empty_saved_lists_keep_the_full_notice_inside_the_panel"
+
+[[scenario]]
+scope = "Front Load and Delete show the full centred heading and preserve its refreshed colour"
+state = "implemented"
+issue = 1700
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "front_saved_headings_keep_the_full_title_and_refresh_colour"
+
+[[scenario]]
+scope = "Front Load and Delete show every keyboard shortcut even when the heading changes face"
+state = "implemented"
+issue = 1701
+groups = ["rendering", "save-load"]
+target = "yr-app --lib"
+test = "front_saved_shortcuts_keep_the_full_keyboard_hint"
+
+[[scenario]]
+scope = "The complete front version label stays centred when a bitmap font is too wide"
+state = "implemented"
+issue = 1710
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "front_saved_version_keeps_the_full_number_with_wide_glyphs"

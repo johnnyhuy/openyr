@@ -11,6 +11,7 @@ pub struct Scene<'a> {
     pub phase: u64,
     pub cursor: (f64, f64),
 }
+const LABEL_PADDING: i32 = 12;
 const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const WHITE: [u8; 4] = [220, 232, 240, 255];
 pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'_>) {
@@ -106,6 +107,11 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     } else {
         (635, 163)
     };
+    let saved_list = matches!(s.page, Page::Load | Page::Delete);
+    let body_face = c.face;
+    if saved_list {
+        c.face = body_face.for_label(title, title_width - LABEL_PADDING);
+    }
     heading(
         &mut c,
         title_x,
@@ -114,13 +120,14 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         title,
         s.heading_refreshed || matches!(s.page, Page::Options | Page::Keyboard),
     );
+    c.face = body_face;
     if s.page == Page::Skirmish {
         super::setup::draw(&mut c, art, s, scene.preview, focus_extra_row);
     }
     if s.page == Page::ChooseMap {
         chooser(&mut c, art, s, scene.preview);
     }
-    if matches!(s.page, Page::Load | Page::Delete) {
+    if saved_list {
         crate::menu::draw_saved_list(&mut c, s, 556, 526, [80, 24, 16, 255]);
     }
     match &s.page {
@@ -171,14 +178,14 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             }
             let body_face = c.face;
             let stage = s.loading.stage.label();
-            c.face = preview_message_face(body_face, stage, 620);
+            c.face = body_face.for_label(stage, 620);
             centered(&mut c, 0, 168, 632, stage, YELLOW);
             // Indeterminate activity, not a fabricated percentage of work.
             let x = 64 + (scene.phase % 46) as i32 * 10;
             c.rect((32, 212), (568, 4), [40, 40, 48, 255]);
             c.rect((x, 212), (72, 4), YELLOW);
             let hint = "Escape or Enter cancels loading.";
-            c.face = preview_message_face(body_face, hint, 620);
+            c.face = body_face.for_label(hint, 620);
             centered(&mut c, 0, 248, 632, hint, WHITE);
             c.face = body_face;
         }
@@ -304,7 +311,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         let body_face = c.face;
         // Compact layouts move the top of the underline one row up.
         let caption_end = y + h - FOCUS_BOTTOM_INSET - 1;
-        let caption_width = w - 12;
+        let caption_width = w - LABEL_PADDING;
         c.face.0 = body_face.0.filter(|font| {
             let height_fits = text_y(body_face) + font.lines as i32 <= caption_end;
             let fallback_fits = Typeface(None).width(label) <= caption_width && label.is_ascii();
@@ -339,12 +346,22 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
     }
     const VERSION_Y: u32 = 581;
     const STATUS_Y: u32 = 578;
+    const STATUS_WIDTH: i32 = 610;
     if !matches!(s.page, Page::Options | Page::Keyboard) {
+        const VERSION: &str = "OpenYR 0.1";
+        const VERSION_WIDTH: i32 = 156;
         let body_face = c.face;
-        c.face.0 = body_face
-            .0
-            .filter(|font| font.lines <= c.height - VERSION_Y);
-        centered(&mut c, 638, VERSION_Y as i32, 156, "OpenYR 0.1", YELLOW);
+        c.face = body_face
+            .with_max_bitmap_rows((c.height - VERSION_Y) as i32)
+            .for_label(VERSION, VERSION_WIDTH - LABEL_PADDING);
+        centered(
+            &mut c,
+            638,
+            VERSION_Y as i32,
+            VERSION_WIDTH,
+            VERSION,
+            YELLOW,
+        );
         c.face = body_face;
     }
     let message_status;
@@ -424,11 +441,16 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
         }
         _ => "Escape returns. Tab selects controls.",
     };
-    c.face.0 = c.face.0.filter(|font| font.lines <= c.height - STATUS_Y);
-    if s.page == Page::Loading {
-        c.face = preview_message_face(c.face, status, 610);
+    c.face = c.face.with_max_bitmap_rows((c.height - STATUS_Y) as i32);
+    if saved_list || s.page == Page::Loading {
+        c.face = c.face.for_label(status, STATUS_WIDTH);
     }
-    c.text((8, STATUS_Y as i32), &fit(c.face, status, 610), YELLOW, 100);
+    c.text(
+        (8, STATUS_Y as i32),
+        &fit(c.face, status, STATUS_WIDTH),
+        YELLOW,
+        100,
+    );
     for y in 0..height {
         for x in 0..width {
             let at = ((y * width + x) * 4) as usize;
@@ -632,22 +654,14 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&super:
     } else if state.maps.ready != Some(state.maps.selected) {
         let label = LoadStage::Preview.label();
         let body_face = c.face;
-        c.face = preview_message_face(body_face, label, PREVIEW_INFO_WIDTH);
+        c.face = body_face.for_label(label, PREVIEW_INFO_WIDTH);
         c.text((116, PREVIEW_INFO_TOP), label, YELLOW, 80);
         c.face = body_face;
     }
 }
 
-fn preview_message_face<'a>(face: Typeface<'a>, text: &str, width: i32) -> Typeface<'a> {
-    if face.width(text) <= width {
-        face
-    } else {
-        Typeface(None)
-    }
-}
-
 fn control_label(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, color: [u8; 4]) {
-    let text = fit(c.face, text, w - 12);
+    let text = fit(c.face, text, w - LABEL_PADDING);
     c.text(
         (x + (w - c.face.width(&text) - 1) / 2, y),
         &text,
@@ -679,11 +693,11 @@ pub(super) fn fit_map_title<'a>(
 }
 
 fn centered(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, color: [u8; 4]) {
-    let text = fit(c.face, text, w - 12);
+    let text = fit(c.face, text, w - LABEL_PADDING);
     c.text((x + w / 2 - c.face.width(&text) / 2, y), &text, color, 160);
 }
 fn heading(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, refreshed: bool) {
-    let text = fit(c.face, text, w - 12);
+    let text = fit(c.face, text, w - LABEL_PADDING);
     let Some((tail, _)) = text.char_indices().next_back() else {
         return;
     };

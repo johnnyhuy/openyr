@@ -443,6 +443,14 @@ pub fn draw_tooltip(
     }
 }
 
+fn fallback_glyph(ch: char) -> Option<[u8; 8]> {
+    BASIC_FONTS
+        .get(ch)
+        .or_else(|| LATIN_FONTS.get(ch))
+        .or_else(|| GREEK_FONTS.get(ch))
+        .or_else(|| HIRAGANA_FONTS.get(ch))
+}
+
 pub(crate) struct Canvas<'a> {
     pub(crate) frame: &'a mut [u8],
     pub(crate) width: u32,
@@ -546,12 +554,7 @@ impl Canvas<'_> {
                     }
                 }
             } else {
-                let glyph = BASIC_FONTS
-                    .get(ch)
-                    .or_else(|| LATIN_FONTS.get(ch))
-                    .or_else(|| GREEK_FONTS.get(ch))
-                    .or_else(|| HIRAGANA_FONTS.get(ch))
-                    .unwrap_or_else(|| BASIC_FONTS.get('?').unwrap());
+                let glyph = fallback_glyph(ch).unwrap_or_else(|| BASIC_FONTS.get('?').unwrap());
                 for (row, bits) in glyph.iter().enumerate() {
                     for col in 0..8 {
                         if bits & (1 << col) != 0 {
