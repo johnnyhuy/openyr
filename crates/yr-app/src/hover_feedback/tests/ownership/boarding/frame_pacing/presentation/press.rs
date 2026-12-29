@@ -379,17 +379,7 @@ fn queued_press_survives_eight_newer_draws_before_dispatch() {
         reports[2].presented(1.06);
         app.displayed_input(|app| assert_eq!(app.world_action(centre).unwrap().select, None));
         reports[3].presented(1.062);
-        let axes = app.camera.projection(&app.view);
-        // Two newer maps already exist. The longest reported presses in
-        // #1645 arrived after eight newer draws.
-        for i in 0..newer - 2 {
-            let hits = app.object_hits.get_mut();
-            hits.begin(SIZE, axes);
-            let next = hits.submission(app.session.as_ref().unwrap());
-            if i == 0 {
-                next.presented(1.065);
-            }
-        }
+        draw_newer_maps(&mut app, newer);
         delivered_press(&mut app, at, centre, Some((1.05, centre)));
         assert!(app.pending.is_empty());
         release(&mut app, at, centre);
@@ -399,6 +389,143 @@ fn queued_press_survives_eight_newer_draws_before_dispatch() {
             "press after {newer} newer draws"
         );
         assert!(app.pending.is_empty());
+    }
+}
+
+fn draw_newer_maps(app: &mut App, newer: usize) {
+    let ids = app.object_hits.borrow().ids().to_vec();
+    let axes = app.camera.projection(&app.view);
+    // Two newer maps already exist. The longest reported presses in
+    // #1645 arrived after eight newer draws.
+    for i in 0..newer - 2 {
+        let hits = app.object_hits.get_mut();
+        hits.begin(SIZE, axes).copy_from_slice(&ids);
+        let next = hits.submission(app.session.as_ref().unwrap());
+        if i == 0 {
+            next.presented(1.065);
+        }
+    }
+}
+
+#[test]
+fn a_late_first_display_survives_eight_newer_draws() {
+    // Step 64 is still retained after eight more draws, but step 62 is
+    // gone. Step 67 appeared after the press and before event delivery.
+    // The third click lands on bare ground in different cells.
+    for point in [EDGE, LATEST, GROUND] {
+        let run = |late: bool, newer| {
+            let (mut app, _, at, reports) = queued();
+            let time = test_drawable(1, reports[1].clone());
+            if !late {
+                reports[1].presented(1.04);
+            }
+            reports[2].presented(1.06);
+            reports[3].presented(1.062);
+            draw_newer_maps(&mut app, newer);
+            delivered_press(&mut app, at, point, Some((1.05, point)));
+            app.window_button_at(at, ElementState::Released, MouseButton::Left);
+            time.set(Some(1.04));
+            app.check_released_click(ClickCheck::IfReady);
+            assert_eq!(app.object_hits.borrow().released_point(), None);
+            let orders = app.pending.clone();
+            let sample = app.frame_sample(app.next_frame).unwrap();
+            app.present_match_frame(sample);
+            let sim = &app.session.as_ref().unwrap().sim;
+            assert_eq!(sim.tick(), 43);
+            assert!(app.pending.is_empty());
+            (orders, app.selected.clone(), sim.state_hash())
+        };
+        let timely = run(false, 7);
+        let expired = run(false, 9);
+        assert_ne!(timely.0, expired.0, "fixture at {point:?}");
+        for newer in [7, 8, 9] {
+            let expected = if newer == 9 { &expired } else { &timely };
+            let actual = run(true, newer);
+            assert_eq!(&actual, expected, "{point:?} after {newer} newer draws");
+        }
+    }
+}
+
+#[test]
+fn the_oldest_pending_map_only_holds_a_disputed_click_until_the_first_tick() {
+    // The ground cell at (124, 248) stays the same from step 64 to 68.
+    for point in [EDGE, (124., 248.)] {
+        let (mut app, _, at, reports) = queued();
+        let first = test_drawable(1, reports[1].clone());
+        reports[2].presented(1.06);
+        reports[3].presented(1.062);
+        draw_newer_maps(&mut app, 8);
+        delivered_press(&mut app, at, point, Some((1.05, point)));
+        app.window_button_at(at, ElementState::Released, MouseButton::Left);
+        assert_eq!(
+            app.object_hits.borrow().released_point(),
+            (point == EDGE).then_some(point)
+        );
+        let sample = app.frame_sample(app.next_frame).unwrap();
+        app.present_match_frame(sample);
+        first.set(Some(1.04));
+        app.check_released_click(ClickCheck::IfReady);
+        assert_eq!(app.object_hits.borrow().released_point(), None);
+        assert!(app.pending.is_empty());
+
+        let (mut control, _, now, known) = queued();
+        known[3].presented(1.062);
+        click(&mut control, now, point);
+        assert!(matches!(control.pending.as_slice(), [Command::Move { .. }]));
+        let sample = control.frame_sample(control.next_frame).unwrap();
+        control.present_match_frame(sample);
+        let sim = &app.session.as_ref().unwrap().sim;
+        assert_eq!(sim.tick(), 43);
+        assert_eq!(
+            sim.state_hash(),
+            control.session.as_ref().unwrap().sim.state_hash()
+        );
+    }
+}
+
+#[test]
+fn a_single_display_callback_settles_the_click_before_the_next_tick() {
+    let (mut app, id, at, reports) = queued();
+    let _drawable = test_drawable(1, reports[1].clone());
+    press(&mut app, at, EDGE);
+    app.window_button_at(at, ElementState::Released, MouseButton::Left);
+    assert_eq!(app.object_hits.borrow().released_point(), Some(EDGE));
+
+    // Metal's callback has arrived, but a direct read still returns zero.
+    // There was only one draw, so no earlier time can change this order.
+    reports[1].presented(1.06);
+    app.check_released_click(ClickCheck::IfReady);
+    assert_eq!(app.object_hits.borrow().released_point(), None);
+    assert!(matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id));
+    assert_eq!(app.session.as_ref().unwrap().sim.tick(), 42);
+}
+
+#[test]
+fn a_repeat_display_cannot_hide_the_first_presentation_of_a_pick_map() {
+    for point in [EDGE, VACATED] {
+        let (mut app, id, at, reports) = queued();
+        let first = test_drawable(1, reports[1].clone());
+        let repeat = test_drawable(2, reports[1].clone());
+        // A redraw submitted the same pick map twice. Only the later
+        // drawable has a readable timestamp when the click is released.
+        repeat.set(Some(1.06));
+        press(&mut app, at, point);
+        app.window_button_at(at, ElementState::Released, MouseButton::Left);
+        first.set(Some(1.04));
+        app.check_released_click(ClickCheck::IfReady);
+        assert_eq!(app.object_hits.borrow().released_point(), None);
+        if point == EDGE {
+            assert!(
+                app.pending.is_empty(),
+                "leading edge queued {:?}",
+                app.pending
+            );
+        } else {
+            assert!(
+                matches!(app.pending.as_slice(), [Command::Move {id: moved, ..}] if *moved == id)
+            );
+        }
+        assert_eq!(app.selected, [id].into());
     }
 }
 

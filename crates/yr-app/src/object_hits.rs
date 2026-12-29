@@ -62,6 +62,11 @@ impl Default for Submission {
 }
 
 impl Submission {
+    fn presented_at(&self) -> Option<f64> {
+        let time = f64::from_bits(self.0.load(Ordering::Relaxed));
+        time.is_finite().then_some(time)
+    }
+
     #[cfg(any(test, target_os = "macos"))]
     pub(super) fn presented(&self, time: f64) {
         if time.is_finite() && time > 0. {
@@ -89,8 +94,7 @@ impl Frame {
     }
 
     fn presented_at(&self) -> Option<f64> {
-        let time = f64::from_bits(self.report.as_ref()?.0.load(Ordering::Relaxed));
-        time.is_finite().then_some(time)
+        self.report.as_ref()?.presented_at()
     }
 }
 
