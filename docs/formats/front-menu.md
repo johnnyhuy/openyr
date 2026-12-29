@@ -360,6 +360,13 @@ to the same nearest screen pixel. Round the anchor before applying the
 sprite canvas offset. A fixed object then stays on its ground mark when
 the camera moves in either direction (#1341).
 
+At the left and top edges of the viewport, a sprite can remain visible
+after its anchor or canvas origin moves off screen. Round half pixels
+right or down on both sides of zero. This keeps a one-pixel pan from
+moving a sprite two pixels. The authored shuttle and van tests compare
+colour and click targets with a crop taken 64 pixels inside the view
+(#1716). This is a consistency check within OpenYR.
+
 The window title updates after the frame is submitted. Selection count,
 placement, attack mode and match results update on the next redraw. During
 play the tick, credit and AI group counters refresh at most every 250 ms
