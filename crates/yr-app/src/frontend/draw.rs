@@ -1,6 +1,6 @@
 use super::{message, Art};
 use crate::{
-    menu::{Button, Layout, Page, State},
+    menu::{Button, Layout, Page, State, FRONT_FOLDER_PICKER_AVAILABLE},
     movie::Frame,
     sidebar::{art::Image, text::Typeface, Canvas},
 };
@@ -134,12 +134,17 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
                 48,
             );
             c.text((32, 112), &format!("World zoom: {}%", s.zoom), WHITE, 48);
-            c.text(
-                (32, 160),
-                "Choose the game data folder through macOS.",
-                WHITE,
-                64,
-            );
+            let hint = if FRONT_FOLDER_PICKER_AVAILABLE {
+                "Choose the game data folder through macOS."
+            } else {
+                "Set OPENYR_GAMEDIR before launch to use another folder."
+            };
+            let face = c.face;
+            if face.width(hint) > 568 {
+                c.face = Typeface(None);
+            }
+            c.text((32, 160), hint, WHITE, 64);
+            c.face = face;
         }
         Page::Confirm(intent) => {
             let text = match intent {
@@ -348,9 +353,10 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             });
             match control {
                 Some(Button::Keyboard) => "Customize your keyboard game commands.",
-                Some(Button::Controls) => {
+                Some(Button::Controls) if FRONT_FOLDER_PICKER_AVAILABLE => {
                     "Mute audio, change world zoom, toggle edge scrolling or choose game data."
                 }
+                Some(Button::Controls) => "Mute audio, change world zoom or toggle edge scrolling.",
                 Some(Button::Slider(_)) => {
                     "Drag to adjust. Use the Left and Right keys for single steps."
                 }

@@ -2427,6 +2427,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep tall fonts inside in-match menu fields (#1680, #96).
       Button captions clear the focus line, and the footer, Save editor and
       Controls summary fit their rows (`docs/formats/menus.md`).
+- [x] Show the available game data folder route in Controls (#1682, #96, #97).
+      The macOS picker is enabled on macOS. Other platforms show the disabled
+      action and explain the launch override (`docs/macos-app.md`).
 - [x] Keep both front startup diagnostics (#1197, #96, #97).
       Missing and malformed movies keep an existing preference warning visible.
       The authored startup returns to Main Menu and preserves preference bytes

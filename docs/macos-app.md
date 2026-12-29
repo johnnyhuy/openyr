@@ -94,6 +94,9 @@ next discovery step. An invalid `OPENYR_GAMEDIR` reports the supplied path
 and the validation error.
 
 A valid folder selected in the chooser is remembered as a JSON path string.
+Front Controls enables Game data folder on macOS. On other platforms the
+button is disabled and Controls points to the `OPENYR_GAMEDIR` launch
+override (#1682).
 Delete that preference to choose again if the install is outside the standard
 location. Cancel exits normally. Validation failures preserve the preference.
 Authored Linux fixtures check fallback and retry with mixed-case filenames.
