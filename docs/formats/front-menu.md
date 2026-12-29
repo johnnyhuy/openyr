@@ -393,8 +393,10 @@ Match loading uses the retail
 selected country screen, the selected map thumbnail and preparation bars;
 see [loading-screen.md](loading-screen.md) for asset evidence and calibration
 limits. The bars represent completed stages, not elapsed time or network peers.
-Back/Escape requests cancellation; the
-worker checks that request before each stage. An immediate retry captures its
+The front preview button uses the same Cancel label as the Battle chooser.
+Its hint names Escape and Enter (#1690). Clicking Cancel, pressing Escape,
+or using Enter or keypad Enter returns to Single Player. The worker checks
+for cancellation before each stage. An immediate retry captures its
 map and setup and waits for that worker to stop. Cancelling again removes the
 queued retry. Stale progress and results cannot replace the active screen.
 Starting a match drops the movie, preview and front art, clears Shift/Control

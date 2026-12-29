@@ -2441,6 +2441,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep preview loading messages readable with wide bitmap fonts (#1688, #96).
       The stage, cancellation text and Battle chooser's pending caption keep
       their complete messages inside the shell (`docs/formats/front-menu.md`).
+- [x] Label front preview cancellation for mouse and keyboard (#1690, #96).
+      The preview shows Cancel as its button and names Escape and Enter in
+      its keyboard hint (`docs/formats/front-menu.md`).
 - [x] Keep both front startup diagnostics (#1197, #96, #97).
       Missing and malformed movies keep an existing preference warning visible.
       The authored startup returns to Main Menu and preserves preference bytes

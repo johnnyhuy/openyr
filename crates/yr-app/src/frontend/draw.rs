@@ -177,7 +177,7 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             let x = 64 + (scene.phase % 46) as i32 * 10;
             c.rect((32, 212), (568, 4), [40, 40, 48, 255]);
             c.rect((x, 212), (72, 4), YELLOW);
-            let hint = "Escape or Back cancels loading.";
+            let hint = "Escape or Enter cancels loading.";
             c.face = preview_message_face(body_face, hint, 620);
             centered(&mut c, 0, 248, 632, hint, WHITE);
             c.face = body_face;
@@ -275,7 +275,9 @@ pub fn draw(frame: &mut [u8], width: u32, height: u32, art: &Art, scene: Scene<'
             Button::Load => art.label("GUI:LoadGame", "Restore"),
             Button::Delete => art.label("GUI:DeleteGame", "Delete saved match"),
             Button::Quit => art.label("GUI:ExitGame", "Exit"),
-            Button::Back if s.page == Page::ChooseMap => art.label("GUI:Cancel", "Cancel"),
+            Button::Back if matches!(s.page, Page::ChooseMap | Page::Loading) => {
+                art.label("GUI:Cancel", "Cancel")
+            }
             Button::Back => art.label("GUI:Back", "Return"),
             Button::Mute => {
                 if s.muted {
