@@ -1657,7 +1657,10 @@ fn repeated_diagonal_pans_reuse_cached_terrain_and_clear_stale_fades() {
         let sampled = cache.resampled;
         match frame {
             0 => assert_eq!(sampled, fresh.resampled),
-            105 | 107 => assert_eq!(sampled, 0, "frame {frame} held camera"),
+            // After 13 steps the new strips contain only shroud. Later
+            // sight changes at 100 and 106 still need fresh ground.
+            100 | 106 => assert!(sampled > 0 && sampled < fresh.resampled),
+            _ if frame % 40 >= 13 => assert_eq!(sampled, 0, "frame {frame}"),
             _ => assert!(
                 sampled > 0 && sampled < fresh.resampled,
                 "frame {frame} sampled {sampled} of {}",
@@ -1669,4 +1672,100 @@ fn repeated_diagonal_pans_reuse_cached_terrain_and_clear_stale_fades() {
             assert!(ids.contains(&12));
         }
     }
+}
+
+#[test]
+fn hidden_ground_skips_sampling_but_keeps_the_map_border_and_remembered_tiles() {
+    use crate::terrain_frame::{TerrainFrame, BORDER, OFF_MAP};
+    let fixture = flat_shroud_fixture();
+    let map = yr_render::render_map_background(fixture.0.to_str().unwrap(), "FLAT.MAP", 1).unwrap();
+    let coverage = map.terrain_coverage.as_ref().unwrap();
+    let size = (191, 125);
+    let (mut app, _, _) = scene(size);
+    app.boundary_masks = None;
+    flat_scout(&mut app, (19, 19));
+    let mut cache = TerrainFrame::default();
+    let mut counts = Vec::new();
+    let mut seen = [0; 4];
+    for (step, (dx, dy, zoom)) in [
+        (0., 0., 0.5),
+        (3.5, 3.5, 0.5),
+        (0., 0., 0.5),
+        (0., 0., 0.5),
+        (0., 0., 0.5),
+        (1.25, -1.5, 1.25),
+        (0., 0., 0.5),
+        (0., 0., 0.5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if step == 3 || step == 5 {
+            let s = app.session.as_mut().unwrap();
+            s.explored_terrain_fog = true;
+            place_scouts(s, if step == 3 { &[(8, 5)] } else { &[(19, 19)] }, None);
+        }
+        if step == 7 {
+            flat_scout(&mut app, (19, 19));
+        }
+        app.view.cam_x = (120 - map.origin_x) as f32 - 95. / zoom + dx;
+        app.view.cam_y = (210 - map.origin_y) as f32 - 62. / zoom + dy;
+        app.view.zoom = zoom;
+        let (rgba, levels, hits) = terrain_and_hits(&app, &map, size, &mut cache);
+        // Invert screen pixel centres directly, independent of the cache
+        // or the tile bounds. This fixture has no scenery or edge masks.
+        let source =
+            |pixel: u32, origin: f32| (origin + (pixel as f32 + 0.5) / zoom).ceil() as i32 - 1;
+        for (i, &colour) in rgba.as_chunks::<4>().0.iter().enumerate() {
+            let x = source(i as u32 % size.0, app.view.cam_x);
+            let y = source(i as u32 / size.0, app.view.cam_y);
+            let (expected, level, hit) =
+                if !(0..map.width as i32).contains(&x) || !(0..map.height as i32).contains(&y) {
+                    seen[0] += 1;
+                    (BORDER, OFF_MAP, 0)
+                } else {
+                    let pixel = y as usize * map.width as usize + x as usize;
+                    let slot = coverage.owners()[pixel] as usize;
+                    let state = slot.checked_sub(1).and_then(|k| {
+                        let (cx, cy) = coverage.cells()[k];
+                        knowledge(&app, cx, cy)
+                    });
+                    let overlay = i % 3 == 0;
+                    match state {
+                        Some(CellKnowledge::Visible | CellKnowledge::Explored) => {
+                            let mut ground = map.rgba.as_chunks::<4>().0[pixel];
+                            if state == Some(CellKnowledge::Explored) {
+                                seen[2] += 1;
+                                for v in &mut ground[..3] {
+                                    *v /= 2;
+                                }
+                            } else {
+                                seen[3] += 1;
+                            }
+                            if overlay {
+                                ([15, 63, 70, 200], 127, 12)
+                            } else {
+                                (ground, 127, 0)
+                            }
+                        }
+                        _ => {
+                            seen[1] += 1;
+                            ([0, 0, 0, if overlay { 200 } else { 255 }], 0, 0)
+                        }
+                    }
+                };
+            assert_eq!(
+                (colour, levels[i], hits[i]),
+                (expected, level, hit),
+                "step {step} at {x},{y}"
+            );
+        }
+        counts.push(cache.resampled);
+    }
+    println!("terrain samples {counts:?}, border/hidden/explored/visible {seen:?}");
+    assert!(seen.iter().all(|&n| n > 0));
+    assert_eq!(&counts[..3], &[0, 0, 0]);
+    assert!(counts[3] > 0);
+    assert_eq!(counts[4], 0);
+    assert_eq!(counts[7], 0);
 }

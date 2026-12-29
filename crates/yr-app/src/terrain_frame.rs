@@ -1,6 +1,7 @@
 //! Keep the static background separate from moving objects and UI.
 //! Each live map owns one viewport. Headless frames use the same draw path.
 use super::{camera::Axis, App, CellKnowledge, PreparedBoundary, UpperMask, OWNER_PLAYER};
+use std::ops::Range;
 
 // The boundary sampler reserves 254 outside its diamond.
 pub(super) const OFF_MAP: u8 = 254;
@@ -137,6 +138,59 @@ fn sample(axis: Axis, pixel: usize) -> i32 {
     edge as i32 - i32::from(axis.project(edge as f32) >= end)
 }
 
+// Search the actual samples. At fractional zoom a map pixel can repeat
+// or disappear entirely between adjacent screen pixels.
+fn screen_span(samples: &[i32], range: &Range<i32>) -> Range<usize> {
+    samples.partition_point(|&v| v < range.start)..samples.partition_point(|&v| v < range.end)
+}
+
+/// Only known ground can contribute colour, including beneath scenery.
+/// Use a conservative rectangle including projecting and overpainted
+/// tiles. Gaps between explored areas still use the ordinary sampler.
+fn known_ground(
+    coverage: &yr_render::TerrainCoverage,
+    shades: &[CellKnowledge],
+) -> Option<[Range<i32>; 2]> {
+    // A map with depleted resources can have a shade table and no shroud.
+    if shades.first() != Some(&CellKnowledge::Unexplored) {
+        return None;
+    }
+    let mut known = [0..0, 0..0];
+    for (bounds, shade) in coverage.sample_bounds().iter().zip(&shades[1..]) {
+        if *shade == CellKnowledge::Unexplored {
+            continue;
+        }
+        for (range, tile) in known.iter_mut().zip(bounds) {
+            if tile.is_empty() {
+                continue;
+            }
+            if range.end == 0 || tile.start < range.start {
+                range.start = tile.start;
+            }
+            range.end = range.end.max(tile.end);
+        }
+    }
+    Some(known)
+}
+
+// Fill after cache reuse. Losing sight can leave stale colour and mask
+// values on either side, and the map border must still cover sprites.
+fn cover_margins(
+    row: &mut [[u8; 4]],
+    mask: &mut [u8],
+    active: &Range<usize>,
+    on_map: &Range<usize>,
+) {
+    for side in [0..active.start, active.end..row.len()] {
+        row[side.clone()].fill([0, 0, 0, 255]);
+        mask[side].fill(0);
+    }
+    for side in [0..on_map.start, on_map.end..row.len()] {
+        row[side.clone()].fill(BORDER);
+        mask[side].fill(OFF_MAP);
+    }
+}
+
 impl Overlap {
     fn axis(before: Axis, after: Axis, size: u32) -> Option<Self> {
         // Both sample sequences are ordered. Zoom can project a single
@@ -255,15 +309,9 @@ impl Viewport {
         if before.len() != after.len() || after.len() != bounds.len() + 1 || before[0] != after[0] {
             return None;
         }
-        // Search the exact samples used by the draw. At fractional zoom a
-        // map pixel can repeat or be skipped altogether.
         let rows: Vec<_> = (0..self.size.1 as usize)
             .map(|sy| sample(self.camera.1, sy))
             .collect();
-        let screen = |samples: &[i32], range: &std::ops::Range<i32>| {
-            samples.partition_point(|&v| v < range.start)
-                ..samples.partition_point(|&v| v < range.end)
-        };
         let mut changed = vec![0..0; rows.len()];
         for (index, [cols, lines]) in bounds.iter().enumerate() {
             // Slot zero represents padding. A neighbour can change the
@@ -272,11 +320,11 @@ impl Viewport {
             if before[slot] == after[slot] && previous.edges.get(slot) == self.edges.get(slot) {
                 continue;
             }
-            let span = screen(columns, cols);
+            let span = screen_span(columns, cols);
             if span.is_empty() {
                 continue;
             }
-            for row in &mut changed[screen(&rows, lines)] {
+            for row in &mut changed[screen_span(&rows, lines)] {
                 if row.end == 0 || span.start < row.start {
                     row.start = span.start;
                 }
@@ -361,6 +409,13 @@ impl TerrainFrame {
                 });
         let width = fw as usize;
         let columns: Vec<_> = (0..width).map(|x| sample(cam_x, x)).collect();
+        let on_map = screen_span(&columns, &(0..mw));
+        let (known_x, known_y) = map
+            .terrain_coverage
+            .as_ref()
+            .zip(key.shades.as_deref())
+            .and_then(|(coverage, shades)| known_ground(coverage, shades))
+            .map_or((0..width, 0..mh), |[x, y]| (screen_span(&columns, &x), y));
         let overlap = self
             .key
             .as_ref()
@@ -409,9 +464,17 @@ impl TerrainFrame {
                 continue;
             }
             let offset = my as usize * mw as usize;
-            let cached = reuse.as_ref().and_then(|(copy, plan)| {
-                plan.ys.source(sy).map(|old_y| (copy, old_y * width, plan))
-            });
+            let active = if known_y.contains(&my) {
+                known_x.clone()
+            } else {
+                0..0
+            };
+            let cached = reuse
+                .as_ref()
+                .filter(|_| !active.is_empty())
+                .and_then(|(copy, plan)| {
+                    plan.ys.source(sy).map(|old_y| (copy, old_y * width, plan))
+                });
             let redraw = if let Some((copy, old, plan)) = cached {
                 let source = &previous[old..old + width];
                 if let (Some(mask), Some(saved)) = (&mut shroud, &self.shroud) {
@@ -442,6 +505,20 @@ impl TerrainFrame {
             } else {
                 &all
             };
+            let mut redraw = redraw.as_slice();
+            if let Some(mask) = shroud.as_mut().filter(|_| active.len() < width) {
+                cover_margins(
+                    row,
+                    &mut mask[sy * width..(sy + 1) * width],
+                    &active,
+                    &on_map,
+                );
+                if active.is_empty() {
+                    continue;
+                }
+                redraw = &redraw[redraw.partition_point(|&x| x < active.start)
+                    ..redraw.partition_point(|&x| x < active.end)];
+            }
             #[cfg(test)]
             {
                 self.resampled += redraw.len();

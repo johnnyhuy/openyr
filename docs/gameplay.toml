@@ -1289,6 +1289,14 @@ target = "yr-app --bin openyr"
 test = "repeated_diagonal_pans_reuse_cached_terrain_and_clear_stale_fades"
 
 [[scenario]]
+scope = "Panning through solid shroud skips hidden samples while preserving map borders, remembered ground and click targets"
+state = "implemented"
+issue = 1718
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "hidden_ground_skips_sampling_but_keeps_the_map_border_and_remembered_tiles"
+
+[[scenario]]
 scope = "Native vehicle landmark movement across three independently observed slow turns"
 state = "missing"
 issue = 983
