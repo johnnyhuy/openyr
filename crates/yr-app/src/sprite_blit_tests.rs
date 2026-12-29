@@ -253,3 +253,81 @@ fn projected_pixels_fill_their_rounded_spans_either_side_of_the_pivot() {
         }
     }
 }
+
+#[test]
+fn clipped_object_pixels_and_pick_ids_use_the_same_row_stride() {
+    // The left column and last row are clipped. A gap or a shadow leaves
+    // the object underneath clickable, even next to a translucent edge.
+    let sprite = Sprite {
+        w: 5,
+        h: 3,
+        ax: 1,
+        ay: 0,
+        rgba: [
+            [255, 0, SHADOW_ALPHA, 1, 255],
+            [255, 255, 254, SHADOW_ALPHA, 0],
+            [255; 5],
+        ]
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .flat_map(|(i, a)| [i as u8 * 13, 101, 42, a])
+        .collect(),
+    };
+    let mut frame = [81, 19, 73, 255].repeat(12);
+    let mut expected = frame.clone();
+    let mut hits = [7; 12];
+    reference(
+        &mut expected,
+        (4, 3),
+        &sprite,
+        (0., 1.),
+        1.,
+        Pass::Body,
+        &mut [false; 12],
+    );
+    blit_sprite(
+        &mut frame,
+        4,
+        3,
+        &sprite,
+        0.,
+        1.,
+        1.,
+        SpritePass::Object(&mut hits, 9),
+    );
+    assert_eq!(frame, expected);
+    assert_eq!(hits, [7, 7, 7, 7, 7, 7, 9, 9, 9, 9, 7, 7]);
+}
+
+#[test]
+fn fractional_sprite_draw_samples_each_visible_column_once() {
+    let sprite = Sprite {
+        w: 17,
+        h: 24,
+        ax: 2,
+        ay: 0,
+        rgba: [24, 48, 12, 255].repeat(17 * 24),
+    };
+    let mut frame = vec![0; 24 * 30 * 4];
+    let count = std::cell::Cell::new(0);
+    let columns = projected_axis(1., sprite.ax, sprite.w, 1.25, 24);
+    let visible = columns.clone().count();
+    blit_samples(
+        &mut frame,
+        24,
+        &sprite,
+        columns.inspect(|_| count.set(count.get() + 1)),
+        projected_axis(0., sprite.ay, sprite.h, 1.25, 30),
+        SpritePass::Body,
+    );
+    let painted = frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] != 0)
+        .count();
+    assert_eq!(painted, visible * 30);
+    println!("{} columns sampled for {painted} pixels", count.get());
+    assert_eq!(count.get(), visible);
+}

@@ -266,6 +266,48 @@ The authored test also compares every colour, shroud level and hit ID
 to a fresh draw. These measurements exclude display presentation.
 The separate long stalls in #1342 remain unexplained.
 
+## Reusing sprite columns (#1693)
+
+The object timing difference in #1692 depended on the build. On arm64
+macOS with Rust 1.101.0, the 12f678da test binary copied an opaque
+pixel directly. The c6b7237d test binary (same tree as fbb20e5a)
+called a slice copy helper for each opaque pixel. These builds
+disabled LTO. Both standalone executables built with LTO off used
+the helper. Both instrumented app builds with the default ThinLTO
+copied directly.
+
+Run the scouting command above on both revisions and group the
+`PACING_DRAW` lines by camera and frame. Compare the 3,450 frames
+outside the ten initial views and 140 full refreshes identified on
+12f678da. The app probes ran the same route with timers around shadow
+allocation, marker preparation, ground layers, shadows, clearing hit
+IDs and painting bodies. Sum those six thread CPU times per frame
+before taking the median. The timers and route were local to the probe.
+The baseline for the following comparisons is fbb20e5a.
+
+| Median object CPU time | Before | After |
+| --- | ---: | ---: |
+| Release test with LTO off | 0.976 ms | 0.674 ms |
+| Release app probe with ThinLTO | 0.776 ms | 0.617 ms |
+
+For comparison the 12f678da app probe took 0.775 ms. The earlier
+test difference did not carry over to the two app probes. In both
+build configurations, each sprite pass now computes the clipped
+horizontal samples once and uses the same indices on every row.
+One short-lived vector stores up to one pair of column indices per
+visible screen column. Colour, hit IDs and shadows use pixel offsets
+and an opaque copy assigns one RGBA array.
+
+The authored 20 by 30 draw made 601 horizontal samples before the
+change, including a check for an empty span. It now makes 20. Across
+five alternating pairs, all 3,600 scouting frames and 1,920 further
+camera frames matched for colour and hit ID hashes, position and
+facing. On 140 reveal frames the app probe's median simulation and
+draw time fell from 3.147 to 2.872 ms. One updated frame exceeded
+8.33 ms. The separate terrain CPU increase during ordinary fractional
+pans is tracked in #1695. These headless measurements exclude
+presentation and cannot explain the live stalls in #1342.
+
 ## A long pan under System Trace (#1342)
 
 On 865f6403 the zoomed-out benchmark above recorded a 168.536 ms frame
