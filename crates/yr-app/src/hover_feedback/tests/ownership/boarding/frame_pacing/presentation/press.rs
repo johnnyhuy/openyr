@@ -512,3 +512,75 @@ fn the_same_nearby_unit_in_two_different_cells_does_not_delay_selection() {
         assert_eq!(app.world_action(point).unwrap().select, Some(id));
     });
 }
+
+fn move_cursor(app: &mut App, at: Instant, point: (f64, f64)) {
+    app.check_click_before_event(&WindowEvent::CursorMoved {
+        device_id: winit::event::DeviceId::dummy(),
+        position: point.into(),
+    });
+    app.pan_input_at(at, |app| app.pointer_moved(point));
+}
+
+#[test]
+fn moving_the_pointer_after_release_keeps_the_displayed_click_target() {
+    for point in [EDGE, VACATED, (124., 248.)] {
+        let run = |late: bool| {
+            let (mut app, _, at, reports) = queued();
+            let time = test_drawable(1, reports[1].clone());
+            if !late {
+                time.set(Some(1.04));
+            }
+            press(&mut app, at, point);
+            app.window_button_at(at, ElementState::Released, MouseButton::Left);
+            for hover in [SHOWN, LATEST] {
+                move_cursor(&mut app, at, hover);
+                assert_eq!(app.cursor, hover);
+                assert_eq!(
+                    app.object_hits.borrow().released_point(),
+                    late.then_some(point)
+                );
+            }
+            time.set(Some(1.04));
+            let sample = app.frame_sample(app.next_frame).unwrap();
+            app.present_match_frame(sample);
+            let sim = &app.session.as_ref().unwrap().sim;
+            assert_eq!(sim.tick(), 43);
+            assert!(app.pending.is_empty());
+            assert_eq!(app.object_hits.borrow().released_point(), None);
+            (sim.state_hash(), app.selected.clone())
+        };
+        assert_eq!(run(true), run(false), "tick 43 click at {point:?}");
+    }
+}
+
+#[test]
+fn a_drag_or_pointer_exit_after_release_commits_the_click_once() {
+    for drag in [false, true] {
+        let (mut app, id, at, reports) = queued();
+        let time = test_drawable(1, reports[1].clone());
+        press(&mut app, at, EDGE);
+        app.window_button_at(at, ElementState::Released, MouseButton::Left);
+        move_cursor(&mut app, at, LATEST);
+        assert_eq!(app.object_hits.borrow().released_point(), Some(EDGE));
+        if drag {
+            app.check_click_before_event(&WindowEvent::MouseInput {
+                device_id: winit::event::DeviceId::dummy(),
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+            });
+            app.window_button_at(at, ElementState::Pressed, MouseButton::Right);
+            move_cursor(&mut app, at, SHOWN);
+        } else {
+            move_cursor(&mut app, at, (-1., 240.));
+        }
+        assert_eq!(app.right_panning, drag);
+        assert_eq!(app.pointer.inside, drag);
+        assert_eq!(app.object_hits.borrow().released_point(), None);
+        assert!(
+            matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id)
+        );
+        time.set(Some(1.04));
+        app.check_released_click(ClickCheck::IfReady);
+        assert_eq!(app.pending.len(), 1);
+    }
+}

@@ -167,8 +167,12 @@ and visibility rules as the order handler and skips route finding.
 A redraw can interpolate motion without advancing the simulation. In
 that case the app checks for a display report before interpolation, after
 drawing and after submission. The check before submission can read the
-time before Metal reuses the drawable. The first non-redraw window event
-or simulation tick commits the click using the best report available.
+time before Metal reuses the drawable. Ordinary pointer movement within
+the framebuffer also checks for a report. While the result is uncertain,
+the pointer can move freely and the click keeps its release position.
+Other window events and the first simulation tick commit the click using
+the best report available. Pressing the right button or leaving the
+framebuffer commits the click before pointer tracking is cancelled.
 Even when a wake runs several ticks, the order goes into the first one.
 The renderer never waits for a callback.
 
@@ -178,6 +182,15 @@ edge selects the van and the pixel it just left still orders a move.
 When Metal first returns zero and reports step 64 after release, both
 clicks give the same selection and simulation hash at step 69 (tick 43)
 as an immediate report. A permanently missing timestamp falls back once.
+
+The same fixture moves the pointer from the released pixel to (127, 291)
+and then (186, 267) before the report arrives (#1708). On `c53c413`
+the first motion committed a move instead of selecting the van at
+(158, 286). Both motions now leave that click at its release point.
+Selection at the leading edge, a move on vacated ground and a changed
+destination all match the on-time control at tick 43. A separate test
+starts a right drag or leaves the framebuffer before the report arrives.
+Both paths commit once using the last confirmed frame.
 
 For the native comparison we used a 1280 by 800 window on a 120 Hz Mac
 display. The camera reversed every 40 display steps over a moving vehicle.

@@ -1175,7 +1175,23 @@ target = "yr-app --bin openyr"
 test = "a_later_display_report_cannot_hide_a_pending_frame_before_the_press"
 
 [[scenario]]
-scope = "Moving edges whose display time is still unknown at the next input or first simulation tick"
+scope = "Hover after release keeps the original click on the vehicle, vacated ground or destination until the next tick"
+state = "implemented"
+issue = 1708
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "moving_the_pointer_after_release_keeps_the_displayed_click_target"
+
+[[scenario]]
+scope = "A right drag or loss of the framebuffer commits a released click once before cancelling pointer tracking"
+state = "implemented"
+issue = 1708
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_drag_or_pointer_exit_after_release_commits_the_click_once"
+
+[[scenario]]
+scope = "Moving edges whose display time is still unknown at the next order or first simulation tick"
 state = "missing"
 issue = 1641
 

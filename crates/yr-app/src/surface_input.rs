@@ -4,6 +4,28 @@ use crate::menu_flow::LIST_NAVIGATION_KEYS;
 use yr_app::menu::{Layout, Page};
 
 impl App {
+    pub(super) fn check_click_before_event(&mut self, event: &WindowEvent) {
+        if self.object_hits.get_mut().released_point().is_none() {
+            return;
+        }
+        let check = match event {
+            // Drawing checks for reports before and after submission.
+            WindowEvent::RedrawRequested => return,
+            // Hover leaves the release point intact. Leaving the
+            // framebuffer cancels pointer tracking, so commit first.
+            WindowEvent::CursorMoved { position, .. }
+                if self.surface_ready
+                    && self
+                        .pointer_pixel((position.x, position.y))
+                        .is_some_and(|p| self.pointer.active(self.camera_size(), p)) =>
+            {
+                ClickCheck::IfReady
+            }
+            _ => ClickCheck::BeforeInputOrTick,
+        };
+        self.check_released_click(check);
+    }
+
     pub(super) fn invalidate_pointer(&mut self) {
         self.pointer.inside = false;
         self.cursor = (-1.0, -1.0);
