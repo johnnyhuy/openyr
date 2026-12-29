@@ -75,6 +75,83 @@ fn release_reads_the_drawable_before_its_callback() {
     }
 }
 
+#[test]
+fn release_before_the_display_time_is_known_keeps_the_next_tick() {
+    for point in [EDGE, VACATED] {
+        let (mut app, id, at, reports) = queued();
+        let displayed = test_drawable(1, reports[1].clone());
+        press(&mut app, at, point);
+        app.window_button_at(at, ElementState::Released, MouseButton::Left);
+        assert_eq!(app.object_hits.borrow().released_point(), Some(point));
+        assert!(app.pending.is_empty());
+        // Metal still returned zero on release. The report arrives before
+        // the next redraw consumes any commands.
+        displayed.set(Some(1.04));
+        let sample = app.frame_sample(app.next_frame).unwrap();
+        app.present_match_frame(sample);
+        assert_eq!(app.object_hits.borrow().released_point(), None);
+        assert_eq!(app.session.as_ref().unwrap().sim.tick(), 43);
+        assert!(app.pending.is_empty());
+        let (mut control, _, now, known) = queued();
+        known[1].presented(1.04);
+        press(&mut control, now, point);
+        control.window_button_at(now, ElementState::Released, MouseButton::Left);
+        if point == EDGE {
+            assert!(control.pending.is_empty());
+        } else {
+            assert!(
+                matches!(control.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id)
+            );
+        }
+        let step = control.frame_sample(control.next_frame).unwrap();
+        control.present_match_frame(step);
+        let hash = |app: &App| app.session.as_ref().unwrap().sim.state_hash();
+        assert_eq!(hash(&app), hash(&control), "step 69 at {point:?}");
+        assert_eq!(app.selected, control.selected);
+    }
+}
+
+#[test]
+fn a_missing_display_time_falls_back_once_before_the_next_input() {
+    let (mut app, id, at, reports) = queued();
+    let late = test_drawable(1, reports[1].clone());
+    press(&mut app, at, EDGE);
+    app.window_button_at(at, ElementState::Released, MouseButton::Left);
+    assert!(app.pending.is_empty());
+    app.flush_released_click();
+    assert!(matches!(
+        app.pending.as_slice(),
+        [Command::Move { id: moved, .. }] if *moved == id
+    ));
+    late.set(Some(1.04));
+    app.selected.clear();
+    app.flush_released_click();
+    assert_eq!(app.pending.len(), 1);
+    assert!(app.selected.is_empty());
+}
+
+#[test]
+fn a_pending_drawable_only_defers_a_disputed_pixel() {
+    for point in [GROUND, EDGE] {
+        let (mut app, _, at, reports) = queued();
+        let _late = test_drawable(1, reports[1].clone());
+        press(&mut app, at, point);
+        app.window_button_at(at, ElementState::Released, MouseButton::Left);
+        if point == GROUND {
+            assert!(matches!(app.pending.as_slice(), [Command::Move { .. }]));
+        } else {
+            assert_eq!(app.object_hits.borrow().released_point(), Some(point));
+            app.cancel_pointer_action();
+            reports[1].presented(1.04);
+            app.selected.clear();
+            app.flush_released_click();
+            assert!(app.selected.is_empty());
+            assert!(app.pending.is_empty());
+        }
+        assert_eq!(app.object_hits.borrow().released_point(), None);
+    }
+}
+
 // At step 64 the trailing edge has left this point. Panning back to
 // the old location before release must leave that ground clickable.
 #[test]

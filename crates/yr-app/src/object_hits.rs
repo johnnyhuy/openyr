@@ -68,6 +68,21 @@ impl Submission {
 }
 
 impl Frame {
+    fn body_at(&self, (x, y): (f64, f64)) -> Option<u32> {
+        if !(0.0..f64::from(self.size.0)).contains(&x)
+            || !(0.0..f64::from(self.size.1)).contains(&y)
+        {
+            return None;
+        }
+        let x = (x as u32).checked_sub(self.origin.0)? as usize;
+        let y = (y as u32).checked_sub(self.origin.1)? as usize;
+        if x >= self.stride {
+            return None;
+        }
+        let id = *self.ids.get(y * self.stride + x)?;
+        (id != 0).then_some(id)
+    }
+
     fn presented_at(&self) -> Option<f64> {
         let time = f64::from_bits(self.report.as_ref()?.0.load(Ordering::Relaxed));
         time.is_finite().then_some(time)
@@ -176,21 +191,11 @@ impl ObjectHits {
         }
     }
 
-    pub(super) fn at(&self, app: &App, (x, y): (f64, f64)) -> Option<u32> {
-        let frame = self.frame();
-        if !self.matches_view(app)
-            || !(0.0..f64::from(frame.size.0)).contains(&x)
-            || !(0.0..f64::from(frame.size.1)).contains(&y)
-        {
+    pub(super) fn at(&self, app: &App, point: (f64, f64)) -> Option<u32> {
+        if !self.matches_view(app) {
             return None;
         }
-        let x = (x as u32).checked_sub(frame.origin.0)? as usize;
-        let y = (y as u32).checked_sub(frame.origin.1)? as usize;
-        if x >= frame.stride {
-            return None;
-        }
-        let id = *frame.ids.get(y * frame.stride + x)?;
-        (id != 0).then_some(id)
+        self.frame().body_at(point)
     }
 }
 

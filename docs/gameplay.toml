@@ -1111,7 +1111,31 @@ target = "yr-app --bin openyr"
 test = "release_reads_the_drawable_before_its_callback"
 
 [[scenario]]
-scope = "Measure clicks released before the callback and the remaining input delay on Mac hardware"
+scope = "An edge reported after release but before the next redraw keeps the original order tick"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "release_before_the_display_time_is_known_keeps_the_next_tick"
+
+[[scenario]]
+scope = "A missing drawable time falls back once before another input can act"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_missing_display_time_falls_back_once_before_the_next_input"
+
+[[scenario]]
+scope = "Unchanged click targets resolve immediately and cancellation clears an uncertain release"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_pending_drawable_only_defers_a_disputed_pixel"
+
+[[scenario]]
+scope = "Moving edges whose display time is still unknown at the next input or simulation advance"
 state = "missing"
 issue = 1641
 

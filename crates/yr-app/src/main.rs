@@ -379,11 +379,25 @@ impl App {
             if selection_box::exceeds_threshold(a, self.cursor) {
                 self.select_box(a, self.cursor, self.shift);
             } else if !dragged && !self.in_sidebar(self.cursor) {
-                self.object_hits.get_mut().resolve_press();
-                self.left_click(self.cursor);
+                self.finish_click(self.cursor);
+                return;
             }
         }
         self.object_hits.get_mut().cancel_press();
+    }
+
+    fn finish_click(&mut self, point: (f64, f64)) {
+        if self.object_hits.get_mut().resolve_press(point) {
+            self.left_click(point);
+        }
+    }
+
+    // Never wait on Metal. Resolve before the next event can change the
+    // selection or the next simulation tick can consume an order.
+    fn flush_released_click(&mut self) {
+        if let Some(point) = self.object_hits.get_mut().released_point() {
+            self.displayed_input(|app| app.finish_click(point));
+        }
     }
 
     fn right_release(&mut self) {
@@ -2315,6 +2329,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.flush_released_click();
         if matches!(
             event,
             WindowEvent::Moved(_)

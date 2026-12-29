@@ -1908,13 +1908,18 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       queues a click during a draw (#1645, `docs/camera-input.md`).
 - [x] Keep the press frame through eight newer draws. Check the
       delivery-time fallback after nine in the authored test (#1645).
-- [ ] Repeat the live timestamp and click comparison with the upgraded
-      Metal renderer in a native retail match (#1645).
+- [x] Repeat the native queued-click comparison with the upgraded Metal
+      renderer at 120 and 100 scheduled draws per second on a 120 Hz
+      Mac display (#1645, `docs/camera-input.md`).
 - [x] Read a recent drawable's display time on release before its callback.
       Check the leading edge and vacated ground with controlled timestamps
       (#1641, `docs/camera-input.md`).
-- [ ] Measure the remaining callback interval, input latency and frame
-      pacing on Mac hardware (#1641).
+- [x] Measure the interval between display and callback on a Mac. Recheck
+      an uncertain edge once before the next window event or simulation
+      advance. Check the first affected tick against an immediate report
+      (#1641, `docs/camera-input.md`).
+- [ ] Resolve edge clicks when Metal still has no display time at that
+      boundary without blocking input or changing the order tick (#1641).
 - [x] Trace a 140 ms live display gap and replay the 13-step recovery.
       Check the held pan limit separately from vehicle motion and picking
       (#1342, `docs/animation-performance.md`).
