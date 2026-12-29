@@ -2430,6 +2430,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Show the available game data folder route in Controls (#1682, #96, #97).
       The macOS picker is enabled on macOS. Other platforms show the disabled
       action and explain the launch override (`docs/macos-app.md`).
+- [x] Keep full Exit captions with wide front-menu fonts (#1684, #96).
+      Confirm and Keep current use the built-in face when it fits their full
+      captions. Fitting bitmap captions retain their glyphs
+      (`docs/formats/front-menu.md`).
 - [x] Keep both front startup diagnostics (#1197, #96, #97).
       Missing and malformed movies keep an existing preference warning visible.
       The authored startup returns to Main Menu and preserves preference bytes
