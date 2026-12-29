@@ -1,5 +1,5 @@
 use super::{Submission, HISTORY};
-use std::{cell::RefCell, collections::VecDeque};
+use std::{cell::RefCell, collections::VecDeque, sync::Arc};
 
 #[cfg(target_os = "macos")]
 use objc2::{rc::Weak, runtime::ProtocolObject};
@@ -33,6 +33,7 @@ struct Pending {
     submission: Submission,
     drawable: Drawable,
     acquired_at: f64,
+    has_later_draw: bool,
 }
 
 thread_local! {
@@ -44,7 +45,15 @@ pub(super) fn acquire(identity: usize, tracked: Option<(Submission, Drawable, f6
     PENDING.with_borrow_mut(|pending| {
         // An object acquired again belongs to the new submission, even if
         // the new draw has no pick map.
-        pending.retain(|entry| entry.identity != identity);
+        pending.retain_mut(|entry| {
+            if entry.identity == identity {
+                return false;
+            }
+            if let Some((submission, _, _)) = &tracked {
+                entry.has_later_draw |= Arc::ptr_eq(&entry.submission.0, &submission.0);
+            }
+            true
+        });
         if let Some((submission, drawable, acquired_at)) = tracked {
             if pending.len() == HISTORY + 1 {
                 pending.pop_front();
@@ -54,6 +63,7 @@ pub(super) fn acquire(identity: usize, tracked: Option<(Submission, Drawable, f6
                 submission,
                 drawable,
                 acquired_at,
+                has_later_draw: false,
             });
         }
     });
@@ -62,6 +72,12 @@ pub(super) fn acquire(identity: usize, tracked: Option<(Submission, Drawable, f6
 pub(super) fn read_presented_times() {
     PENDING.with_borrow_mut(|pending| {
         pending.retain(|entry| {
+            // A callback settles a single draw even if a direct read
+            // still returns zero. Only an earlier draw of the same map
+            // can improve a timestamp we already have.
+            if !entry.has_later_draw && entry.submission.presented_at().is_some() {
+                return false;
+            }
             let Some(time) = entry.drawable.presented_time() else {
                 return false;
             };
@@ -78,9 +94,9 @@ pub(super) fn read_presented_times() {
 
 pub(super) fn pending_at(submission: &Submission, at: f64) -> bool {
     PENDING.with_borrow(|pending| {
-        pending.iter().any(|entry| {
-            entry.acquired_at <= at && std::sync::Arc::ptr_eq(&entry.submission.0, &submission.0)
-        })
+        pending
+            .iter()
+            .any(|entry| entry.acquired_at <= at && Arc::ptr_eq(&entry.submission.0, &submission.0))
     })
 }
 

@@ -484,6 +484,23 @@ fn the_oldest_pending_map_only_holds_a_disputed_click_until_the_first_tick() {
 }
 
 #[test]
+fn a_single_display_callback_settles_the_click_before_the_next_tick() {
+    let (mut app, id, at, reports) = queued();
+    let _drawable = test_drawable(1, reports[1].clone());
+    press(&mut app, at, EDGE);
+    app.window_button_at(at, ElementState::Released, MouseButton::Left);
+    assert_eq!(app.object_hits.borrow().released_point(), Some(EDGE));
+
+    // Metal's callback has arrived, but a direct read still returns zero.
+    // There was only one draw, so no earlier time can change this order.
+    reports[1].presented(1.06);
+    app.check_released_click(ClickCheck::IfReady);
+    assert_eq!(app.object_hits.borrow().released_point(), None);
+    assert!(matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id));
+    assert_eq!(app.session.as_ref().unwrap().sim.tick(), 42);
+}
+
+#[test]
 fn a_repeat_display_cannot_hide_the_first_presentation_of_a_pick_map() {
     for point in [EDGE, VACATED] {
         let (mut app, id, at, reports) = queued();

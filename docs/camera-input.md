@@ -277,7 +277,8 @@ pending targets with the frame that would receive the click on delivery.
 If there is no report by delivery, compare with the current input frame.
 A later report can also belong to a repeat of the same image (#1713).
 Check that image for an earlier pending presentation before excluding the
-images that follow it.
+images that follow it. A single draw settles as soon as its callback
+reports a time, even if a direct read of the drawable still returns zero.
 
 In the authored 100 Hz pan, the van covers (158, 286) at step 64. It
 appears at 1.04 s and the press occurs at 1.05 s. On `0393a98d`, after

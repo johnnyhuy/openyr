@@ -1215,6 +1215,14 @@ target = "yr-app --bin openyr"
 test = "a_repeat_display_cannot_hide_the_first_presentation_of_a_pick_map"
 
 [[scenario]]
+scope = "A callback for a single draw settles the order while its direct timestamp still reads zero"
+state = "implemented"
+issue = 1713
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_single_display_callback_settles_the_click_before_the_next_tick"
+
+[[scenario]]
 scope = "Moving edges whose display time is still unknown at the next order or first simulation tick"
 state = "missing"
 issue = 1641
