@@ -280,7 +280,8 @@ pub(super) fn draw(
         28,
     );
     let title = state.maps.display_title(&state.map_name);
-    if let Some(title) = c.face.fit_suffix(title, 136) {
+    if let Some((face, title)) = super::draw::fit_map_title(c.face, title, 136) {
+        c.face = face;
         c.text(
             (650 + (136 - c.face.width(&title)) / 2, TITLE_Y),
             &title,

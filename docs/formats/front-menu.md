@@ -201,6 +201,11 @@ two dots when it drops a prefix. The row fits the stored suffix to its font
 width. Authored catalog checks cover both caps, full short labels, and
 selecting the original map through its row.
 
+If a wide font cannot fit the omission marker and any title suffix, the
+chooser row and Skirmish setup caption use the built-in face (#1686). The
+authored 64-column font keeps North and South visible at 800x600 and
+640x480. A short title such as HQ still uses the loaded bitmap.
+
 The Battle map list uses a 41-pixel scrollbar thumb on a 299-pixel track.
 When the stock scrollbar images are unavailable, the chooser draws a dark
 track, directional arrows and a contrasting thumb in the same positions

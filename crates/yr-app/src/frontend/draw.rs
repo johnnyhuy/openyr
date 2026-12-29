@@ -536,6 +536,7 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&super:
             40,
         );
     }
+    let row_face = c.face;
     for (index, entry) in state
         .maps
         .entries
@@ -548,7 +549,8 @@ fn chooser(c: &mut Canvas<'_>, art: &Art, state: &State, preview: Option<&super:
         if index == state.maps.selected {
             c.rect((339, y), (175, ROW_HEIGHT), [255, 0, 0, 255]);
         }
-        if let Some(title) = c.face.fit_suffix(&entry.title, 171) {
+        if let Some((face, title)) = fit_map_title(row_face, &entry.title, 171) {
+            c.face = face;
             c.text((341, y), &title, YELLOW, usize::MAX);
         }
     }
@@ -644,6 +646,17 @@ pub(super) fn fit(face: Typeface<'_>, text: &str, width: i32) -> String {
     }
     out
 }
+
+pub(super) fn fit_map_title<'a>(
+    face: Typeface<'a>,
+    title: &str,
+    width: i32,
+) -> Option<(Typeface<'a>, String)> {
+    [face, Typeface(None)]
+        .into_iter()
+        .find_map(|face| face.fit_suffix(title, width).map(|text| (face, text)))
+}
+
 fn centered(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, text: &str, color: [u8; 4]) {
     let text = fit(c.face, text, w - 12);
     c.text((x + w / 2 - c.face.width(&text) / 2, y), &text, color, 160);
