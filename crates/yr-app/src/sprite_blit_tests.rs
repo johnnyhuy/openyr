@@ -18,8 +18,8 @@ impl Pass {
     }
 }
 
-// Destination-driven oracle: test every viewport pixel rather than clipping
-// source iteration. Keep the previous sampling and blending equations explicit.
+// Test every viewport pixel. The fixtures use exact eighths, so we can
+// place the canvas with integer arithmetic before sampling and blending.
 #[allow(clippy::too_many_arguments)]
 fn reference(
     frame: &mut [u8],
@@ -30,10 +30,10 @@ fn reference(
     pass: Pass,
     mask: &mut [bool],
 ) {
-    let origin = (
-        (anchor.0 - sprite.ax as f32 * scale).round() as i32,
-        (anchor.1 - sprite.ay as f32 * scale).round() as i32,
-    );
+    let start = |point: f32, offset: i32| {
+        ((point * 8.) as i32 - offset * (scale * 8.) as i32 + 4).div_euclid(8)
+    };
+    let origin = (start(anchor.0, sprite.ax), start(anchor.1, sprite.ay));
     let extent = (
         (sprite.w as f32 * scale).ceil() as i32,
         (sprite.h as f32 * scale).ceil() as i32,
@@ -109,7 +109,7 @@ fn clipped_sprites_preserve_sampling_blending_and_shadow_union_at_every_edge() {
     let mut cases = 0;
     for offset in [(1, 2), (-2, -1)] {
         (sprite.ax, sprite.ay) = offset;
-        for scale in [0.125, 0.5, 0.75, 1.0, 1.25, 2.0, 4.0] {
+        for scale in [0.125, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0] {
             for x in positions {
                 for y in positions {
                     for pass in [Pass::Body, Pass::Effect, Pass::Shadow] {
@@ -235,7 +235,8 @@ fn projected_pixels_fill_their_rounded_spans_either_side_of_the_pivot() {
     // Expand the source forwards with integer quarter-pixels. Include ties,
     // negative positions and pivots outside the crop or the viewport.
     for quarters in [1, 2, 3, 5, 6, 9] {
-        for pivot in [-3, 0, 6, 13] {
+        for halves in [-6, -3, -1, 0, 1, 12, 26_i32] {
+            let pivot = (halves + 1).div_euclid(2);
             for offset in -2..=9 {
                 let edge = |i: i32| {
                     (pivot + ((i - offset) * quarters + 2).div_euclid(4)).clamp(0, 12) as u32
@@ -243,11 +244,12 @@ fn projected_pixels_fill_their_rounded_spans_either_side_of_the_pivot() {
                 let expected: Vec<_> = (0..7)
                     .flat_map(|i| (edge(i)..edge(i + 1)).map(move |x| (x, i as u32)))
                     .collect();
-                let samples = projected_axis(pivot as f32, offset, 7, quarters as f32 / 4., 12);
+                let samples =
+                    projected_axis(halves as f32 / 2., offset, 7, quarters as f32 / 4., 12);
                 assert_eq!(
                     samples.collect::<Vec<_>>(),
                     expected,
-                    "{quarters} {pivot} {offset}"
+                    "{quarters} {halves} {offset}"
                 );
             }
         }

@@ -1277,7 +1277,7 @@ impl App {
         // geometric centres precise until selection vertices are known.
         let sprite_anchor = |cx, cy| {
             let (x, y) = project(cx, cy);
-            (x.round() as f32, y.round() as f32)
+            (sprite_pixel(x) as f32, sprite_pixel(y) as f32)
         };
         if let Some(session) = &self.session {
             let sim = &session.sim;
@@ -1981,6 +1981,12 @@ enum SpritePass<'a> {
     Shadow(&'a mut [bool]),
 }
 
+/// Half pixels go right or down, even just outside the viewport. Rounding
+/// away from zero would turn a pan from -0.5 to 0.5 into a two-pixel jump.
+fn sprite_pixel(position: f64) -> f64 {
+    (position + 0.5).floor()
+}
+
 /// Visible offsets within a scaled sprite, retaining its sampling origin.
 fn clipped_sprite_axis(origin: i32, extent: i32, limit: u32) -> std::ops::Range<i64> {
     let origin = i64::from(origin);
@@ -1995,7 +2001,7 @@ fn sheet_axis(
     scale: f32,
     limit: u32,
 ) -> impl Iterator<Item = (u32, u32)> + Clone {
-    let origin = (anchor - offset as f32 * scale).round() as i32;
+    let origin = sprite_pixel(f64::from(anchor) - f64::from(offset as f32 * scale)) as i32;
     let extent = (size as f32 * scale).ceil() as i32;
     clipped_sprite_axis(origin, extent, limit).filter_map(move |d| {
         let src = ((d as f32 + 0.5) / scale) as u32;
@@ -2012,11 +2018,11 @@ fn projected_axis(
     scale: f32,
     limit: u32,
 ) -> impl Iterator<Item = (u32, u32)> + Clone {
-    let pivot = f64::from(anchor.round());
+    let pivot = sprite_pixel(f64::from(anchor));
     let offset = f64::from(offset);
     let scale = f64::from(scale);
     let edge = |i: u32| {
-        let screen = pivot + ((f64::from(i) - offset) * scale + 0.5).floor();
+        let screen = pivot + sprite_pixel((f64::from(i) - offset) * scale);
         (screen as u32).min(limit)
     };
     (edge(0)..edge(size)).filter_map(move |dst| {

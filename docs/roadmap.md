@@ -1838,6 +1838,8 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       scrolling diagonally at fractional zoom (#1339).
 - [x] Keep stationary sprites and their clickable pixels aligned with
       terrain during fractional camera movement at six zoom levels (#1341).
+- [x] Keep sprite colours, shadows and click targets steady as a canvas
+      edge or vehicle pivot crosses the top or left of the viewport (#1716).
 - [x] Keep arrow and edge scrolling steady during long pans at fractional
       zoom, including reversals and recentring near map bounds (#1390).
 - [x] Use the fractional pan origin for box selection (#1490, #97).

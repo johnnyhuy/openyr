@@ -1241,6 +1241,22 @@ target = "yr-app --bin openyr"
 test = "turning_vehicle_crop_preserves_body_shadow_and_pick_pixels"
 
 [[scenario]]
+scope = "A shuttle crossing the viewport edge keeps the colours and pick IDs of a padded draw"
+state = "implemented"
+issue = 1716
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "shuttle_colour_and_picking_follow_the_camera_across_the_sheet_edge"
+
+[[scenario]]
+scope = "A projected vehicle retains its colours and clickable pixels as its pivot crosses either axis"
+state = "implemented"
+issue = 1716
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "projected_vehicle_follows_the_camera_as_the_pivot_leaves_the_viewport"
+
+[[scenario]]
 scope = "A fractional sprite draw computes each clipped column once across all visible rows"
 state = "implemented"
 issue = 1693
