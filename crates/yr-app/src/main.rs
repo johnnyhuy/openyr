@@ -227,17 +227,22 @@ impl App {
     }
 
     fn window_to_map(&self, pos: (f64, f64)) -> (f32, f32) {
-        let (x, y) = self.input_projection();
+        Self::map_point(self.input_projection(), pos)
+    }
+
+    fn map_point((x, y): (camera::Axis, camera::Axis), pos: (f64, f64)) -> (f32, f32) {
         (x.map_at(pos.0) as f32, y.map_at(pos.1) as f32)
     }
 
     fn window_to_cell(&self, pos: (f64, f64)) -> Option<(f32, f32)> {
-        let map = self.map.as_ref()?;
-        let (mx, my) = self.window_to_map(pos);
+        self.map_to_cell(self.window_to_map(pos))
+    }
+
+    fn map_to_cell(&self, point: (f32, f32)) -> Option<(f32, f32)> {
         Some(yr_app::interaction::cell_at(
-            map,
+            self.map.as_ref()?,
             self.session.as_ref().and_then(|s| s.sim.terrain()),
-            (mx, my),
+            point,
         ))
     }
 
@@ -388,7 +393,7 @@ impl App {
     }
 
     fn finish_click(&mut self, point: (f64, f64), check: ClickCheck) {
-        if self.object_hits.get_mut().resolve_press(point, check) {
+        if self.resolve_press(point, check) {
             self.left_click(point);
         }
     }

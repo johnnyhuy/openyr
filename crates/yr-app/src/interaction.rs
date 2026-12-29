@@ -164,6 +164,35 @@ impl UnitPositions<'_> {
             }
         }
     }
+
+    /// On bare ground, resolve the nearest visible anchor on the requested
+    /// side without computing routes or issuing an order.
+    pub fn nearest_in_cell(
+        self,
+        sight: crate::visibility::Sight<'_>,
+        point: (f32, f32),
+        friendly: bool,
+    ) -> Option<u32> {
+        let cell = (point.0.floor() as i32, point.1.floor() as i32);
+        sight
+            .sim
+            .units()
+            .iter()
+            .filter_map(|u| {
+                if (u.owner == OWNER_PLAYER) != friendly || u.hp <= 0 {
+                    return None;
+                }
+                let (x, y) = self.get(u)?;
+                if (x.floor() as i32, y.floor() as i32) != cell || (!friendly && !sight.unit(u)) {
+                    return None;
+                }
+                let (dx, dy) = (x - point.0, y - point.1);
+                let (horizontal, vertical) = (2.0 * (dx - dy), dx + dy);
+                Some((u.id, horizontal * horizontal + vertical * vertical))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
 }
 
 pub fn at_frame<'a>(
@@ -412,24 +441,7 @@ fn frame_orders(
         if let Some(u) = body {
             return ((u.owner == OWNER_PLAYER) == friendly).then_some(u.id);
         }
-        sim.units()
-            .iter()
-            .filter_map(|u| {
-                if (u.owner == OWNER_PLAYER) != friendly || u.hp <= 0 {
-                    return None;
-                }
-                let (x, y) = frame.get(u)?;
-                if (x.floor() as i32, y.floor() as i32) != (i32::from(cell.0), i32::from(cell.1))
-                    || (!friendly && !sight.unit(u))
-                {
-                    return None;
-                }
-                let (dx, dy) = (x - point.0, y - point.1);
-                let (horizontal, vertical) = (2.0 * (dx - dy), dx + dy);
-                Some((u.id, horizontal * horizontal + vertical * vertical))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, _)| id)
+        frame.nearest_in_cell(sight, point, friendly)
     };
     if selection_only || !attack_move {
         if let Some(id) = nearest(true) {
