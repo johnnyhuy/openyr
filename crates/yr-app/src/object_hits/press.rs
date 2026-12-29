@@ -1,5 +1,5 @@
 //! Metal can report a display change after the button goes down. Resolve
-//! the click on release, when more of the presentation times are available.
+//! the click on release, with one last check for an unreported moving edge.
 use super::{Frame, Input, ObjectHits};
 use crate::selection_box::SLOP;
 
@@ -7,6 +7,39 @@ pub(super) struct Press {
     at: f64,
     delivered: f64,
     candidates: Vec<Frame>,
+    released: Option<(f64, f64)>,
+}
+
+impl Press {
+    #[cfg(any(test, target_os = "macos"))]
+    fn pending_edge(&self, point: (f64, f64)) -> bool {
+        let Some((index, time)) = self
+            .candidates
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, f)| f.presented_at().map(|t| (i, t)))
+        else {
+            return false;
+        };
+        // A later presentation already brackets the press. A drawable
+        // acquired after button down cannot have been visible either.
+        if time > self.at {
+            return false;
+        }
+        let body = self.candidates[index].body_at(point);
+        self.candidates[index + 1..].iter().any(|f| {
+            f.body_at(point) != body
+                && f.report
+                    .as_ref()
+                    .is_some_and(|report| super::pending_drawables::pending_at(report, self.at))
+        })
+    }
+
+    #[cfg(not(any(test, target_os = "macos")))]
+    fn pending_edge(&self, _point: (f64, f64)) -> bool {
+        false
+    }
 }
 
 impl Frame {
@@ -54,15 +87,26 @@ impl ObjectHits {
             at,
             delivered,
             candidates,
+            released: None,
         });
     }
 
-    pub(crate) fn resolve_press(&mut self) {
+    pub(crate) fn released_point(&self) -> Option<(f64, f64)> {
+        self.press.as_ref()?.released
+    }
+
+    /// Return false only when the next event needs to check this click once more.
+    pub(crate) fn resolve_press(&mut self, point: (f64, f64)) -> bool {
         let Some(mut press) = self.press.take() else {
-            return;
+            return true;
         };
         #[cfg(any(test, target_os = "macos"))]
         super::pending_drawables::read_presented_times();
+        if press.released.is_none() && press.pending_edge(point) {
+            press.released = Some(point);
+            self.press = Some(press);
+            return false;
+        }
         // If the native press predates our retained maps, fall back to
         // the frame at delivery. A later redraw can already be visible.
         let visible = |at| {
@@ -74,6 +118,7 @@ impl ObjectHits {
         if let Some(i) = visible(press.at).or_else(|| visible(press.delivered)) {
             self.input = Some(Input::Click(press.candidates.swap_remove(i)));
         }
+        true
     }
 
     pub(crate) fn cancel_press(&mut self) {

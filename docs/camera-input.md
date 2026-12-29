@@ -119,8 +119,8 @@ The callback can arrive after the display changes (#1641). At 100 Hz
 the screen showed vehicle 104 at (544, 362) on tick 57. The last report
 still described tick 56, when that pixel was clear ground.
 
-A world click uses the frame visible at button down. The app still
-issues the order on release. On macOS a left press can wait in AppKit
+A world click targets the frame visible at button down. Releasing the
+button commits the gesture. On macOS a left press can wait in AppKit
 while the screen changes (#1645). At tick 58 the vehicle at (517, 381)
 moved off the pixel before the handler ran 10.309 ms later. In another
 sample the app drew frame 893 before handling a press on frame 886.
@@ -150,15 +150,63 @@ If the callback is still pending, release reads Metal's
 from up to nine recent drawables (#1641). Weak references leave the
 drawables available for recycling. The app drops a reference when the
 same drawable is acquired again and ignores timestamps earlier than its
-current acquisition. A drawable that has disappeared or has no valid
-display time leaves the last confirmed frame available for the click.
+current acquisition.
+
+Metal can still report zero at release. If a drawable acquired by button
+down could change the body ID at the release pixel, the app keeps the
+click until the next window event or simulation advance, whichever comes
+first. It checks once more before processing that event or running any
+ticks. A later confirmed presentation already bounds the press, so that
+case needs no extra check. If the time is still unknown the last confirmed
+frame wins. The renderer never waits for a callback.
 
 In the authored case step 64 appears at 1.04 s, the button goes down
 at 1.05 s, and the callback is still pending at release. The leading
 edge selects the van and the pixel it just left still orders a move.
-This checks the release path with controlled timestamps. The remaining
-interval, input latency and frame pacing still need measurement on Mac
-hardware.
+When Metal first returns zero and reports step 64 after release, both
+clicks give the same selection and simulation hash at step 69 (tick 43)
+as an immediate report. A permanently missing timestamp falls back once.
+
+For the native comparison we used a 1280 by 800 window on a 120 Hz Mac
+display. The camera reversed every 40 display steps over a moving vehicle.
+The probe posted synthetic AppKit presses to its own window during a draw
+and released them three draws later. A separate Metal handler recorded the
+presentation times. At 120 Hz before the change, 1,030 complete clicks
+matched the displayed frame. Five lacked a complete event record.
+One crossed a frame boundary while the probe chose the target pixel. We
+checked the frame for that click and excluded it from body comparisons.
+
+We also scheduled 100 draws per second on the same 120 Hz display.
+All 1,035 queued clicks in three 24 s runs with the extra check matched
+the frame at button down. The median time from posting to the handler
+was 5.960 ms. The display advanced before delivery on 613 clicks.
+The target pixel changed frames during setup on 44 clicks. The other
+991 all selected the intended vehicle.
+
+To exercise the shorter interval in #1641, we sampled a press and
+immediate release directly in the picking code after each submission.
+We alternated between a newly covered pixel and one the vehicle had
+left. We compared both decisions for each sample with the independent
+display time.
+
+| Samples | Wrong frame at release | Wrong frame after one more check |
+| ---: | ---: | ---: |
+| 2,340 | 37 | 8 |
+| 2,342 | 48 | 4 |
+| 2,347 | 36 | 7 |
+
+All 121 initial misses had a zero drawable time. The extra check
+recovered 59 vehicle pixels and 43 clear pixels with no new misses.
+Of the latter, 27 ordered movement and 16 selected the vehicle through
+the existing nearest-unit rule in its cell. The comparison measures
+frame choice separately from the resulting action.
+
+The median interval from the initial read to the decision was 4.214 ms
+on these deliberately short clicks. The median display interval was
+8.333 ms and the 95th percentile was 16.666 ms. On 19 samples the report
+still arrived too late. The test measures a software event path on one
+Mac. Physical mouse latency and the cause of long display gaps remain
+unmeasured here.
 
 The test van is at (127, 291) on step 62 and (186, 267) on step 68.
 At tick 42 a click at the first point must select the van until the

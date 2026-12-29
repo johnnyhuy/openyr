@@ -39,6 +39,7 @@ impl App {
     }
 
     pub(super) fn present_match_frame(&mut self, sample: Instant) {
+        self.flush_released_click();
         // A load or resume during this wake may have reset the clock.
         let sample = sample.max(self.last_tick);
         self.advance_clock(sample);

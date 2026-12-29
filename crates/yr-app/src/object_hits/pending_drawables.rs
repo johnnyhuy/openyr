@@ -76,6 +76,14 @@ pub(super) fn read_presented_times() {
     });
 }
 
+pub(super) fn pending_at(submission: &Submission, at: f64) -> bool {
+    PENDING.with_borrow(|pending| {
+        pending.iter().any(|entry| {
+            entry.acquired_at <= at && std::sync::Arc::ptr_eq(&entry.submission.0, &submission.0)
+        })
+    })
+}
+
 #[cfg(test)]
 pub(crate) fn test_drawable(identity: usize, submission: Submission) -> Rc<Cell<Option<f64>>> {
     let time = Rc::new(Cell::new(Some(0.)));
@@ -96,6 +104,9 @@ fn a_reacquired_drawable_ignores_its_previous_timestamp() {
     let time = test_drawable(1, old.clone());
     time.set(Some(1.01));
     acquire(1, Some((new.clone(), Drawable::Test(time.clone()), 1.02)));
+    assert!(!pending_at(&old, 1.01));
+    assert!(!pending_at(&new, 1.01));
+    assert!(pending_at(&new, 1.02));
     let previous = Frame {
         report: Some(old),
         ..Frame::default()
