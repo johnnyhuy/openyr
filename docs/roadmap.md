@@ -1928,6 +1928,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep a released click through pointer motion while its display time
       is pending. Check a right drag and leaving the framebuffer separately
       (#1708, `docs/camera-input.md`).
+- [x] Keep a vehicle or ground click when the oldest retained frame reports
+      late, or a repeat of the same frame reports first. Check the fallback
+      at the first tick and after nine newer draws (#1712, #1713, #1641,
+      `docs/camera-input.md`).
 - [ ] Repeat the redraw comparison on a live Mac and measure input delay.
       Resolve the remaining cases where the report arrives during or after
       the first tick without blocking input or retiming orders (#1641).

@@ -269,6 +269,30 @@ recorded schedule. The replay cannot measure new frame pacing, later
 drawable reads, extra candidate maps or physical input latency. A fresh
 live comparison remains open in #1641.
 
+### Late reports at the ends of the search
+
+The earliest retained frame can still be waiting for a display time after
+the last confirmed frame before the press leaves history (#1712). Compare
+pending targets with the frame that would receive the click on delivery.
+If there is no report by delivery, compare with the current input frame.
+A later report can also belong to a repeat of the same image (#1713).
+Check that image for an earlier pending presentation before excluding the
+images that follow it.
+
+In the authored 100 Hz pan, the van covers (158, 286) at step 64. It
+appears at 1.04 s and the press occurs at 1.05 s. On `0393a98d`, after
+eight newer draws a late report sent the van to (15, 19). With two
+presentations of step 64 and the 1.06 s report arriving first, the same
+press sent it to (14, 18). Both cases now select the van when the first
+display time becomes available after release and before tick 43.
+
+The history check compares orders, selection and simulation hashes with
+timely reports at seven and eight newer draws. Nine newer draws still
+evict the map. At (124, 248) both candidate frames give the same ground
+destination, so release commits immediately. With no report by the first
+tick the disputed click uses the delivery frame once. These are controlled
+schedules. They do not measure how often either case occurs on a live Mac.
+
 ### Ground clicks during a pan
 
 The authored van crosses a cell boundary between steps 62 and 64

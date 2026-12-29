@@ -19,35 +19,41 @@ impl Press {
 
     #[cfg(any(test, target_os = "macos"))]
     fn pending_target(&self, app: &App, point: (f64, f64)) -> bool {
-        let Some(index) = self.visible(self.at) else {
-            return false;
-        };
-        // Callbacks can arrive out of order. Only the frames between
-        // the last report before the press and the first one after it
-        // can still change the pick.
-        let shown = &self.candidates[index];
+        let visible = self.visible(self.at);
+        // The oldest retained frame can still be pending. Compare it with
+        // the delivery fallback that would otherwise receive this click.
+        let hits = app.object_hits.borrow();
+        let shown = visible
+            .or_else(|| self.visible(self.delivered))
+            .map_or_else(|| hits.frame(), |index| &self.candidates[index]);
         let body = shown.body_at(point);
         let mut ground = None;
-        self.candidates[index + 1..]
-            .iter()
-            .take_while(|f| f.presented_at().is_none())
-            .filter(|f| {
-                f.report
-                    .as_ref()
-                    .is_some_and(|report| super::pending_drawables::pending_at(report, self.at))
-            })
-            .any(|f| {
-                if f.body_at(point) != body {
+        let start = visible.map_or(0, |index| index + 1);
+        for frame in &self.candidates[start..] {
+            if frame
+                .report
+                .as_ref()
+                .is_some_and(|report| super::pending_drawables::pending_at(report, self.at))
+            {
+                if frame.body_at(point) != body {
                     return true;
                 }
                 // A pan can change the ground cell. A moving unit can
                 // also enter or leave it without covering this pixel.
-                if body.is_some() && !app.attack_move_requested() {
-                    return false;
+                if body.is_none() || app.attack_move_requested() {
+                    let before = ground.get_or_insert_with(|| shown.ground_target(app, point));
+                    if *before != frame.ground_target(app, point) {
+                        return true;
+                    }
                 }
-                let before = ground.get_or_insert_with(|| shown.ground_target(app, point));
-                *before != f.ground_target(app, point)
-            })
+            }
+            // A report after the press rules out later maps. Check this
+            // map first because a repeat can report before its first draw.
+            if frame.presented_at().is_some() {
+                break;
+            }
+        }
+        false
     }
 
     #[cfg(not(any(test, target_os = "macos")))]

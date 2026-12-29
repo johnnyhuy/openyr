@@ -1191,6 +1191,30 @@ target = "yr-app --bin openyr"
 test = "a_drag_or_pointer_exit_after_release_commits_the_click_once"
 
 [[scenario]]
+scope = "A late report on the oldest retained pick map restores the vehicle or ground click at tick 43"
+state = "implemented"
+issue = 1712
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_late_first_display_survives_eight_newer_draws"
+
+[[scenario]]
+scope = "The oldest pending map leaves an unchanged destination immediate and commits a disputed one at the first tick"
+state = "implemented"
+issue = 1712
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "the_oldest_pending_map_only_holds_a_disputed_click_until_the_first_tick"
+
+[[scenario]]
+scope = "A repeated draw of one pick map can report before the first draw without changing the clicked target"
+state = "implemented"
+issue = 1713
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_repeat_display_cannot_hide_the_first_presentation_of_a_pick_map"
+
+[[scenario]]
 scope = "Moving edges whose display time is still unknown at the next order or first simulation tick"
 state = "missing"
 issue = 1641
