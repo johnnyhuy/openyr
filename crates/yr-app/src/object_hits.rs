@@ -18,6 +18,11 @@ pub(super) mod metal;
 pub(super) mod pending_drawables;
 mod press;
 
+pub(super) enum ClickCheck {
+    IfReady,
+    BeforeInputOrTick,
+}
+
 // The longest queued presses measured in #1645 waited eight draws.
 const HISTORY: usize = 8;
 
@@ -147,7 +152,11 @@ impl ObjectHits {
         if let Some(session) = session {
             if !metal::render(pixels, self.submission(session)) {
                 self.current.report = None;
-                self.press = None;
+                // A completed gesture owns its saved press maps even if
+                // submission of a subsequent redraw fails.
+                if self.released_point().is_none() {
+                    self.press = None;
+                }
                 self.previous.clear();
             }
             return;

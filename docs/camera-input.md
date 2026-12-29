@@ -154,11 +154,16 @@ current acquisition.
 
 Metal can still report zero at release. If a drawable acquired by button
 down could change the body ID at the release pixel, the app keeps the
-click until the next window event or simulation advance, whichever comes
-first. It checks once more before processing that event or running any
-ticks. A later confirmed presentation already bounds the press, so that
-case needs no extra check. If the time is still unknown the last confirmed
-frame wins. The renderer never waits for a callback.
+click. A later confirmed presentation already bounds the press, so that
+case needs no extra check.
+
+A redraw can interpolate motion without advancing the simulation. In
+that case the app checks for a display report before interpolation, after
+drawing and after submission. The check before submission can read the
+time before Metal reuses the drawable. The first non-redraw window event
+or simulation tick commits the click using the best report available.
+Even when a wake runs several ticks, the order goes into the first one.
+The renderer never waits for a callback.
 
 In the authored case step 64 appears at 1.04 s, the button goes down
 at 1.05 s, and the callback is still pending at release. The leading
@@ -207,6 +212,42 @@ on these deliberately short clicks. The median display interval was
 still arrived too late. The test measures a software event path on one
 Mac. Physical mouse latency and the cause of long display gaps remain
 unmeasured here.
+
+### Redraws between release and the next tick
+
+At step 68 the authored van is 0.8 of the way through tick 42.
+Switching to 10 ticks per second while drawing at 100 Hz leaves step 69
+free to draw without a tick. On `c1eece8d` a report during that draw
+came too late. Clicking (158, 286) issued a move at tick 43 instead of
+selecting the van. Both that click and the vacated pixel at (114, 290)
+now match the timely control at step 70. A separate test with no report
+through tick 46 checks that the first of four ticks receives the order.
+
+We replayed the same 7,029 samples through the two versions of the
+picker. Each replay kept the two recorded IDs at the click pixel, the
+initial drawable read, the press time and the presentation callback.
+The second Metal observer supplied the reference frame. We used the
+original decision time, the end of drawing, submission and the next
+press as checkpoints. A wake with a tick stopped at the original decision.
+The last sample of each run kept its original deadline.
+
+| Recorded run | Clicks | Wrong before | Wrong after |
+| --- | ---: | ---: | ---: |
+| 1 | 2,340 | 8 | 8 |
+| 2 | 2,342 | 4 | 2 |
+| 3 | 2,347 | 7 | 1 |
+
+The control reproduced every recorded frame choice. The new checks
+recovered two vehicle pixels and six vacated pixels. No previously
+correct choice changed. Ten remaining callbacks arrived after the next
+simulation update and one during it.
+
+The replay deferred 1,385 decisions. The median time from the first read
+to the decision across all samples rose from 4.214 to 4.732 ms. The 95th
+percentile rose from 5.862 to 9.686 ms. These are estimates from the
+recorded schedule. The replay cannot measure new frame pacing, later
+drawable reads, extra candidate maps or physical input latency. A fresh
+live comparison remains open in #1641.
 
 The test van is at (127, 291) on step 62 and (186, 267) on step 68.
 At tick 42 a click at the first point must select the van until the

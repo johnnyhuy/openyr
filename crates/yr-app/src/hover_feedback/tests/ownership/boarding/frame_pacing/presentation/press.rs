@@ -112,20 +112,99 @@ fn release_before_the_display_time_is_known_keeps_the_next_tick() {
 }
 
 #[test]
+fn a_redraw_between_release_and_the_next_tick_keeps_the_press_frame() {
+    for point in [EDGE, VACATED] {
+        let run = |late: bool| {
+            let (mut app, id, at, reports) = queued();
+            // Step 68 is 0.8 ticks into tick 42. At 10 ticks/s the next
+            // redraw interpolates the van without consuming a command.
+            app.session.as_mut().unwrap().match_config.speed = GameSpeed::Slow;
+            let time = test_drawable(1, reports[1].clone());
+            if !late {
+                time.set(Some(1.04));
+            }
+            press(&mut app, at, point);
+            app.window_button_at(at, ElementState::Released, MouseButton::Left);
+            let sample = app.frame_sample(app.next_frame).unwrap();
+            app.present_match_frame(sample);
+            assert_eq!(app.session.as_ref().unwrap().sim.tick(), 42);
+            app.check_click_before_event(&WindowEvent::RedrawRequested);
+            let mut pixels = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+            app.compose_at(&mut pixels, SIZE.0, SIZE.1, sample);
+            app.object_hits
+                .get_mut()
+                .submission(app.session.as_ref().unwrap());
+            assert_eq!(
+                app.object_hits.borrow().released_point(),
+                late.then_some(point)
+            );
+            // The report arrives during the redraw. Recheck before the
+            // next tick so pending orders and selection are observable.
+            reports[1].presented(1.04);
+            app.check_released_click(ClickCheck::IfReady);
+            assert_eq!(app.object_hits.borrow().released_point(), None);
+            if point == EDGE {
+                assert!(app.pending.is_empty());
+                assert_eq!(app.selected, [id].into());
+            } else {
+                assert!(
+                    matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id)
+                );
+            }
+            let sample = app.frame_sample(app.next_frame).unwrap();
+            app.present_match_frame(sample);
+            let sim = &app.session.as_ref().unwrap().sim;
+            assert_eq!(sim.tick(), 43);
+            assert!(app.pending.is_empty());
+            assert_eq!(app.object_hits.borrow().released_point(), None);
+            (sim.state_hash(), app.selected.clone())
+        };
+        assert_eq!(run(true), run(false), "step 70 tick 43 at {point:?}");
+    }
+}
+
+#[test]
+fn an_unreported_edge_falls_back_before_the_first_tick_of_a_catch_up() {
+    let (mut app, _, at, reports) = queued();
+    let _missing = test_drawable(1, reports[1].clone());
+    press(&mut app, at, EDGE);
+    app.window_button_at(at, ElementState::Released, MouseButton::Left);
+    assert_eq!(app.object_hits.borrow().released_point(), Some(EDGE));
+    let (mut control, _, now, _) = queued();
+    click(&mut control, now, EDGE);
+    assert!(matches!(control.pending.as_slice(), [Command::Move { .. }]));
+    for game in [&mut app, &mut control] {
+        let sample = game
+            .frame_sample(game.next_frame + 5 * game.display_period)
+            .unwrap();
+        game.present_match_frame(sample);
+        assert_eq!(game.session.as_ref().unwrap().sim.tick(), 46);
+        assert!(game.pending.is_empty());
+        assert_eq!(game.object_hits.borrow().released_point(), None);
+    }
+    // Even a late callback cannot retract or duplicate the old order.
+    reports[1].presented(1.04);
+    app.check_released_click(ClickCheck::IfReady);
+    assert!(app.pending.is_empty());
+    let hash = |app: &App| app.session.as_ref().unwrap().sim.state_hash();
+    assert_eq!(hash(&app), hash(&control));
+}
+
+#[test]
 fn a_missing_display_time_falls_back_once_before_the_next_input() {
     let (mut app, id, at, reports) = queued();
     let late = test_drawable(1, reports[1].clone());
     press(&mut app, at, EDGE);
     app.window_button_at(at, ElementState::Released, MouseButton::Left);
     assert!(app.pending.is_empty());
-    app.flush_released_click();
+    app.check_click_before_event(&WindowEvent::ModifiersChanged(Default::default()));
     assert!(matches!(
         app.pending.as_slice(),
         [Command::Move { id: moved, .. }] if *moved == id
     ));
     late.set(Some(1.04));
     app.selected.clear();
-    app.flush_released_click();
+    app.check_click_before_event(&WindowEvent::ModifiersChanged(Default::default()));
     assert_eq!(app.pending.len(), 1);
     assert!(app.selected.is_empty());
 }
@@ -144,7 +223,7 @@ fn a_pending_drawable_only_defers_a_disputed_pixel() {
             app.cancel_pointer_action();
             reports[1].presented(1.04);
             app.selected.clear();
-            app.flush_released_click();
+            app.check_click_before_event(&WindowEvent::ModifiersChanged(Default::default()));
             assert!(app.selected.is_empty());
             assert!(app.pending.is_empty());
         }

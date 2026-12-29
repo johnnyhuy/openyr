@@ -1135,7 +1135,23 @@ target = "yr-app --bin openyr"
 test = "a_pending_drawable_only_defers_a_disputed_pixel"
 
 [[scenario]]
-scope = "Moving edges whose display time is still unknown at the next input or simulation advance"
+scope = "A redraw with no tick can recover both the moving edge and the vacated ground before an order runs"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "a_redraw_between_release_and_the_next_tick_keeps_the_press_frame"
+
+[[scenario]]
+scope = "An unresolved edge commits once before the first tick of a catch-up"
+state = "implemented"
+issue = 1641
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "an_unreported_edge_falls_back_before_the_first_tick_of_a_catch_up"
+
+[[scenario]]
+scope = "Moving edges whose display time is still unknown at the next input or first simulation tick"
 state = "missing"
 issue = 1641
 
