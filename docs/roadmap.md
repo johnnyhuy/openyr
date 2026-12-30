@@ -1949,6 +1949,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep a vehicle from stepping backwards when a queued redraw lands
       between an order and the next scheduled sample. Check the turn, drive,
       click targets and handover from follow to edge scrolling (#1771).
+- [x] Keep held arrow and edge pans in step with a queued redraw after
+      input. Check corner limits, display changes, repeated draws and the
+      clickable vehicle before and after presentation (#1774).
 - [x] Keep the displayed unit positions for clicks and box selection
       while earlier ticks run before a redraw. Recheck sight and ownership
       against the live match (#1609, `docs/camera-input.md`).

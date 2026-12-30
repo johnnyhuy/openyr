@@ -193,7 +193,7 @@ A queued redraw can run between input and the next scheduled sample
 (#1771). Processing missed ticks clears the previous interpolation. The
 window uses the fraction already accumulated on the new tick to draw the
 vehicle and its click map. A following camera tracks that pose. The next
-scheduled sample still owns the new order and any keyboard or edge pan.
+scheduled sample still owns the new order and any new pan direction.
 
 In the authored 100 Hz test, the last scheduled update runs at 670 ms
 and Stop arrives at 710.1 ms. Input catches up through 700 ms. At 60 ticks
@@ -202,6 +202,21 @@ to show the end of tick 44 before the scheduled draw showed fraction 0.6.
 At 150% zoom the leftmost clickable pixel moved from 144 to 142 and back
 to 144. It now moves from 137 to 142 to 144, as with regular updates.
 Stop takes effect on tick 45 in both runs.
+
+If an arrow or an edge pan was already moving the camera, the queued
+redraw also applies the travel through the last processed step (#1774).
+At scroll setting 3, holding Right from step 65 in the same test gives
+three missed steps of 6 pixels each. The queued draw used to leave the
+camera at step 67 and show the first clickable pixel at x=119. It now
+shows x=101, then 100 and 96 on the next two scheduled samples. A press
+on the right edge gives 101, 100 and 98 because the van keeps moving.
+Both runs match regular updates for the entire frame and click map.
+
+A repeated redraw spends no extra time. A later pointer move cannot
+advance the camera past the time processed for the order. The camera
+reserves the period recorded at input even if the window moves to a
+display with another refresh rate. The same 100 ms limit covers the
+queued and scheduled draws together. These are authored OpenYR cases.
 
 At 100 Hz a click at 703.790 ms can arrive while tick 39 is still on
 screen (#1609). The displayed vehicle has not reached the clicked cell.

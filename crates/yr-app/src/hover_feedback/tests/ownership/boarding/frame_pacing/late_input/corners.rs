@@ -34,6 +34,38 @@ fn delayed_corner_scroll_keeps_the_displayed_vehicle_and_clickable_body_together
 }
 
 #[test]
+fn queued_redraw_keeps_the_free_axis_and_the_input_period_at_a_corner() {
+    let (mut regular, _) = approach(Boundary::South);
+    let period = regular.display_period;
+    let start_time = regular.last_tick;
+    for i in 1..8 {
+        present(&mut regular, start_time + period * i);
+    }
+    let expected = regular.camera.origin(&regular.view);
+    let mut frame = vec![0; (SIZE.0 * SIZE.1 * 4) as usize];
+    for arrow in [false, true] {
+        let (mut late, _) = approach(Boundary::South);
+        let at = late.last_tick + period * 8;
+        late.window_button_at(at, ElementState::Pressed, MouseButton::Left);
+        assert_eq!(late.order_elapsed, period * 7);
+        if arrow {
+            start(&mut late, at, false);
+        } else {
+            // The window moved to another display after the input.
+            late.display_period = period * 2;
+        }
+        for _ in 0..2 {
+            late.draw_window_frame(&mut frame, SIZE.0, SIZE.1, at);
+            assert_eq!(late.camera.origin(&late.view), expected, "arrow {arrow}");
+        }
+        late.display_period = period;
+        present(&mut late, at);
+        let east = (late.camera.origin(&late.view).0 - expected.0) * f64::from(late.view.zoom);
+        assert!((east - 6.).abs() < 0.001);
+    }
+}
+
+#[test]
 fn an_arrow_or_straight_edge_can_continue_a_corner_pan_after_a_gap() {
     check_corner("arrow", Boundary::South, |app, at| {
         app.window_key_at(

@@ -1038,6 +1038,7 @@ impl App {
         // before the next scheduled sample. Draw only the time already spent.
         if !self.order_elapsed.is_zero() {
             self.sample_match_motion();
+            self.pan_before_queued_redraw();
             self.follow_camera((fw, fh));
         }
         let mut terrain = std::mem::take(&mut self.terrain_frame);

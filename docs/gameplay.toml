@@ -1135,6 +1135,46 @@ target = "yr-app --bin openyr"
 test = "queued_redraw_after_an_order_keeps_the_last_processed_pose"
 
 [[scenario]]
+scope = "The queued redraw and repeat keep a held arrow or edge pan aligned with the moving vehicle and all pick IDs"
+state = "implemented"
+issue = 1774
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "queued_redraw_keeps_held_pan_with_the_processed_vehicle"
+
+[[scenario]]
+scope = "Input uses the visible projection and body until the queued pan reaches the display"
+state = "implemented"
+issue = 1774
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "queued_pan_keeps_the_displayed_click_target_until_presentation"
+
+[[scenario]]
+scope = "Later pointer samples and repeated draws share the 100 ms camera limit after an order"
+state = "implemented"
+issue = 1774
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "queued_pan_respects_the_time_limit_and_ignores_later_pointer_samples"
+
+[[scenario]]
+scope = "Fresh and reversed pans start on the scheduled step after an order"
+state = "implemented"
+issue = 1774
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "queued_redraw_does_not_backdate_a_fresh_or_reversed_pan"
+
+[[scenario]]
+scope = "A queued corner pan keeps the free axis and the input period through an arrow handover or display change"
+state = "implemented"
+issue = 1774
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "queued_redraw_keeps_the_free_axis_and_the_input_period_at_a_corner"
+
+[[scenario]]
 scope = "Stop feedback begins at the key event and expires two seconds later after a redraw gap"
 state = "implemented"
 issue = 1769
