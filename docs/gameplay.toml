@@ -1127,6 +1127,22 @@ target = "yr-app --bin openyr"
 test = "missed_redraws_do_not_backdate_a_keyboard_stop"
 
 [[scenario]]
+scope = "Stop feedback begins at the key event and expires two seconds later after a redraw gap"
+state = "implemented"
+issue = 1769
+groups = ["movement", "rendering"]
+target = "yr-app --bin openyr"
+test = "stop_feedback_uses_the_key_time_after_missed_redraws"
+
+[[scenario]]
+scope = "Two team recalls centre the camera at 400 ms and leave it still at 401 ms"
+state = "implemented"
+issue = 1769
+groups = ["rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "team_recall_uses_the_gap_between_window_key_events"
+
+[[scenario]]
 scope = "A move already waiting takes the missed tick before a stop on a display step without a tick"
 state = "implemented"
 issue = 1607
