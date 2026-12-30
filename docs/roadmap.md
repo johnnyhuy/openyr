@@ -2487,6 +2487,10 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep preview loading messages readable with wide bitmap fonts (#1688, #96).
       The stage, cancellation text and Battle chooser's pending caption keep
       their complete messages inside the shell (`docs/formats/front-menu.md`).
+- [x] Keep speed values and choices readable in Skirmish (#1726, #96).
+      The selector reserves space for the arrow and the popup uses the
+      full label when the supplied bitmap is too wide
+      (`docs/formats/skirmish-setup.md`).
 - [x] Label front preview cancellation for mouse and keyboard (#1690, #96).
       The preview shows Cancel as its button and names Escape and Enter in
       its keyboard hint (`docs/formats/front-menu.md`).

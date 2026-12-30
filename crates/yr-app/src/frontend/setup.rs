@@ -210,8 +210,15 @@ pub(super) fn draw(
     );
     bevel(c, 402, 282, 133, 26);
     c.rect((404, 284), (129, 22), [16, 16, 16, 255]);
-    c.text((408, 286), state.setup.config.speed.label(), YELLOW, 16);
-    c.text((520, 286), "v", GRAY, 1);
+    const SPEED_LABEL_X: i32 = 408;
+    const SPEED_ARROW_X: i32 = 520;
+    const SPEED_INNER_RIGHT: i32 = 533;
+    let speed = state.setup.config.speed.label();
+    c.face = settings_face.for_label(speed, SPEED_ARROW_X - SPEED_LABEL_X);
+    c.text((SPEED_LABEL_X, 286), speed, YELLOW, 16);
+    c.face = settings_face.for_label("v", SPEED_INNER_RIGHT - SPEED_ARROW_X);
+    c.text((SPEED_ARROW_X, 286), "v", GRAY, 1);
+    c.face = settings_face;
     if state.keyboard_focus && state.setup.focus == Some(Field::Speed) {
         // Two rows keep the cue visible when the menu is scaled down.
         c.rect((404, 304), (129, 2), YELLOW);
@@ -292,8 +299,7 @@ pub(super) fn draw(
     c.face = form_face;
     if let (Some(popup), Some((x, y, w, h))) = (state.setup.popup, state.setup.popup_rect()) {
         const LABEL_TOP: i32 = 3;
-        const LABEL_HEIGHT: u32 = (POPUP_ROW_HEIGHT - LABEL_TOP - 1) as u32;
-        c.face.0 = form_face.0.filter(|font| font.lines <= LABEL_HEIGHT);
+        let popup_face = form_face.with_max_bitmap_rows(POPUP_ROW_HEIGHT - LABEL_TOP - 1);
         c.rect((x, y), (w, h), [16, 16, 16, 255]);
         for (index, label) in state.setup.choices(popup.field).iter().enumerate() {
             let label = if matches!(popup.field, Field::Country(_)) {
@@ -320,9 +326,15 @@ pub(super) fn draw(
             } else {
                 4
             };
+            let label_width = w - inset - 4;
+            c.face = if popup.field == Field::Speed {
+                popup_face.for_label(label, label_width)
+            } else {
+                popup_face
+            };
             c.text(
                 (x + inset, at + LABEL_TOP),
-                &super::draw::fit(c.face, label, w - inset - 4),
+                &super::draw::fit(c.face, label, label_width),
                 if enabled { YELLOW } else { GRAY },
                 32,
             );

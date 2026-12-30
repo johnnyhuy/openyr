@@ -1366,6 +1366,14 @@ target = "yr-app --lib"
 test = "skirmish_setting_captions_fit_their_columns"
 
 [[scenario]]
+scope = "Skirmish speed text fits the selector and popup at 800x600 and 640x480"
+state = "implemented"
+issue = 1726
+groups = ["rendering"]
+target = "yr-app --lib"
+test = "skirmish_speed_text_fits_the_selector_and_popup"
+
+[[scenario]]
 scope = "Localized Options volume captions fit above their sliders at 800x600 and 640x480"
 state = "implemented"
 issue = 1488

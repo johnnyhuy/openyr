@@ -1135,6 +1135,108 @@ fn skirmish_headings_stay_inside_their_columns() {
 }
 
 #[test]
+fn skirmish_speed_text_fits_the_selector_and_popup() {
+    use crate::{match_config::GameSpeed, menu::setup::Field};
+
+    let wide = Art::load(&authored_font_assets_with_width(8, 64));
+    let fitting = authored_menu_font(8);
+    let fallback = Art::default();
+    let proof = std::env::var_os("OPENYR_SETUP_SPEED_PROOF").map(std::path::PathBuf::from);
+    let mut mismatches = Vec::new();
+
+    for (width, height) in [(800, 600), (640, 480)] {
+        let mut state = State {
+            front: true,
+            page: Page::Skirmish,
+            keyboard_focus: true,
+            ..Default::default()
+        };
+        let layout = Layout::for_state(&state, width, height);
+        let render = |art: &Art, state: &State| {
+            let mut frame = vec![0; (width * height * 4) as usize];
+            draw(
+                &mut frame,
+                width,
+                height,
+                art,
+                Scene {
+                    state,
+                    movie: None,
+                    preview: None,
+                    phase: 0,
+                    cursor: (-1.0, -1.0),
+                },
+            );
+            frame
+        };
+        let difference = |actual: &[u8], expected: &[u8], ((left, top), (right, bottom))| {
+            let edge = |n: i32| (f64::from(n) * layout.scale).ceil() as usize;
+            let stride = width as usize * 4;
+            (edge(top)..edge(bottom))
+                .map(|y| {
+                    let range = y * stride + edge(left) * 4..y * stride + edge(right) * 4;
+                    actual[range.clone()]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(expected[range].as_chunks::<4>().0)
+                        .filter(|(a, b)| a != b)
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        let selector = ((404, 284), (632, 308));
+        let (x, y) = (526, 292);
+
+        for speed in GameSpeed::ALL {
+            state.setup.config.speed = speed;
+            state.setup.focus = Some(Field::Speed);
+            let actual = render(&wide, &state);
+            let control = render(&fallback, &state);
+            let selector_diff = difference(&actual, &control, selector);
+            assert!(difference(&render(&fitting, &state), &control, selector) > 0);
+
+            assert_eq!(state.setup.hit((x, y)), Some(Field::Speed));
+            state.setup.press(Field::Speed, x);
+            let (left, top, w, h) = state.setup.popup_rect().unwrap();
+            let popup = ((left, top), (left + w, top + h));
+            let expanded = render(&wide, &state);
+            let control = render(&fallback, &state);
+            let popup_diff = difference(&expanded, &control, popup);
+            assert!(difference(&render(&fitting, &state), &control, popup) > 0);
+
+            if let Some(out) = proof
+                .as_ref()
+                .filter(|_| width == 800 && speed == GameSpeed::VeryFast)
+            {
+                for (name, frame) in [("selector", actual), ("choices", expanded)] {
+                    std::fs::write(
+                        out.join(format!("{name}.png")),
+                        yr_render::png::encode_rgba(width, height, &frame),
+                    )
+                    .unwrap();
+                }
+            }
+            println!(
+                "{width}x{height} {}: {selector_diff} selector and {popup_diff} popup pixels differ from the fitting reference",
+                speed.label()
+            );
+            if selector_diff != 0 || popup_diff != 0 {
+                mismatches.push((width, height, speed, selector_diff, popup_diff));
+            }
+
+            state.setup.popup_hit(Some((left + 8, top + 8)));
+            assert_eq!(state.setup.config.speed, GameSpeed::Slow);
+            assert!(state.setup.popup.is_none());
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "wide speed text was clipped: {mismatches:?}"
+    );
+}
+
+#[test]
 fn skirmish_setting_captions_fit_their_columns() {
     use yr_formats::{CsfEntry, CsfFile};
 
