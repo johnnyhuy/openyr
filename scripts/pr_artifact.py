@@ -163,6 +163,7 @@ def audit_pr_proof(pr_data, artifacts):
 
     reports = [item for item in artifacts if item.get("name") == VERIFICATION_NAME]
     matching = [item for item in reports if item.get("commit_oid") == head_sha]
+    linked_reports = []
     if not reports:
         errors.append(f"Missing `{VERIFICATION_NAME}` PR artifact")
     elif not matching:
@@ -177,22 +178,29 @@ def audit_pr_proof(pr_data, artifacts):
                     f"`{VERIFICATION_NAME}` artifact #{item.get('number')} must be Markdown "
                     f"(type `generic`), got `{item.get('type')}`",
                 )
-        linked = any(
-            f"/pull/{pr_number}/artifacts/{item.get('number')}" in pr_body
-            for item in matching
-        )
-        if not linked:
+        linked_numbers = set(re.findall(rf"/pull/{pr_number}/artifacts/(\d+)\b", pr_body))
+        linked_reports = [
+            item for item in matching if str(item.get("number")) in linked_numbers
+        ]
+        if not linked_reports:
             numbers = ", ".join(f"#{item.get('number')}" for item in matching)
             errors.append(
                 f"PR description does not link to `{VERIFICATION_NAME}` artifact {numbers}",
             )
 
-    asset_urls = set(USER_ATTACHMENT_RE.findall(pr_body))
+    asset_urls = {
+        url
+        for item in linked_reports
+        if item.get("type") in (None, "generic")
+        for url in USER_ATTACHMENT_RE.findall(item.get("body") or "")
+    }
+    if linked_reports and not asset_urls:
+        errors.append(f"Linked `{VERIFICATION_NAME}` has no GitHub attachment at the current head")
+
     for item in artifacts:
         if item.get("name") == NAME:
             continue
         body = item.get("body") or ""
-        asset_urls.update(USER_ATTACHMENT_RE.findall(body))
         for finding in find_disallowed_media(body):
             errors.append(
                 f"Artifact #{item.get('number')} (`{item.get('name')}`) contains {finding}",

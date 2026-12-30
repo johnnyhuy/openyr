@@ -131,6 +131,22 @@ class ProofAudit(unittest.TestCase):
         self.assertEqual(summary["matching_reports"], [1])
         self.assertEqual(summary["attachment_count"], 1)
 
+    def test_requires_an_attachment_in_the_linked_report_for_the_current_head(self):
+        text_only = dict(self.report, body="# Checks\n\nAll tests passed.\n")
+        stale_report = dict(self.report, number=2, commit_oid="c" * 40)
+        unlinked_report = dict(self.report, number=3)
+        body_only = dict(self.pr, body=self.pr["body"] + self.report["body"])
+        for name, pr, reports in (
+            ("no attachment", self.pr, [text_only]),
+            ("stale attachment", self.pr, [text_only, stale_report]),
+            ("unlinked attachment", self.pr, [text_only, unlinked_report]),
+            ("description attachment", body_only, [text_only]),
+        ):
+            with self.subTest(name=name):
+                summary = artifacts.audit_pr_proof(pr, reports)
+                self.assertTrue(any("has no GitHub attachment" in err for err in summary["errors"]))
+                self.assertEqual(summary["attachment_count"], 0)
+
     def test_rejects_missing_or_stale_verification_report_and_unlinked_body(self):
         missing = artifacts.audit_pr_proof(self.pr, [])
         self.assertTrue(any("Missing `verification-report`" in err for err in missing["errors"]))
@@ -139,7 +155,7 @@ class ProofAudit(unittest.TestCase):
         res = artifacts.audit_pr_proof(self.pr, [stale])
         self.assertTrue(any("commit mismatch" in err for err in res["errors"]))
 
-        unlinked = dict(self.pr, body="No artifact link here.")
+        unlinked = dict(self.pr, body=self.pr["body"].replace("/artifacts/1", "/artifacts/10"))
         res = artifacts.audit_pr_proof(unlinked, [self.report])
         self.assertTrue(any("does not link" in err for err in res["errors"]))
 
