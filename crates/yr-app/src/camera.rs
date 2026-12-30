@@ -77,6 +77,7 @@ pub(super) struct Input {
     pub(super) follow: Option<u32>,
 }
 
+#[derive(Clone, Copy)]
 struct PanInput {
     sample: Instant,
     period: Duration,
@@ -322,23 +323,50 @@ impl App {
         else {
             return;
         };
-        let elapsed = self.camera.remaining(sample);
-        let missed = elapsed.saturating_sub(period);
-        if missed.is_zero() {
-            return;
-        }
-        let size = self.camera_size();
-        let edge = self.edge_pan(size);
+        let edge = self.edge_pan(self.camera_size());
         let direction = match edge {
             Some(direction) => direction,
             None if zoom != self.view.zoom => self.keyboard_pan(),
             None => return,
         };
-        if direction == (0., 0.) {
+        self.pan_missed_steps(sample, period, direction, edge.is_some());
+    }
+
+    // Input may have advanced the match while a redraw was queued. Carry
+    // a held pan through the same steps, leaving new input for its own step.
+    pub(super) fn pan_before_queued_redraw(&mut self) {
+        let Some(mut pan) = self.camera.pending_pan else {
+            return;
+        };
+        if !self.can_pan() || self.camera.follow.is_some() {
             return;
         }
+        // A later pointer event can already belong to another display step.
+        pan.sample = pan
+            .sample
+            .min(self.last_tick + self.order_elapsed + pan.period);
+        self.resolve_pan_input(pan, true);
+    }
+
+    fn pan_missed_steps(
+        &mut self,
+        sample: Instant,
+        period: Duration,
+        direction: (f32, f32),
+        edge: bool,
+    ) {
+        let elapsed = self.camera.remaining(sample);
+        let missed = elapsed.saturating_sub(period);
+        if missed.is_zero() || direction == (0., 0.) {
+            return;
+        }
+        let size = self.camera_size();
         self.bound_camera(size);
-        let corner = edge.and_then(|edge| self.missed_corner_pan(size, edge, elapsed));
+        let corner = if edge {
+            self.missed_corner_pan(size, direction, elapsed, period)
+        } else {
+            None
+        };
         let remaining = if let Some(pan) = corner {
             let (x, y) = pan.position;
             self.camera.set_axes(&mut self.view, x, y);
@@ -425,8 +453,9 @@ impl App {
         size: (u32, u32),
         mut direction: (f32, f32),
         mut elapsed: Duration,
+        period: Duration,
     ) -> Option<CornerPan> {
-        if direction.0 == 0. || direction.1 == 0. || elapsed <= self.display_period {
+        if direction.0 == 0. || direction.1 == 0. || elapsed <= period {
             return None;
         }
         let requested = Direction::from_axes(direction.0 as i8, direction.1 as i8)?;
@@ -440,11 +469,10 @@ impl App {
         // Keep a full current period for the redraw. When the 100 ms cap
         // ends inside a display period, the leftover belongs to the last
         // missed step rather than the zoomed redraw.
-        let reserved = self.display_period;
-        elapsed = elapsed.saturating_sub(reserved);
+        elapsed -= period;
         let rate = self.scroll_rate();
         while !elapsed.is_zero() {
-            let slice = elapsed.min(self.display_period);
+            let slice = elapsed.min(period);
             camera.pan(&mut view, direction, slice.mul_f32(rate));
             camera.constrain(&mut view, map, viewport);
             elapsed -= slice;
@@ -457,7 +485,7 @@ impl App {
         Some(CornerPan {
             position: camera.pan_position,
             direction,
-            remaining: reserved,
+            remaining: period,
         })
     }
 
@@ -492,27 +520,33 @@ impl App {
     }
 
     fn finish_pan_input(&mut self) {
-        let Some(PanInput {
+        if let Some(pan) = self.camera.pending_pan.take() {
+            self.resolve_pan_input(pan, false);
+        }
+    }
+
+    fn resolve_pan_input(&mut self, pan: PanInput, queued: bool) {
+        let PanInput {
             sample,
             period,
             direction,
             from_corner,
-        }) = self.camera.pending_pan.take()
-        else {
-            return;
-        };
+        } = pan;
         let size = self.camera_size();
         let edge = self.edge_pan(size);
         let after = edge.unwrap_or_else(|| self.keyboard_pan());
         // Only a pointer in a corner can lose one axis during missed steps.
         // A diagonal held on the keyboard keeps both axes.
         if direction == after && (!from_corner || edge.is_some()) {
+            if queued {
+                self.pan_missed_steps(sample, period, direction, from_corner);
+            }
             return;
         }
         if from_corner && after != (0., 0.) {
             let elapsed = self.camera.remaining(sample);
             if let Some(pan) = self
-                .missed_corner_pan(size, direction, elapsed)
+                .missed_corner_pan(size, direction, elapsed, period)
                 .filter(|pan| pan.continues(direction, after))
             {
                 let (x, y) = pan.position;
@@ -523,7 +557,10 @@ impl App {
                 return;
             }
         }
-        self.camera.start_pan_at(sample - period);
+        // The final direction may still change before the scheduled sample.
+        if !queued {
+            self.camera.start_pan_at(sample - period);
+        }
     }
 
     /// Shared redraw handler. A delayed frame never catches up with a large pan.
@@ -542,7 +579,8 @@ impl App {
             keyboard
         } else if let Some(mut direction) = self.edge_pan(size) {
             self.camera.follow = None;
-            if let Some(pan) = self.missed_corner_pan(size, direction, elapsed) {
+            if let Some(pan) = self.missed_corner_pan(size, direction, elapsed, self.display_period)
+            {
                 let (x, y) = pan.position;
                 self.camera.set_axes(&mut self.view, x, y);
                 self.view.dirty = true;
