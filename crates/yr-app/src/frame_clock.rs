@@ -19,6 +19,28 @@ pub(super) fn window_period(window: &Window) -> Duration {
 }
 
 impl App {
+    /// Direct launch can spend hundreds of milliseconds in window setup
+    /// after returning from resumed. Count from the first frame or input.
+    fn start_direct_clock(&mut self, now: Instant) {
+        if self.direct_start_pending {
+            self.direct_start_pending = false;
+            self.last_tick = now;
+            self.next_frame = now;
+        }
+    }
+
+    pub(super) fn start_clock_for_event(&mut self, event: &WindowEvent, now: Instant) {
+        match event {
+            WindowEvent::RedrawRequested if self.can_redraw() => self.start_direct_clock(now),
+            WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::CursorMoved { .. }
+            | WindowEvent::KeyboardInput { .. }
+            | WindowEvent::CloseRequested => self.start_direct_clock(now),
+            _ => {}
+        }
+    }
+
     /// Latest scheduled sample and its period, without consuming a redraw.
     pub(super) fn due_frame(&self, now: Instant) -> Option<(Instant, Duration)> {
         let late = now.checked_duration_since(self.next_frame)?;
@@ -33,6 +55,8 @@ impl App {
 
     /// Skip missed redraws without making a late wake the new time origin.
     pub(super) fn frame_sample(&mut self, now: Instant) -> Option<Instant> {
+        // A scheduled wake can arrive before any redraw, including when covered.
+        self.start_direct_clock(now);
         let (sample, period) = self.due_frame(now)?;
         self.next_frame = sample + period;
         Some(sample)

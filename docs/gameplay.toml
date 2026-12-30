@@ -831,6 +831,30 @@ target = "yr-app --bin openyr"
 test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
 
 [[scenario]]
+scope = "A delayed direct launch matches the vehicle pose, colours and picks of an on-time first redraw"
+state = "implemented"
+issue = 1759
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_delayed_direct_launch_keeps_the_first_vehicle_pose_and_picks"
+
+[[scenario]]
+scope = "A covered direct launch starts on its first scheduled wake and keeps the 250 ms catch-up limit"
+state = "implemented"
+issue = 1759
+groups = ["movement", "determinism"]
+target = "yr-app --bin openyr"
+test = "a_direct_launch_can_start_covered_and_still_catch_up"
+
+[[scenario]]
+scope = "An order before the first redraw waits for the first tick and survives the redraw"
+state = "implemented"
+issue = 1759
+groups = ["movement"]
+target = "yr-app --bin openyr"
+test = "a_click_before_the_first_draw_starts_the_direct_launch_clock"
+
+[[scenario]]
 scope = "A covered window resumes with current vehicle pixels and picks after 23 skipped redraws at 100 Hz"
 state = "implemented"
 issue = 1755
