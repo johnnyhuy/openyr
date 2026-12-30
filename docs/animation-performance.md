@@ -538,8 +538,24 @@ scans eight bounds across the two frames that establish a shade table.
 The existing solid-shroud check still samples no ground on entirely
 hidden views.
 
-The controlled retail follow-stage CPU comparison remains open. Run the
-`battlefield_frame_pacing` probe on both release builds at 1x with and
-without `OPENYR_DRAW_STAGE_TIMING=1`. Compare the fixed and diagonal
-controls, and repeat with the release app. The authored work counts
-measure bounds iteration and do not establish a retail timing result.
+A pan could still copy colour and shroud columns that the margin fill
+would immediately overwrite. Limit the overlap and missing-column lists
+to the projected ground bounds. When sight changes, intersect the
+changed span with those bounds too. The margin fill keeps off-map pixels
+distinct from hidden ground.
+
+At tick 5 in the 192 by 112 fixture, a 2.34375-pixel step at 1x copied
+11,210 pixels before clipping. A fresh draw sampled 7,080. The clipped
+plan copies 7,080 and samples none. The 48-step test compares colour,
+shroud and hit IDs through changes of sight, zoom and direction.
+
+For the CPU comparison, run `battlefield_frame_pacing` and
+`zoomed_out_pan_frame_pacing` on the same host. Use the release tests
+with LTO off and the release app with ThinLTO as described above.
+Compare the renderer before bounds reuse, with bounds reuse alone and
+with clipped copies. Alternate build order and repeat with and without
+`OPENYR_DRAW_STAGE_TIMING=1`. The follow stage uses 1x zoom and moves
+2.34375 pixels per draw, reversing every 40 frames. Include the fixed,
+diagonal and half-zoom controls. Compare all frame and hit hashes and
+unit poses. Exclude the first draw of each stage from timing only.
+The verification report linked from #1719 records the measured times.
