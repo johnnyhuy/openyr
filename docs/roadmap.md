@@ -1898,6 +1898,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Avoid painting hidden ground outside the map and fill whole border
       blocks after drawing sprites. Keep covered pixels unclickable while
       scrolling in both directions (#1753, `docs/animation-performance.md`).
+- [x] Skip redraws while the window is fully covered or has no usable
+      surface. Keep the match clock running and restore current vehicle
+      pixels and click targets when it becomes visible (#1755).
 - [x] Attribute a long headless pan to scheduler preemption with matched
       stage clocks and thread states (#1342, `docs/animation-performance.md`).
 - [x] Trace 42 and 58 ms gaps between Metal presentations. Replay the

@@ -86,8 +86,8 @@ impl App {
         }
         if let Some(w) = &self.window {
             w.set_title("OpenYR");
-            w.request_redraw();
         }
+        self.request_redraw();
         self.update_pointer_visibility();
         self.reset_menu_clock();
         println!("OpenYR: native main menu ready; match not started");

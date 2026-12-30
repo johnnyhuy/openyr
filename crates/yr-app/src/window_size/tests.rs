@@ -294,3 +294,31 @@ fn retail_radar_outline_requires_a_nonempty_world_viewport() {
     }
     println!("Radar outline omitted at zero world width, restored at positive widths. Exact save bytes preserved.");
 }
+
+#[test]
+fn uncover_and_resize_require_both_visibility_and_a_surface() {
+    let mut app = new_app(String::new(), String::new(), 1);
+    app.pointer.focused = false;
+    assert!(app.can_redraw());
+    app.view.dirty = false;
+    app.set_occluded(false);
+    assert!(!app.view.dirty);
+    app.set_occluded(true);
+    assert!(!app.can_redraw(), "already queued redraw must be skipped");
+    app.set_occluded(false);
+    assert!(app.can_redraw() && app.view.dirty);
+
+    app.set_occluded(true);
+    app.resize_window((0, 0), 1.).unwrap();
+    app.set_occluded(false);
+    assert!(!app.can_redraw());
+    app.resize_window((800, 600), 1.).unwrap();
+    assert!(app.can_redraw() && app.view.dirty);
+
+    app.set_occluded(true);
+    app.resize_window((960, 640), 1.).unwrap();
+    assert!(!app.can_redraw());
+    app.set_occluded(false);
+    assert!(app.can_redraw() && app.view.dirty);
+    assert_eq!(app.camera_size(), (960, 640));
+}

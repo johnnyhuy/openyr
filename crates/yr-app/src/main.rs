@@ -123,6 +123,7 @@ struct App {
     frame_size: (u32, u32),
     // The last framebuffer can outlive a usable physical coordinate space.
     surface_ready: bool,
+    occluded: bool,
     gamedir: String,
     map_name: String,
     scale: u32,
@@ -2327,9 +2328,9 @@ impl ApplicationHandler for App {
         }
         self.center_match_view();
         println!("OpenYR: left-click select/order, box select, T=select visible matching types, P=select all owned units, N=next owned unit, F=follow selected unit, Ctrl+1-9=assign team, 1-9=recall (twice=center), Shift+number=add team, right-click cancel, A=attack-move, S=stop, H=center base, Ctrl+H=harvest, K=repair, L=sell, M=mute, F5=save, F9=load, Esc=pause, right-drag/arrows pan, wheel zoom; sidebar: Q/W/E/R select categories, left-click build or place a ready structure, right-click hold/cancel");
-        window.request_redraw();
         self.window = Some(window);
         self.pixels = Some(pixels);
+        self.request_redraw();
         self.update_pointer_visibility();
         self.view.dirty = true;
         self.last_tick = Instant::now();
@@ -2349,9 +2350,7 @@ impl ApplicationHandler for App {
             self.poll_match_music();
             self.present_match_frame(sample);
             if self.view.dirty {
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
+                self.request_redraw();
             }
         }
         el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(self.next_frame));
@@ -2429,7 +2428,9 @@ impl ApplicationHandler for App {
                 event.repeat,
                 is_synthetic,
             ),
-            WindowEvent::RedrawRequested => {
+            WindowEvent::Occluded(occluded) => self.set_occluded(occluded),
+            // A request can already be queued when the window is covered.
+            WindowEvent::RedrawRequested if self.can_redraw() => {
                 if self.view.dirty {
                     self.blit();
                     // Read a newly reported time before the renderer can
@@ -2484,6 +2485,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
     App {
         frame_size: (WIN_W, WIN_H),
         surface_ready: true,
+        occluded: false,
         gamedir,
         map_name,
         scale,

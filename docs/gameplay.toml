@@ -831,6 +831,22 @@ target = "yr-app --bin openyr"
 test = "delayed_redraws_keep_the_pan_pose_and_pick_map_in_step"
 
 [[scenario]]
+scope = "A covered window resumes with current vehicle pixels and picks after 23 skipped redraws at 100 Hz"
+state = "implemented"
+issue = 1755
+groups = ["movement", "rendering", "determinism"]
+target = "yr-app --bin openyr"
+test = "uncovered_window_redraws_the_current_vehicle_and_pick_map"
+
+[[scenario]]
+scope = "Redrawing requires a visible window and a usable surface in either restoration order"
+state = "implemented"
+issue = 1755
+groups = ["rendering"]
+target = "yr-app --bin openyr"
+test = "uncover_and_resize_require_both_visibility_and_a_surface"
+
+[[scenario]]
 scope = "A 13-step redraw gap at 100 Hz limits a held pan to 100 ms while the vehicle advances eight ticks"
 state = "implemented"
 issue = 1342

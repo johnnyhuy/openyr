@@ -10,7 +10,7 @@ impl App {
         }
         let check = match event {
             // Drawing checks for reports before and after submission.
-            WindowEvent::RedrawRequested => return,
+            WindowEvent::RedrawRequested if self.can_redraw() => return,
             // Hover leaves the pending point intact. Leaving the
             // framebuffer cancels pointer tracking, so commit first.
             WindowEvent::CursorMoved { position, .. }
