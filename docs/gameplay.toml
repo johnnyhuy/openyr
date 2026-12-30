@@ -547,6 +547,14 @@ target = "yr-sim --lib"
 test = "only_losing_the_target_interrupts_a_two_round_garrison_attack"
 
 [[scenario]]
+scope = "Rubble matches across a reload both while an order notice is visible and after it expires"
+state = "implemented"
+issue = 1738
+groups = ["rendering", "save-load", "determinism"]
+target = "yr-app --bin openyr"
+test = "garrison_rubble_survives_reload_without_a_live_building_or_hit_target"
+
+[[scenario]]
 scope = "A repeated order after forced evacuation cannot revive a cancelled missile or refund the first slot"
 state = "implemented"
 issue = 1597
