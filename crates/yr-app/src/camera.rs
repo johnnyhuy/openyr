@@ -309,11 +309,11 @@ impl App {
         (f32::from(self.menu.settings.scroll) + 1.0) / 4.0
     }
 
-    // A held arrow crosses the zoom change. Apply earlier steps at the
-    // old scale and bounds, leaving the current step for the redraw.
+    // A held arrow or edge pan crosses the zoom change. Apply earlier steps
+    // at the old scale and bounds. An arrow leaves the current step for the
+    // redraw, while the zoom ends an edge pan.
     fn pan_before_zoom(&mut self, now: Instant) {
-        let direction = self.keyboard_pan();
-        if direction == (0., 0.) || !self.can_pan() {
+        if !self.can_pan() {
             return;
         }
         let Some((sample, period)) = self
@@ -322,17 +322,31 @@ impl App {
         else {
             return;
         };
-        let missed = self.camera.remaining(sample).saturating_sub(period);
+        let elapsed = self.camera.remaining(sample);
+        let missed = elapsed.saturating_sub(period);
         if missed.is_zero() {
             return;
         }
         let size = self.camera_size();
-        let elapsed = missed.mul_f32(self.scroll_rate());
+        let edge = self.edge_pan(size);
+        let direction = edge.unwrap_or_else(|| self.keyboard_pan());
+        if direction == (0., 0.) {
+            return;
+        }
         self.bound_camera(size);
-        self.camera.pan(&mut self.view, direction, elapsed);
-        self.bound_camera(size);
-        self.camera.frame_at = Some(sample - period);
-        self.camera.panned_before_redraw += missed;
+        let corner = edge.and_then(|edge| self.missed_corner_pan(size, edge, elapsed));
+        let remaining = if let Some(pan) = corner {
+            let (x, y) = pan.position;
+            self.camera.set_axes(&mut self.view, x, y);
+            pan.remaining
+        } else {
+            let travel = missed.mul_f32(self.scroll_rate());
+            self.camera.pan(&mut self.view, direction, travel);
+            self.bound_camera(size);
+            period
+        };
+        self.camera.frame_at = Some(sample - remaining);
+        self.camera.panned_before_redraw += elapsed - remaining;
     }
 
     pub(super) fn zoom_camera(&mut self, zoom: f32) {

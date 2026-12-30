@@ -1,6 +1,7 @@
 use super::*;
 
 mod corners;
+mod edge_zoom;
 mod zoom;
 
 fn route(hz: u32) -> (App, u32) {

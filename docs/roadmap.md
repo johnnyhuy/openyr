@@ -1903,6 +1903,11 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Keep earlier arrow travel at the previous zoom when a key or wheel
       changes scale after missed redraws. Share the 100 ms camera limit
       across zoom events (#1636, `docs/camera-input.md`).
+- [x] Keep earlier straight and corner edge travel when a wheel zoom ends
+      the pan after missed redraws. Compare the frame and click targets
+      with regular redraws (#1732, `docs/camera-input.md`).
+- [ ] Keep that travel when the wheel turns at a zoom limit and the scale
+      stays the same (#1736, `docs/camera-input.md`).
 - [x] Let a diagonal edge pan continue at full speed along the free axis
       when the other axis reaches a map boundary during missed redraws.
       Check all four corners, reversal and clickable pixels (#1612).
