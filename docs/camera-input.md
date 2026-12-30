@@ -247,10 +247,26 @@ The press at (236, 240) occurs at 1.02 s and arrives at 1.05 s. On
 `4eb9cb55` both service orders at tick 4 targeted building 2 instead of 1.
 Placement shifted from (6, 6) to (7, 6). With the press frame, the
 previewed target receives one order at tick 5 in either pan direction.
-This test supplies display times. Late reports remain open in #1641.
+This test supplies both display times.
 
-Each candidate keeps the camera, unit positions and a square of at most
-13 by 13 IDs. The six pixels either side cover
+If a drawable still reports zero, the app compares the buildings or
+placement sites in the possible views (#1751). Matching targets act
+immediately. When targets differ, the app keeps the camera and the
+painted ID at the pressed pixel in each view. It checks again during
+hover and redraws. A report can settle the order before release. The
+next input or the first simulation tick commits it at the latest.
+The current match still decides whether the command is legal.
+
+In the same fixture, hold the first report until after button down.
+On `becf19b3` all six orders used the delivery view. When the time
+arrives before release, the orders and tick 5 state now match the
+on-time run in both directions. If neither view has a timestamp by the
+deadline, the fallback is the draw current at delivery. A third view
+at 1.06 s cannot redirect the sale. These are injected times. Physical
+latency and reports that miss the deadline remain open in #1641.
+
+For clicks that act on release, each candidate keeps the camera, unit
+positions and a square of at most 13 by 13 IDs. The six pixels either side cover
 the existing click tolerance. The release pixel decides the hit within
 that square. A wider drag uses the release frame for box selection.
 

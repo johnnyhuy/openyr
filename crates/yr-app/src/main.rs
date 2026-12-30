@@ -53,7 +53,7 @@ mod unit_model_retention_tests;
 mod unit_status;
 mod window_size;
 
-use object_hits::ClickCheck;
+use object_hits::{Click, ClickCheck};
 use pixels::{Pixels, SurfaceTexture};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -362,16 +362,22 @@ impl App {
         self.view.dirty = true;
     }
 
-    fn left_press(&mut self) {
+    fn left_press(&mut self, at: f64, delivered: f64) {
         self.camera.follow = None;
         // Edge arrows own the gesture, including blocked map boundaries.
         if self.edge_cursor(self.camera_size()).is_some() {
             return;
         }
-        if self.service_mode != ServiceMode::None {
-            self.service_click();
-        } else if self.placing.is_some() {
-            self.try_place();
+        let immediate = if self.service_mode != ServiceMode::None {
+            Some(Click::Service(self.cursor, self.service_mode))
+        } else {
+            self.placing.map(|slot| Click::Place(self.cursor, slot))
+        };
+        self.object_hits
+            .get_mut()
+            .remember_press(self.cursor, at, delivered, immediate.is_some());
+        if let Some(click) = immediate {
+            self.finish_click(click, ClickCheck::IfReady);
         } else {
             self.left_down = Some(self.cursor);
             self.left_dragged = false;
@@ -385,22 +391,28 @@ impl App {
             if selection_box::exceeds_threshold(a, self.cursor) {
                 self.select_box(a, self.cursor, self.shift);
             } else if !dragged && !self.in_sidebar(self.cursor) {
-                self.finish_click(self.cursor, ClickCheck::IfReady);
+                self.finish_click(Click::Release(self.cursor), ClickCheck::IfReady);
                 return;
             }
         }
         self.object_hits.get_mut().cancel_press();
     }
 
-    fn finish_click(&mut self, point: (f64, f64), check: ClickCheck) {
-        if self.resolve_press(point, check) {
-            self.left_click(point);
+    fn finish_click(&mut self, click: Click, check: ClickCheck) {
+        if !self.resolve_press(click, check) {
+            return;
+        }
+        match click {
+            Click::Release(point) => self.left_click(point),
+            Click::Service(point, mode) if self.service_mode == mode => self.service_click(point),
+            Click::Place(point, slot) if self.placing == Some(slot) => self.try_place(point),
+            _ => {}
         }
     }
 
-    fn check_released_click(&mut self, check: ClickCheck) {
-        if let Some(point) = self.object_hits.get_mut().released_point() {
-            self.displayed_input(|app| app.finish_click(point, check));
+    fn check_pending_click(&mut self, check: ClickCheck) {
+        if let Some(click) = self.object_hits.get_mut().pending_click() {
+            self.displayed_input(|app| app.finish_click(click, check));
         }
     }
 
@@ -677,8 +689,8 @@ impl App {
         self.view.dirty = true;
     }
 
-    fn service_click(&mut self) {
-        let Some(hit) = self.order_point(self.cursor) else {
+    fn service_click(&mut self, point: (f64, f64)) {
+        let Some(hit) = self.order_point(point) else {
             return;
         };
         let cell = hit.ground;
@@ -694,12 +706,16 @@ impl App {
     /// Footprint origin and validity for the structure being placed,
     /// with the cursor over the map.
     fn placement_target(&self) -> Option<(usize, (u16, u16), bool)> {
+        self.placement_target_at(self.cursor)
+    }
+
+    fn placement_target_at(&self, point: (f64, f64)) -> Option<(usize, (u16, u16), bool)> {
         let slot = self.placing?;
-        if self.in_sidebar(self.cursor) {
+        if self.in_sidebar(point) {
             return None;
         }
         let session = self.session.as_ref()?;
-        let cell = self.window_to_cell(self.cursor)?;
+        let cell = self.window_to_cell(point)?;
         let origin =
             session.placement_origin(slot, (cell.0.floor() as i32, cell.1.floor() as i32))?;
         Some((slot, origin, session.can_place(slot, origin)))
@@ -707,18 +723,20 @@ impl App {
 
     /// Left-click on the map while placing: put the structure down when
     /// the ghost is green, otherwise keep placing.
-    fn try_place(&mut self) {
+    fn try_place(&mut self, point: (f64, f64)) {
         if self.placing.is_none() {
             return;
         }
-        let Some(cell) = self.window_to_cell(self.cursor) else {
+        let Some(cell) = self.window_to_cell(point) else {
             return;
         };
-        let command = self.placement_target().and_then(|(slot, origin, valid)| {
-            valid
-                .then(|| self.session.as_ref()?.place(slot, origin))
-                .flatten()
-        });
+        let command = self
+            .placement_target_at(point)
+            .and_then(|(slot, origin, valid)| {
+                valid
+                    .then(|| self.session.as_ref()?.place(slot, origin))
+                    .flatten()
+            });
         self.acknowledge_placement_order(command.as_ref(), cell, Instant::now());
         if command.is_some() {
             self.placing = None;
@@ -893,7 +911,7 @@ impl App {
         if self.menu.visible() {
             return;
         }
-        self.check_released_click(ClickCheck::BeforeInputOrTick);
+        self.check_pending_click(ClickCheck::BeforeInputOrTick);
         let field_width = self.camera_size().0.saturating_sub(SIDEBAR_W);
         let Some(session) = &mut self.session else {
             return;
@@ -2416,13 +2434,13 @@ impl ApplicationHandler for App {
                     self.blit();
                     // Read a newly reported time before the renderer can
                     // acquire the same drawable for a different frame.
-                    self.check_released_click(ClickCheck::IfReady);
+                    self.check_pending_click(ClickCheck::IfReady);
                 }
                 if let Some(p) = &self.pixels {
                     let session = self.session.as_ref().filter(|_| !self.menu.visible());
                     self.object_hits.get_mut().render(p, session);
                 }
-                self.check_released_click(ClickCheck::IfReady);
+                self.check_pending_click(ClickCheck::IfReady);
                 // Keep native title work out of the path to frame submission.
                 if let Some(title) = self.next_match_title(Instant::now()) {
                     if let Some(window) = &self.window {

@@ -5,13 +5,13 @@ use yr_app::menu::{Layout, Page};
 
 impl App {
     pub(super) fn check_click_before_event(&mut self, event: &WindowEvent) {
-        if self.object_hits.get_mut().released_point().is_none() {
+        if self.object_hits.get_mut().pending_click().is_none() {
             return;
         }
         let check = match event {
             // Drawing checks for reports before and after submission.
             WindowEvent::RedrawRequested => return,
-            // Hover leaves the release point intact. Leaving the
+            // Hover leaves the pending point intact. Leaving the
             // framebuffer cancels pointer tracking, so commit first.
             WindowEvent::CursorMoved { position, .. }
                 if self.surface_ready
@@ -36,7 +36,7 @@ impl App {
             // Pressure, occlusion and other notifications need no click result.
             _ => ClickCheck::IfReady,
         };
-        self.check_released_click(check);
+        self.check_pending_click(check);
     }
 
     pub(super) fn invalidate_pointer(&mut self) {
@@ -173,29 +173,21 @@ impl App {
             {
                 return;
             }
-            let left_press = button == MouseButton::Left && state == ElementState::Pressed;
             let at = native
                 .filter(|&(t, pos)| {
                     t > 0. && t <= delivered && app.pointer_pixel(pos) == Some(app.cursor)
                 })
                 .map_or(delivered, |(t, _)| t);
-            // Repair, sale and placement act on button down. Use the
-            // press frame for picking, keeping the current order clock.
-            if left_press && (app.service_mode != ServiceMode::None || app.placing.is_some()) {
-                app.object_hits.get_mut().use_press_frame(at, delivered);
-            }
-            app.pan_input_at(now, |app| app.pointer_button(state, button));
-            if left_press {
-                if let Some(point) = app.left_down {
-                    app.object_hits
-                        .get_mut()
-                        .remember_press(point, at, delivered);
-                }
-            }
+            app.pan_input_at(now, |app| app.route_button(state, button, at, delivered));
         });
     }
 
+    #[cfg(test)]
     pub(super) fn pointer_button(&mut self, state: ElementState, button: MouseButton) {
+        self.route_button(state, button, 0., 0.);
+    }
+
+    fn route_button(&mut self, state: ElementState, button: MouseButton, at: f64, delivered: f64) {
         if !self.surface_ready {
             return;
         }
@@ -254,7 +246,7 @@ impl App {
                 self.placing = None;
                 self.view.dirty = true;
             }
-            (MouseButton::Left, ElementState::Pressed) => self.left_press(),
+            (MouseButton::Left, ElementState::Pressed) => self.left_press(at, delivered),
             (MouseButton::Left, ElementState::Released) => self.left_release(),
             (MouseButton::Right, ElementState::Pressed) => {
                 self.right_down = Some(self.cursor);

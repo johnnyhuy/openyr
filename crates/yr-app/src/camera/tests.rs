@@ -469,7 +469,7 @@ fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
             for mode in [ServiceMode::None, ServiceMode::Repair, ServiceMode::Sell] {
                 app.service_mode = mode;
                 app.placing = Some(0);
-                app.left_press();
+                app.left_press(0., 0.);
                 app.left_release();
                 assert!(app.left_down.is_none() && app.pending.is_empty());
                 assert_eq!(app.placing, Some(0));
@@ -508,7 +508,7 @@ fn retail_edge_cursors_share_motion_guards_and_preserve_match_bytes() {
     // Once the pointer leaves the edge zone, ordinary press/selection resumes.
     app.cursor = (400.0, 300.0);
     assert!(app.edge_cursor(size).is_none());
-    app.left_press();
+    app.left_press(0., 0.);
     assert_eq!(app.left_down, Some(app.cursor));
     app.cancel_pointer_action();
     app.camera.edge_armed = true;

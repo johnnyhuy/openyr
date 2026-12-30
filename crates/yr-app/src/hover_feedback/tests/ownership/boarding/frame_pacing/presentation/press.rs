@@ -141,7 +141,7 @@ fn a_redraw_between_release_and_the_next_tick_keeps_the_press_frame() {
             // The report arrives during the redraw. Recheck before the
             // next tick so pending orders and selection are observable.
             reports[1].presented(1.04);
-            app.check_released_click(ClickCheck::IfReady);
+            app.check_pending_click(ClickCheck::IfReady);
             assert_eq!(app.object_hits.borrow().released_point(), None);
             if point == EDGE {
                 assert!(app.pending.is_empty());
@@ -184,7 +184,7 @@ fn an_unreported_edge_falls_back_before_the_first_tick_of_a_catch_up() {
     }
     // Even a late callback cannot retract or duplicate the old order.
     reports[1].presented(1.04);
-    app.check_released_click(ClickCheck::IfReady);
+    app.check_pending_click(ClickCheck::IfReady);
     assert!(app.pending.is_empty());
     let hash = |app: &App| app.session.as_ref().unwrap().sim.state_hash();
     assert_eq!(hash(&app), hash(&control));
@@ -425,7 +425,7 @@ fn a_late_first_display_survives_eight_newer_draws() {
             delivered_press(&mut app, at, point, Some((1.05, point)));
             app.window_button_at(at, ElementState::Released, MouseButton::Left);
             time.set(Some(1.04));
-            app.check_released_click(ClickCheck::IfReady);
+            app.check_pending_click(ClickCheck::IfReady);
             assert_eq!(app.object_hits.borrow().released_point(), None);
             let orders = app.pending.clone();
             let sample = app.frame_sample(app.next_frame).unwrap();
@@ -464,7 +464,7 @@ fn the_oldest_pending_map_only_holds_a_disputed_click_until_the_first_tick() {
         let sample = app.frame_sample(app.next_frame).unwrap();
         app.present_match_frame(sample);
         first.set(Some(1.04));
-        app.check_released_click(ClickCheck::IfReady);
+        app.check_pending_click(ClickCheck::IfReady);
         assert_eq!(app.object_hits.borrow().released_point(), None);
         assert!(app.pending.is_empty());
 
@@ -494,7 +494,7 @@ fn a_single_display_callback_settles_the_click_before_the_next_tick() {
     // Metal's callback has arrived, but a direct read still returns zero.
     // There was only one draw, so no earlier time can change this order.
     reports[1].presented(1.06);
-    app.check_released_click(ClickCheck::IfReady);
+    app.check_pending_click(ClickCheck::IfReady);
     assert_eq!(app.object_hits.borrow().released_point(), None);
     assert!(matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id));
     assert_eq!(app.session.as_ref().unwrap().sim.tick(), 42);
@@ -512,7 +512,7 @@ fn a_repeat_display_cannot_hide_the_first_presentation_of_a_pick_map() {
         press(&mut app, at, point);
         app.window_button_at(at, ElementState::Released, MouseButton::Left);
         first.set(Some(1.04));
-        app.check_released_click(ClickCheck::IfReady);
+        app.check_pending_click(ClickCheck::IfReady);
         assert_eq!(app.object_hits.borrow().released_point(), None);
         if point == EDGE {
             assert!(
@@ -571,7 +571,7 @@ fn late_ground_click_uses_the_displayed_cell_and_its_nearest_unit() {
             if late {
                 drawable.set(Some(1.04));
             }
-            app.check_released_click(ClickCheck::IfReady);
+            app.check_pending_click(ClickCheck::IfReady);
             assert_eq!(app.object_hits.borrow().released_point(), None);
             let expected: Vec<_> = destination
                 .into_iter()
@@ -610,7 +610,7 @@ fn a_later_display_report_cannot_hide_a_pending_frame_before_the_press() {
         app.window_button_at(at, ElementState::Released, MouseButton::Left);
         assert_eq!(app.object_hits.borrow().released_point(), Some(point));
         reports[1].presented(1.04);
-        app.check_released_click(ClickCheck::IfReady);
+        app.check_pending_click(ClickCheck::IfReady);
         assert_eq!(app.object_hits.borrow().released_point(), None);
         if point == EDGE {
             assert!(app.pending.is_empty());
@@ -707,7 +707,7 @@ fn a_drag_or_pointer_exit_after_release_commits_the_click_once() {
             matches!(app.pending.as_slice(), [Command::Move { id: moved, .. }] if *moved == id)
         );
         time.set(Some(1.04));
-        app.check_released_click(ClickCheck::IfReady);
+        app.check_pending_click(ClickCheck::IfReady);
         assert_eq!(app.pending.len(), 1);
     }
 }
