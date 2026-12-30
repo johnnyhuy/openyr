@@ -41,6 +41,18 @@ Both cases compare the camera, vehicle pose, frame and pick IDs with
 steady redraws on steps 24 and 25. The input is synthetic. The trace
 supplies the timing of the delay only.
 
+The camera uses the final direction on each overdue display step (#1743).
+In the same test, hold Right from step 14. Press Down at 241.790 ms and
+release it at 243.790 ms. Both events land on step 24. Moving the pointer
+briefly off the right edge and back on that step has the same effect.
+Resetting the clock on the first event used to lose 42 pixels. The first
+clickable column of the moving vehicle landed at x = 111 instead of 69.
+Both inputs now match the uninterrupted pan, including the next draw.
+
+If the events straddle a display step, the second change starts a fresh
+pan. Tests at 60, 100, 120, 144 and 240 Hz check both timings with a zoom
+before the next draw and a gap longer than the 100 ms limit.
+
 When an arrow stays down through a zoom change, missed steps use the
 previous scale and map bounds (#1636). The current step uses the new
 scale. All zoom events before a redraw share the 100 ms limit. Changing

@@ -1902,6 +1902,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
       Keep held movement through a missed redraw and compare the first
       two frames and their pick IDs. Preserve travel when an arrow takes
       over from the same edge (#1604, #1606, `docs/camera-input.md`).
+- [x] Preserve a held pan when a second key taps or the pointer leaves
+      and returns to the edge within one delayed display step. Check both
+      sides of the step boundary before zooming (#1743, `docs/camera-input.md`).
 - [x] Keep earlier arrow travel at the previous zoom when a key or wheel
       changes scale after missed redraws. Share the 100 ms camera limit
       across zoom events (#1636, `docs/camera-input.md`).
