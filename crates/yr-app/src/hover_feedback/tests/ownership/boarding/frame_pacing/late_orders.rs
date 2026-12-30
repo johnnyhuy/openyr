@@ -100,6 +100,29 @@ fn compare_order(name: &str, offset: u32, order: impl Fn(&mut App, Instant)) {
 }
 
 #[test]
+fn stop_feedback_uses_the_key_time_after_missed_redraws() {
+    let (mut app, id) = timed_route(100);
+    // Keep the event timeline independent of the host clock during catch-up.
+    let start = app.last_tick + Duration::from_secs(3);
+    app.last_tick = start;
+    app.next_frame = start;
+    present(&mut app, start);
+    let at = start + Duration::from_millis(31);
+    stop(&mut app, at);
+    present(&mut app, at);
+    assert_eq!(app.pending, [Command::Stop { id }]);
+    let end = at + Duration::from_secs(2);
+    let notice = Some("Stop order sent (1 unit)");
+    capture_at(&app, "stop-received", at);
+    assert_eq!(app.order_feedback.message(at), notice);
+    assert_eq!(
+        app.order_feedback.message(end - Duration::from_nanos(1)),
+        notice
+    );
+    assert_eq!(app.order_feedback.message(end), None);
+}
+
+#[test]
 fn pending_move_precedes_stop_when_the_recovery_frame_has_no_tick() {
     let (mut app, id) = timed_route(100);
     app.selected = [id].into();

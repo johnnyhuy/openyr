@@ -151,7 +151,7 @@ impl App {
 
     fn keyboard_input_at(
         &mut self,
-        received: Instant,
+        now: Instant,
         physical_key: PhysicalKey,
         state: ElementState,
         text: Option<&str>,
@@ -237,7 +237,7 @@ impl App {
             self.view.dirty = true;
             return;
         }
-        let now = Instant::now();
+        // Time double presses and feedback from the same event as order catch-up.
         if self.group_key(code, state, repeat, now)
             || self.type_select_key(code, state, repeat, now)
             || self.select_all_key(code, repeat, now)
@@ -261,8 +261,8 @@ impl App {
             KeyCode::Escape if !repeat => {
                 self.escape_command_or_pause();
             }
-            KeyCode::Equal => self.zoom_camera_at(received, self.view.zoom * 1.2),
-            KeyCode::Minus => self.zoom_camera_at(received, self.view.zoom / 1.2),
+            KeyCode::Equal => self.zoom_camera_at(now, self.view.zoom * 1.2),
+            KeyCode::Minus => self.zoom_camera_at(now, self.view.zoom / 1.2),
             key if !repeat
                 && yr_app::menu::options::AttackKey::from_code(key)
                     == Some(self.menu.settings.attack_key) =>

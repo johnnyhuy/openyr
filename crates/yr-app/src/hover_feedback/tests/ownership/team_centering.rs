@@ -41,6 +41,31 @@ fn projected(app: &App, id: u32) -> (f32, f32) {
 }
 
 #[test]
+fn team_recall_uses_the_gap_between_window_key_events() {
+    for gap in [400, 401] {
+        let (mut app, own, _) = scene((800, 600));
+        let code = KeyCode::Digit1;
+        assign(&mut app, code);
+        app.selected.clear();
+        let before = (app.view.cam_x, app.view.cam_y);
+        let first = app.last_tick;
+        let session = saved(&app);
+        for at in [first, first + Duration::from_millis(gap)] {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                app.window_key_at(at, PhysicalKey::Code(code), state, None, false, false);
+            }
+            assert_eq!(app.selected, [own].into());
+            if at == first {
+                assert_eq!((app.view.cam_x, app.view.cam_y), before);
+            }
+        }
+        let expected = if gap == 400 { (284., 20.) } else { before };
+        assert_eq!((app.view.cam_x, app.view.cam_y), expected, "gap {gap} ms");
+        assert_eq!(saved(&app), session);
+    }
+}
+
+#[test]
 fn team_centering_matches_configured_viewport_for_all_slots_and_zoom() {
     for size in [(640, 480), (800, 600), (1280, 800)] {
         for zoom in [0.25, 1.0, 4.0] {
