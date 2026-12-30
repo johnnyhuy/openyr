@@ -127,7 +127,7 @@ The current sampling policy is
 `local = min + (voxel_index + 0.5) * (max - min) / grid_size`, followed by
 `rotation * local + translation`. The fixed orthographic camera uses a
 45-degree azimuth and 30-degree elevation, one pixel per model unit, and
-sorts all parts together by camera depth. It keeps the authored origin as
+compares all parts using camera depth. It keeps the authored origin as
 the ground anchor instead of normalizing every facing to 60 pixels wide.
 Live canvases grow around that origin, capped at 512x512 before allocation;
 the body sampling rule depends on the object type. All six sampled retail models
@@ -645,7 +645,10 @@ selection without establishing which voxel should win (#981).
 On the [13 vehicle views](#colour-comparison) from #945, reversing depth
 order raised mean channel error from 30.03 to 71.95. Rounding depth to
 half-unit steps left the number of unreachable colours unchanged. Keep
-full depth precision. A stable sort lets the later part win an exact tie.
+full depth precision. The nearest sample wins each vehicle pixel. Compare
+depths with `f32::total_cmp` and accept an equal depth so the later part
+wins an exact tie. This gives the same result as a stable back-to-front
+sort. Filtered sprites still sort before painting overlapping samples.
 An authored panel rotates a quarter turn over a base and moves along the
 camera ray. The base wins when the panel is behind it. The panel wins at
 equal depth and in front. The test checks identical coverage at all three
@@ -727,3 +730,21 @@ visible jitter (#983).
 | HARV | 0.419 | 0.458 |
 | HTNK | 0.347 | 0.441 |
 | MTNK | 0.510 | 0.409 |
+
+### Tracking the same surface through a turn
+
+Track a hull point by its position in the model's voxel list. Keep points
+visible at all four headings on both the fixed 3/8 grid and the current
+grid. At headings 223 to 226 on HTNK this left 180 points. Before rounding,
+154 moved left and 26 moved right at every step. After rounding, different
+groups crossed a pixel boundary at each step.
+
+| Headings | Moved left | Stayed in column | Moved right |
+| --- | ---: | ---: | ---: |
+| 223 to 224 | 0 | 160 | 20 |
+| 224 to 225 | 146 | 34 | 0 |
+| 225 to 226 | 4 | 164 | 12 |
+
+The mean horizontal step changed sign twice even though none of the 180
+points reversed. These are OpenYR measurements at tick zero. Comparing
+slow turns with independent observations remains open in #983.

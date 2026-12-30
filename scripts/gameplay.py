@@ -136,7 +136,7 @@ def register(rows):
         target = row.get("target")
         require(
             isinstance(target, str)
-            and re.fullmatch(r"yr-(app|sim) --(lib|(?:bin|test) [\w-]+)", target),
+            and re.fullmatch(r"yr-(app|sim|render) --(lib|(?:bin|test) [\w-]+)", target),
             f"{where}: invalid target {target!r}",
         )
         test = row.get("test")
