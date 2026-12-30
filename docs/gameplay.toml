@@ -1433,6 +1433,13 @@ target = "yr-app --bin openyr"
 test = "follow_pan_copies_only_known_ground_through_turns_and_sight_changes"
 
 [[scenario]]
+scope = "A clipped rotating vehicle preserves sorted surface colours and ordered pick callbacks at all 256 headings"
+state = "implemented"
+groups = ["rendering", "determinism"]
+target = "yr-render --lib"
+test = "vehicle_turn_matches_stable_depth_order_for_pixels_and_picks"
+
+[[scenario]]
 scope = "Native vehicle landmark movement across three independently observed slow turns"
 state = "missing"
 issue = 983

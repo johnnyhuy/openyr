@@ -738,11 +738,14 @@ fn raster(
         return;
     }
     let Projected { mut points, phase } = projected;
-    // Stable ordering lets later parts cover earlier ones at equal depth.
-    points.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
+    let vehicle = matches!(paint.style, VoxelStyle::Vehicle { .. });
+    if !vehicle {
+        // Overlapping stamps still need back-to-front order on the sample grid.
+        points.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
+    }
     let points: Vec<_> = points
         .into_iter()
-        .filter_map(|([x, y, _], color, brightness)| {
+        .filter_map(|([x, y, depth], color, brightness)| {
             let (px, py) = (f64::from(cx) + f64::from(x), f64::from(cy) + f64::from(y));
             let color = paint.colour(color, brightness);
             (px.is_finite()
@@ -752,7 +755,7 @@ fn raster(
                 && px < w as f64
                 && py < h as f64
                 && color[3] != 0)
-                .then_some((px, py, color))
+                .then_some((px, py, color, depth))
         })
         .collect();
     if points.is_empty() {
@@ -783,19 +786,21 @@ fn raster(
     if width == 0 || height == 0 || width > 512 || height > 512 {
         return;
     }
-    if matches!(paint.style, VoxelStyle::Vehicle { .. }) {
-        // The same vehicle on two terrain colours retained identical edge
-        // colours. Resolve one depth winner per pixel before touching the map.
-        // The subpixel phase is fitted in docs/formats/vxl.md.
-        let mut pixels = vec![[0u8; 4]; width * height];
-        for (px, py, color) in points {
+    if vehicle {
+        // One sample per pixel. Keep full depth precision and let the later
+        // part win ties, just as drawing in stable depth order would.
+        let mut pixels = vec![(f32::NEG_INFINITY, [0u8; 4]); width * height];
+        for (px, py, color, depth) in points {
             let x = (px + phase[0]).floor();
             let y = (py + phase[1]).floor();
             if x >= left as f64 && y >= top as f64 && x < right as f64 && y < bottom as f64 {
-                pixels[(y as usize - top) * width + x as usize - left] = color;
+                let pixel = &mut pixels[(y as usize - top) * width + x as usize - left];
+                if !depth.total_cmp(&pixel.0).is_lt() {
+                    *pixel = (depth, color);
+                }
             }
         }
-        for (i, pixel) in pixels.into_iter().enumerate() {
+        for (i, (_, pixel)) in pixels.into_iter().enumerate() {
             if pixel[3] == 0 {
                 continue;
             }
@@ -809,7 +814,7 @@ fn raster(
     }
     let (sw, sh) = (width * 2, height * 2);
     let mut samples = vec![[0_u8; 4]; sw * sh];
-    for (px, py, color) in points {
+    for (px, py, color, _) in points {
         let x = ((px - left as f64) * 2.).round() as i64 - 1;
         let y = ((py - top as f64) * 2.).round() as i64 - 1;
         // A 1.5-pixel footprint on a half-pixel grid replaces hard 2x2 stamps.

@@ -559,3 +559,29 @@ with clipped copies. Alternate build order and repeat with and without
 diagonal and half-zoom controls. Compare all frame and hit hashes and
 unit poses. Exclude the first draw of each stage from timing only.
 The verification report linked from #1719 records the measured times.
+
+## Drawing an uncached vehicle heading
+
+A vehicle voxel covers one pixel. Comparing each projected depth with the
+current winner removes a sort of the entire model on every cache miss.
+The temporary buffer now uses eight bytes per pixel instead of four.
+The existing 512 by 512 limit caps it at 2 MiB. The renderer still emits
+one callback per covered pixel in row order.
+
+To measure the complete sprite request, open a fresh sprite bank for
+XMP29U2. Use the Gold team at (69, 24), tick zero. For MTNK, AMCV, HTNK,
+CMIN, FV and HARV in that order, load heading 255 outside the timer, then
+time headings 0 through 254 once each with `get_animated_in_cell`. Sum
+rendering-thread CPU time across the six models. Alternate which build
+runs first for six pairs of release runs with LTO off.
+
+On one Mac the median for 1,530 requests fell from 1,771 ms on ec6eb179
+to 1,517 ms. All six pairs used less CPU time. These measurements cover
+cache misses, including projection and shadow work. They exclude window
+presentation and cannot explain the long frames in #1342.
+
+The [stationary turn check](formats/vxl.md#stationary-turn-check) and
+13 extra views matched across builds for size, ground anchor, opaque
+mask, colours, shadows and complete sprite hashes. The authored test
+`vehicle_turn_matches_stable_depth_order_for_pixels_and_picks` compares
+the clipped raster and callback order against a sorted reference.

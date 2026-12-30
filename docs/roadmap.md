@@ -419,6 +419,8 @@ Johnny on 2026-10-31.
 - [x] Scale projected vehicle bodies, shadows and clickable pixels from
       the ground anchor at fractional zoom (#1555). Changing the clear
       border as a vehicle turns no longer shifts the sampling grid.
+- [x] Find the nearest vehicle surface per pixel without sorting the
+      whole model. Check colours and picking at all 256 headings.
 - [ ] Check the larger changes in visible body position on three slow
       turns (#983). Compare landmarks with the opaque pixel centre.
 - [ ] Reduce extra and missing ground shadows across headings (#977).

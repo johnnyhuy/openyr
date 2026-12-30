@@ -242,6 +242,82 @@ fn vehicle_edge_keeps_one_front_surface_and_clips_after_sampling() {
 }
 
 #[test]
+fn vehicle_turn_matches_stable_depth_order_for_pixels_and_picks() {
+    let model = VoxelModel {
+        parts: vec![Part::new(
+            VxlFile {
+                palette: [0; 768],
+                remap: (16, 31),
+                limbs: vec![block("body", [11, 5, 4], [-4., -2., 0.])],
+            },
+            None,
+        )],
+    };
+    let mut palette = unit_palette();
+    palette.entries[42] = (5, 40, 50);
+    let style = VoxelStyle::Vehicle { shadow: None };
+    let paint = || VoxelPaint::plain(&palette, None, style);
+    let ground = [77, 122, 95, 255];
+    // Keep the anchor near the left edge so the turning body crosses the clip.
+    let (w, h, cx, cy) = (16, 16, 3, 9);
+    for heading in 0..=255 {
+        let mut pose = projected_points(
+            &model,
+            unit_rotation(heading),
+            &[],
+            None,
+            style,
+            [0; 2],
+            None,
+        );
+        // Separate columns outside the body exercise exact ties, signed zero
+        // and adjacent negative depths in the same draw.
+        pose.points.extend([
+            ([8., 0., -1.], 16, 255),
+            ([8., 0., -1.], 42, 255),
+            ([9., 0., 0.], 16, 255),
+            ([9., 0., -0.], 42, 255),
+            ([10., 0., -1.], 16, 255),
+            ([10., 0., (-1_f32).next_down()], 42, 255),
+        ]);
+
+        // Independent painter's algorithm. Draw every sample from back to front.
+        let mut ordered = pose.points.clone();
+        ordered.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
+        let mut expected = vec![ground; w * h];
+        let ink = paint();
+        for ([x, y, _], colour, brightness) in ordered {
+            let x = (f64::from(x) + pose.phase[0]).floor() as i32 + cx;
+            let y = (f64::from(y) + pose.phase[1]).floor() as i32 + cy;
+            if (0..w as i32).contains(&x) && (0..h as i32).contains(&y) {
+                expected[y as usize * w + x as usize] = ink.colour(colour, brightness);
+            }
+        }
+        let mut actual = vec![ground; w * h];
+        let mut emitted = Vec::new();
+        raster(
+            actual.as_flattened_mut(),
+            w,
+            h,
+            cx,
+            cy,
+            pose,
+            paint(),
+            |x, y, p| emitted.push((x, y, p)),
+        );
+        let mut picks = emitted.into_iter();
+        for (i, pixel) in expected.into_iter().enumerate() {
+            let (x, y) = (i % w, i / w);
+            assert_eq!(actual[i], pixel, "heading {heading}, pixel ({x}, {y})");
+            if pixel != ground {
+                assert_eq!(picks.next(), Some((x, y, pixel)), "heading {heading}");
+            }
+        }
+        assert_eq!(picks.next(), None, "extra pick at heading {heading}");
+    }
+}
+
+#[test]
 fn vehicle_shadow_tracks_one_animated_limb_and_keeps_screen_light_direction() {
     let mut model = model();
     let mut point = block("lift", [1; 3], [-0.5, -0.5, 11.5]);
