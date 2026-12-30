@@ -96,6 +96,21 @@ frame and click map match regular redraws. Two key changes before the
 same redraw can still give different results depending on their order
 (#1730).
 
+When the 100 ms camera budget ends part way through a display period, the
+corner preview keeps a full current step for the redraw (#1733). The leftover
+fraction belongs to the last missed step. A later zoom then uses the new
+scale for that reserved period, matching the held-arrow path in #1636.
+
+The authored check starts two screen pixels above the south limit, with the
+pointer in the bottom-right corner, scroll setting 3 and zoom 1/1.1. After
+step 16 it sets the display period, waits the given gap, presses Right,
+zooms by 1.2 and draws. Uncapped gaps of 14 periods at 144 Hz and 10 periods
+at 100.001 Hz already left a full current step of 4.167 and 6.000 pixels.
+On the earlier helper, 15 periods at 144 Hz left 1.667 pixels for the new
+scale and 11 periods at 100.001 Hz left 0.001 pixels. Both capped draws now
+keep the full current step. Without a zoom, eastward travel stays 58.780
+and 58.243 pixels, and a longer gap cannot spend more than 100 ms.
+
 A mouse button or unit order key can arrive before the first redraw
 after a gap (#1607). OpenYR processes the earlier missed ticks with the
 orders already in the queue. It reserves the current display step for
