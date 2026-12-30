@@ -85,9 +85,9 @@ traversals of `[LoopStart, LoopEnd)`, defaulting to the full clip. Any prefix
 plays once before the loop and any tail once afterwards. Every endpoint
 must lie within the actual sheet and clip. Zero, negative/infinite, malformed
 and oversized counts are unsupported optional art. No frame copies or timers
-are allocated from loop counts. Positive `Rate` uses the existing provisional
-presentation interpretation `floor(ticks * Rate / 225)`, default 200 at 15 simulation
-ticks/second. Drawing never advances a clock. `Translucent=yes` defaults to
+are allocated from loop counts. Positive `Rate` waits `900 / Rate` logic ticks between frames, the delay
+`gamemd.exe` stores when it loads the key. A missing `Rate` keeps that
+delay at 1. Drawing never advances a clock. `Translucent=yes` defaults to
 50 percent transparency, and a valid `Translucency` percentage overrides it.
 Straight-alpha blending uses widened integer channels. These timings,
 transparency rules, palette lighting and anchors need comparison with the
@@ -296,8 +296,8 @@ Missing, unsafe or malformed optional art suppresses the clip without
 restoring the dead victim. Other techno classes, animals and unknown
 sources receive no guessed Virus death.
 
-The existing provisional rate 200 plays all 35 frames over ages 0 through
-39 and expires at age 40. Drawing never advances the clock. Tests compare
+The section sets no `Rate`, so the clip keeps the one-tick delay. All 35
+frames occupy ages 0 through 34 and it expires at age 35. Drawing never advances the clock. Tests compare
 all source canvases, check general-setting overrides and optional-art failure,
 and retain the lethal weapon through saved flights after shooter loss.
 The controlled EB1 fixture registers the retail Virus and fires its actual
@@ -333,8 +333,8 @@ invalid names, malformed optional art, unknown sources and non-human victims
 receive no guessed replacement. The existing actor and cache limits apply.
 Rendering never restores occupancy or selection for a dead victim.
 
-At the provisional default rate 200, the clip occupies ages 0 through 67
-and expires at age 68. Redraws do not advance it. Original timing, anchor,
+The section sets no `Rate`, so the clip keeps the one-tick delay. It
+occupies ages 0 through 59 and expires at age 60. Redraws do not advance it. Original timing, anchor,
 palette lighting, scorch, animation reports and non-human/per-type exceptions
 remain unverified in #102. Past transients reset on load; saved-flight arrivals
 can still create deaths after the shooter disappears.
@@ -373,8 +373,8 @@ optional art suppress the clip without restoring the dead victim.
 Other techno classes, animals and unknown sources receive no guessed
 Mutate death.
 
-The existing provisional rate 200 plays all 60 frames over ages 0
-through 67 and expires at age 68. Drawing never advances the clock.
+The section sets no `Rate`, so the clip keeps the one-tick delay. All 60
+frames occupy ages 0 through 59 and it expires at age 60. Drawing never advances the clock.
 Tests compare all source canvases, check general-setting overrides
 and optional-art failure, and exercise selector 9 directly, because
 no simulated weapon fires the Mutate warheads yet. The Genetic
@@ -412,8 +412,8 @@ route does not infer eligibility from the shooter's type. Invalid or missing
 settings, unknown sources, non-human victims and malformed optional art
 receive no guessed clip. Existing bounded actor and frame caches apply.
 
-At the provisional default rate 200, ages 0 through 14 cover all 13 frames;
-the clip expires at age 15. This is the configured explosion only. Original
+The section sets no `Rate`, so the clip keeps the one-tick delay. Ages 0
+through 12 cover all 13 frames and it expires at age 13. This is the configured explosion only. Original
 flying fragments, movement, cadence, anchors, palette lighting, normalization,
 crater/scorch and animation reports remain unverified in #102. Presentation
 never changes simulation state or restores a dead actor. Past transients reset
@@ -458,11 +458,9 @@ missing or malformed optional art receive no guessed burn clip. The art
 uses the existing `ANIM.PAL` and effect blending policy without house remap,
 in world painter order. It creates no simulation entity or occupancy.
 
-At the existing provisional rate conversion, the native 15 Hz clock uses
-source frame `48 + floor(age * 500 / 225)`, expiring at age 27. It skips
-some source frames at that cadence. Tests slow only their comparison clock
-to visit all 60 independently decoded collapse canvases and anchors, then
-check the actual retail-rate frame choices and expiry. Redraws preserve
+`Rate=500` stores a one-tick delay, so the collapse is source frame
+`48 + age` and expires at age 60. Tests compare all 60 collapse canvases
+and anchors at that clock. Redraws preserve
 the simulation hash and complete save bytes. Past transients reset on load;
 saved flights can still create burns after shooter loss. The controlled EB1
 proof registers a retail Initiate and fires its actual PsychicJab at a GI,
@@ -730,8 +728,7 @@ intervals must fit a positive u16. Missing or malformed optional art does not
 hide the projectile, units or terrain. The existing 256-effect scene limit,
 128-clip metadata limit and 64 decoded-frame cache also bound trailers.
 
-Clips use the existing provisional Rate/225 presentation clock and expire
-without drawing. Past clips reset on load; saved flights emit again on the
+Clips wait `900 / Rate` logic ticks between frames and expire without drawing. Past clips reset on load; saved flights emit again on the
 same absolute tick phase. Two fresh-cache restores reproduce all 40 subsequent
 frames and complete save bytes for each controlled weapon. Actual target
 movement turns the longer flights. Particle-hidden comparisons isolate the

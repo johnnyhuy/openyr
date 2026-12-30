@@ -48,7 +48,7 @@ fn install() -> Install {
     std::fs::write(path.join("ISOTEM.PAL"), &palette).unwrap();
     std::fs::write(path.join("UNITTEM.PAL"), &palette).unwrap();
     std::fs::write(path.join("RULESMD.INI"),"[Colors]\nFixtureBlue=160,255,200\nLightGrey=0,0,170\n[FixtureHouse]\nColor=FixtureBlue\n[BuildingTypes]\n0=GACNST\n1=BADBODY\n[GACNST]\nStrength=100\n[BADBODY]\nStrength=100\n").unwrap();
-    std::fs::write(path.join("ARTMD.INI"),"[BADBODY]\nImage=NOTTHERE\nFoundation=1x1\n[GACNST]\nFoundation=1x1\nActiveAnim=BLINK\nActiveAnimTwo=MISSING\nActiveAnimThree=BROKEN\n[BLINK]\nLoopStart=0\nLoopEnd=2\nRate=225\n[BROKEN]\nImage=BLINK\nRate=0\n").unwrap();
+    std::fs::write(path.join("ARTMD.INI"),"[BADBODY]\nImage=NOTTHERE\nFoundation=1x1\n[GACNST]\nFoundation=1x1\nActiveAnim=BLINK\nActiveAnimTwo=MISSING\nActiveAnimThree=BROKEN\n[BLINK]\nLoopStart=0\nLoopEnd=2\nRate=900\n[BROKEN]\nImage=BLINK\nRate=0\n").unwrap();
     std::fs::write(path.join("IDLE.MAP"),"[Map]\nTheater=TEMPERATE\nSize=0,0,32,32\nLocalSize=0,0,32,32\n[IsoMapPack5]\n1=EwAPACAUABQAAAAAAAAAAAAAAAARAAA=\n[Structures]\n0=FixtureHouse,GACNST,256,20,20,0\n1=FixtureHouse,BADBODY,256,21,20,0\n").unwrap();
     std::fs::write(
         path.join("TEMPERATMD.INI"),

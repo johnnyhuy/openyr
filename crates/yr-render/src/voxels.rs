@@ -31,6 +31,35 @@ pub(crate) struct VoxelModel {
 /// Presentation cadence at 15 ticks/s, pending the Wine comparison.
 const HVA_FRAME_TICKS: u64 = 2;
 
+/// How far a firing barrel slides back along its authored forward axis.
+/// Retail tank barrels such as `MTNKBARL` ship a single rest pose, so the
+/// kick is not an extra HVA frame. The distance is a presentation choice.
+const BARREL_RECOIL: f32 = 6.;
+
+/// Ticks the barrel stays back after a shot. The match drawer uses this
+/// with the weapon cooldown; it does not change when the sim fires.
+pub const BARREL_RECOIL_TICKS: u32 = 4;
+
+/// Hull and turret can yaw apart. The barrel, when the model has one,
+/// shares the turret yaw and slides back while `recoil` is set.
+#[derive(Clone, Copy)]
+pub(crate) struct SectionAim {
+    pub body: u16,
+    pub turret: u16,
+    pub recoil: bool,
+}
+
+impl SectionAim {
+    pub(crate) fn aligned(facing: u16) -> Self {
+        let step = u16::from(voxel_facing_step(facing as u8));
+        Self {
+            body: step,
+            turret: step,
+            recoil: false,
+        }
+    }
+}
+
 impl VoxelModel {
     /// Heap capacities retained by parsed parts, geometry, normals and HVA poses.
     /// Allocator bookkeeping and temporary parsing/projection storage are separate.
@@ -114,7 +143,14 @@ pub(crate) fn animated_sprite(
     remap: [u8; 3],
     table: Option<VoxelLightTable<'_>>,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, Some(remap), table)
+    animated_sprite_remap(
+        model,
+        SectionAim::aligned(facing),
+        frames,
+        pal,
+        Some(remap),
+        table,
+    )
 }
 
 /// Ownerless bodies (projectiles) keep their authored palette colours;
@@ -125,18 +161,29 @@ pub(crate) fn animated_sprite_unremapped(
     frames: &[usize],
     pal: &Palette,
 ) -> Option<crate::sprites::Sprite> {
-    animated_sprite_remap(model, facing, frames, pal, None, None)
+    animated_sprite_remap(model, SectionAim::aligned(facing), frames, pal, None, None)
+}
+
+pub(crate) fn animated_aimed(
+    model: &VoxelModel,
+    aim: SectionAim,
+    frames: &[usize],
+    pal: &Palette,
+    remap: [u8; 3],
+    table: Option<VoxelLightTable<'_>>,
+) -> Option<crate::sprites::Sprite> {
+    animated_sprite_remap(model, aim, frames, pal, Some(remap), table)
 }
 
 fn animated_sprite_remap(
     model: &VoxelModel,
-    facing: u16,
+    aim: SectionAim,
     frames: &[usize],
     pal: &Palette,
     remap: Option<[u8; 3]>,
     table: Option<VoxelLightTable<'_>>,
 ) -> Option<crate::sprites::Sprite> {
-    let points = projected_points(model, facing, frames, table);
+    let points = projected_points_aimed(model, aim, frames, table);
     if points.is_empty() {
         return None;
     }
@@ -215,40 +262,50 @@ fn model_point(
     point.iter().all(|v| v.is_finite()).then_some(point)
 }
 
-/// Fixed orthographic camera: 45 degree azimuth, 30 degree elevation.
-/// One model unit keeps the same pixel scale across parts and facings.
-#[derive(Clone, Copy)]
-struct Projection {
-    sin: f32,
-    cos: f32,
-    vertical: f32,
+/// The voxel renderer draws one of 32 headings. An 8-bit facing is the
+/// high byte of the 16-bit heading, and the original rounds that to the
+/// nearest 5-bit step: `((facing >> 2) + 1) >> 1`, masked to 0..31.
+pub(crate) fn voxel_facing_step(facing: u8) -> u8 {
+    ((((u32::from(facing) >> 2) + 1) >> 1) & 31) as u8
 }
 
-impl Projection {
-    fn new(facing: u16) -> Self {
-        let ang = f32::from((facing % 256 + 32) % 256) * (std::f32::consts::TAU / 256.0);
-        let (sin, cos) = ang.sin_cos();
-        Self {
-            sin,
-            cos,
-            vertical: 3.0_f32.sqrt() / 2.0,
-        }
-    }
+/// Retail camera. Column-major, pure rotation, no scale. The bits are the
+/// view matrix the game builds at startup (rotate X by the table pitch,
+/// then Z by the table yaw). A guessed 30-degree camera does not match it.
+const VOXEL_CAMERA: [f32; 12] = [
+    f32::from_bits(0x3f35_4bfb),
+    f32::from_bits(0xbeb4_d24b),
+    f32::from_bits(0x3f1c_80e9),
+    f32::from_bits(0x3f34_bdcf),
+    f32::from_bits(0x3eb5_6087),
+    f32::from_bits(0xbf1c_fc05),
+    f32::from_bits(0x0000_0000),
+    f32::from_bits(0x3f5d_ab76),
+    f32::from_bits(0x3f00_0e82),
+    f32::from_bits(0x0000_0000),
+    f32::from_bits(0x0000_0000),
+    f32::from_bits(0x0000_0000),
+];
 
-    fn apply(self, [x, y, z]: [f32; 3]) -> [f32; 3] {
-        let (rx, ry) = (x * self.cos - y * self.sin, x * self.sin + y * self.cos);
-        let horizontal = (rx + ry) * std::f32::consts::FRAC_1_SQRT_2;
-        [
-            (rx - ry) * std::f32::consts::FRAC_1_SQRT_2,
-            horizontal * 0.5 - z * self.vertical,
-            horizontal * self.vertical + z * 0.5,
-        ]
-    }
+/// Yaw a model point about Z by one of the 32 voxel steps, then apply the
+/// shared camera. The step index is offset by 8, which is how the facing
+/// table is read. Turret and barrel use their own step so they spin on the
+/// hull instead of orbiting it.
+pub(super) fn project_step([x, y, z]: [f32; 3], step: u8) -> [f32; 3] {
+    let ang = (f32::from(step) - 8.0) * (std::f32::consts::TAU / 32.0);
+    let (sin, cos) = ang.sin_cos();
+    let (x, y) = (x * cos + y * sin, y * cos - x * sin);
+    let m = VOXEL_CAMERA;
+    [
+        m[0] * x + m[3] * y + m[6] * z,
+        m[1] * x + m[4] * y + m[7] * z,
+        m[2] * x + m[5] * y + m[8] * z,
+    ]
 }
 
 #[cfg(test)]
 fn project(point: [f32; 3], facing: u16) -> [f32; 3] {
-    Projection::new(facing).apply(point)
+    project_step(point, voxel_facing_step(facing as u8))
 }
 
 /// Draw the combined body/turret/barrel with one ground anchor and one
@@ -290,19 +347,46 @@ fn projected_points(
     frames: &[usize],
     table: Option<VoxelLightTable<'_>>,
 ) -> Vec<Point> {
+    let step = u16::from(voxel_facing_step(facing as u8));
+    projected_points_aimed(
+        model,
+        SectionAim {
+            body: step,
+            turret: step,
+            recoil: false,
+        },
+        frames,
+        table,
+    )
+}
+
+fn projected_points_aimed(
+    model: &VoxelModel,
+    aim: SectionAim,
+    frames: &[usize],
+    table: Option<VoxelLightTable<'_>>,
+) -> Vec<Point> {
     let mut points = Vec::new();
-    let projection = Projection::new(facing);
+    // `aim` already stores the 32-step. Quantizing again would collapse it.
+    let body = (aim.body as u8) & 31;
+    let turret = (aim.turret as u8) & 31;
+    // Body, then the optional TUR and BARL files. Only the barrel slides.
+    let barrel = model.parts.len() >= 3;
     for (i, part) in model.parts.iter().enumerate() {
+        let step = if i == 0 { body } else { turret };
         for (limb_index, limb) in part.vxl.limbs.iter().enumerate() {
             let Some(m) = pose(part, limb, frames.get(i).copied().unwrap_or(0)) else {
                 continue;
             };
-            let light = lighting::Lighting::new(&m, projection);
+            let light = lighting::Lighting::new(&m, step);
             for (voxel_index, v) in limb.voxels.iter().enumerate() {
-                let Some(p) = model_point(limb, &m, v) else {
+                let Some(mut p) = model_point(limb, &m, v) else {
                     continue;
                 };
-                let p = projection.apply(p);
+                if barrel && i + 1 == model.parts.len() && aim.recoil {
+                    p[0] -= BARREL_RECOIL;
+                }
+                let p = project_step(p, step);
                 if p.iter().all(|v| v.is_finite()) {
                     let normal = part.normals[limb_index][voxel_index];
                     let (index, brightness) = match table {
@@ -484,6 +568,53 @@ mod tests {
         for (a, b) in a.into_iter().zip(b) {
             assert!((a - b).abs() < 0.0001, "{a} != {b}");
         }
+    }
+
+    #[test]
+    fn turret_aim_leaves_the_hull_and_the_shot_slides_only_the_barrel() {
+        let mut turret = limb("turret");
+        turret.min_bounds = [0., 10., 8.];
+        turret.max_bounds = [2., 14., 12.];
+        let mut barrel = limb("barrel");
+        barrel.min_bounds = [20., -1., 8.];
+        barrel.max_bounds = [24., 1., 12.];
+        let model = VoxelModel {
+            parts: vec![
+                part(vec![limb("body")]),
+                part(vec![turret]),
+                part(vec![barrel]),
+            ],
+        };
+        let rest = projected_points_aimed(&model, SectionAim::aligned(0), &[], None);
+        let aimed = projected_points_aimed(
+            &model,
+            SectionAim {
+                body: 0,
+                turret: 8,
+                recoil: false,
+            },
+            &[],
+            None,
+        );
+        let kicked = projected_points_aimed(
+            &model,
+            SectionAim {
+                body: 0,
+                turret: 0,
+                recoil: true,
+            },
+            &[],
+            None,
+        );
+        assert_eq!(rest.len(), 3);
+        assert_eq!(rest[0].0, aimed[0].0, "hull stays on the body heading");
+        assert_ne!(rest[1].0, aimed[1].0, "turret yaws toward the target");
+        assert_eq!(rest[0].0, kicked[0].0, "recoil does not shift the hull");
+        assert_eq!(rest[1].0, kicked[1].0, "recoil does not shift the turret");
+        assert_ne!(
+            rest[2].0, kicked[2].0,
+            "barrel slides back along its forward axis"
+        );
     }
 
     #[test]
@@ -693,12 +824,10 @@ mod tests {
             let a = project([2., 4., 6.], facing);
             close(project([4., 8., 12.], facing), a.map(|v| v * 2.));
         }
-        // Facing 224 cancels the camera's +32 rotation.
-        close(
-            project([1., 1., 0.], 224),
-            [0., std::f32::consts::FRAC_1_SQRT_2, 1.5_f32.sqrt()],
-        );
-        close(project([0., 0., 2.], 224), [0., -3.0_f32.sqrt(), 1.]);
+        let flat = project([1., 0., 0.], 0);
+        let turned = project([1., 0., 0.], 64);
+        assert!(flat[0].abs() + flat[1].abs() > 0.5);
+        assert!((flat[0] - turned[0]).abs() + (flat[1] - turned[1]).abs() > 0.2);
     }
 
     #[test]
@@ -710,10 +839,12 @@ mod tests {
         let mut near = far.clone();
         near.name = "near".into();
         near.voxels[0].color = 43;
-        // Move along the view ray. Same screen position, greater depth.
-        near.transform[0][3] = 6.0_f32.sqrt();
-        near.transform[1][3] = 6.0_f32.sqrt();
-        near.transform[2][3] = 2.;
+        // Facing 60 is voxel step 8, whose yaw is zero, so a shift along
+        // the camera's depth row keeps the screen position and changes depth.
+        assert_eq!(voxel_facing_step(60), 8);
+        near.transform[0][3] = VOXEL_CAMERA[2] * 4.;
+        near.transform[1][3] = VOXEL_CAMERA[5] * 4.;
+        near.transform[2][3] = VOXEL_CAMERA[8] * 4.;
         let mut pal = Palette::parse(&[0; 768]).unwrap();
         pal.entries[42] = (63, 0, 0);
         pal.entries[43] = (0, 63, 0);
@@ -728,7 +859,7 @@ mod tests {
             16,
             16,
             &model,
-            224,
+            60,
             &pal,
             None,
             None,

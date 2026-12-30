@@ -942,6 +942,9 @@ impl App {
             hp: f32,
             /// Rules id + sim facing + owner, when art may exist.
             art: Option<(String, u8, u8)>,
+            /// Turret heading and whether the barrel is in its fire kick.
+            /// Hull facing stays on `art`. Infantry leave this empty.
+            turret: Option<(u8, bool)>,
             animation: yr_render::sprites::InfantryAnimation,
             building: Option<yr_render::sprites::BuildingAnimation>,
             death: Option<(u8, u64)>,
@@ -1009,6 +1012,7 @@ impl App {
                     selected: false,
                     hp: hp_frac(b.hp, b.max_hp),
                     art: kind_id(b.kind).map(|k| (k, 0, b.owner)),
+                    turret: None,
                     animation: Default::default(),
                     building: Some(building_animations.get(b)),
                     death: None,
@@ -1055,6 +1059,7 @@ impl App {
                     art: (u.owner != yr_sim::OWNER_NEUTRAL || map_unit)
                         .then(|| kind_id(u.kind).map(|k| (k, u.facing, u.owner)))
                         .flatten(),
+                    turret: Some(turret_pose(u)),
                     animation: self.animations.get(u.id),
                     building: None,
                     death: None,
@@ -1091,6 +1096,7 @@ impl App {
                     selected: false,
                     hp: 1.0,
                     art: Some((death.kind.clone(), death.facing, death.owner)),
+                    turret: None,
                     animation: Default::default(),
                     building: None,
                     map_remap: None,
@@ -1324,7 +1330,7 @@ impl App {
                     Some((sequence, age)) => {
                         bank.get_infantry_death(id, sequence, *facing, remap, age)
                     }
-                    None => bank.get_animated_at(id, *facing, remap, m.animation, tick),
+                    None => aimed_sprite(bank, id, *facing, m.turret, remap, m.animation, tick),
                 } {
                     blit_sprite(
                         frame,
@@ -1415,7 +1421,9 @@ impl App {
                             Some((sequence, age)) => {
                                 bank.get_infantry_death(id, sequence, *facing, remap, age)
                             }
-                            None => bank.get_animated_at(id, *facing, remap, m.animation, tick),
+                            None => {
+                                aimed_sprite(bank, id, *facing, m.turret, remap, m.animation, tick)
+                            }
                         };
                         if let Some(s) = sprite {
                             let pass = if m.death.is_some_and(|(sequence, _)| sequence > 2) {
@@ -1507,6 +1515,33 @@ impl App {
             );
         }
     }
+}
+
+/// Hull heading stays the sim facing. The turret, when the unit is
+/// shooting, yaws toward that target at ROT. The Grizzly does not set
+/// TurretRecoil, so the barrel stays on the authored voxel.
+fn turret_pose(u: &yr_sim::Unit) -> (u8, bool) {
+    (u.aim_heading(), false)
+}
+
+fn aimed_sprite<'a>(
+    bank: &'a mut yr_render::sprites::SpriteBank,
+    id: &str,
+    facing: u8,
+    turret: Option<(u8, bool)>,
+    remap: [u8; 3],
+    animation: yr_render::sprites::InfantryAnimation,
+    tick: u64,
+) -> Option<&'a yr_render::sprites::Sprite> {
+    let (aim, recoil) = turret.unwrap_or((facing, false));
+    bank.get_aimed_at(
+        id,
+        facing,
+        yr_render::sprites::TurretPose { aim, recoil },
+        remap,
+        animation,
+        tick,
+    )
 }
 
 fn selected_owner_col(session: Option<&Session>, owner: u8) -> [u8; 4] {

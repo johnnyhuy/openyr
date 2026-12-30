@@ -107,9 +107,15 @@ struct Clip {
     loop_start: usize,
     loop_end: usize,
     loop_count: u64,
-    rate: u64,
-    divisor: u64,
+    pace: Pace,
     alpha: u8,
+}
+
+enum Pace {
+    /// Animation `Rate`. The delay is `900 / Rate` logic ticks.
+    Anim(u64),
+    /// Particle `StateAIAdvance`, still sampled with the provisional factor of 4.
+    Smoke(u64),
 }
 
 fn safe_name(name: &str) -> bool {
@@ -165,7 +171,7 @@ impl Clip {
         let loop_start = usize::try_from(number("LoopStart", start as u64)?).ok()?;
         let loop_end = usize::try_from(number("LoopEnd", end as u64)?).ok()?;
         let loop_count = number("LoopCount", 1)?;
-        let rate = number("Rate", 200)?;
+        let rate = number("Rate", 900)?;
         let translucent = section
             .and_then(|s| s.get_bool("Translucent"))
             .unwrap_or(false);
@@ -189,14 +195,16 @@ impl Clip {
             loop_start,
             loop_end,
             loop_count,
-            rate,
-            divisor: 225,
+            pace: Pace::Anim(rate),
             alpha: (255 * (100 - transparency) / 100) as u8,
         })
     }
 
     fn frame(&self, ticks: u64) -> Option<usize> {
-        let phase = u128::from(ticks) * u128::from(self.rate) / u128::from(self.divisor);
+        let phase = match self.pace {
+            Pace::Anim(rate) => u128::from(crate::anim_clock::frame_phase(ticks, rate)),
+            Pace::Smoke(advance) => u128::from(ticks) * 4 / u128::from(advance),
+        };
         let prefix = (self.loop_start - self.start) as u128;
         if phase < prefix {
             return Some(self.start + phase as usize);
@@ -254,9 +262,7 @@ impl Clip {
             loop_start: start,
             loop_end: end,
             loop_count: 1,
-            // Provisional 60 Hz particle clocks sampled at 15 sim ticks/s.
-            rate: 4,
-            divisor: advance,
+            pace: Pace::Smoke(advance),
             alpha: (255 * (100 - transparency) / 100) as u8,
         })
     }

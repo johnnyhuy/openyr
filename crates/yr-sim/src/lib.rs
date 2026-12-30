@@ -17,6 +17,7 @@ mod fix;
 mod hash;
 #[cfg(test)]
 mod impact_tests;
+mod native;
 pub mod path;
 pub mod production;
 mod rng;
@@ -33,6 +34,39 @@ pub use production::{BuildOrder, BuildingSpec, Factory, Product, SlaveSpec, Unit
 pub use rng::Rng;
 pub use service::RepairSpec;
 pub use terrain::TerrainGrid;
+
+/// Cell heading. 0 is -Y, clockwise in 256ths. Movement and the turret
+/// both use this so a shot at a building and a drive step share one bearing.
+pub fn aim_facing(dx: i32, dy: i32) -> u8 {
+    native::facing(dx, dy)
+}
+
+/// A turret holds its shot until it is this close to the target, in 256ths.
+const FIRE_ARC: u8 = 16;
+
+/// Move toward `(tx, ty)`. A tracked vehicle snaps its hull onto the
+/// track heading, which is how a drive locomotor consumes a path. The
+/// turret eases at `ROT`. Other units keep the instant heading.
+fn advance_body(u: &mut Unit, tx: Fix, ty: Fix, step: Fix) -> bool {
+    let (dx, dy) = (tx - u.x, ty - u.y);
+    if dx == Fix::ZERO && dy == Fix::ZERO {
+        return true;
+    }
+    if u.rot == 0 || u.loco != terrain::Loco::Track {
+        u.facing = native::facing(dx.raw(), dy.raw());
+        let (nx, ny) = native::approach(u.x, u.y, tx, ty, step);
+        u.x = nx;
+        u.y = ny;
+        return u.x == tx && u.y == ty;
+    }
+    // A drive locomotor snaps the hull onto the track heading and moves.
+    // The turret is the part that eases around at ROT.
+    u.facing = native::facing(dx.raw(), dy.raw());
+    let (nx, ny) = native::approach(u.x, u.y, tx, ty, step);
+    u.x = nx;
+    u.y = ny;
+    u.x == tx && u.y == ty
+}
 
 /// One cell in leptons: positions are in leptons (256 per cell), the
 /// original game's sub-cell unit.
@@ -108,6 +142,14 @@ pub enum Command {
     SetMapUnitFacing {
         id: u32,
         facing: u8,
+    },
+    /// Scenario setup: rules `ROT=` and `Turret=` for a vehicle. `rot` is
+    /// how many facing steps the hull may take per tick. A turret keeps
+    /// its own heading. Missing ids are ignored.
+    SetDrive {
+        id: u32,
+        rot: u8,
+        turret: bool,
     },
     /// Place a building: footprint cells, health, armour, power
     /// (positive produces, negative drains).
@@ -366,8 +408,18 @@ pub struct Unit {
     /// Leptons per tick at 100% terrain speed.
     pub speed: Fix,
     pub loco: terrain::Loco,
-    /// 0 = north, clockwise in 32nds (renderer-facing direction).
+    /// 0 is cell -y, clockwise in 256ths.
     pub facing: u8,
+    /// Rules `ROT=`. Zero keeps the instant heading used by older units.
+    #[serde(default, skip_serializing_if = "production::is_zero_u8")]
+    rot: u8,
+    /// `Turret=yes`. The turret heading is then independent of the hull.
+    #[serde(default, skip_serializing_if = "is_false")]
+    turret: bool,
+    /// Turret heading in the same 256ths as `facing`. Equals the hull
+    /// when the unit has no turret.
+    #[serde(default, skip_serializing_if = "production::is_zero_u8")]
+    turret_facing: u8,
     /// Remaining waypoints (map cells) from the last A* plan.
     pub path: std::collections::VecDeque<(u16, u16)>,
     pub hp: i64,
@@ -399,10 +451,23 @@ pub struct Unit {
     gather_ticks: u32,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 impl Unit {
     /// Structure this slave hauls ore back to.
     pub fn master(&self) -> Option<u32> {
         self.enslaver
+    }
+
+    /// Heading the turret (or the hull, when there is no turret) is using.
+    pub fn aim_heading(&self) -> u8 {
+        if self.turret {
+            self.turret_facing
+        } else {
+            self.facing
+        }
     }
 }
 
@@ -433,10 +498,8 @@ pub struct Projectile {
 
 impl Projectile {
     fn motion_to(&self, tx: Fix, ty: Fix) -> (Fix, Fix) {
-        (
-            (tx - self.x).clamp(-self.speed, self.speed),
-            (ty - self.y).clamp(-self.speed, self.speed),
-        )
+        let (nx, ny) = native::approach(self.x, self.y, tx, ty, self.speed);
+        (nx - self.x, ny - self.y)
     }
 }
 
@@ -444,7 +507,7 @@ impl Projectile {
 #[serde(deny_unknown_fields)]
 pub struct Sim {
     tick: u64,
-    rng: Rng,
+    rng: native::Streams,
     next_id: u32,
     /// Kept in id order; all iteration is over this Vec.
     units: Vec<Unit>,
@@ -487,7 +550,7 @@ impl Sim {
     pub fn new(seed: u64) -> Sim {
         Sim {
             tick: 0,
-            rng: Rng::new(seed),
+            rng: native::Streams::from_seed(seed),
             next_id: 1,
             units: Vec::new(),
             terrain: None,
@@ -556,6 +619,9 @@ impl Sim {
                         speed,
                         loco,
                         facing: 128,
+                        rot: 0,
+                        turret: false,
+                        turret_facing: 0,
                         path: std::collections::VecDeque::new(),
                         hp,
                         max_hp: hp,
@@ -619,6 +685,18 @@ impl Sim {
                 Command::SetMapUnitFacing { id, facing } => {
                     if let Some(unit) = self.units.iter_mut().find(|u| u.id == id) {
                         unit.facing = facing;
+                        if unit.turret {
+                            unit.turret_facing = facing;
+                        }
+                    }
+                }
+                Command::SetDrive { id, rot, turret } => {
+                    if let Some(unit) = self.units.iter_mut().find(|u| u.id == id) {
+                        unit.rot = rot;
+                        unit.turret = turret;
+                        if turret {
+                            unit.turret_facing = unit.facing;
+                        }
                     }
                 }
                 Command::SetMapUnitHealth { id, health } => {
@@ -781,7 +859,16 @@ impl Sim {
                 self.units[i].path.clear();
                 let u = &mut self.units[i];
                 u.target = None;
-                u.facing = octant(dx, dy);
+                // A turret stays on the hull heading it arrived with.
+                // Everything else turns onto the target, at ROT when set.
+                if !u.turret {
+                    let desired = native::facing(dx.raw(), dy.raw());
+                    u.facing = if u.rot == 0 {
+                        desired
+                    } else {
+                        native::turn_toward(u.facing, desired, u.rot)
+                    };
+                }
             } else {
                 self.units[i].target = Some((ex, ey));
             }
@@ -797,16 +884,13 @@ impl Sim {
                 Some(grid) => self.move_on_grid(i, grid, tx, ty),
                 None => {
                     let u = &mut self.units[i];
-                    let (dx, dy) = (tx - u.x, ty - u.y);
-                    let step = u.speed;
-                    u.x += dx.clamp(-step, step);
-                    u.y += dy.clamp(-step, step);
-                    if u.x == tx && u.y == ty {
+                    if advance_body(u, tx, ty, u.speed) {
                         u.target = None;
                     }
                 }
             }
         }
+        self.turn_turrets();
         self.fire_phase();
         self.projectile_phase();
         self.refresh_exploration();
@@ -1221,6 +1305,14 @@ impl Sim {
             if dist2(dx, dy) > i64::from(w.range.raw()) * i64::from(w.range.raw()) {
                 continue;
             }
+            // A turreted vehicle holds the shot until the barrel is on the target.
+            if u.turret || u.rot > 0 {
+                let heading = if u.turret { u.turret_facing } else { u.facing };
+                let aim = native::facing(dx.raw(), dy.raw());
+                if native::facing_delta(heading, aim) > FIRE_ARC {
+                    continue;
+                }
+            }
             self.events.push(Event::Fired {
                 shooter: u.id,
                 target: enemy_id,
@@ -1269,9 +1361,9 @@ impl Sim {
             let Some((tx, ty)) = self.target_pos(p.target) else {
                 continue;
             };
-            let (dx, dy) = (tx - p.x, ty - p.y);
             let from = (p.x, p.y);
-            if dist2(dx, dy) <= i64::from(p.speed.raw()) * i64::from(p.speed.raw()) {
+            let (nx, ny) = native::approach(p.x, p.y, tx, ty, p.speed);
+            if nx == tx && ny == ty {
                 self.events.push(Event::ProjectileMoved {
                     from,
                     to: (tx, ty),
@@ -1279,10 +1371,8 @@ impl Sim {
                 });
                 hits.push((p.target, p.damage, p.origin));
             } else {
-                // Axis-clamped homing step (deterministic, no floats).
-                let (mx, my) = p.motion_to(tx, ty);
-                p.x += mx;
-                p.y += my;
+                p.x = nx;
+                p.y = ny;
                 self.events.push(Event::ProjectileMoved {
                     from,
                     to: (p.x, p.y),
@@ -1628,6 +1718,9 @@ impl Sim {
             speed: s.speed,
             loco: s.loco,
             facing: 128,
+            rot: s.rot,
+            turret: s.turret,
+            turret_facing: if s.turret { 128 } else { 0 },
             path: std::collections::VecDeque::new(),
             hp: s.hp,
             max_hp: s.hp,
@@ -2017,6 +2110,17 @@ impl Sim {
                 }
             }
         }
+        if self.units[i].path.is_empty() {
+            let factor = grid
+                .speed_factor(loco, start.0, start.1)
+                .unwrap_or(Fix::ONE);
+            let u = &mut self.units[i];
+            let step = u.speed * factor;
+            if advance_body(u, tx, ty, step) {
+                u.target = None;
+            }
+            return;
+        }
         let Some(&(wx, wy)) = self.units[i].path.front() else {
             self.units[i].target = None;
             return;
@@ -2067,30 +2171,51 @@ impl Sim {
         let u = &mut self.units[i];
         u.blocked = 0;
         let step = u.speed * factor;
-        let (dx, dy) = (px - u.x, py - u.y);
-        if dx != Fix::ZERO || dy != Fix::ZERO {
-            u.facing = octant(dx, dy);
-        }
-        u.x += dx.clamp(-step, step);
-        u.y += dy.clamp(-step, step);
-        if u.x == px && u.y == py {
+        if advance_body(u, px, py, step) && u.x == px && u.y == py {
             u.path.pop_front();
-            if u.path.is_empty() {
-                // Final approach to the exact target leptons.
-                let (dx, dy) = (tx - u.x, ty - u.y);
-                u.x += dx.clamp(-step, step);
-                u.y += dy.clamp(-step, step);
-                if u.x == tx && u.y == ty {
-                    u.target = None;
-                }
+            if u.path.is_empty() && advance_body(u, tx, ty, step) {
+                u.target = None;
             }
         }
     }
 
-    /// Roll the sim RNG (for combat scatter etc.). Deterministic: the
-    /// state lives here, never in a global.
+    /// Turrets yaw toward the current target at the unit's `ROT`.
+    /// There is no separate turret rate.
+    fn turn_turrets(&mut self) {
+        let aims: Vec<u8> = self
+            .units
+            .iter()
+            .map(|u| {
+                if !u.turret {
+                    return u.facing;
+                }
+                u.attack
+                    .and_then(|id| self.target_pos(id))
+                    .map(|(tx, ty)| {
+                        native::facing(
+                            tx.raw().saturating_sub(u.x.raw()),
+                            ty.raw().saturating_sub(u.y.raw()),
+                        )
+                    })
+                    .unwrap_or(u.facing)
+            })
+            .collect();
+        for (u, aim) in self.units.iter_mut().zip(aims) {
+            if !u.turret {
+                u.turret_facing = 0;
+                continue;
+            }
+            u.turret_facing = if u.rot == 0 {
+                aim
+            } else {
+                native::turn_toward(u.turret_facing, aim, u.rot)
+            };
+        }
+    }
+
+    /// Draw the scenario Random2 stream. The global stream is separate.
     pub fn next_random(&mut self) -> u64 {
-        self.rng.next_u64()
+        self.rng.draw_scenario() as u32 as u64
     }
 
     /// Hash of everything that defines the game state.
@@ -2103,22 +2228,6 @@ impl Sim {
 fn dist2(dx: Fix, dy: Fix) -> i64 {
     let (a, b) = (i64::from(dx.raw()), i64::from(dy.raw()));
     a * a + b * b
-}
-
-/// Facing (0=north, clockwise, 256 = full circle) from a step delta.
-fn octant(dx: Fix, dy: Fix) -> u8 {
-    let (sx, sy) = (dx.raw().signum(), dy.raw().signum());
-    match (sx, sy) {
-        (0, -1) => 0,
-        (1, -1) => 32,
-        (1, 0) => 64,
-        (1, 1) => 96,
-        (0, 1) => 128,
-        (-1, 1) => 160,
-        (-1, 0) => 192,
-        (-1, -1) => 224,
-        _ => 128,
-    }
 }
 
 #[cfg(test)]
@@ -2368,6 +2477,102 @@ mod tests {
             }
         }
         assert_eq!(sim.units()[0].x, centre(5), "arrived after the gap freed");
+    }
+
+    #[test]
+    fn tracked_hull_turns_before_it_drives_and_the_turret_fires_on_a_building() {
+        let mut sim = Sim::new(1);
+        let mut verses = [yr_rules::Decimal::ZERO; crate::combat::ARMOR_COUNT];
+        verses.fill(yr_rules::Decimal::ONE);
+        let weapon = WeaponSpec {
+            source: None,
+            damage: 40,
+            rof_ticks: 20,
+            range: Fix::from_int(3),
+            projectile_speed: Fix::ZERO,
+            verses,
+        };
+        sim.step(&[
+            Command::Spawn {
+                kind: 1,
+                x: Fix::from_raw(128),
+                y: Fix::from_raw(128),
+                loco: terrain::Loco::Track,
+                speed: Fix::from_raw(40),
+                hp: 300,
+                armor: 0,
+                weapon: Some(weapon),
+            },
+            Command::SetDrive {
+                id: 1,
+                rot: 5,
+                turret: true,
+            },
+            Command::SetMapUnitFacing { id: 1, facing: 0 },
+            Command::AssignOwner {
+                id: 1,
+                owner: OWNER_PLAYER,
+            },
+            Command::PlaceBuilding {
+                kind: 2,
+                x: 8,
+                y: 0,
+                w: 2,
+                h: 2,
+                hp: 200,
+                armor: 0,
+                power: 0,
+                owner: OWNER_ENEMY,
+                role: Role::Combat,
+            },
+        ]);
+        let building = sim.buildings()[0].id;
+        let tank = sim.units()[0].id;
+        assert_eq!(sim.units()[0].facing, 0, "map heading is north");
+        assert_eq!(
+            sim.units()[0].aim_heading(),
+            0,
+            "turret starts with the hull"
+        );
+        sim.step(&[Command::Attack {
+            id: tank,
+            target: building,
+        }]);
+        let after = &sim.units()[0];
+        assert_ne!(after.x, Fix::from_raw(128), "drive moves on the first tick");
+        assert!(
+            native::facing_delta(after.facing, 0) > 16,
+            "the hull snaps onto the track, facing {}",
+            after.facing
+        );
+        assert!(
+            native::facing_delta(after.aim_heading(), 0) <= 5,
+            "the turret steps by ROT, heading {}",
+            after.aim_heading()
+        );
+        assert_eq!(after.shots, 0, "the barrel is not on the building yet");
+        let mut fired_at = None;
+        for tick in 0..120 {
+            sim.step(&[]);
+            if sim.units()[0].shots > 0 {
+                fired_at = Some(tick);
+                break;
+            }
+        }
+        let fired_at = fired_at.expect("tank reaches the building and shoots");
+        assert!(fired_at > 5, "it drives before the shot, tick {fired_at}");
+        assert!(sim.buildings()[0].hp < 200, "the building takes the hit");
+        let shooter = &sim.units()[0];
+        let (bx, by) = sim.target_pos(building).unwrap();
+        let aim = native::facing(
+            bx.raw().saturating_sub(shooter.x.raw()),
+            by.raw().saturating_sub(shooter.y.raw()),
+        );
+        assert!(
+            native::facing_delta(shooter.aim_heading(), aim) <= FIRE_ARC,
+            "turret is on the building when it fires, heading {} aim {aim}",
+            shooter.aim_heading()
+        );
     }
 
     fn gun(damage: i64, rof: u32, range_cells: i32, speed: Fix) -> WeaponSpec {
@@ -2697,6 +2902,8 @@ mod tests {
                 hp: 100,
                 armor: 0,
                 weapon: None,
+                rot: 0,
+                turret: false,
                 role: Role::Harvester,
             },
             (8, 6),
@@ -2833,6 +3040,8 @@ mod tests {
                 hp: 100,
                 armor: 0,
                 weapon: None,
+                rot: 0,
+                turret: false,
                 role: Role::Harvester,
             },
             (8, 1),
@@ -3081,6 +3290,8 @@ mod tests {
             hp: 300,
             armor: 0,
             weapon: None,
+            rot: 0,
+            turret: false,
             role: Role::Combat,
         }
     }

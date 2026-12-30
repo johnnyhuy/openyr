@@ -48,7 +48,7 @@ The simulation follows rules drawn from Iron Curtain, RA2NE and VERA20k.
 - fixed-point maths only in `yr-sim` (`i32`/`i64` with a scale factor), never `f32`
 - no `HashMap`/`HashSet` iteration order in sim paths; use `BTreeMap`/`IndexMap`
 - fixed tick rate and explicit tick-phase order mirroring the original update order
-- deterministic RNG with seed in game state; state hashing for parity checks
+- two retail Random2 streams share the match seed and are both in the state hash. A draw on the scenario stream does not advance the global stream. Presentation audio keeps a separate generator (`docs/formats/native-kernels.md`)
 
 ### Hand-rolled sim, not ECS
 
@@ -94,4 +94,5 @@ copying YRpp/Phobos/XCC source into this repo. Format evidence lives in
 2. **Property/edge tests**: truncated files, empty archives, odd name lengths for
    the hash function.
 3. **Parity tooling** (later), via `parity-digest` compares sim state hashes against
-   the Wine install as oracle.
+   the Wine install as oracle. Shared kernels that are easy to misread are pinned
+   from the retail executable first (`docs/formats/native-kernels.md`).

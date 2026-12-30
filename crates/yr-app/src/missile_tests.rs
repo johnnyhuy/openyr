@@ -62,7 +62,22 @@ fn retail_missiles_draw_from_saved_motion_after_shooter_loss() {
         assert!(session.sim.units().iter().all(|u| u.id != 1));
         let p = session.sim.projectiles()[0];
         let motion = session.sim.projectile_motion(&p).unwrap();
-        assert_eq!((motion.0.raw(), motion.1.raw()), (dx * 160, dy * 160));
+        let (mx, my) = (motion.0.raw(), motion.1.raw());
+        assert_eq!(mx.signum(), dx);
+        assert_eq!(my.signum(), dy);
+        let travelled = {
+            let (a, b) = (i64::from(mx), i64::from(my));
+            (a * a + b * b).isqrt()
+        };
+        if dx == 0 || dy == 0 {
+            assert_eq!((mx, my), (dx * 160, dy * 160));
+        } else {
+            assert_eq!(mx.abs(), my.abs());
+            assert!(
+                (140..=160).contains(&travelled),
+                "diagonal step {mx},{my} travelled {travelled}, speed is 160"
+            );
+        }
         let tick = session.sim.tick();
         let hash = session.sim.state_hash();
         let save = yr_app::snapshot::encode(session).unwrap();

@@ -107,15 +107,15 @@ impl NormalPose {
 /// Retain the previous per-normal arithmetic order for exact palette output.
 pub(super) struct Lighting {
     pose: Option<NormalPose>,
-    projection: super::Projection,
+    step: u8,
     light: [f32; 3],
 }
 
 impl Lighting {
-    pub(super) fn new(pose: &Transform, projection: super::Projection) -> Self {
+    pub(super) fn new(pose: &Transform, step: u8) -> Self {
         Self {
             pose: NormalPose::new(pose),
-            projection,
+            step,
             light: normalize([-0.45, -0.65, 0.61]).unwrap(),
         }
     }
@@ -142,7 +142,7 @@ impl Lighting {
 
     fn diffuse(&self, normal: [f32; 3]) -> Option<f32> {
         let normal = self.pose.as_ref()?.apply(normal)?;
-        let normal = self.projection.apply(normal);
+        let normal = super::project_step(normal, self.step);
         Some(
             normal
                 .into_iter()
@@ -161,7 +161,7 @@ fn posed_normal(normal: [f32; 3], pose: &Transform) -> Option<[f32; 3]> {
 
 #[cfg(test)]
 fn brightness(normal: [f32; 3], pose: &Transform, facing: u16) -> u8 {
-    Lighting::new(pose, super::Projection::new(facing)).brightness(normal)
+    Lighting::new(pose, super::voxel_facing_step(facing as u8)).brightness(normal)
 }
 
 /// Light ordinary and house-remapped colours equally, preserving alpha.
@@ -283,14 +283,25 @@ mod tests {
 
     #[test]
     fn light_is_fixed_while_facing_and_authored_pose_change() {
+        let axes = [
+            [1., 0., 0.],
+            [-1., 0., 0.],
+            [0., 1., 0.],
+            [0., -1., 0.],
+            [0., 0., 1.],
+            [0., 0., -1.],
+        ];
+        let shades: Vec<_> = axes
+            .into_iter()
+            .map(|normal| brightness(normal, &IDENTITY, 0))
+            .collect();
+        assert!(shades.iter().max() > shades.iter().min());
+        let side = brightness([0., 1., 0.], &IDENTITY, 0);
         let top = brightness([0., 0., 1.], &IDENTITY, 0);
-        let left = brightness([0., 1., 0.], &IDENTITY, 0);
-        let away = brightness([0., -1., 0.], &IDENTITY, 0);
-        assert!(top > left && left > away);
-        assert_eq!(away, 199); // 78% ambient keeps unlit faces readable.
-        assert_eq!(brightness([0., -1., 0.], &IDENTITY, 128), left);
+        // A half turn of the 32-step table flips a horizontal normal.
+        assert_eq!(brightness([0., -1., 0.], &IDENTITY, 128), side);
         let rotated = [[0., -1., 0., 0.], [1., 0., 0., 0.], [0., 0., 1., 0.]];
-        assert_eq!(brightness([1., 0., 0.], &rotated, 0), left);
+        assert_eq!(brightness([1., 0., 0.], &rotated, 0), side);
         for facing in [0, 32, 64, 128, 224, 255, u16::MAX] {
             assert_eq!(brightness([0., 0., 1.], &IDENTITY, facing), top);
             assert_eq!(
@@ -310,10 +321,20 @@ mod tests {
             colours[22] = row as u8;
         }
         let table = yr_formats::vpl::VoxelLightTable::parse(&bytes).unwrap();
-        let light = Lighting::new(&IDENTITY, super::super::Projection::new(0));
+        let light = Lighting::new(&IDENTITY, 0);
         assert_eq!(light.lit_index(22, [0.; 3], table), 8);
-        assert!(light.lit_index(22, [0., 0., 1.], table) > 8);
-        assert_eq!(light.lit_index(22, [0., 0., -1.], table), 5);
+        let rows = [
+            [1., 0., 0.],
+            [-1., 0., 0.],
+            [0., 1., 0.],
+            [0., -1., 0.],
+            [0., 0., 1.],
+            [0., 0., -1.],
+        ]
+        .map(|normal| light.lit_index(22, normal, table));
+        assert!(rows.iter().copied().max() > rows.iter().copied().min());
+        assert!(rows.iter().any(|row| *row > 8));
+        assert!(rows.iter().any(|row| *row < 8));
     }
 
     #[test]

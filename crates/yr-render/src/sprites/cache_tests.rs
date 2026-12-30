@@ -29,7 +29,7 @@ fn bank() -> SpriteBank {
     let rules_ini = IniFile::parse("[BuildingTypes]\n0=BASE\n[BASE]\nStrength=100\n");
     let art_ini = IniFile::parse(
         "[BASE]\nFoundation=1x1\nActiveAnim=WORK\nBibShape=BIB\n\
-         [WORK]\nRate=225\nLoopEnd=600\nShadow=yes\n",
+         [WORK]\nRate=900\nLoopEnd=600\nShadow=yes\n",
     );
     let palette: Vec<_> = (0..768).map(|n| (n % 64) as u8).collect();
     SpriteBank {
@@ -150,8 +150,8 @@ fn damaged_building_overlays_fall_back_only_when_the_selected_frame_cannot_decod
          ActiveAnim=WORK\nActiveAnimDamaged=BROKEN\n\
          ProductionAnim=WORK\nProductionAnimDamaged=BROKEN\n\
          SpecialAnim=WORK\nSpecialAnimDamaged=BROKEN\n\
-         [WORK]\nLoopStart=2\nLoopEnd=5\nRate=225\nShadow=yes\n\
-         [BROKEN]\nLoopEnd=2\nRate=225\nShadow=yes\n",
+         [WORK]\nLoopStart=2\nLoopEnd=5\nRate=900\nShadow=yes\n\
+         [BROKEN]\nLoopEnd=2\nRate=900\nShadow=yes\n",
     );
     bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
     let remap = [80, 160, 240];
@@ -217,7 +217,7 @@ fn building_definition_history_bounds_valid_and_missing_names_and_rebuilds_layer
     bank.art_ini = IniFile::parse(
         "[BASE]\nFoundation=2x1\nActiveAnim=WORK\nActiveAnimPowered=yes\n\
          BibShape=BIB\nProductionAnim=WORK\nSpecialAnim=WORK\nUnderDoorAnim=BIB\n\
-         [WORK]\nRate=225\nLoopEnd=600\nShadow=yes\n",
+         [WORK]\nRate=900\nLoopEnd=600\nShadow=yes\n",
     );
     bank.rules = Rules::load(&bank.rules_ini, &bank.art_ini);
     let states = [

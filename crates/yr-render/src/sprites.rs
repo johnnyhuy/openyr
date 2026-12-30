@@ -295,7 +295,13 @@ struct LayerKey {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum SpriteFrame {
     Shp(usize),
-    Voxel { octant: u8, poses: Vec<usize> },
+    Voxel {
+        /// Sim heading of the hull, in 256ths. Not an 8-way octant.
+        yaw: u8,
+        turret: u8,
+        recoil: bool,
+        poses: Vec<usize>,
+    },
 }
 
 type SpriteKey = (String, SpriteFrame, [u8; 3]);
@@ -318,6 +324,13 @@ pub struct SpriteBank {
     layers: DecodedCache<LayerKey>,
     effects: crate::effects::Effects,
     projectiles: crate::projectiles::Projectiles,
+}
+
+/// Where a turreted vehicle is shooting, separate from the hull heading.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TurretPose {
+    pub aim: u8,
+    pub recoil: bool,
 }
 
 impl SpriteBank {
@@ -779,15 +792,41 @@ impl SpriteBank {
         animation: InfantryAnimation,
         tick: u64,
     ) -> Option<&Sprite> {
-        let octant = screen_octant(facing);
+        self.get_aimed_at(
+            id,
+            facing,
+            TurretPose {
+                aim: facing,
+                recoil: false,
+            },
+            remap,
+            animation,
+            tick,
+        )
+    }
+
+    /// Voxel hulls keep `facing`. A turret and barrel yaw to `pose.aim`, and
+    /// the barrel slides back while `pose.recoil` is set. Infantry and
+    /// buildings ignore the turret and use `facing` only.
+    pub fn get_aimed_at(
+        &mut self,
+        id: &str,
+        facing: u8,
+        pose: TurretPose,
+        remap: [u8; 3],
+        animation: InfantryAnimation,
+        tick: u64,
+    ) -> Option<&Sprite> {
         let id = id.to_ascii_uppercase();
-        let frame = if self
+        if self
             .rules
             .techno(&id)
             .is_some_and(|t| t.art.as_ref().is_some_and(|a| a.voxel))
         {
-            return self.voxel_sprite(id, octant, remap, tick);
-        } else if self
+            return self.voxel_sprite(id, facing, pose.aim, pose.recoil, remap, tick);
+        }
+        let octant = screen_octant(facing);
+        let frame = if self
             .rules
             .techno(&id)
             .is_some_and(|t| t.kind == TechnoKind::Building)
@@ -806,6 +845,8 @@ impl SpriteBank {
         &mut self,
         id: String,
         octant: u8,
+        turret: u8,
+        recoil: bool,
         remap: [u8; 3],
         tick: u64,
     ) -> Option<&Sprite> {
@@ -831,15 +872,21 @@ impl SpriteBank {
         let key = (
             id.clone(),
             SpriteFrame::Voxel {
-                octant,
+                yaw: octant,
+                turret,
+                recoil,
                 poses: poses.clone(),
             },
             remap,
         );
         if !self.cache.contains_key(&key) {
-            let sprite = crate::voxels::animated_sprite(
+            let sprite = crate::voxels::animated_aimed(
                 model,
-                voxel_facing(octant),
+                crate::voxels::SectionAim {
+                    body: u16::from(crate::voxels::voxel_facing_step(octant)),
+                    turret: u16::from(crate::voxels::voxel_facing_step(turret)),
+                    recoil,
+                },
                 &poses,
                 &self.unit_pal,
                 remap,
@@ -869,11 +916,20 @@ impl SpriteBank {
         let art = t.art.as_ref();
         let image = t.image.to_ascii_uppercase();
         let frame = match frame {
-            SpriteFrame::Voxel { octant, poses } => {
+            SpriteFrame::Voxel {
+                yaw,
+                turret,
+                recoil,
+                poses,
+            } => {
                 let model = self.voxels.get(id)?.as_ref()?;
-                return crate::voxels::animated_sprite(
+                return crate::voxels::animated_aimed(
                     model,
-                    voxel_facing(*octant),
+                    crate::voxels::SectionAim {
+                        body: u16::from(crate::voxels::voxel_facing_step(*yaw)),
+                        turret: u16::from(crate::voxels::voxel_facing_step(*turret)),
+                        recoil: *recoil,
+                    },
                     poses,
                     &self.unit_pal,
                     remap,
@@ -986,6 +1042,85 @@ mod tests {
     use crate::retail_support::install_dir;
 
     #[test]
+    fn retail_grizzly_turret_tracks_apart_from_the_hull_and_the_barrel_kicks() {
+        let Some(dir) = install_dir() else {
+            return;
+        };
+        let mut bank = SpriteBank::open(dir.to_str().unwrap(), "EB1.MMX").unwrap();
+        let remap = [40, 90, 220];
+        let idle = InfantryAnimation::default();
+        let take = |bank: &mut SpriteBank, aim: u8, recoil: bool| {
+            let sprite = bank
+                .get_aimed_at("MTNK", 64, TurretPose { aim, recoil }, remap, idle, 0)
+                .expect("grizzly");
+            (
+                sprite.w,
+                sprite.h,
+                sprite.ax,
+                sprite.ay,
+                sprite.rgba.clone(),
+            )
+        };
+        let hull = take(&mut bank, 64, false);
+        let aimed = take(&mut bank, 192, false);
+        let kicked = take(&mut bank, 64, true);
+        assert_ne!(hull.4, aimed.4, "turret yaw changes the grizzly");
+        assert_ne!(hull.4, kicked.4, "the shot slides the barrel");
+        let Some(dump) = std::env::var_os("OPENYR_TANK_DUMP") else {
+            return;
+        };
+        let root = std::path::PathBuf::from(dump);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut frames = Vec::new();
+        for aim in [64u8, 32, 0, 224, 192, 160, 128, 96] {
+            frames.push(take(&mut bank, aim, false));
+        }
+        frames.push(take(&mut bank, 192, true));
+        let (cw, ch) = (220usize, 180usize);
+        let (ax, ay) = (110i32, 100i32);
+        for (i, (w, h, sax, say, rgba)) in frames.iter().enumerate() {
+            let mut canvas = vec![0u8; cw * ch * 4];
+            for px in canvas.chunks_mut(4) {
+                px.copy_from_slice(&[18, 20, 24, 255]);
+            }
+            for y in 0..*h {
+                for x in 0..*w {
+                    let s = ((y * w + x) * 4) as usize;
+                    let a = rgba[s + 3];
+                    if a == 0 {
+                        continue;
+                    }
+                    let dx = ax - sax + x as i32;
+                    let dy = ay - say + y as i32;
+                    if dx < 0 || dy < 0 || dx >= cw as i32 || dy >= ch as i32 {
+                        continue;
+                    }
+                    let d = ((dy as usize * cw) + dx as usize) * 4;
+                    let t = u32::from(a);
+                    for c in 0..3 {
+                        let dst = u32::from(canvas[d + c]);
+                        let src = u32::from(rgba[s + c]);
+                        canvas[d + c] = ((src * t + dst * (255 - t)) / 255) as u8;
+                    }
+                    canvas[d + 3] = 255;
+                }
+            }
+            let name = if i == 8 { "grizzly-recoil.png" } else { "" };
+            let path = if i == 8 {
+                root.join(name)
+            } else {
+                root.join(format!("grizzly-{i:02}.png"))
+            };
+            std::fs::write(
+                &path,
+                crate::png::encode_rgba(cw as u32, ch as u32, &canvas),
+            )
+            .unwrap();
+        }
+        println!("wrote grizzly aim frames to {}", root.display());
+    }
+
+    #[test]
     fn retail_electrocution_requires_a_human_victim_and_explicit_lethal_selector() {
         let Some(dir) = install_dir() else {
             return;
@@ -1013,8 +1148,8 @@ mod tests {
             first == other.rgba,
             "generic death ignores facing and house remap"
         );
-        assert!(bank.infantry_death_alive("E1", 5, 30));
-        assert!(!bank.infantry_death_alive("E1", 5, 31));
+        assert!(bank.infantry_death_alive("E1", 5, 26));
+        assert!(!bank.infantry_death_alive("E1", 5, 27));
         assert!(!bank.infantry_death_alive("E1", 5, u64::MAX));
         assert_eq!(bank.infantry_death_sequence("E1", 0), None);
         for selector in [0, 11, u8::MAX] {
@@ -1060,8 +1195,8 @@ mod tests {
                     .rgba,
             "generic Virus death ignores facing and house remap"
         );
-        assert!(bank.infantry_death_alive("E1", 8, 39));
-        assert!(!bank.infantry_death_alive("E1", 8, 40));
+        assert!(bank.infantry_death_alive("E1", 8, 34));
+        assert!(!bank.infantry_death_alive("E1", 8, 35));
         assert!(!bank.infantry_death_alive("E1", 8, u64::MAX));
         assert_eq!(bank.infantry_death_sequence("E1", 0), None);
         let source = bank.rules.weapons.get("Virusgun").unwrap().source_id();
@@ -1116,8 +1251,8 @@ mod tests {
                     .rgba,
             "generic head pop ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 6, 33));
-        assert!(!bank.infantry_death_alive("E1", 6, 34));
+        assert!(bank.infantry_death_alive("E1", 6, 29));
+        assert!(!bank.infantry_death_alive("E1", 6, 30));
         assert!(!bank.infantry_death_alive("E1", 6, u64::MAX));
         let source = bank.rules.weapons.get("PsiWave").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1172,8 +1307,8 @@ mod tests {
                     .rgba,
             "generic explosion ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 3, 14));
-        assert!(!bank.infantry_death_alive("E1", 3, 15));
+        assert!(bank.infantry_death_alive("E1", 3, 12));
+        assert!(!bank.infantry_death_alive("E1", 3, 13));
         assert!(!bank.infantry_death_alive("E1", 3, u64::MAX));
         let source = bank.rules.weapons.get("105mm").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1238,8 +1373,8 @@ mod tests {
                     .rgba,
             "generic burn collapse ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 4, 26));
-        assert!(!bank.infantry_death_alive("E1", 4, 27));
+        assert!(bank.infantry_death_alive("E1", 4, 59));
+        assert!(!bank.infantry_death_alive("E1", 4, 60));
         assert!(!bank.infantry_death_alive("E1", 4, u64::MAX));
         let source = bank.rules.weapons.get("PsychicJab").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1304,8 +1439,8 @@ mod tests {
                     .rgba,
             "generic Brute smash ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 10, 67));
-        assert!(!bank.infantry_death_alive("E1", 10, 68));
+        assert!(bank.infantry_death_alive("E1", 10, 59));
+        assert!(!bank.infantry_death_alive("E1", 10, 60));
         assert!(!bank.infantry_death_alive("E1", 10, u64::MAX));
         let source = bank.rules.weapons.get("Punch").unwrap().source_id();
         let original = bank.rules_ini.clone();
@@ -1383,8 +1518,8 @@ mod tests {
                     .rgba,
             "generic Mutate death ignores facing and remap"
         );
-        assert!(bank.infantry_death_alive("E1", 9, 67));
-        assert!(!bank.infantry_death_alive("E1", 9, 68));
+        assert!(bank.infantry_death_alive("E1", 9, 59));
+        assert!(!bank.infantry_death_alive("E1", 9, 60));
         assert!(!bank.infantry_death_alive("E1", 9, u64::MAX));
         let original = bank.rules_ini.clone();
         // The general setting is authoritative, including optional overrides.
@@ -1445,8 +1580,8 @@ mod tests {
             .get_infantry_death("GGI", 7, 128, [0, 0, 255], 0)
             .unwrap();
         assert!(first == other.rgba, "generic melt ignores facing and remap");
-        assert!(bank.infantry_death_alive("E1", 7, 67));
-        assert!(!bank.infantry_death_alive("E1", 7, 68));
+        assert!(bank.infantry_death_alive("E1", 7, 59));
+        assert!(!bank.infantry_death_alive("E1", 7, 60));
         assert!(!bank.infantry_death_alive("E1", 7, u64::MAX));
         let source = bank.rules.weapons.get("RadBeamWeapon").unwrap().source_id();
         for malformed in ["[NUKEDIE]\nImage=../../unsafe", "[NUKEDIE]\nRate=0"] {

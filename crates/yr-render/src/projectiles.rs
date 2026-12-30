@@ -935,10 +935,10 @@ mod trailer_tests {
             crate::sprites::SpriteBank::open(dir.to_str().unwrap(), map_path.to_str().unwrap())
                 .unwrap();
         std::fs::remove_file(&map_path).unwrap();
-        for (weapon, name, interval, rate) in [
-            ("DredCollision", "DURASMOKE", 2, 450),
-            ("ChemLauncher", "SMOKEY2", 3, 200),
-            ("SubTorpedo", "BBBLELRG", 3, 450),
+        for (weapon, name, interval) in [
+            ("DredCollision", "DURASMOKE", 2),
+            ("ChemLauncher", "SMOKEY2", 3),
+            ("SubTorpedo", "BBBLELRG", 3),
         ] {
             assert_eq!(
                 bank.projectile_trailer(rules.weapons.get(weapon).unwrap().source_id()),
@@ -948,9 +948,14 @@ mod trailer_tests {
                 })
             );
             let shp = ShpFile::parse(fs.read(&format!("{name}.SHP")).unwrap()).unwrap();
+            let rate = art
+                .value(name, "Rate")
+                .and_then(|text| text.parse::<u64>().ok())
+                .unwrap_or(900);
+            let delay = 900_u64.checked_div(rate).unwrap_or(0).max(1);
             let mut seen = std::collections::BTreeSet::new();
-            for age in 0..300u64 {
-                let frame = age * rate / 225;
+            for age in 0..shp.frames.len() as u64 * delay + 1 {
+                let frame = age.checked_div(delay).unwrap_or(age);
                 let sprite = bank.get_effect(name, age);
                 if frame >= shp.frames.len() as u64 {
                     assert!(sprite.is_none());
@@ -977,11 +982,7 @@ mod trailer_tests {
                     (i32::from(shp.width) / 2, i32::from(shp.height) / 2)
                 );
             }
-            // DURASMOKE advances two source frames per native tick. Check the
-            // skipped canvases too using an isolated rate override in Effects.
-            if rate == 200 {
-                assert_eq!(seen.len(), shp.frames.len());
-            }
+            assert_eq!(seen.len(), shp.frames.len(), "{name}");
             assert!(!bank.effect_alive(name, u64::MAX));
             println!(
                 "{weapon}: {name}, {}x{}, {} source frames, interval {interval}, rate {rate}",

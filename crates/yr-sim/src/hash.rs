@@ -48,6 +48,11 @@ impl crate::UnitSpec {
         h.write_u64(u64::from(self.armor));
         weapon(h, self.weapon);
         h.write_u64(self.role as u64);
+        if self.rot != 0 || self.turret {
+            h.write_u64(0x5455_5252);
+            h.write_u64(u64::from(self.rot));
+            h.write_u64(u64::from(self.turret));
+        }
     }
 }
 
@@ -106,7 +111,7 @@ fn point(h: &mut Hasher, p: Option<(crate::Fix, crate::Fix)>) {
 pub(crate) fn state(sim: &crate::Sim) -> u64 {
     let mut h = Hasher::new();
     h.write_u64(sim.tick);
-    h.write_u64(sim.rng.state());
+    sim.rng.write_hash(&mut h);
     h.write_u64(u64::from(sim.next_id));
     h.write_u64(u64::from(sim.terrain.is_some()));
     h.write_u64(sim.terrain.as_ref().map_or(0, crate::TerrainGrid::hash));
@@ -122,6 +127,12 @@ pub(crate) fn state(sim: &crate::Sim) -> u64 {
         h.write_i64(i64::from(u.speed.raw()));
         h.write_u64(u.loco as u64);
         h.write_u64(u64::from(u.facing));
+        if u.rot != 0 || u.turret {
+            h.write_u64(0x5455_5252);
+            h.write_u64(u64::from(u.rot));
+            h.write_u64(u64::from(u.turret));
+            h.write_u64(u64::from(u.turret_facing));
+        }
         h.write_u64(u.path.len() as u64);
         for &(x, y) in &u.path {
             h.write_u64(u64::from(x));
@@ -330,6 +341,8 @@ mod tests {
             hp: 100,
             armor: 0,
             weapon: None,
+            rot: 0,
+            turret: false,
             role: Role::Combat,
         };
         sim.queue_produce(

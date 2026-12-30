@@ -91,6 +91,12 @@ pub struct UnitSpec {
     pub weapon: Option<WeaponSpec>,
     /// `Role::Harvester` units start their harvest loop on exit.
     pub role: Role,
+    /// Rules `ROT=` for a tracked vehicle. Zero keeps the instant heading.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub rot: u8,
+    /// Rules `Turret=yes`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub turret: bool,
 }
 
 /// Everything the sim needs to put a structure on the map.
@@ -283,6 +289,8 @@ mod tests {
                 hp: 100,
                 armor: 0,
                 weapon: None,
+                rot: 0,
+                turret: false,
                 role: Role::Combat,
             }),
             cost,

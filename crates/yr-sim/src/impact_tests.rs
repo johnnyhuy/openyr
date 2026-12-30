@@ -212,6 +212,8 @@ fn ai_build_profiles_preserve_the_legacy_serialized_setup_shape() {
             speed: Fix::ONE,
             hp: 100,
             armor: 0,
+            rot: 0,
+            turret: false,
             role: Role::Combat,
             weapon: Some(WeaponSpec {
                 source,

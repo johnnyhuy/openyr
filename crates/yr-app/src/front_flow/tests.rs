@@ -278,7 +278,7 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
     .unwrap();
     let legacy_hash = old.sim.state_hash();
     assert_eq!(
-        legacy_hash, 0x8de545ffd9aebcea,
+        legacy_hash, 0xad0139528708af48,
         "fresh legacy-profile EB1 includes corrected map state, exploration, Allied Bombard and its prism-tank build offers"
     );
     let path = temp.join("Legacy.oyrsave");
@@ -312,9 +312,16 @@ fn retail_skirmish_settings_start_save_restore_and_restart_both_participants() {
                 2 => 39 + usize::from(u16::from_le_bytes(bytes[37..39].try_into().unwrap())),
                 _ => panic!("expected a historical version-1/2 fixture"),
             };
-            let raw = yr_sim::Sim::from_save_bytes(&bytes[payload..]).unwrap();
-            assert_eq!(raw.state_hash(), 0x57dac47c915b074a);
-            assert_eq!(raw.save_bytes().unwrap(), bytes[payload..]);
+            let payload = &bytes[payload..];
+            let raw = yr_sim::Sim::from_save_bytes(payload).unwrap();
+            let original: serde_json::Value = serde_json::from_slice(&payload[12..]).unwrap();
+            let rewritten = raw.save_bytes().unwrap();
+            let migrated: serde_json::Value = serde_json::from_slice(&rewritten[12..]).unwrap();
+            assert!(original["rng"].get("state").is_some());
+            assert!(migrated["rng"].get("scenario").is_some());
+            for field in ["tick", "units", "buildings", "terrain", "exploration"] {
+                assert_eq!(original.get(field), migrated.get(field), "{field}");
+            }
             let error =
                 yr_app::snapshot::load_from_menu(directory.to_str().unwrap(), "EB1.MMX", &path)
                     .err()

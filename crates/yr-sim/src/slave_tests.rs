@@ -8,6 +8,8 @@ fn slave_unit() -> UnitSpec {
         hp: 125,
         armor: 0,
         weapon: None,
+        rot: 0,
+        turret: false,
         role: Role::Harvester,
     }
 }

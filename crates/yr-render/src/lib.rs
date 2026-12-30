@@ -9,6 +9,7 @@
 //! drawn in the same painter order. GPU sprite batching comes later;
 //! this rasteriser is the correctness reference.
 
+mod anim_clock;
 mod buildings;
 pub mod depth;
 mod effects;
@@ -23,6 +24,7 @@ mod map_facing_tests;
 mod retail_support;
 pub mod sprites;
 mod voxels;
+pub use voxels::BARREL_RECOIL_TICKS;
 
 use std::collections::HashMap;
 #[cfg(test)]
@@ -545,7 +547,7 @@ pub fn render_parsed_map_with_cancel(
                 let facing = if techno.is_some_and(|t| t.kind == yr_rules::TechnoKind::Building) {
                     obj.facing.unwrap_or(0)
                 } else {
-                    sprites::voxel_facing(sprites::screen_octant(obj.initial_facing()))
+                    u16::from(obj.initial_facing())
                 };
                 job.voxel = Some((image.to_ascii_uppercase(), facing));
                 job.remap = Some(house_color(&rules_ini, &obj.owner));

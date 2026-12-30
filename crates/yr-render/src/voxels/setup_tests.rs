@@ -3,17 +3,8 @@
 use super::*;
 use crate::retail_support::install_dir;
 
-fn project([x, y, z]: [f32; 3], facing: u16) -> [f32; 3] {
-    let ang = f32::from((facing % 256 + 32) % 256) * (std::f32::consts::TAU / 256.0);
-    let (sin, cos) = ang.sin_cos();
-    let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
-    let horizontal = (rx + ry) * std::f32::consts::FRAC_1_SQRT_2;
-    let vertical = 3.0_f32.sqrt() / 2.0;
-    [
-        (rx - ry) * std::f32::consts::FRAC_1_SQRT_2,
-        horizontal * 0.5 - z * vertical,
-        horizontal * vertical + z * 0.5,
-    ]
+fn project(point: [f32; 3], facing: u16) -> [f32; 3] {
+    project_step(point, voxel_facing_step(facing as u8))
 }
 
 fn normalize(v: [f64; 3]) -> Option<[f32; 3]> {
@@ -123,13 +114,13 @@ fn shared_voxel_setup_matches_previous_formulas_at_every_heading() {
         }
     }
     for facing in (0..256).chain([256, 511, u16::MAX]) {
-        let projection = Projection::new(facing);
+        let step = voxel_facing_step(facing as u8);
         for point in &samples {
             let expected = project(*point, facing).map(f32::to_bits);
-            assert_eq!(projection.apply(*point).map(f32::to_bits), expected);
+            assert_eq!(project_step(*point, step).map(f32::to_bits), expected);
         }
         for pose in &poses {
-            let setup = lighting::Lighting::new(pose, projection);
+            let setup = lighting::Lighting::new(pose, step);
             for normal in &samples {
                 assert_eq!(setup.brightness(*normal), brightness(*normal, pose, facing));
             }

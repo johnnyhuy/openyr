@@ -125,9 +125,12 @@ Independent centering previously overlaid the rotor limbs on the fuselage.
 
 The current sampling policy is
 `local = min + (voxel_index + 0.5) * (max - min) / grid_size`, followed by
-`rotation * local + translation`. The fixed orthographic camera uses a
-45-degree azimuth and 30-degree elevation, one pixel per model unit, and
-sorts all parts together by camera depth. It keeps the authored origin as
+`rotation * local + translation`. The camera is the retail view matrix
+(a pure rotation, one pixel per model unit). A heading is rounded to one
+of 32 steps before that rotation, which is the voxel draw's only facing.
+Parts share the camera. The hull, turret and barrel each yaw about Z by
+their own step, so the turret spins on the hull. Depth sorts the parts
+together. It keeps the authored origin as
 the ground anchor instead of normalizing every facing to 60 pixels wide.
 Live canvases grow around that origin, capped at 512x512 before allocation;
 subpixel coverage fills projection gaps (see #342 below). All six sampled retail models
@@ -135,9 +138,14 @@ subpixel coverage fills projection gaps (see #342 below). All six sampled retail
 facings and match the map renderer at the same ground anchor.
 
 Voxel-centre sampling, camera calibration and sample coverage remain
-presentation approximations pending Wine crops. Retail normal tables/VPL lighting,
-independent turret facing and voxel shadows remain
-follow-ups. No parser layout changed in this slice.
+presentation approximations pending Wine crops. Retail normal tables/VPL lighting
+and voxel shadows remain follow-ups. Live vehicles yaw the hull and the turret by the sim's 256-step heading,
+not by an 8-way octant. A tracked vehicle with `ROT` turns the hull onto
+the waypoint before it drives. A turret turns faster, toward the target,
+and the shot waits until that heading is close. The barrel then slides
+back for a few ticks. The slide distance
+is a presentation kick: retail barrels such as `MTNKBARL` have a single rest
+pose, so the kick is not an HVA frame. No parser layout changed in this slice.
 
 ## HVA playback (#78)
 
@@ -150,8 +158,9 @@ objects keep frame zero. Movement and firing do not restart the voxel
 clock; a loaded match resumes its phase from the saved absolute tick.
 
 The two-tick cadence at 15 ticks/s is a presentation choice, not verified
-retail timing. Wine comparison remains in #6. No interpolation, turret
-aiming, airborne height or deployment-state selection is added here.
+retail timing. Wine comparison remains in #6. Turret aiming follows the
+sim heading. Interpolation, airborne height and deployment-state selection
+are not added here.
 
 The installed `RA2.MIX/LOCAL.MIX/SHAD.HVA` is 360 bytes: two frames and
 three limbs named `CYLINDER18`, `CYLINDER09` and `DUMMY01`. In frame one,

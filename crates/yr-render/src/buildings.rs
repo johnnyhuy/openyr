@@ -42,7 +42,7 @@ impl Clip {
         };
         let start = number("LoopStart", number("Start", 0)?)?;
         let end = number("LoopEnd", frames)?;
-        let rate = number("Rate", 200)?;
+        let rate = number("Rate", 900)?;
         (start < end && end <= frames && rate > 0).then_some(Self {
             start,
             end,
@@ -51,17 +51,14 @@ impl Clip {
     }
 
     pub fn frame(self, ticks: u64) -> usize {
-        // Prototype interpretation of Rate: rate/900 frames per 60 Hz
-        // logic tick, or rate/225 at our 15 Hz. This remains provisional
-        // until the Wine comparison. Widen before multiplying clocks.
-        let phase =
-            (u128::from(ticks) * u128::from(self.rate) / 225) % (self.end - self.start) as u128;
+        let span = (self.end - self.start) as u64;
+        let phase = crate::anim_clock::frame_phase(ticks, self.rate) % span;
         self.start + phase as usize
     }
 
     pub fn frame_once(self, ticks: u64) -> Option<usize> {
-        let phase = u128::from(ticks) * u128::from(self.rate) / 225;
-        (phase < (self.end - self.start) as u128).then(|| self.start + phase as usize)
+        let phase = crate::anim_clock::frame_phase(ticks, self.rate);
+        (phase < (self.end - self.start) as u64).then(|| self.start + phase as usize)
     }
 }
 
@@ -213,7 +210,7 @@ mod tests {
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
         assert_eq!(
             (0..5).map(|t| clip.frame(t)).collect::<Vec<_>>(),
-            [3, 3, 4, 5, 3]
+            [3, 3, 3, 3, 4]
         );
         assert!((3..6).contains(&clip.frame(u64::MAX)));
         let ini = IniFile::parse(&format!("[A]\nRate={}\n", u64::MAX));
@@ -244,7 +241,7 @@ mod tests {
 
     #[test]
     fn one_shot_stops_at_the_exclusive_end() {
-        let ini = IniFile::parse("[A]\nLoopStart=3\nLoopEnd=6\nRate=225\n");
+        let ini = IniFile::parse("[A]\nLoopStart=3\nLoopEnd=6\nRate=900\n");
         let clip = Clip::parse(ini.section("A").unwrap(), 6).unwrap();
         assert_eq!(
             (0..5).map(|t| clip.frame_once(t)).collect::<Vec<_>>(),

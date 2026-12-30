@@ -404,6 +404,8 @@ mod tests {
             hp: 100,
             armor: 0,
             weapon: None,
+            rot: 0,
+            turret: false,
             role: Role::Combat,
         });
         sim.step(&[Command::Produce {

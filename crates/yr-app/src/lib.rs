@@ -17,6 +17,9 @@ pub mod snapshot;
 pub mod trails;
 pub mod visibility;
 
+#[cfg(test)]
+mod tank_motion;
+
 pub mod frontend;
 pub mod movie;
 

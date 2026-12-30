@@ -431,7 +431,7 @@ fn building_layers_match_retail_canvases() {
     for damaged in [false, true] {
         let d = usize::from(damaged);
         for tick in 0..24 {
-            let phase = tick * 200 / 225;
+            let phase = tick / 4;
             for (id, image, foundation, overlays, bib) in [
                 (
                     "GACNST",
@@ -444,22 +444,14 @@ fn building_layers_match_retail_canvases() {
                     "GAPOWR",
                     "GGPOWR",
                     (2, 2),
-                    vec![(
-                        "GGPOWR_A.SHP",
-                        d * 8 + (tick * 220 / 225) as usize % 8,
-                        false,
-                    )],
+                    vec![("GGPOWR_A.SHP", d * 8 + (tick / 4) as usize % 8, false)],
                     None,
                 ),
                 (
                     "GAPILE",
                     "GGPILE",
                     (3, 2),
-                    vec![(
-                        "GGPILE_A.SHP",
-                        d * 16 + (tick * 300 / 225) as usize % 15,
-                        true,
-                    )],
+                    vec![("GGPILE_A.SHP", d * 16 + (tick / 3) as usize % 15, true)],
                     None,
                 ),
                 (
@@ -472,7 +464,7 @@ fn building_layers_match_retail_canvases() {
                             d * 16 + phase as usize % if damaged { 13 } else { 15 },
                             false,
                         ),
-                        ("GGWEAP_B.SHP", (tick * 400 / 225) as usize % 5, false),
+                        ("GGWEAP_B.SHP", (tick / 2) as usize % 5, false),
                     ],
                     Some("GGWEAPBB.SHP"),
                 ),
@@ -614,7 +606,7 @@ fn building_layers_match_retail_canvases() {
     // the damaged fallback. Inspect every selected body pixel directly.
     for damaged in [false, true] {
         for elapsed in 0..=30 {
-            let phase = (elapsed * 200 / 225) as usize;
+            let phase = (elapsed / 4) as usize;
             let sprites = bank
                 .get_building(
                     "GAREFN",

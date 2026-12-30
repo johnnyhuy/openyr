@@ -306,6 +306,15 @@ fn place_unit(
         weapon,
     });
     commands.push(Command::AssignOwner { id: before, owner });
+    if t.kind == TechnoKind::Vehicle {
+        if let Some(rot) = t.rot.filter(|n| (1..=255).contains(n)) {
+            commands.push(Command::SetDrive {
+                id: before,
+                rot: rot as u8,
+                turret: t.turret == Some(true),
+            });
+        }
+    }
     Some(before)
 }
 
@@ -407,6 +416,15 @@ fn unit_spec(rules: &Rules, t: &yr_rules::TechnoType) -> UnitSpec {
         } else {
             Role::Combat
         },
+        rot: if t.kind == TechnoKind::Vehicle {
+            t.rot
+                .filter(|n| (1..=255).contains(n))
+                .and_then(|n| u8::try_from(n).ok())
+                .unwrap_or(0)
+        } else {
+            0
+        },
+        turret: t.kind == TechnoKind::Vehicle && t.turret == Some(true),
     }
 }
 
@@ -2348,6 +2366,8 @@ pub(crate) mod save_tests {
                 hp: 100,
                 armor: 0,
                 weapon: None,
+                rot: 0,
+                turret: false,
                 role: Role::Combat,
             }),
         }];
@@ -3018,6 +3038,8 @@ TaskForce=TF
             hp: 100,
             armor: 0,
             weapon: None,
+            rot: 0,
+            turret: false,
             role: Role::Combat,
         })
     }
