@@ -162,6 +162,7 @@ struct App {
     keys: std::collections::HashSet<KeyCode>,
     suppressed_keys: std::collections::HashSet<KeyCode>,
     held_keys: std::collections::HashSet<KeyCode>,
+    direct_start_pending: bool,
     last_tick: Instant,
     next_frame: Instant,
     display_period: Duration,
@@ -2333,8 +2334,7 @@ impl ApplicationHandler for App {
         self.request_redraw();
         self.update_pointer_visibility();
         self.view.dirty = true;
-        self.last_tick = Instant::now();
-        self.next_frame = self.last_tick;
+        self.direct_start_pending = true;
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -2357,6 +2357,9 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.direct_start_pending {
+            self.start_clock_for_event(&event, Instant::now());
+        }
         self.check_click_before_event(&event);
         if matches!(
             event,
@@ -2528,6 +2531,7 @@ fn new_app(gamedir: String, map_name: String, scale: u32) -> App {
         keys: std::collections::HashSet::new(),
         suppressed_keys: std::collections::HashSet::new(),
         held_keys: std::collections::HashSet::new(),
+        direct_start_pending: false,
         last_tick: Instant::now(),
         next_frame: Instant::now(),
         display_period: frame_clock::display_period(None),

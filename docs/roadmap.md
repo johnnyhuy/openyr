@@ -1838,6 +1838,9 @@ then basic-AI skirmish, then data-driven addons, then roguelite mode.
 - [x] Sample camera movement, unit positions and turns at the same display
       deadline. The monitor rate sets the redraw interval. The game speed
       still sets the simulation rate (#1305, `docs/formats/front-menu.md`).
+- [x] Start a directly launched match on its first usable redraw, input or
+      scheduled wake. Keep setup delays out of the first movement step
+      and preserve the normal catch-up limit once play starts (#1759).
 - [x] Reuse matching terrain and shroud samples when tracking a unit or
       scrolling diagonally at fractional zoom (#1339).
 - [x] Keep stationary sprites and their clickable pixels aligned with
